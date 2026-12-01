@@ -25,10 +25,10 @@ export class CameraRig {
   setAim(site, heading, wheelRadius) {
     const fx = -Math.sin(heading), fz = -Math.cos(heading);
     const p = site.position;
-    const back = 2.2 + wheelRadius * 2.5;
+    const back = 3.2 + wheelRadius * 3;
     const ex = p.x - fx * back, ez = p.z - fz * back;
     const ground = this.terrain.heightAt(ex, ez);
-    this.eye.set(ex, Math.max(ground, p.y) + 1.6 + wheelRadius * 0.8, ez);
+    this.eye.set(ex, Math.max(ground, p.y) + 1.9 + wheelRadius * 1.2, ez);
     this.look.set(p.x + fx * 60, p.y - 14, p.z + fz * 60);
     this.hilltopEye = this.eye.clone();
     this.posSmooth.copy(this.eye);

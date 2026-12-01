@@ -1,0 +1,186 @@
+// Terrain for Tyre Roll: Awhitu — a stylised Awhitu Peninsula hill farm falling to the Manukau Harbour.
+//
+//   const terrain = new Terrain(seed?)        // deterministic; DEFAULT_SEED gives every player the same hill
+//   terrain.heightAt(x, z) -> number          // bilinear on the 2 m physics grid (1025 x 1025, x,z in [-1024, 1024])
+//   terrain.sample(x, z, out) -> out          // out.h, out.nx/ny/nz (unit normal of the bilinear surface, consistent
+//                                             // with heightAt), out.ground (GROUNDS entry), out.waterY (water surface
+//                                             // height when ground.isWater: 0 for the sea, the dam's level for the pond;
+//                                             // -Infinity otherwise). Sea: h = seabed (< 0). Farm dam (water above sea
+//                                             // level): h = the dam's water surface - 0.05 and the bed is taken to be
+//                                             // ~1.2 m below it (pond feature .depth), as tyreBody.js assumes.
+//   terrain.groundAt(x, z) -> GROUNDS entry   // nearest grid cell
+//   terrain.normalAt(x, z, out, e=2)          // smoothed normal (central differences over e metres) for rendering/props
+//   terrain.waterLevelAt(x, z) -> number      // water surface y at (x,z), or -Infinity when not water
+//   terrain.isRoad(x, z) -> false | 'gravel' | 'sealed'
+//   terrain.slopeAt(x, z) -> rise/run
+//   terrain.paddockAt(x, z) -> paddock index into terrain.paddocks, or -1
+//   terrain.getSite(id), terrain.launchSites, terrain.features, terrain.paddocks
+//   terrain.waterLevel = 0                    // sea level
+//   terrain.mesh -> THREE.Group (built lazily on first access; no WebGL needed): land, roads, pond+stream water,
+//                   sea, outer ring, fog-free distant skyline. terrain.update(t) scrolls the sea ripples.
+//   terrain.buildMs, terrain.meshBuildMs, terrain.triangles (land mesh triangle count, after mesh access)
+//   new Terrain(seed, { triangleBudget }) — land mesh triangle budget (default 125k)
+//
+// Outside [-1024, 1024] queries clamp to the edge (the -X and -Z edges are sea, +Z/+X edges are farmland that the
+// outer render ring continues).
+//
+// Launch sites: { id, name, description, difficulty 1..5, position:{x,y,z} on the ground, heading }
+//   heading in radians, 0 = toward -Z; direction = (-sin(heading), 0, -cos(heading)) (THREE yaw convention).
+//
+// Feature shapes (terrain.features, all coordinates world metres, y only where noted):
+//   { type:'road', name, surface:'gravel'|'sealed', points:[{x,z}...] (~8 m apart), width, shoulder? }
+//   { type:'stream', name, points:[{x,z}], width, bedDepth, waterY:[y per point] }
+//   { type:'pond', name, x, z, r, waterY, depth, bankR }             // farm dam; fence it at ~bankR + 4
+//   { type:'gully', name, points:[{x,z}] (axis, top->bottom), width, scrubWidth }
+//   { type:'fence', id, kind:'internal'|'boundary'|'roadside', points:[{x,z}...] } // DE-DUPLICATED fencelines:
+//      build the fences from these (≈19 km in total, posts every ~5 m -> use InstancedMesh)
+//   { type:'paddock', id, name, polygon:[{x,z}...] (closed; its edges lie on the fence lines; neighbours share
+//      edges, so don't fence polygons directly), grass:'short'|'long', stock:'sheep'|'cattle'|'none' }
+//   { type:'gate', name, x, z, yaw, width, onRoad, fence?, paddock? } // on a fence line; yaw = direction along the
+//      fence (THREE yaw: 0 = -Z). onRoad gates are where the farm track crosses a fence (leave them open or a cattle stop)
+//   { type:'troughSite', x, z, yaw, paddock }
+//   { type:'shelterbelt', name, species:'macrocarpa'|'pine', points:[{x,z}] }
+//   { type:'treeLine', name:'Pōhutukawa', species:'pohutukawa', points:[{x,z}] } // individual tree spots
+//   { type:'bush', name, x, z, r, polygon }                          // gorse/mānuka patches
+//   { type:'outcrop', name, x, z, r }                                // papa rock knobs
+//   { type:'woolshedSite', x, z, y, yaw, w, d, yards:{x,z,r} }        // flat pad, yaw = long axis like the gates
+//   { type:'farmhouseSite', x, z, y, yaw, w, d, letterbox:{x,z} }
+//   { type:'harbourEdge', points }  { type:'coastline', points }  { type:'dunes', points, width }
+//   { type:'mangroves', polygon }   { type:'shellBank', points, width }  { type:'culvert', x, z }
+//   { type:'trig', x, z }  { type:'lighthouseSite', x, z, y }  { type:'carPark', x, z }
+//   { type:'clearZone', siteId, x, z, r }                            // keep ALL props out (launch area)
+//   { type:'launchLane', siteId, x0, z0, x1, z1, width }             // keep fences/trees out of the first 45 m
+import { GROUNDS, GROUND_LIST } from './grounds.js';
+import { buildTerrainData, N, CELL, X0 } from './terrain/build.js';
+import { buildTerrainMesh } from './terrain/mesh.js';
+
+export const DEFAULT_SEED = 20251;
+export const WORLD_HALF = 1024;
+
+export class Terrain {
+  constructor(seed = DEFAULT_SEED, opts = {}) {
+    this.seed = seed >>> 0;
+    this.opts = opts;
+    const d = buildTerrainData(this.seed);
+    this._h = d.h;
+    this._g = d.ground;
+    this._n = N;
+    this._ponds = d.ponds;
+    this._paddockMap = d.paddockMap;
+    this._roads = d.roads;
+    this._stream = d.stream;
+    this._streamBed = d.streamBed;
+    this.features = d.features;
+    this.paddocks = d.features.filter((f) => f.type === 'paddock');
+    this.launchSites = d.launchSites;
+    this.buildMs = d.buildMs;
+    this.buildTimings = d.timings;
+    this.waterLevel = 0;
+    this.size = 2048;
+    this.cell = CELL;
+    this.bounds = { minX: -WORLD_HALF, maxX: WORLD_HALF, minZ: -WORLD_HALF, maxZ: WORLD_HALF };
+    this._mesh = null;
+    this.meshBuildMs = 0;
+    this.triangles = 0;
+  }
+
+  heightAt(x, z) {
+    let fx = (x - X0) * 0.5, fz = (z - X0) * 0.5;
+    fx = fx > 0 ? (fx < 1023.99999 ? fx : 1023.99999) : 0;
+    fz = fz > 0 ? (fz < 1023.99999 ? fz : 1023.99999) : 0;
+    const i = fx | 0, j = fz | 0, u = fx - i, v = fz - j, h = this._h, k = j * 1025 + i;
+    const a = h[k] + (h[k + 1] - h[k]) * u;
+    const b = h[k + 1025] + (h[k + 1026] - h[k + 1025]) * u;
+    return a + (b - a) * v;
+  }
+
+  sample(x, z, out) {
+    let fx = (x - X0) * 0.5, fz = (z - X0) * 0.5;
+    fx = fx > 0 ? (fx < 1023.99999 ? fx : 1023.99999) : 0;
+    fz = fz > 0 ? (fz < 1023.99999 ? fz : 1023.99999) : 0;
+    const i = fx | 0, j = fz | 0, u = fx - i, v = fz - j, h = this._h, k = j * 1025 + i;
+    const h00 = h[k], h10 = h[k + 1], h01 = h[k + 1025], h11 = h[k + 1026];
+    const a = h00 + (h10 - h00) * u, b = h01 + (h11 - h01) * u;
+    out.h = a + (b - a) * v;
+    // exact gradient of the bilinear patch (per metre)
+    const dhdx = ((h10 - h00) * (1 - v) + (h11 - h01) * v) * 0.5;
+    const dhdz = (b - a) * 0.5;
+    const inv = 1 / Math.sqrt(dhdx * dhdx + dhdz * dhdz + 1);
+    out.nx = -dhdx * inv; out.ny = inv; out.nz = -dhdz * inv;
+    const gi = this._g[(j + (v > 0.5 ? 1 : 0)) * 1025 + i + (u > 0.5 ? 1 : 0)];
+    const g = GROUND_LIST[gi];
+    out.ground = g;
+    out.waterY = g.isWater ? this.waterLevelAt(x, z) : -Infinity;
+    return out;
+  }
+
+  groundIndexAt(x, z) {
+    let i = Math.round((x - X0) * 0.5), j = Math.round((z - X0) * 0.5);
+    i = i < 0 ? 0 : i > 1024 ? 1024 : i;
+    j = j < 0 ? 0 : j > 1024 ? 1024 : j;
+    return this._g[j * 1025 + i];
+  }
+
+  groundAt(x, z) {
+    return GROUND_LIST[this.groundIndexAt(x, z)];
+  }
+
+  /** Water surface height at (x, z) if the ground there is water, else -Infinity. */
+  waterLevelAt(x, z) {
+    if (!GROUND_LIST[this.groundIndexAt(x, z)].isWater) return -Infinity;
+    for (const p of this._ponds) {
+      const dx = x - p.x, dz = z - p.z;
+      if (dx * dx + dz * dz < (p.r + 3) * (p.r + 3)) return p.level;
+    }
+    return this.waterLevel;
+  }
+
+  /** Smoothed unit normal by central differences over e metres (render/props use; physics uses sample()). */
+  normalAt(x, z, out = { x: 0, y: 1, z: 0 }, e = 2) {
+    const gx = (this.heightAt(x + e, z) - this.heightAt(x - e, z)) / (2 * e);
+    const gz = (this.heightAt(x, z + e) - this.heightAt(x, z - e)) / (2 * e);
+    const inv = 1 / Math.sqrt(gx * gx + gz * gz + 1);
+    out.x = -gx * inv; out.y = inv; out.z = -gz * inv;
+    return out;
+  }
+
+  slopeAt(x, z) {
+    const n = this.normalAt(x, z, this._tmpN || (this._tmpN = { x: 0, y: 1, z: 0 }), 2);
+    return Math.sqrt(1 - n.y * n.y) / n.y;
+  }
+
+  isRoad(x, z) {
+    const g = this.groundAt(x, z);
+    return g === GROUNDS.sealedRoad ? 'sealed' : g === GROUNDS.gravelRoad ? 'gravel' : false;
+  }
+
+  paddockAt(x, z) {
+    return this._paddockMap.get(x, z);
+  }
+
+  getSite(id) {
+    return this.launchSites.find((s) => s.id === id) || this.launchSites[0];
+  }
+
+  get mesh() {
+    if (!this._mesh) {
+      const t0 = now();
+      this._mesh = buildTerrainMesh(this, this.opts);
+      this.meshBuildMs = now() - t0;
+      this.triangles = this._mesh.userData.triangles;
+    }
+    return this._mesh;
+  }
+
+  /** Optional per-frame update (t = seconds): gently drifts the sea ripple texture. */
+  update(t) {
+    const tex = this._mesh && this._mesh.userData.seaTex;
+    if (tex) {
+      tex.offset.set((t * 0.011) % 1, (Math.sin(t * 0.21) * 0.02 + t * 0.006) % 1);
+    }
+  }
+}
+
+const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+
+export { GROUNDS };

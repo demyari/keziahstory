@@ -4,9 +4,9 @@ import * as THREE from '../../vendor/three.module.min.js';
 export function buildSky(scene, opts = {}) {
   const top = new THREE.Color(opts.top ?? 0x3f86c9);
   const horizon = new THREE.Color(opts.horizon ?? 0xcfe6f2);
-  const sunDir = new THREE.Vector3(...(opts.sunDir ?? [-0.45, 0.62, -0.64])).normalize();
+  const sunDir = new THREE.Vector3(...(opts.sunDir ?? [-0.7, 0.45, -0.5])).normalize();
 
-  const skyGeo = new THREE.SphereGeometry(4000, 24, 12);
+  const skyGeo = new THREE.SphereGeometry(5000, 24, 12);
   const skyMat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
     uniforms: { top: { value: top }, horizon: { value: horizon }, sunDir: { value: sunDir } },

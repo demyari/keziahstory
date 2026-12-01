@@ -30,7 +30,7 @@ renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.setScissorTest(false);
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 5000);
+const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 6500);
 const sky = buildSky(scene);
 // one small shadow box that follows the tyre: cheap, but it anchors the tyre to the ground
 sky.sun.castShadow = true;
@@ -201,6 +201,7 @@ function placeAimWheel() {
   const s = Math.max(0.6, spec.outerRadius * 1.6);
   aimArrow.scale.set(s, s, 1);
   // tell the flick layer where the tyre is on screen
+  camera.updateMatrixWorld();
   tmpV.copy(wheel.position).project(camera);
   flick.setTarget((tmpV.x + 1) / 2, (1 - tmpV.y) / 2);
 }
@@ -354,8 +355,10 @@ function frame(now) {
     renderer.setScissorTest(true);
     renderer.setScissor(r.left, H - r.top - r.height, r.width, r.height);
     renderer.setViewport(r.left, H - r.top - r.height, r.width, r.height);
+    renderer.autoClear = false;
     renderer.clearDepth();
     renderer.render(pvScene, pvCam);
+    renderer.autoClear = true;
     renderer.setScissorTest(false);
   }
 }
