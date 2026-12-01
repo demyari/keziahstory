@@ -31,16 +31,21 @@
 import * as THREE from '../../vendor/three.module.min.js';
 import { collideTyre } from './collide.js';
 
-const G = 9.81;
-const H = 0.001;              // substep (s)
-const MAX_FRAME = 0.05;       // s per step() call
-const RHO_AIR = 1.225;
-const V_REG = 0.1;            // friction regularisation (m/s)
+import { TUNING } from './tuning.js';
 
-// Ground contact = 3 tread points (analytic lowest points of the two shoulder circles + crown circle) plus
-// 2 sidewall rings (continuous ring of springs at 0.8 a, integrated in closed form) for lying flat.
-const TREAD_W = [0.25, 0.5, 0.25];
-const RING_R = 0.8;
+const G = 9.81;
+const H = TUNING.substep;          // substep (s)
+const MAX_FRAME = TUNING.maxFrame; // s per step() call
+
+// Ground contact = 3 tread points (analytic lowest points of the two shoulder circles + crown circle), 4 extra
+// crown points ahead/behind (engage only on concave ground: steps, gullies, terrace risers), each with its own
+// terrain sample and local plane, plus 2 sidewall rings (continuous ring of springs, closed form) for lying flat.
+const TP_S = [-1, 0, 1, 0, 0, 0, 0];
+const TP_A = [0, 0, 0, ...TUNING.crownExtraAngles];
+const TP_W = [...TUNING.treadWeights, ...TUNING.crownExtraAngles.map(() => TUNING.crownExtraWeight)];
+const TP_FADE = [1, 0, 1, 0, 0, 0, 0];
+const TP_C = TP_A.map(Math.cos), TP_SN = TP_A.map(Math.sin);
+const NTP = TP_S.length;
 
 const NREC = 16;
 
@@ -49,7 +54,7 @@ function dampingRatio(e) {
   const l = Math.log(clamp(e, 0.005, 0.95));
   return -l / Math.sqrt(Math.PI * Math.PI + l * l);
 }
-function groundRestFactor(r) { return clamp(0.35 + 1.3 * (r ?? 0.3), 0.2, 1.0); }
+function groundRestFactor(r) { return clamp(TUNING.restA + TUNING.restB * (r ?? 0.3), TUNING.restMin, 1.0); }
 
 export class TyreBody {
   constructor(spec) {
@@ -68,10 +73,22 @@ export class TyreBody {
     this.muT = spec.mu ?? 1;
     this.crr = spec.rollingResistance ?? 0.01;
     this.sh = spec.sectionHeight;
-    this.kMax = 0.25 * this.m / (H * H);         // keeps omega*h <= 0.5 per contact
+    const T = TUNING;
+    this.kMax = T.stiffOmegaH * T.stiffOmegaH * this.m / (H * H);   // keeps omega*h <= stiffOmegaH per contact
     this.cMax = 0.5 * this.m / H;
     this.contactScale = 2 * Math.sqrt(W * R);    // metres of "contact" for ground.stiffness
-    this.sizeRR = clamp(Math.sqrt(0.35 / R), 0.45, 1.6);
+    this.sizeRR = clamp(Math.sqrt(T.rrSizeRef / R), T.rrSizeMin, T.rrSizeMax);
+    // ground contact pressure of this tyre (sets how far it sinks into soft ground)
+    this.pContact = spec.solid ? T.solidContactPressure
+      : spec.airtight ? spec.airPressureKPa * 1000 + T.carcassContactPressure
+      : Math.max(T.bareContactPressureMin, (this.m * G) / (0.35 * W * R));
+    this.sinkFrac = clamp(Math.pow(this.pContact / T.sinkRefPressure, T.sinkExp), T.sinkMinFrac, T.sinkMaxFrac);
+    this.bumpAt = spec.solid ? Infinity : this.sh * (spec.hasRim ? T.rimStrikeFrac : T.bareCollapseFrac);
+    // broadside (face-on) air drag area: solid fraction of the disc (spoked / bare wheels are mostly hole)
+    this.broadArea = Math.PI * R * R * (spec.broadsideSolidity ?? 1);
+    // carcass ovalisation mode (renderer)
+    this.floppy = spec.floppy || 0;
+    this.ovalW = clamp(Math.sqrt(this.kt / (T.ovalMassFrac * (spec.tyreMass || this.m))), T.ovalFreqMin, T.ovalFreqMax);
     this.vol = spec.volume || { sealed: Math.PI * R * R * W * 0.5, trappedAir: 0 };
     this.rMid = ((spec.innerRadius ?? R * 0.6) + R) / 2;
 
@@ -92,12 +109,21 @@ export class TyreBody {
     this.submerged = 0;
     this.waterState = null;  // 'floating' | 'sunk' | null (kept even after state becomes 'stopped')
     this.lean = 0;            // radians from upright (0 upright, pi/2 lying flat)
+    // main ground contact for the renderer (updated every substep, never reallocated)
+    //  p = point on the UNDISTURBED ground surface under the patch, n = ground normal there,
+    //  deflection = tyre radial compression, sink = how far the ground itself yielded (soft layer + ground spring),
+    //  so the squashed tread sits on the plane through p - n * sink.
+    this.contact = { active: false, deflection: 0, sink: 0, nx: 0, ny: 1, nz: 0, px: 0, py: 0, pz: 0, force: 0 };
+    this.oval = 0;            // carcass first ovalisation mode, + = squashed along ovalAxis (0 for rigid wheels)
+    this.ovalAxis = new THREE.Vector3(0, 1, 0);
+    this._ovalV = 0;
     this.simTime = 0;
 
     // scratch
     this._geom = { cx: 0, cy: 0, cz: 0, ux: 0, uy: 0, uz: 0, a: this.a, b: this.b, rs: this.rs, R };
     this._hit = { pen: 0, nx: 0, ny: 0, nz: 0, px: 0, py: 0, pz: 0, t: 0 };
-    this._sample = { h: 0, nx: 0, ny: 1, nz: 0, ground: null };
+    this._sample = { h: 0, nx: 0, ny: 1, nz: 0, ground: null, waterY: -Infinity };
+    this._sample2 = { h: 0, nx: 0, ny: 1, nz: 0, ground: null, waterY: -Infinity };
     this._colliders = [];
     this._nCol = 0;
     this._info = {
@@ -147,6 +173,8 @@ export class TyreBody {
     this._lastSplash = -10; this._wasWet = false;
     this._slipMax = 0; this._nTread = 0; this._nSide = 0; this._sinceContact = 1;
     this._gCache = null;
+    if (this.contact) { this.contact.active = false; this.contact.force = 0; this.contact.deflection = 0; this.contact.sink = 0; }
+    this.oval = 0; this._ovalV = 0;
     for (const r of this._recs) { r.col = null; r.active = false; r.last = -1; r.lastImpact = -10; r.reported = true; }
     this.stats = {
       distance: 0, maxSpeed: 0, maxHeightAboveGround: 0, airTime: 0, longestAir: 0, bounces: 0,
@@ -185,7 +213,7 @@ export class TyreBody {
     dx -= dn * nx; dy -= dn * ny; dz -= dn * nz;
     const dl = Math.hypot(dx, dy, dz) || 1; dx /= dl; dy /= dl; dz /= dl;
     const mEff = this.m + this.Ia / (this.R * this.R);
-    const vCap = Math.max(1.5, Math.min(14, Math.sqrt((2 * 700) / mEff)));
+    const vCap = Math.max(TUNING.launchMinSpeed, Math.min(TUNING.launchMaxSpeed, Math.sqrt((2 * TUNING.launchEnergy) / mEff)));
     const speed = Number.isFinite(opts.speed) ? Math.max(0, opts.speed) : power * vCap;
     // centre: up the disc plane from the contact by a, plus rs vertically, minus a little static squash
     // axle after rotation, then 'up' = ground normal projected into the disc plane
@@ -233,16 +261,19 @@ export class TyreBody {
   _groundParams(g) {
     if (this._gCache === g) return;
     this._gCache = g;
-    const kg = Math.max(1e3, (g.stiffness ?? 1e6) * this.contactScale);
+    const T = TUNING;
+    const kg = Math.max(1e3, (g.stiffness ?? 1e6) * T.groundKScale * this.contactScale);
     let k = (this.kt * kg) / (this.kt + kg);
     if (k > this.kMax) k = this.kMax;
     this.kS = k;
+    this.kG = kg;
     const e = this.eT * groundRestFactor(g.restitution);
     let c = 2 * dampingRatio(e) * Math.sqrt(k * this.m);
     if (c > this.cMax) c = this.cMax;
     this.cS = c;
-    this.sink = Math.max(0, g.sinkage || 0);
-    this.kSoft = this.sink > 0 ? Math.min(k, (0.6 * this.m * G) / this.sink) : 0;
+    // soft layer: depth depends on the tyre's contact pressure (bike knifes in, bare/balloon tyre floats on top)
+    this.sink = Math.max(0, g.sinkage || 0) * this.sinkFrac;
+    this.kSoft = this.sink > 0 ? Math.min(k, (T.softSupport * this.m * G) / this.sink) : 0;
     this.cSoft = this.sink > 0 ? Math.min(this.cMax, 2 * Math.sqrt(this.kSoft * this.m)) : 0;
     this.muG = (g.mu ?? 0.6) * this.muT;
     this.rrTotal = this.crr + (g.rollRes || 0) * this.sizeRR;
@@ -306,7 +337,7 @@ export class TyreBody {
     // f = u x e
     const fx = uy * ez - uz * ey, fy = uz * ex - ux * ez, fz = ux * ey - uy * ex;
 
-    // ---- terrain sample under the lowest tread point -------------------------------------------------
+    // ---- terrain sample under the contact (main plane: normal, ground type, water, sidewall rings) --------
     // (when lying flat the probe slides to the centre so the sampled plane does not swing around with the wobble)
     const pr = a * (elRaw >= 0.35 ? 1 : elRaw / 0.35);
     const probeX = cx + pr * ex - rs * nx, probeZ = cz + pr * ez - rs * nz;
@@ -317,10 +348,11 @@ export class TyreBody {
     let planeH = s.h;
     this._lastH = s.h;
     const waterLevel = terrain.waterLevel ?? 0;
+    const pondDepth = TUNING.pondDepth;
     let surf = -Infinity;
     if (ground.isWater || s.h < waterLevel) {
       if (s.h < waterLevel) surf = waterLevel;
-      else { surf = s.h; planeH = s.h - 1.2; }      // pond/dam: terrain gives the surface; bed ~1.2 m down
+      else { surf = Number.isFinite(s.waterY) && s.waterY > s.h ? s.waterY : s.h; planeH = s.h - pondDepth; }
     }
     const bedGround = ground;
     this._groundParams(bedGround);
@@ -331,30 +363,43 @@ export class TyreBody {
     const nP0 = nx * probeX + ny * planeH + nz * probeZ;
     const nc = nx * cx + ny * cy + nz * cz;
     const kS = this.kS, cS = this.cS, sink = this.sink, kSoft = this.kSoft, cSoft = this.cSoft, mu = this.muG;
-    const bumpAt = this.spec.solid ? Infinity : this.sh * (this.spec.hasRim ? 0.72 : 0.85);
-    const mT = 0.4 * m;
+    const kt = this.kt, bumpAt = this.bumpAt, vReg = TUNING.vReg, softRet = 1 - TUNING.softRebound;
+    const mT = TUNING.tangentMassFrac * m;
     const fade = elRaw >= 0.15 ? 1 : elRaw / 0.15;        // shoulder points hand over to the rings when flat
-    const ar = RING_R * a;
-    let nTread = 0, nSide = 0, slipMax = 0, nTot = 0, treadSlip = 0, pivot = 0;
-    for (let i = 0; i < 5; i++) {
-      let rx, ry, rz, F, cd, w, pen, soft;
-      if (i < 3) {
-        const sAx = (i - 1) * b;
-        w = TREAD_W[i] * (i === 1 ? 1 : fade);
+    const ar = TUNING.ringRadiusFrac * a;
+    const s2 = this._sample2;
+    const ct = this.contact;
+    let mainF = 0, nTread = 0, nSide = 0, slipMax = 0, nTot = 0, treadSlip = 0, pivot = 0;
+    for (let i = 0; i < NTP + 2; i++) {
+      let rx, ry, rz, F, cd, w, pen, soft, lnx, lny, lnz, defl;
+      if (i < NTP) {
+        // ---- tread point with its own terrain sample and local plane
+        w = TP_W[i] * (TP_FADE[i] ? fade : 1);
         if (w <= 0) continue;
-        pen = nP0 - (nc + sAx * nu + a * ne - rs);
+        const sAx = TP_S[i] * b, co = TP_C[i], si = TP_SN[i];
+        const qx = cx + sAx * ux + a * (co * ex + si * fx);
+        const qy = cy + sAx * uy + a * (co * ey + si * fy);
+        const qz = cz + sAx * uz + a * (co * ez + si * fz);
+        // cheap reject against the main plane (terrain within a tyre's reach is never 0.25 m off its plane)
+        if (nP0 - (nx * qx + ny * qy + nz * qz) + rs < -0.25) continue;
+        terrain.sample(qx, qz, s2);
+        let hb = s2.h;
+        if (s2.ground && s2.ground.isWater && s2.h >= waterLevel) hb -= pondDepth;
+        lnx = s2.nx; lny = s2.ny; lnz = s2.nz;
+        pen = rs - lny * (qy - hb);
         if (pen <= 0) continue;
-        rx = sAx * ux + a * ex - rs * nx + pen * nx;
-        ry = sAx * uy + a * ey - rs * ny + pen * ny;
-        rz = sAx * uz + a * ez - rs * nz + pen * nz;
+        // contact point on the (undisturbed) ground surface, relative to the centre
+        const back = rs - pen;
+        rx = qx - back * lnx - cx; ry = qy - back * lny - cy; rz = qz - back * lnz - cz;
         F = sink > 0 ? (pen > sink ? kS * (pen - sink) : 0) : kS * pen;
-        const dT = F / this.kt;                         // rim strike: tyre's own deflection too large
-        if (dT > bumpAt) F += 5 * this.kt * (dT - bumpAt);
+        defl = F / kt;                                  // tyre's own share of the compression
+        if (defl > bumpAt) F += TUNING.rimStrikeGain * kt * (defl - bumpAt);   // rim strike / carcass collapse
         F *= w;
         soft = sink > 0 ? kSoft * (pen < sink ? pen : sink) * w : 0;
         cd = (sink > 0 && pen <= sink ? 0 : cS) * w;
       } else {
-        const sAx = (i === 3 ? -1 : 1) * b;
+        // ---- sidewall ring (lying flat), closed-form ring of springs against the main plane
+        const sAx = (i === NTP ? -1 : 1) * b;
         const A = -ar * ne;                             // >= 0
         const p0 = nP0 - (nc + sAx * nu) + rs;
         if (p0 + A <= 0) continue;
@@ -366,47 +411,60 @@ export class TyreBody {
         const d = Mm / Fs;
         w = al / Math.PI;
         pen = p0 + (ar > 0 ? A * d / ar : 0); if (pen < 0) pen = 0;
+        lnx = nx; lny = ny; lnz = nz;
         rx = sAx * ux + d * ex - rs * nx + pen * nx;
         ry = sAx * uy + d * ey - rs * ny + pen * ny;
         rz = sAx * uz + d * ez - rs * nz + pen * nz;
         F = Fs;
+        defl = pen * kS / kt;
         cd = cS * w;
         soft = 0;
       }
       const pvx = vx + wy * rz - wz * ry, pvy = vy + wz * rx - wx * rz, pvz = vz + wx * ry - wy * rx;
-      const vn = pvx * nx + pvy * ny + pvz * nz;
+      const vn = pvx * lnx + pvy * lny + pvz * lnz;
       const penRate = -vn;
       if (soft > 0) {
         // soft plastic layer (mud, sand, turf): compresses with heavy damping, gives little back
-        F += soft * (0.65 + 0.35 * Math.tanh(penRate * 20));
+        F += soft * (1 - softRet * 0.5 * (1 - Math.tanh(penRate * 20)));
         if (penRate > 0 && pen < sink) F += cSoft * w * penRate;
       }
       F += cd * penRate;
       if (F <= 0) continue;
       // friction
-      const tx = pvx - vn * nx, ty = pvy - vn * ny, tz = pvz - vn * nz;
+      const tx = pvx - vn * lnx, ty = pvy - vn * lny, tz = pvz - vn * lnz;
       const vt = Math.sqrt(tx * tx + ty * ty + tz * tz);
       let fxT = 0, fyT = 0, fzT = 0;
       if (vt > 1e-9) {
         let Ft = mu * F;
-        const lin = Ft * vt / V_REG;
+        const lin = Ft * vt / vReg;
         if (lin < Ft) Ft = lin;
         const cap = w * mT * vt / H * 0.5;
         if (cap < Ft) Ft = cap;
         const k = -Ft / vt;
         fxT = tx * k; fyT = ty * k; fzT = tz * k;
       }
-      const fX = F * nx + fxT, fY = F * ny + fyT, fZ = F * nz + fzT;
+      const fX = F * lnx + fxT, fY = F * lny + fyT, fZ = F * lnz + fzT;
       Fx += fX; Fy += fY; Fz += fZ;
       Tx += ry * fZ - rz * fY; Ty += rz * fX - rx * fZ; Tz += rx * fY - ry * fX;
       nTot += F;
-      if (i < 3) { nTread += F; treadSlip += vt * F; } else { nSide += F; pivot += F * w; }
+      if (i < NTP) { nTread += F; treadSlip += vt * F; } else { nSide += F; pivot += F * w; }
       if (vt > slipMax) slipMax = vt;
+      // main contact for the renderer = the most loaded point
+      if (F / w > mainF) {
+        mainF = F / w;
+        ct.deflection = defl < pen ? defl : pen;
+        ct.sink = pen - ct.deflection;
+        ct.nx = lnx; ct.ny = lny; ct.nz = lnz;
+        ct.px = cx + rx; ct.py = cy + ry; ct.pz = cz + rz;
+      }
     }
+    ct.active = mainF > 0;
+    ct.force = nTot;
+    if (!ct.active) { ct.deflection = 0; ct.sink = 0; }
     if (pivot > 0) {
       // ring contact spinning about the normal (tyre spinning flat on its side): friction torque mu N r
       const wn = wx * nx + wy * ny + wz * nz;
-      let tq = mu * pivot * ar * 0.8 * clamp(wn * ar / V_REG, -1, 1);
+      let tq = mu * pivot * ar * 0.8 * clamp(wn * ar / vReg, -1, 1);
       const capT = 0.5 * this.Id * Math.abs(wn) / H;
       if (Math.abs(tq) > capT) tq = Math.sign(tq) * capT;
       Tx -= tq * nx; Ty -= tq * ny; Tz -= tq * nz;
@@ -414,7 +472,7 @@ export class TyreBody {
       const tX = wx - wn * nx, tY = wy - wn * ny, tZ = wz - wn * nz;
       const wt = Math.sqrt(tX * tX + tY * tY + tZ * tZ);
       if (wt > 1e-6) {
-        let tr = 6 * this.rrTotal * pivot * ar * Math.min(1, wt / 0.5);
+        let tr = TUNING.ringRollRes * this.rrTotal * pivot * ar * Math.min(1, wt / 0.5);
         const capR = 0.5 * this.Id * wt / H;
         if (tr > capR) tr = capR;
         Tx -= tr * tX / wt; Ty -= tr * tY / wt; Tz -= tr * tZ / wt;
@@ -429,7 +487,7 @@ export class TyreBody {
       // pivot scrub about the normal (contact patch twisting), mostly at low speed
       const wn = wx * nx + wy * ny + wz * nz;
       const sp = Math.sqrt(vx * vx + vy * vy + vz * vz);
-      const sc = mu * nTread * this.W * 0.12 * clamp(wn / 0.5, -1, 1) / (1 + sp / 0.5);
+      const sc = mu * nTread * this.W * TUNING.pivotScrub * clamp(wn / 0.5, -1, 1) / (1 + sp / 0.5);
       Tx -= sc * nx; Ty -= sc * ny; Tz -= sc * nz;
     }
     if (nTot > 0) {
@@ -446,6 +504,16 @@ export class TyreBody {
     } else {
       this._sinceContact += H;
     }
+    // carcass ovalisation (1-DOF damped mode driven by the contact load; renderer only for now)
+    if (this.floppy > 0) {
+      const T = TUNING, w0 = this.ovalW;
+      const target = T.ovalGain * this.floppy * nTot / (kt * this.R);
+      this._ovalV += (w0 * w0 * (target - this.oval) - 2 * T.ovalZeta * w0 * this._ovalV) * H;
+      this.oval += this._ovalV * H;
+      if (this.oval > T.ovalMax) { this.oval = T.ovalMax; if (this._ovalV > 0) this._ovalV = 0; }
+      else if (this.oval < -T.ovalMax) { this.oval = -T.ovalMax; if (this._ovalV < 0) this._ovalV = 0; }
+      if (nTot > 0.3 * m * G) { this._oax = ct.nx; this._oay = ct.ny; this._oaz = ct.nz; }
+    }
     this.contactForce = nTot;
     this._nTread = nTread; this._nSide = nSide;
     this.slipSpeed = nTread > 0 ? treadSlip / nTread : slipMax;
@@ -455,12 +523,13 @@ export class TyreBody {
     if (sp2 > 1e-6) {
       const spd = Math.sqrt(sp2);
       const uv = Math.abs(ux * vx + uy * vy + uz * vz) / spd;
-      const area = 2 * this.R * this.W + uv * (Math.PI * this.R * this.R - 2 * this.R * this.W);
-      const k = 0.5 * RHO_AIR * (this.spec.dragCd ?? 0.9) * area * spd;
+      const edge = 2 * this.R * this.W;
+      const area = edge + uv * Math.max(0, this.broadArea - edge);
+      const k = 0.5 * TUNING.rhoAir * (this.spec.dragCd ?? 0.9) * area * spd;
       Fx -= k * vx; Fy -= k * vy; Fz -= k * vz;
     }
     {
-      const ks = 0.02 * this.Ia + 0.002 * this.Id;
+      const ks = TUNING.spinDampAxial * this.Ia + TUNING.spinDampDiam * this.Id;
       Tx -= ks * wx; Ty -= ks * wy; Tz -= ks * wz;
     }
 
@@ -491,7 +560,7 @@ export class TyreBody {
         const spd = Math.sqrt(sp2);
         const uv = spd > 1e-6 ? Math.abs(ux * vx + uy * vy + uz * vz) / spd : 0;
         const area = 2 * this.R * this.W + uv * (Math.PI * this.R * this.R - 2 * this.R * this.W);
-        let k = wet * (0.5 * rho * 1.0 * area * spd + m * (0.6 + (ground.drag || 0)));
+        let k = wet * (0.5 * rho * TUNING.waterCd * area * spd + m * (TUNING.waterLinear + (ground.drag || 0)));
         if (k * H > 0.5 * m) k = 0.5 * m / H;
         Fx -= k * vx; Fy -= k * vy; Fz -= k * vz;
         const wm = Math.sqrt(wx * wx + wy * wy + wz * wz);
@@ -500,7 +569,7 @@ export class TyreBody {
         Tx -= kr * wx; Ty -= kr * wy; Tz -= kr * wz;
         // harbour chop: a small rocking torque about the in-plane horizontal so a floating tyre
         // does not balance upright forever (an upright floating ring is an unstable equilibrium)
-        const chop = 0.03 * m * G * rM * wet * Math.sin(1.7 * this.simTime + 0.6);
+        const chop = TUNING.waterChop * m * G * rM * wet * Math.sin(1.7 * this.simTime + 0.6);
         Tx += chop * fx; Ty += chop * fy; Tz += chop * fz;
         if (this.trappedAir > 0 && wet > 0.2) this.trappedAir *= 1 - H / (this.spec.trappedAirLeakTime || 90);
       }
@@ -615,7 +684,7 @@ export class TyreBody {
       let fx = F * nX, fy = F * nY, fz = F * nZ;
       if (vt > 1e-9 && F > 0) {
         let Ft = muc * F;
-        const lin = Ft * vt / V_REG; if (lin < Ft) Ft = lin;
+        const lin = Ft * vt / TUNING.vReg; if (lin < Ft) Ft = lin;
         const cap = 0.2 * m * vt / H; if (cap < Ft) Ft = cap;
         fx -= tx / vt * Ft; fy -= ty / vt * Ft; fz -= tz / vt * Ft;
       }
@@ -732,6 +801,7 @@ export class TyreBody {
     this.velocity.set(this.vx, this.vy, this.vz);
     this.angularVelocity.set(this.wx, this.wy, this.wz);
     this.axis.set(this.ux, this.uy, this.uz);
+    if (this.floppy > 0 && this._oax !== undefined) this.ovalAxis.set(this._oax, this._oay, this._oaz);
   }
 
   /** Total mechanical energy (J) relative to y = 0 - handy for tests/debug. */

@@ -1,93 +1,143 @@
-// Tyre Roll: Awhitu — flick / aim input.
+// Tyre Roll: Awhitu — throw input (pass 2): grip presets, orientation pad, loft + spin sliders, aim, and the fling.
 //
-// const flick = new FlickInput(element, { onAim, onFlick, onModeChange, target, maxAim })
-//   element: container to overlay (usually div#ui). A full-size layer div.tr-flick is appended to it.
-//   onAim(aimYaw)                          live while aiming
-//   onFlick({ power, aimYaw, spin, lean, manual, speed })
+// const flick = new FlickInput(element, { onAim, onPose, onThrow, onFlick, onModeChange, target, maxAim, limits, spec })
+//   element   container to overlay (usually div#ui); a full-size layer div.tr-flick is appended to it.
+//   onAim(aimYaw)          while dragging the background sideways (or arrow keys)
+//   onPose(params)         whenever any parameter changes, throttled to animation frames, and once on enable()
+//   onThrow(params)        once per enable(), at release (or "Send it!" / Enter)
+//   onFlick                legacy alias of onThrow
 //
-// Conventions (all radians):
-//   aimYaw  rotation about +Y, THREE.js sense: positive = LEFT (counter-clockwise seen from above).
-//           So world heading = site.heading + aimYaw. Range ±35° (±0.611).
-//   lean    positive = top of the tyre tilted to the player's RIGHT (it will curve right). Range ±0.25.
-//   spin    -1..1, +1 = rolled forward off the fingers (topspin), negative = a snappy flick (a bit of backspin).
-//   power   0..1.
+// params (ARCHITECTURE.md, pass 2):
+//   { power 0..1, aimYaw rad (+ = left, THREE yaw), loft rad (0..limits.maxLoft), tilt rad (-PI/2..PI/2, + = top tilted right),
+//     yawOffset rad (-PI/2..PI/2, 0 = wheel plane along the throw), spin -1..1 (+ = topspin), style ('roll'|'lob'|'frisbee'|'tumble'|'custom'),
+//     preset (preset id), held (null | { fx, fy, pull })  — onPose only; on onThrow also manual, swipeSpeed, windup, lean (legacy) }
 //
-// Gesture: drag sideways anywhere above the tyre to aim; swipe UP starting on the tyre ring (bottom of
-// the screen) to launch. Manual mode: aim + power sliders and a big "Send it!" button.
+// held: while the finger is down on the tyre, { fx, fy } is the finger in layer fractions (same space as setTarget), clamped to
+//       a box around the target so the tyre can't leave its spot, and pull 0..1 is how far it has been dragged back (wind-up).
+//
+// Gesture: drag the upper background sideways = aim. Touch the tyre (or the lower part of the screen), optionally pull back,
+// and fling upward = throw. Release speed over the last ~120 ms -> power, release direction -> small aim nudge.
 
 import { el, storeGet, storeSet, clamp } from './dom.js';
+import { VSlider, OrientationPad, loftGlyph, spinGlyph } from './controls.js';
 
 const DEG = Math.PI / 180;
 const WINDOW_MS = 120;
 const MODE_KEY = 'tyreroll.flickMode';
+const PARAMS_KEY = 'tyreroll.throw.v1';
+const THROWN_KEY = 'tyreroll.thrownOnce';
+
+/** Grip presets. `lift` presets need limits.canLift; `heavy` presets are offered only when it can't be lifted. */
+export const PRESETS = [
+  { id: 'roll', label: 'Bowl it', style: 'roll', lift: true, tilt: 0, yawOffset: 0, loft: 3 * DEG, spin: 0.8, blurb: 'Upright, along the ground, topspin. The classic.' },
+  { id: 'lob', label: 'Lob', style: 'lob', lift: true, tilt: 0, yawOffset: 0, loft: 37 * DEG, spin: -0.25, blurb: 'Upright and high, a touch of backspin.' },
+  { id: 'frisbee', label: 'Frisbee', style: 'frisbee', lift: true, tilt: 90 * DEG, yawOffset: 0, loft: 12 * DEG, spin: 0.7, blurb: 'Flat like a discus, spinning.' },
+  { id: 'tumble', label: 'Tumble', style: 'tumble', lift: true, tilt: 0, yawOffset: 90 * DEG, loft: 22 * DEG, spin: 0.6, blurb: 'Broadside, end over end.' },
+  { id: 'wobbler', label: 'Wobbler', style: 'roll', lift: true, tilt: 25 * DEG, yawOffset: 0, loft: 3 * DEG, spin: 0.8, blurb: 'Leaning 25°, so it carves.' },
+  { id: 'shove', label: 'Shove it', style: 'roll', heavy: true, tilt: 0, yawOffset: 0, loft: 0, spin: 0.4, blurb: 'Lean in and push.' },
+  { id: 'tip', label: 'Tip and shove', style: 'roll', heavy: true, tilt: 15 * DEG, yawOffset: 0, loft: 0, spin: 0.2, blurb: 'Tip it off the stand and give it a shove.' },
+];
+
+const DEFAULT_LIMITS = { maxSpeed: 8, maxLoft: 0.8, releaseHeight: 1, canLift: true, maxSpin: 20, note: '' };
+const HEAVY_TILT = 30 * DEG;
+const HEAVY_YAW = 45 * DEG;
+
+function storageGetSession(key) {
+  try { const v = sessionStorage.getItem(key); return v == null ? null : JSON.parse(v); } catch (_) { return null; }
+}
+function storageSetSession(key, v) {
+  try { sessionStorage.setItem(key, JSON.stringify(v)); } catch (_) {}
+}
 
 export class FlickInput {
-  constructor(element, { onAim = () => {}, onFlick = () => {}, onModeChange = null, target = null, maxAim = 35 * DEG } = {}) {
+  constructor(element, {
+    onAim = () => {}, onPose = () => {}, onThrow = null, onFlick = null, onModeChange = null,
+    target = null, maxAim = 35 * DEG, limits = null, spec = null,
+  } = {}) {
     this.host = element || document.body;
     this.onAim = onAim;
+    this.onPose = onPose;
+    this.onThrow = onThrow || onFlick || (() => {});
     this.onFlick = onFlick;
     this.onModeChange = onModeChange;
     this.maxAim = maxAim;
-    this.aimYaw = 0;
     this.enabled = false;
     this.mode = storeGet(MODE_KEY, 'swipe') === 'manual' ? 'manual' : 'swipe';
-    this.target = target || { x: 0.5, y: 0.8 }; // fraction of the layer, where the tyre sits on screen
+    this.target = target || { x: 0.5, y: 0.8, r: 0 };
     this.gesture = null;
+    this.held = null;
     this._livePower = 0;
+    this._thrown = false;
+    this._poseRaf = 0;
+    this._saved = storageGetSession(PARAMS_KEY) || storeGet(PARAMS_KEY, {}) || {};
+    this.params = { power: 0.6, aimYaw: 0, loft: 0, tilt: 0, yawOffset: 0, spin: 0, style: 'roll', preset: 'roll' };
+    this.custom = false;
+    this.limits = { ...DEFAULT_LIMITS };
     this._build();
+    this.setLimits(limits || DEFAULT_LIMITS, spec);
     this.disable();
   }
 
-  // ---------------- DOM ----------------
+  // ======================= DOM =======================
   _build() {
     const NS = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(NS, 'svg');
     svg.setAttribute('class', 'tr-flick-svg');
     svg.setAttribute('aria-hidden', 'true');
     svg.innerHTML = `
-      <defs>
-        <linearGradient id="trAimGrad" x1="0" y1="1" x2="0" y2="0">
-          <stop offset="0" stop-color="#ffd23f" stop-opacity="0.95"/>
-          <stop offset="1" stop-color="#ff8a00" stop-opacity="0.15"/>
-        </linearGradient>
-      </defs>
-      <g class="tr-aim">
-        <path class="tr-aim-shaft" d=""/>
-        <g class="tr-aim-chevrons"></g>
-      </g>
+      <defs><linearGradient id="trAimGrad" x1="0" y1="1" x2="0" y2="0">
+        <stop offset="0" stop-color="#ffd23f" stop-opacity="0.9"/><stop offset="1" stop-color="#ff8a00" stop-opacity="0.1"/>
+      </linearGradient></defs>
+      <g class="tr-aim"><path class="tr-aim-shaft" d=""/><g class="tr-aim-chevrons"></g></g>
       <path class="tr-trail" d=""/>
-      <g class="tr-ring">
-        <circle class="tr-ring-bg"/>
-        <circle class="tr-ring-power"/>
-        <circle class="tr-ring-core"/>
-      </g>`;
+      <g class="tr-ring"><circle class="tr-ring-bg"/><circle class="tr-ring-power"/></g>`;
     this.svg = svg;
     this.shaft = svg.querySelector('.tr-aim-shaft');
     this.chevrons = svg.querySelector('.tr-aim-chevrons');
     this.trail = svg.querySelector('.tr-trail');
     this.ringBg = svg.querySelector('.tr-ring-bg');
     this.ringPower = svg.querySelector('.tr-ring-power');
-    this.ringCore = svg.querySelector('.tr-ring-core');
 
-    this.hint = el('div.tr-flick-hint', {}, el('span.tr-flick-hint-a', { text: 'Drag sideways to aim' }), el('span.tr-flick-hint-b', { text: 'Swipe UP on the tyre to send it' }));
-    this.powerLabel = el('div.tr-flick-power', { text: '' });
-    this.aimLabel = el('div.tr-flick-aim', { text: 'Aim 0°' });
+    // top: aim readout, params readout, limits note, hints
+    this.aimLabel = el('div.tr-flick-aim', { text: 'Aim: dead ahead' });
+    this.readout = el('div.tr-throw-readout');
+    this.note = el('div.tr-throw-note');
+    this.hint = el('div.tr-flick-hint', {},
+      el('span.tr-flick-hint-a', { text: 'Drag the sky sideways to aim' }),
+      el('span.tr-flick-hint-b', { text: 'Flick up from the tyre to throw' }));
+    this.top = el('div.tr-throw-top', {}, this.aimLabel, this.readout, this.note, this.hint);
+    this.powerLabel = el('div.tr-flick-power');
 
-    this.modeBtn = el('button.tr-btn.tr-btn-ghost.tr-btn-sm.tr-flick-mode', { type: 'button', onclick: () => this.setMode(this.mode === 'swipe' ? 'manual' : 'swipe') });
+    this.modeBtn = el('button.tr-btn.tr-btn-ghost.tr-btn-sm.tr-flick-mode.tr-ctl', { type: 'button', onclick: () => this.setMode(this.mode === 'swipe' ? 'manual' : 'swipe') });
 
-    this.aimSlider = el('input.tr-range', { type: 'range', min: '-35', max: '35', step: '1', value: '0', 'aria-label': 'Aim (degrees, right is positive)' });
-    this.aimSlider.addEventListener('input', () => this.setAim(-Number(this.aimSlider.value) * DEG, true));
-    this.powerSlider = el('input.tr-range.tr-range-power', { type: 'range', min: '0', max: '100', step: '1', value: '60', 'aria-label': 'Power' });
-    this.powerOut = el('output.tr-range-out', { text: '60%' });
-    this.powerSlider.addEventListener('input', () => this._syncManual());
-    this.aimOut = el('output.tr-range-out', { text: '0°' });
-    this.sendBtn = el('button.tr-btn.tr-btn-primary.tr-btn-xl.tr-send', { type: 'button', onclick: () => this._manualSend() }, 'Send it!');
-    this.manual = el('div.tr-flick-manual.tr-panel', {},
-      el('label.tr-range-row', {}, el('span.tr-range-k', { text: 'Aim' }), this.aimSlider, this.aimOut),
-      el('label.tr-range-row', {}, el('span.tr-range-k', { text: 'Power' }), this.powerSlider, this.powerOut),
-      this.sendBtn);
+    // controls
+    this.loftSlider = new VSlider({
+      label: 'Loft', min: 0, max: 60 * DEG, step: 1 * DEG, value: 0, className: 'tr-vs-loft',
+      format: (v) => `${Math.round(v / DEG)}°`, glyph: loftGlyph,
+      onInput: (v) => this._tune({ loft: v }),
+    });
+    this.spinSlider = new VSlider({
+      label: 'Spin', min: -1, max: 1, step: 0.05, value: 0, top: 'top', bottom: 'back', className: 'tr-vs-spin',
+      format: (v) => (Math.abs(v) < 0.1 ? 'none' : `${Math.round(Math.abs(v) * 100)}%`), glyph: spinGlyph,
+      onInput: (v) => this._tune({ spin: v }),
+    });
+    this.powerSlider = new VSlider({
+      label: 'Power', min: 0, max: 1, step: 0.01, value: 0.6, className: 'tr-vs-power',
+      format: (v) => `${Math.round(v * 100)}%`,
+      onInput: (v) => { this.params.power = v; this._draw(); this._schedulePose(); this._saveParams(); },
+    });
+    this.pad = new OrientationPad({
+      onInput: ({ tilt, yawOffset }) => this._tune({ tilt, yawOffset }),
+      onReset: () => this.applyPreset(this.params.preset),
+    });
+    this.sendBtn = el('button.tr-btn.tr-btn-primary.tr-send.tr-ctl', { type: 'button', onclick: () => this._manualSend() }, 'Send it!');
+    this.left = el('div.tr-throw-left', {}, this.loftSlider.el);
+    this.right = el('div.tr-throw-right', {},
+      el('div.tr-throw-sliders', {}, this.spinSlider.el, this.powerSlider.el),
+      el('div.tr-throw-padcol', {}, this.pad.el, this.sendBtn));
+    this.presetRow = el('div.tr-throw-presets.tr-chips.tr-ctl', { role: 'radiogroup', 'aria-label': 'How you hold it' });
 
-    this.layer = el('div.tr-flick', {}, svg, this.hint, this.aimLabel, this.powerLabel, this.modeBtn, this.manual);
+    this.layer = el('div.tr-flick.tr-throw', {}, svg, this.top, this.powerLabel, this.modeBtn, this.left, this.right, this.presetRow);
     this.host.appendChild(this.layer);
 
     this._down = (e) => this._onDown(e);
@@ -99,8 +149,12 @@ export class FlickInput {
     this.layer.addEventListener('pointermove', this._move);
     this.layer.addEventListener('pointerup', this._up);
     this.layer.addEventListener('pointercancel', this._cancel);
-    // Belt and braces against scroll / zoom / long-press menus on the game area.
-    const stop = (e) => { if (this.enabled && e.cancelable) e.preventDefault(); };
+    const stop = (e) => {
+      if (!this.enabled || !e.cancelable) return;
+      // never block taps on controls (it would swallow their click events); touch-action handles scrolling
+      if (e.target.closest && e.target.closest('.tr-ctl, button')) return;
+      e.preventDefault();
+    };
     this.layer.addEventListener('touchstart', stop, { passive: false });
     this.layer.addEventListener('touchmove', stop, { passive: false });
     this.layer.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -110,56 +164,123 @@ export class FlickInput {
     this.setMode(this.mode, true);
   }
 
-  // ---------------- public API ----------------
+  // ======================= public API =======================
   enable() {
     this.enabled = true;
+    this._thrown = false;
+    this.held = null;
     this.layer.hidden = false;
     this.layer.classList.add('is-on');
+    this.layer.classList.remove('is-launched');
     this._livePower = 0;
     this.powerLabel.textContent = '';
-    this.layer.classList.remove('is-launched');
+    let thrownBefore = false;
+    try { thrownBefore = localStorage.getItem(THROWN_KEY) === '1'; } catch (_) {}
+    this.hint.classList.toggle('is-faded', thrownBefore);
     window.addEventListener('keydown', this._key);
+    this._renderAll();
     requestAnimationFrame(() => this._draw());
+    this._emitPose(); // initial pose, synchronously
   }
 
   disable() {
     this.enabled = false;
     this.gesture = null;
+    this.held = null;
     this.layer.hidden = true;
-    this.layer.classList.remove('is-on');
+    this.layer.classList.remove('is-on', 'is-flicking', 'is-aiming');
     window.removeEventListener('keydown', this._key);
+    cancelAnimationFrame(this._poseRaf);
+    this._poseRaf = 0;
   }
 
-  /** Where the tyre appears on screen, as fractions of the layer (0..1) — main can update from the 3D projection. */
-  setTarget(fx, fy) {
-    this.target = { x: clamp(fx, 0.05, 0.95), y: clamp(fy, 0.3, 0.95) };
+  /**
+   * limits from throwLimits(spec): { maxSpeed, maxLoft, releaseHeight, canLift, maxSpin, note }.
+   * When the wheel changes (spec differs) the grip resets to the remembered preset's defaults for this weight class.
+   */
+  setLimits(limits, spec = null) {
+    const L = { ...DEFAULT_LIMITS, ...(limits || {}) };
+    L.maxLoft = Math.max(0, Number(L.maxLoft) || 0);
+    if (!L.canLift) L.maxLoft = Math.min(L.maxLoft, 0);
+    this.limits = L;
+    this.spec = spec || this.spec || null;
+    const key = spec ? [spec.tyreId, spec.rimId, spec.sizeIndex, spec.mass, spec.name].join('|') : `L${L.maxSpeed}|${L.maxLoft}|${L.canLift}`;
+    const cls = L.canLift ? 'light' : 'heavy';
+    this.loftSlider.setRange(0, L.maxLoft > 0 ? L.maxLoft : 1 * DEG);
+    this.loftSlider.setDisabled(L.maxLoft <= 0);
+    this.pad.setRanges(L.canLift ? Math.PI / 2 : HEAVY_TILT, L.canLift ? Math.PI / 2 : HEAVY_YAW);
+    if (key !== this._wheelKey || cls !== this._cls) {
+      this._wheelKey = key;
+      this._cls = cls;
+      const saved = this._saved[cls] || {};
+      const pid = this._presetAvailable(saved.preset) ? saved.preset : this._available()[0].id;
+      if (typeof saved.power === 'number') this.params.power = clamp(saved.power, 0, 1);
+      this.applyPreset(pid, { silent: true });
+      if (saved.custom && saved.wheelKey === key && saved.preset === pid) {
+        // same wheel as last time this session/device: restore the player's own tweaks
+        this._tune({ tilt: saved.tilt, yawOffset: saved.yawOffset, loft: saved.loft, spin: saved.spin });
+      }
+    } else {
+      this._clampParams();
+    }
+    this._renderAll();
+    this._schedulePose();
+  }
+
+  /** Apply a grip preset by id (tapping the active chip also resets it). */
+  applyPreset(id, { silent = false } = {}) {
+    const p = PRESETS.find((x) => x.id === id && this._presetAvailable(x.id)) || this._available()[0];
+    Object.assign(this.params, { tilt: p.tilt, yawOffset: p.yawOffset, loft: p.loft, spin: p.spin, style: p.style, preset: p.id });
+    this.custom = false;
+    this._clampParams();
+    this._saveParams();
+    this._renderAll();
+    if (!silent) this._schedulePose();
+  }
+
+  getParams() {
+    return this._payload();
+  }
+
+  setParams(partial = {}) {
+    Object.assign(this.params, partial);
+    this._clampParams();
+    this._renderAll();
+    this._schedulePose();
+  }
+
+  /** Where the tyre is on screen, as layer fractions; r (optional) = its on-screen radius as a fraction of layer height. */
+  setTarget(fx, fy, r = null) {
+    this.target = { x: clamp(fx, 0.05, 0.95), y: clamp(fy, 0.2, 0.97), r: r == null ? this.target.r || 0 : r };
     this._draw();
   }
 
   setAim(yaw, emit = false) {
-    this.aimYaw = clamp(yaw, -this.maxAim, this.maxAim);
-    const deg = Math.round(-this.aimYaw / DEG);
-    this.aimLabel.textContent = deg === 0 ? 'Aim: dead ahead' : `Aim ${Math.abs(deg)}° ${deg > 0 ? 'right' : 'left'}`;
-    this.aimOut.textContent = `${deg > 0 ? '+' : ''}${deg}°`;
-    if (Number(this.aimSlider.value) !== deg) this.aimSlider.value = String(deg);
+    this.params.aimYaw = clamp(yaw, -this.maxAim, this.maxAim);
+    const deg = Math.round(-this.params.aimYaw / DEG); // + = right on screen
+    this.aimLabel.textContent = deg === 0 ? 'Aim: dead ahead' : `Aim: ${Math.abs(deg)}° ${deg > 0 ? 'right' : 'left'}`;
     this._draw();
-    if (emit) try { this.onAim(this.aimYaw); } catch (e) { console.error(e); }
+    this._schedulePose();
+    if (emit) try { this.onAim(this.params.aimYaw); } catch (e) { console.error(e); }
   }
 
   getAim() {
-    return this.aimYaw;
+    return this.params.aimYaw;
+  }
+
+  get aimYaw() {
+    return this.params.aimYaw;
   }
 
   setMode(mode, silent = false) {
     this.mode = mode === 'manual' ? 'manual' : 'swipe';
     storeSet(MODE_KEY, this.mode);
     this.layer.classList.toggle('is-manual', this.mode === 'manual');
-    this.manual.hidden = this.mode !== 'manual';
-    this.hint.hidden = this.mode === 'manual';
-    this.modeBtn.textContent = this.mode === 'manual' ? 'Swipe mode' : 'Slider mode';
-    if (this.mode === 'manual') this.manual.prepend(this.modeBtn);
-    else this.layer.appendChild(this.modeBtn);
-    this._syncManual();
+    this.powerSlider.el.hidden = this.mode !== 'manual';
+    this.sendBtn.hidden = this.mode !== 'manual';
+    this.modeBtn.textContent = this.mode === 'manual' ? 'Swipe' : 'Sliders';
+    this.modeBtn.setAttribute('aria-label', this.mode === 'manual' ? 'Switch to swipe throwing' : 'Switch to slider throwing');
+    this._renderHint();
     this._draw();
     if (!silent && this.onModeChange) try { this.onModeChange(this.mode); } catch (e) { console.error(e); }
   }
@@ -170,20 +291,122 @@ export class FlickInput {
     this.layer.remove();
   }
 
-  // ---------------- geometry / drawing ----------------
+  // ======================= params =======================
+  _available() {
+    return PRESETS.filter((p) => this._presetAvailable(p.id));
+  }
+
+  _presetAvailable(id) {
+    const p = PRESETS.find((x) => x.id === id);
+    if (!p) return false;
+    return this.limits.canLift ? !p.heavy : !p.lift;
+  }
+
+  _clampParams() {
+    const P = this.params, L = this.limits;
+    const tMax = L.canLift ? Math.PI / 2 : HEAVY_TILT;
+    const wMax = L.canLift ? Math.PI / 2 : HEAVY_YAW;
+    P.tilt = clamp(P.tilt, -tMax, tMax);
+    P.yawOffset = clamp(P.yawOffset, -wMax, wMax);
+    P.loft = clamp(P.loft, 0, L.maxLoft);
+    P.spin = clamp(P.spin, -1, 1);
+    P.power = clamp(P.power, 0, 1);
+    P.aimYaw = clamp(P.aimYaw, -this.maxAim, this.maxAim);
+  }
+
+  _tune(partial) {
+    Object.assign(this.params, partial);
+    this._clampParams();
+    const pre = PRESETS.find((x) => x.id === this.params.preset);
+    const near = (a, b) => Math.abs(a - b) < 0.5 * DEG;
+    this.custom = !(pre && near(this.params.tilt, pre.tilt) && near(this.params.yawOffset, pre.yawOffset) &&
+      near(this.params.loft, Math.min(pre.loft, this.limits.maxLoft)) && Math.abs(this.params.spin - pre.spin) < 0.03);
+    this.params.style = this.custom ? 'custom' : pre ? pre.style : 'custom';
+    this._saveParams();
+    this._renderAll();
+    this._schedulePose();
+  }
+
+  _saveParams() {
+    const { preset, tilt, yawOffset, loft, spin, power } = this.params;
+    this._saved[this._cls || 'light'] = { preset, tilt, yawOffset, loft, spin, power, custom: this.custom, wheelKey: this._wheelKey };
+    storageSetSession(PARAMS_KEY, this._saved);
+    storeSet(PARAMS_KEY, this._saved);
+  }
+
+  _payload() {
+    const P = this.params;
+    return {
+      power: P.power, aimYaw: P.aimYaw, loft: P.loft, tilt: P.tilt, yawOffset: P.yawOffset, spin: P.spin,
+      style: P.style, preset: P.preset, held: this.held ? { ...this.held } : null,
+    };
+  }
+
+  _schedulePose() {
+    if (!this.enabled || this._poseRaf) return;
+    this._poseRaf = requestAnimationFrame(() => { this._poseRaf = 0; this._emitPose(); });
+  }
+
+  _emitPose() {
+    if (!this.enabled) return;
+    try { this.onPose(this._payload()); } catch (e) { console.error(e); }
+  }
+
+  // ======================= rendering =======================
+  _renderAll() {
+    const P = this.params;
+    this.loftSlider.set(P.loft);
+    this.spinSlider.set(P.spin);
+    this.powerSlider.set(P.power);
+    this.pad.set(P.tilt, P.yawOffset);
+    // chips
+    const lightIds = PRESETS.filter((p) => p.lift).map((p) => p.id);
+    const heavyIds = PRESETS.filter((p) => p.heavy).map((p) => p.id);
+    const ids = this.limits.canLift ? lightIds : [...heavyIds, ...lightIds];
+    if (this._chipKey !== ids.join() + P.preset + this.custom) {
+      this._chipKey = ids.join() + P.preset + this.custom;
+      this.presetRow.replaceChildren(...ids.map((id) => {
+        const p = PRESETS.find((x) => x.id === id);
+        const ok = this._presetAvailable(id);
+        const on = id === P.preset;
+        return el('button.tr-chip.tr-preset', {
+          type: 'button', role: 'radio', 'aria-checked': String(on), disabled: !ok,
+          class: (on ? 'is-on' : '') + (on && this.custom ? ' is-custom' : ''),
+          title: ok ? p.blurb : 'Too heavy for that',
+          onclick: () => { if (ok) this.applyPreset(id); },
+        }, p.label + (on && this.custom ? '*' : ''));
+      }));
+    }
+    // readout
+    const parts = [];
+    const tdeg = Math.round(P.tilt / DEG);
+    if (Math.abs(tdeg) >= 85) parts.push('flat');
+    else if (tdeg !== 0) parts.push(`tilt ${Math.abs(tdeg)}° ${tdeg > 0 ? 'R' : 'L'}`);
+    else parts.push('upright');
+    const ydeg = Math.round(Math.abs(P.yawOffset) / DEG);
+    if (ydeg >= 85) parts.push('broadside');
+    else if (ydeg > 0) parts.push(`turned ${ydeg}°`);
+    parts.push(`loft ${Math.round(P.loft / DEG)}°`);
+    parts.push(Math.abs(P.spin) < 0.1 ? 'no spin' : P.spin > 0 ? 'topspin' : 'backspin');
+    this.readout.textContent = parts.join(' · ');
+    const note = this.limits.note || '';
+    this.note.textContent = note;
+    this.note.hidden = !note;
+    this._draw();
+  }
+
+  _renderHint() {
+    const b = this.hint.querySelector('.tr-flick-hint-b');
+    if (b) b.textContent = this.mode === 'manual' ? 'Set the power, then Send it!' : 'Flick up from the tyre to throw';
+  }
+
   _rect() {
     return this.layer.getBoundingClientRect();
   }
 
   _targetPx(r = this._rect()) {
-    const R = clamp(Math.min(r.width, r.height) * 0.11, 34, 70);
-    let y = r.height * this.target.y;
-    if (this.mode === 'manual' && !this.manual.hidden) {
-      const m = this.manual.getBoundingClientRect();
-      const overlapX = m.left - r.left < r.width * this.target.x + 12 && m.right - r.left > r.width * this.target.x - 12;
-      if (m.height && overlapX) y = Math.min(y, m.top - r.top - 24);
-    }
-    return { x: r.width * this.target.x, y, R };
+    const tyreR = this.target.r ? this.target.r * r.height : clamp(Math.min(r.width, r.height) * 0.08, 28, 56);
+    return { x: r.width * this.target.x, y: r.height * this.target.y, R: tyreR + 14 };
   }
 
   _draw() {
@@ -192,88 +415,98 @@ export class FlickInput {
     if (!r.width) return;
     this.svg.setAttribute('viewBox', `0 0 ${r.width} ${r.height}`);
     const t = this._targetPx(r);
-    // aim arrow: from just above the ring, angled by -aimYaw (screen right = negative yaw)
-    const ang = -this.aimYaw * 1.15; // slight exaggeration so small aims are visible
-    const len = Math.min(r.height * 0.42, t.y - 40);
-    const sx = t.x + Math.sin(ang) * (t.R + 8), sy = t.y - Math.cos(ang) * (t.R + 8);
-    const ex = t.x + Math.sin(ang) * (t.R + len), ey = t.y - Math.cos(ang) * (t.R + len);
+    const ang = -this.params.aimYaw * 1.15;
+    const len = Math.max(40, Math.min(r.height * 0.38, t.y - t.R - 90));
+    const dx = Math.sin(ang), dy = -Math.cos(ang);
+    const sx = t.x + dx * (t.R + 6), sy = t.y + dy * (t.R + 6);
+    const ex = t.x + dx * (t.R + len), ey = t.y + dy * (t.R + len);
     this.shaft.setAttribute('d', `M${sx.toFixed(1)} ${sy.toFixed(1)} L${ex.toFixed(1)} ${ey.toFixed(1)}`);
     let chev = '';
-    const n = 4;
-    for (let i = 0; i < n; i++) {
-      const f = (i + 1) / (n + 0.5);
+    for (let i = 0; i < 3; i++) {
+      const f = (i + 1) / 3.5;
       const cx = sx + (ex - sx) * f, cy = sy + (ey - sy) * f;
-      const w = 16 - i * 2;
-      // chevron pointing along the arrow direction
-      const dx = Math.sin(ang), dy = -Math.cos(ang);
-      const px = -dy, py = dx;
-      const ax = cx - dx * 8 + px * w, ay = cy - dy * 8 + py * w;
-      const bx = cx - dx * 8 - px * w, by = cy - dy * 8 - py * w;
-      chev += `<path style="animation-delay:${(i * 0.15).toFixed(2)}s" d="M${ax.toFixed(1)} ${ay.toFixed(1)} L${cx.toFixed(1)} ${cy.toFixed(1)} L${bx.toFixed(1)} ${by.toFixed(1)}"/>`;
+      const w = 12 - i * 2, px = -dy, py = dx;
+      chev += `<path style="animation-delay:${(i * 0.15).toFixed(2)}s" d="M${(cx - dx * 7 + px * w).toFixed(1)} ${(cy - dy * 7 + py * w).toFixed(1)} L${cx.toFixed(1)} ${cy.toFixed(1)} L${(cx - dx * 7 - px * w).toFixed(1)} ${(cy - dy * 7 - py * w).toFixed(1)}"/>`;
     }
     this.chevrons.innerHTML = chev;
-    // ring + power arc
-    for (const c of [this.ringBg, this.ringPower, this.ringCore]) {
+    for (const c of [this.ringBg, this.ringPower]) {
       c.setAttribute('cx', t.x.toFixed(1));
       c.setAttribute('cy', t.y.toFixed(1));
+      c.setAttribute('r', t.R.toFixed(1));
     }
-    this.ringBg.setAttribute('r', (t.R + 10).toFixed(1));
-    this.ringPower.setAttribute('r', (t.R + 10).toFixed(1));
-    this.ringCore.setAttribute('r', t.R.toFixed(1));
-    const C = 2 * Math.PI * (t.R + 10);
-    const p = this.mode === 'manual' ? Number(this.powerSlider.value) / 100 : this._livePower;
+    const C = 2 * Math.PI * t.R;
+    const p = this.gesture && this.gesture.kind === 'throw' ? this._livePower : this.layer.classList.contains('is-launched') ? this._livePower : 0;
     this.ringPower.setAttribute('stroke-dasharray', `${(C * p).toFixed(1)} ${C.toFixed(1)}`);
     this.ringPower.setAttribute('transform', `rotate(-90 ${t.x.toFixed(1)} ${t.y.toFixed(1)})`);
     this.ringPower.classList.toggle('is-hot', p > 0.85);
     this.ringPower.style.opacity = p > 0.01 ? '1' : '0';
-    // labels positioned near the ring
-    this.powerLabel.style.left = `${t.x}px`;
-    this.powerLabel.style.top = `${t.y - t.R - 44}px`;
-    this.hint.style.top = `${Math.max(56, t.y - t.R - len - 70)}px`;
+    // the power number sits beside the ring (never over the tyre)
+    const left = t.x + t.R + 10 + 60 > r.width ? t.x - t.R - 10 - 60 : t.x + t.R + 10;
+    this.powerLabel.style.left = `${left}px`;
+    this.powerLabel.style.top = `${t.y - 16}px`;
   }
 
-  // ---------------- pointer handling ----------------
+  _flashArrow() {
+    this.layer.classList.add('show-arrow');
+    clearTimeout(this._arrowT);
+    this._arrowT = setTimeout(() => this.layer.classList.remove('show-arrow'), 1200);
+  }
+
+  // ======================= pointer handling =======================
   _local(e) {
     const r = this._rect();
     return { x: e.clientX - r.left, y: e.clientY - r.top, t: e.timeStamp || performance.now(), r };
   }
 
   _onDown(e) {
-    if (!this.enabled || this.gesture) return;
-    if (e.target.closest && e.target.closest('button, input, label, .tr-flick-manual')) return;
+    if (!this.enabled || this.gesture || this._thrown) return;
+    if (e.target.closest && e.target.closest('.tr-ctl, button, input, label')) return;
     if (e.button != null && e.button > 0) return;
     const p = this._local(e);
     const t = this._targetPx(p.r);
-    const onTyre = Math.hypot(p.x - t.x, p.y - t.y) < t.R * 1.7 || (p.y > t.y - t.R * 1.2 && Math.abs(p.x - t.x) < p.r.width * 0.3);
-    const kind = onTyre && this.mode === 'swipe' ? 'flick' : 'aim';
-    this.gesture = { id: e.pointerId, kind, pts: [{ x: p.x, y: p.y, t: p.t }], startAim: this.aimYaw, H: p.r.height, W: p.r.width };
+    const nearTyre = Math.hypot(p.x - t.x, p.y - t.y) < Math.max(t.R * 1.5, 64);
+    const lower = p.y > Math.min(p.r.height * 0.62, t.y - t.R * 1.2);
+    const kind = this.mode === 'swipe' && (nearTyre || lower) ? 'throw' : 'aim';
+    this.gesture = { id: e.pointerId, kind, pts: [{ x: p.x, y: p.y, t: p.t }], startAim: this.params.aimYaw, H: p.r.height, W: p.r.width };
     try { this.layer.setPointerCapture(e.pointerId); } catch (_) {}
-    this.layer.classList.toggle('is-flicking', kind === 'flick');
+    this.layer.classList.toggle('is-flicking', kind === 'throw');
     this.layer.classList.toggle('is-aiming', kind === 'aim');
+    if (kind === 'throw') { this._livePower = 0; this._setHeld(p, t); }
     if (e.cancelable) e.preventDefault();
+  }
+
+  _setHeld(p, t) {
+    const g = this.gesture;
+    const W = p.r.width, H = p.r.height;
+    const fx = clamp(p.x / W, this.target.x - 0.22, this.target.x + 0.22);
+    const fy = clamp(p.y / H, this.target.y - 0.12, Math.min(0.99, this.target.y + 0.22));
+    const startY = g ? g.pts[0].y : p.y;
+    const pull = clamp((p.y - startY) / (0.15 * H), 0, 1);
+    this.held = { fx, fy, pull };
+    this._schedulePose();
   }
 
   _onMove(e) {
     const g = this.gesture;
     if (!g || e.pointerId !== g.id) return;
-    const events = e.getCoalescedEvents ? e.getCoalescedEvents() : null;
-    const list = events && events.length ? events : [e];
-    for (const ev of list) {
+    const list = (e.getCoalescedEvents && e.getCoalescedEvents()) || [];
+    for (const ev of (list.length ? list : [e])) {
       const p = this._local(ev);
       g.pts.push({ x: p.x, y: p.y, t: p.t });
     }
-    if (g.pts.length > 400) g.pts.splice(0, g.pts.length - 400);
+    if (g.pts.length > 400) g.pts.splice(1, g.pts.length - 400); // keep the start point
     const last = g.pts[g.pts.length - 1];
     if (g.kind === 'aim') {
       const dx = last.x - g.pts[0].x;
-      // half-width drag ≈ the full aim range
       this.setAim(g.startAim - (dx / Math.max(200, g.W)) * this.maxAim * 2.0, true);
+      this._flashArrow();
     } else {
       const m = measure(g.pts, g.H);
       const live = m.up > 0 ? powerCurve(m.speed) : 0;
-      this._livePower = Math.max(this._livePower * 0.9, live);
+      this._livePower = Math.max(this._livePower * 0.85, live);
       this.powerLabel.textContent = this._livePower > 0.02 ? `${Math.round(this._livePower * 100)}%` : '';
-      this.trail.setAttribute('d', 'M' + g.pts.map((q) => `${q.x.toFixed(0)} ${q.y.toFixed(0)}`).join(' L'));
+      this.trail.setAttribute('d', 'M' + g.pts.slice(-60).map((q) => `${q.x.toFixed(0)} ${q.y.toFixed(0)}`).join(' L'));
+      this._setHeld(this._local(e), this._targetPx());
       this._draw();
     }
     if (e.cancelable) e.preventDefault();
@@ -283,77 +516,86 @@ export class FlickInput {
     const g = this.gesture;
     if (!g || e.pointerId !== g.id) return;
     const p = this._local(e);
-    g.pts.push({ x: p.x, y: p.y, t: p.t });
+    if (p.t > g.pts[g.pts.length - 1].t) g.pts.push({ x: p.x, y: p.y, t: p.t });
     this.gesture = null;
     this.layer.classList.remove('is-flicking', 'is-aiming');
     this.trail.setAttribute('d', '');
-    if (g.kind !== 'flick') return;
-    const res = analyseSwipe(g.pts, g.H, this.aimYaw, this.maxAim);
+    if (g.kind !== 'throw') return;
+    const res = analyseThrow(g.pts, g.H, this.params.aimYaw, this.maxAim);
+    this.held = null;
     if (!res) {
       this._livePower = 0;
       this.powerLabel.textContent = '';
-      this._nudge('Swipe UP, and give it some welly!');
+      this._nudge('Flick it UP, and give it some welly!');
       this._draw();
+      this._schedulePose();
       return;
     }
+    this.params.power = res.power;
+    this.params.aimYaw = res.aimYaw;
     this._livePower = res.power;
-    this._draw();
-    this._fire({ ...res, manual: false });
+    this._fire({ manual: false, swipeSpeed: res.speed, windup: res.windup });
   }
 
   _onCancel(e) {
     if (this.gesture && e.pointerId === this.gesture.id) {
       this.gesture = null;
+      this.held = null;
       this._livePower = 0;
       this.trail.setAttribute('d', '');
       this.layer.classList.remove('is-flicking', 'is-aiming');
       this._draw();
+      this._schedulePose();
     }
   }
 
   _onKey(e) {
-    if (!this.enabled) return;
-    if (e.target && /input|textarea/i.test(e.target.tagName) && e.key !== 'Enter') return;
-    if (e.key === 'ArrowLeft') { this.setAim(this.aimYaw + 2 * DEG, true); e.preventDefault(); }
-    else if (e.key === 'ArrowRight') { this.setAim(this.aimYaw - 2 * DEG, true); e.preventDefault(); }
-    else if (e.key === 'ArrowUp' && this.mode === 'manual') { this.powerSlider.value = String(Math.min(100, Number(this.powerSlider.value) + 5)); this._syncManual(); }
-    else if (e.key === 'ArrowDown' && this.mode === 'manual') { this.powerSlider.value = String(Math.max(0, Number(this.powerSlider.value) - 5)); this._syncManual(); }
-    else if ((e.key === 'Enter' || e.key === ' ') && this.mode === 'manual') { e.preventDefault(); this._manualSend(); }
-  }
-
-  _syncManual() {
-    this.powerOut.textContent = `${this.powerSlider.value}%`;
-    this.powerSlider.style.setProperty('--fill', `${this.powerSlider.value}%`);
-    this._draw();
+    if (!this.enabled || this._thrown) return;
+    const tag = e.target && e.target.tagName;
+    if (/input|textarea|select/i.test(tag || '')) return;
+    if (e.key === 'ArrowLeft') { this.setAim(this.params.aimYaw + 2 * DEG, true); this._flashArrow(); e.preventDefault(); }
+    else if (e.key === 'ArrowRight') { this.setAim(this.params.aimYaw - 2 * DEG, true); this._flashArrow(); e.preventDefault(); }
+    else if (e.key === 'ArrowUp') { this.powerSlider.set(this.params.power + 0.05, true); e.preventDefault(); }
+    else if (e.key === 'ArrowDown') { this.powerSlider.set(this.params.power - 0.05, true); e.preventDefault(); }
+    else if (e.key === 'Enter' && !/button/i.test(tag || '')) { e.preventDefault(); this._manualSend(); }
   }
 
   _manualSend() {
-    if (!this.enabled) return;
-    const power = clamp(Number(this.powerSlider.value) / 100, 0.02, 1);
-    this._fire({ power, aimYaw: this.aimYaw, spin: 0.5, lean: 0, speed: 0, manual: true });
+    if (!this.enabled || this._thrown) return;
+    this.params.power = clamp(this.powerSlider.value, 0.02, 1);
+    this._livePower = this.params.power;
+    this._fire({ manual: true, swipeSpeed: 0, windup: 0 });
   }
 
-  _fire(payload) {
+  _fire(extra) {
+    if (this._thrown) return;
+    this._thrown = true;
+    this.held = null;
+    this._saveParams();
+    try { localStorage.setItem(THROWN_KEY, '1'); } catch (_) {}
+    this.hint.classList.add('is-faded');
     this.layer.classList.add('is-launched');
-    this.powerLabel.textContent = `${Math.round(payload.power * 100)}%`;
-    try { this.onFlick(payload); } catch (err) { console.error(err); }
+    this.powerLabel.textContent = `${Math.round(this.params.power * 100)}%`;
+    this._draw();
+    const payload = { ...this._payload(), held: null, ...extra, lean: clamp(this.params.tilt, -0.25, 0.25) };
+    try { this.onThrow(payload); } catch (err) { console.error(err); }
   }
 
   _nudge(text) {
     const b = this.hint.querySelector('.tr-flick-hint-b');
-    const old = 'Swipe UP on the tyre to send it';
+    this.hint.classList.remove('is-faded');
     b.textContent = text;
     this.hint.classList.remove('is-nudge');
     void this.hint.offsetWidth;
     this.hint.classList.add('is-nudge');
     clearTimeout(this._nudgeT);
-    this._nudgeT = setTimeout(() => { b.textContent = old; this.hint.classList.remove('is-nudge'); }, 1800);
+    this._nudgeT = setTimeout(() => { this._renderHint(); this.hint.classList.remove('is-nudge'); }, 1800);
   }
 }
 
-// ---------------- pure gesture maths (exported for tests / tuning) ----------------
+// ======================= pure gesture maths (exported for tests / tuning) =======================
 
-/** Velocity over the last WINDOW_MS, in screen-heights per second. */
+/** Velocity over the last WINDOW_MS, in screen-heights per second (+up = toward the top of the screen). */
 export function measure(pts, H) {
   const n = pts.length;
   if (n < 2) return { speed: 0, vx: 0, vy: 0, up: 0 };
@@ -361,58 +603,34 @@ export function measure(pts, H) {
   let i = n - 2;
   while (i > 0 && last.t - pts[i].t < WINDOW_MS) i--;
   const first = pts[i];
-  const dt = Math.max(8, last.t - first.t); // ms
+  const dt = Math.max(8, last.t - first.t);
   const vx = ((last.x - first.x) / dt) * 1000 / H;
   const vy = ((last.y - first.y) / dt) * 1000 / H;
   return { speed: Math.hypot(vx, vy), vx, vy, up: -vy };
 }
 
-/** Swipe speed (screen-heights/s) -> power 0..1. Gentle phone swipe ≈ 1 h/s, hard flick ≈ 4–6 h/s. */
+/** Fling speed (screen-heights/s) -> power 0..1. 0.3 h/s ≈ 16 %, 1 h/s ≈ 48 %, 1.5 ≈ 66 %, 2 ≈ 82 %, ≥ 2.6 = 100 %. */
 export function powerCurve(speed) {
-  return clamp(Math.pow(clamp((speed - 0.35) / 4.6, 0, 1), 0.8), 0, 1);
+  return clamp(Math.pow(clamp((speed - 0.12) / 2.5, 0, 1), 0.7), 0, 1);
 }
 
-/** Full analysis of a finished swipe. Returns null if it wasn't an upward flick. */
-export function analyseSwipe(pts, H, baseAim = 0, maxAim = 35 * DEG) {
+/** Analyse a finished throw gesture. Returns null if it wasn't an upward fling. */
+export function analyseThrow(pts, H, baseAim = 0, maxAim = 35 * DEG) {
   if (!pts || pts.length < 2) return null;
   const s = pts[0], e = pts[pts.length - 1];
-  const totalUp = (s.y - e.y) / H;
+  let lowY = s.y;
+  for (const p of pts) if (p.y > lowY) lowY = p.y;
+  const risen = (lowY - e.y) / H; // upward travel from the lowest (wound-up) point
+  const windup = clamp((lowY - s.y) / (0.15 * H), 0, 1);
   const m = measure(pts, H);
-  // must travel upward a bit and be moving mostly upward at release
-  if (totalUp < 0.05 || m.up <= 0.15 || m.up < Math.abs(m.vx) * 0.45) return null;
-  const power = Math.max(0.03, powerCurve(m.speed));
-
-  // direction of the release vs straight up -> aim nudge (screen-right = negative yaw)
+  if (risen < 0.04 || m.up < 0.12 || m.up < Math.abs(m.vx) * 0.45) return null;
+  const power = clamp(powerCurve(m.speed) * (1 + 0.1 * windup), 0.02, 1);
   const dirAng = Math.atan2(m.vx, m.up); // + = toward screen right
-  const aimYaw = clamp(baseAim - clamp(dirAng * 0.6, -0.35, 0.35), -maxAim, maxAim);
-
-  // curvature: max signed perpendicular offset of the path from the start->end chord
-  const cx = e.x - s.x, cy = e.y - s.y;
-  const chord = Math.hypot(cx, cy) || 1;
-  let dev = 0;
-  for (const p of pts) {
-    const d = (cx * (p.y - s.y) - cy * (p.x - s.x)) / chord; // >0 = path bows to screen right
-    if (Math.abs(d) > Math.abs(dev)) dev = d;
-  }
-  const curve = dev / chord;
-  // a path bowing right ")" ends curling left -> lean left (negative)
-  const lean = Math.abs(curve) < 0.04 ? 0 : clamp(-curve * 0.9, -0.25, 0.25);
-
-  // roll vs flick: release speed vs average speed over the whole swipe
-  let len = 0;
-  for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
-  const dur = Math.max(16, e.t - s.t);
-  const avg = (len / dur) * 1000 / H;
-  const ratio = avg > 0 ? m.speed / avg : 1;
-  const spin = clamp((1.9 - ratio) / 1.1, -0.6, 1);
-
-  return {
-    power: Math.round(power * 1000) / 1000,
-    aimYaw,
-    spin: Math.round(spin * 100) / 100,
-    lean: Math.round(lean * 1000) / 1000,
-    speed: m.speed,
-  };
+  const aimYaw = clamp(baseAim - clamp(dirAng * 0.5, -0.3, 0.3), -maxAim, maxAim);
+  return { power: Math.round(power * 1000) / 1000, aimYaw, speed: m.speed, windup };
 }
+
+/** Backwards-compatible name from pass 1. */
+export const analyseSwipe = analyseThrow;
 
 export default FlickInput;

@@ -84,14 +84,17 @@ export class Terrain {
     this.triangles = 0;
   }
 
+  // Surface: every 2 m grid cell is split into two triangles along its (i,j)-(i+1,j+1) diagonal (south-west to
+  // north-east corner in x,z). heightAt, sample and the render detail patch all use this same triangulation, so the
+  // rendered ground near the tyre is exactly the physics ground. Normals are constant per triangle.
   heightAt(x, z) {
     let fx = (x - X0) * 0.5, fz = (z - X0) * 0.5;
     fx = fx > 0 ? (fx < 1023.99999 ? fx : 1023.99999) : 0;
     fz = fz > 0 ? (fz < 1023.99999 ? fz : 1023.99999) : 0;
     const i = fx | 0, j = fz | 0, u = fx - i, v = fz - j, h = this._h, k = j * 1025 + i;
-    const a = h[k] + (h[k + 1] - h[k]) * u;
-    const b = h[k + 1025] + (h[k + 1026] - h[k + 1025]) * u;
-    return a + (b - a) * v;
+    const h00 = h[k];
+    return u >= v ? h00 + (h[k + 1] - h00) * u + (h[k + 1026] - h[k + 1]) * v
+      : h00 + (h[k + 1026] - h[k + 1025]) * u + (h[k + 1025] - h00) * v;
   }
 
   sample(x, z, out) {
@@ -99,12 +102,12 @@ export class Terrain {
     fx = fx > 0 ? (fx < 1023.99999 ? fx : 1023.99999) : 0;
     fz = fz > 0 ? (fz < 1023.99999 ? fz : 1023.99999) : 0;
     const i = fx | 0, j = fz | 0, u = fx - i, v = fz - j, h = this._h, k = j * 1025 + i;
-    const h00 = h[k], h10 = h[k + 1], h01 = h[k + 1025], h11 = h[k + 1026];
-    const a = h00 + (h10 - h00) * u, b = h01 + (h11 - h01) * u;
-    out.h = a + (b - a) * v;
-    // exact gradient of the bilinear patch (per metre)
-    const dhdx = ((h10 - h00) * (1 - v) + (h11 - h01) * v) * 0.5;
-    const dhdz = (b - a) * 0.5;
+    const h00 = h[k], h11 = h[k + 1026];
+    let gx, gz; // height change per cell
+    if (u >= v) { const h10 = h[k + 1]; gx = h10 - h00; gz = h11 - h10; }
+    else { const h01 = h[k + 1025]; gx = h11 - h01; gz = h01 - h00; }
+    out.h = h00 + gx * u + gz * v;
+    const dhdx = gx * 0.5, dhdz = gz * 0.5;
     const inv = 1 / Math.sqrt(dhdx * dhdx + dhdz * dhdz + 1);
     out.nx = -dhdx * inv; out.ny = inv; out.nz = -dhdz * inv;
     const gi = this._g[(j + (v > 0.5 ? 1 : 0)) * 1025 + i + (u > 0.5 ? 1 : 0)];

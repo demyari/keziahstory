@@ -463,6 +463,14 @@ export function buildWheelSpec(tyreId, rimId = 'none', sizeIndex = 0) {
   const crrBase = size.crr ?? t.crr;
   const rollingResistance = solid ? crrBase : airtight ? crrBase : crrBase * (hasRim ? 2.5 : 3.0) + 0.01;
 
+  // Face-on solid fraction of the wheel's disc (air drag when it flies flat): a bare tyre is an annulus, spoked
+  // wheels add ~8 % of the open centre (spokes + hub), disc wheels are solid.
+  const annulus = 1 - (ri * ri) / (R * R);
+  const broadsideSolidity = !rim ? annulus
+    : rim.style === 'spoked' || rim.style === 'wire' ? annulus + (1 - annulus) * 0.08
+    : rim.style === 'wood' ? annulus + (1 - annulus) * 0.35
+    : 1;
+
   const name = `${t.name} ${size.label}${rim ? ' on ' + rim.name.toLowerCase() : ' (no rim)'}`;
   return {
     name,
@@ -492,6 +500,7 @@ export function buildWheelSpec(tyreId, rimId = 'none', sizeIndex = 0) {
     volume: { sealed: sealedVolume, trappedAir: trappedAirVolume, envelope: envelopeVolume, rubber: rubberVolume, rim: rimVolume },
     trappedAirLeakTime: 90,      // s, e-folding time for air to bubble out of a bare floating tyre
     dragCd: 0.9,
+    broadsideSolidity,
     visual: {
       treadPattern: pattern,
       sidewallText: size.label,

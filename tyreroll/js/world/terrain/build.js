@@ -246,6 +246,18 @@ export function buildTerrainData(seed) {
   const gravel = resampleSpline(gravelCtrl, 4);
   applyRoad(h, grid, gravel, 2.4, 6.5, 0.05, 10, 0, flags, F_GRAVEL);
   applyRoad(h, grid, sealed, 3.6, 7.5, 0.08, 14, 1.6, flags, F_SEALED);
+  // Render distance fields (decimetres, Int8 +-127 = 12.7 m): signed distance to each road centreline, arc length
+  // along the sealed road (for centre-line dashes) and distance to open water edges (stream channel / dam shore).
+  const gravelSD = new Int8Array(NN).fill(127), sealedSD = new Int8Array(NN).fill(127), waterD = new Int8Array(NN).fill(127);
+  const sealedArc = new Uint16Array(NN);
+  const sdStamp = (pl, arr, arcArr) => stampPolyline(grid, pl, 12.6, (idx, d, t, side) => {
+    const q = Math.round(d * 10 * side);
+    if (Math.abs(q) < Math.abs(arr[idx])) { arr[idx] = q; if (arcArr) arcArr[idx] = Math.min(65535, Math.round(t * 10)); }
+  });
+  sdStamp(gravel, gravelSD);
+  sdStamp(sealed, sealedSD, sealedArc);
+  stampPolyline(grid, streamFull, 14, (idx, d) => { const q = Math.round((d - 1.4) * 10); if (q < waterD[idx]) waterD[idx] = Math.max(-127, q); });
+  for (const p of ponds) stampDisc(grid, p.x, p.z, p.r + 12.6, (idx, d) => { const q = Math.max(-127, Math.round((d - p.r) * 10)); if (q < waterD[idx]) waterD[idx] = q; });
   features.push({ type: 'road', name: 'Awhitu Road', surface: 'sealed', points: polyToPoints(sealed, 2), width: 7.2, shoulder: 1.2 });
   features.push({ type: 'road', name: 'Woolshed track', surface: 'gravel', points: polyToPoints(gravel, 2), width: 4.8 });
   const roadZ = (x) => {
@@ -482,7 +494,8 @@ export function buildTerrainData(seed) {
   }
 
   const t1 = now();
-  return { h, ground, features, launchSites, ponds, paddockMap, buildMs: t1 - t0, timings, coastX, zShore, roads: { gravel, sealed }, stream: streamFull, streamBed: bed };
+  return { h, ground, features, launchSites, ponds, paddockMap, buildMs: t1 - t0, timings, coastX, zShore, roads: { gravel, sealed }, stream: streamFull, streamBed: bed,
+    fields: { gravelSD, sealedSD, sealedArc, waterD } };
 }
 
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
@@ -517,14 +530,16 @@ function findPolyCrossing(pl, k, other) {
   return null;
 }
 
-/** bilinear height on the raw grid array */
+/** Height on the raw grid: each 2 m cell is split into two triangles along its (i,j)-(i+1,j+1) diagonal, exactly
+ *  like Terrain.heightAt and the render detail patch. */
 export function heightAtGrid(h, x, z) {
   let fx = (x - X0) / CELL, fz = (z - X0) / CELL;
   fx = fx < 0 ? 0 : fx > N - 1.0001 ? N - 1.0001 : fx;
   fz = fz < 0 ? 0 : fz > N - 1.0001 ? N - 1.0001 : fz;
   const i = fx | 0, j = fz | 0, u = fx - i, v = fz - j, k = j * N + i;
-  const a = h[k] + (h[k + 1] - h[k]) * u, b = h[k + N] + (h[k + N + 1] - h[k + N]) * u;
-  return a + (b - a) * v;
+  const h00 = h[k];
+  return u >= v ? h00 + (h[k + 1] - h00) * u + (h[k + N + 1] - h[k + 1]) * v
+    : h00 + (h[k + N + 1] - h[k + N]) * u + (h[k + N] - h00) * v;
 }
 
 const ROW_ORDER = new Int32Array(N);
