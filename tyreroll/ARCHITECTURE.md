@@ -138,3 +138,74 @@ a heavy rimmed truck wheel sinks), and believable responses to fences/posts/tree
   wire twang, wood crack, baa, splash, wind rush when airborne. Starts on first user gesture.
 
 All DOM/CSS: mobile-first, portrait and landscape, safe-area insets, big touch targets, 16 px min gutters.
+
+---
+
+# Pass 2 contract (throwing, deformation, ground detail)
+
+Player feedback driving this pass: the tyre clips into the ground; ground types are hard to tell apart (wants proper
+grass and visible deformation); rolling/bouncing and rubber behaviour (with/without rim) don't feel right yet; and the
+tyre should be *thrown*, with the player choosing its orientation.
+
+## Throwing (physics agent owns `js/physics/throw.js` + TyreBody; UI agent owns `js/ui/flick.js`)
+
+Throw parameters (one plain object, used live for the preview pose and at release):
+
+```js
+{ power,      // 0..1 of what a person can give THIS wheel (see throwLimits)
+  aimYaw,     // rad, added to site.heading; + = left (THREE yaw)
+  loft,       // rad elevation of the release velocity: 0 = along the ground (a bowl/shove), up to limits.maxLoft
+  tilt,       // rad, -PI/2..PI/2: 0 = upright wheel (axle horizontal); ±PI/2 = flat like a frisbee/discus. Sign: + = top tilted right
+  yawOffset,  // rad, -PI/2..PI/2: 0 = wheel plane along the throw direction (rolls on landing); ±PI/2 = broadside
+  spin,       // -1..1 about the axle: + = topspin (rolling forward), - = backspin; scaled by limits.maxSpin
+  style }     // id of the preset the UI started from: 'roll' | 'lob' | 'frisbee' | 'tumble' | 'custom' (informational)
+```
+
+```js
+// js/physics/throw.js
+throwLimits(spec) -> { maxSpeed (m/s at power 1), maxLoft (rad), releaseHeight (m, wheel centre above ground at release),
+                       canLift (bool: light enough to pick up and lob), maxSpin (rad/s), note (short player-facing text
+                       e.g. "102 kg: too heavy to lob, you can only shove it") }
+throwPose(spec, params, site, terrain, out) -> out { position: Vector3, quaternion: Quaternion }  // the held pose before release
+body.applyThrow(params + { position: site.position, heading: site.heading, terrain }) -> { speed, loft, releaseHeight }
+```
+Human limits should be realistic: what one adult can do with a wheel of that mass and size (energy/impulse limited,
+release height and loft drop with mass; a 250 kg tractor tyre can only be tipped off its stand and shoved).
+`applyLaunch` stays for tests/simulator.
+
+UI: `FlickInput` gains presets + fine controls for tilt / yawOffset / loft / spin, and
+`onPose(params)` (live while adjusting, so main can pose the held 3D wheel with `throwPose`) and
+`onThrow(params)` at release (`onFlick` kept as an alias until main switches). `flick.setLimits(limits, spec)` lets the UI
+show the limits and the note.
+
+## Contact + deformation outputs (physics agent) → wheel renderer (wheel agent)
+
+```js
+body.contact = { active (bool), deflection (m, tyre radial compression at the main ground contact), sink (m, depth into soft ground),
+                 nx, ny, nz (ground normal), px, py, pz (contact point on the ground surface), force (N) }   // updated every step, no allocation
+body.oval    // signed dimensionless amplitude of the carcass's first ovalisation mode (0 for a rigid/rimmed wheel; a bare tyre
+             // rings after impacts: + = squashed along body.ovalAxis (world unit vector), wider across it)
+```
+
+```js
+// js/render/wheelMesh.js (wheel agent)
+buildWheelMesh(spec) -> THREE.Group            // axle = local +Y, as before
+updateWheelDeform(group, { active, px, py, pz, nx, ny, nz, bulge?, oval?, ovalAxis? })
+   // vertex-shader deformation: vertices below the world-space ground plane are flattened onto it and the sidewall bulges;
+   // oval squashes the whole carcass along ovalAxis. Called by main every frame; must be cheap; `active:false` = no deformation.
+disposeWheel(group)
+```
+
+## Ground detail (terrain agent) and vegetation (grass agent)
+
+```js
+terrain.setFocus(x, z)        // per frame: keeps a detail patch (physics-grid resolution, radius >= 48 m) centred near (x,z) whose
+                              // surface is EXACTLY the physics surface (heightAt), blended to the coarse mesh at its rim.
+// js/render/grass.js
+new Grass(terrain, opts?)  .mesh  .update(dt, time, focus {x,y,z}, tyre { position, radius, width, speed, onGround } | null)
+   // instanced tufts within ~40 m of the focus, on terrain.heightAt, styled per ground type; wind sway; bends/flattens under the tyre
+// js/render/tracks.js
+new Tracks(terrain)  .mesh  .addPoint(x, z, width, ground, strength 0..1)  .clear()
+   // a ribbon draped on the ground along where the tyre has rolled/landed: flattened grass, mud ruts, sand grooves
+```
+Budget for pass 2 additions: grass + tracks ≤ 60k triangles and ≤ 4 draw calls; detail patch ≤ 20k triangles, ≤ 2 draw calls.
