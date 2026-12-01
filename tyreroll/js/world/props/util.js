@@ -1,0 +1,242 @@
+// Shared helpers for the props system: seeded RNG, feature normalisation, small 2D geometry,
+// a vertex-coloured geometry builder (merges low-poly parts without BufferGeometryUtils) and
+// the spatial hash grid used by Props.queryColliders.
+import * as THREE from '../../../vendor/three.module.min.js';
+
+export { THREE };
+
+// ---------------------------------------------------------------- RNG
+export class Rng {
+  constructor(seed = 1) {
+    this.s = (Math.floor(Number(seed) || 0) ^ 0x9e3779b9) >>> 0;
+    if (this.s === 0) this.s = 0x1234567;
+  }
+  next() { // mulberry32
+    let t = (this.s = (this.s + 0x6d2b79f5) >>> 0);
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }
+  range(a, b) { return a + (b - a) * this.next(); }
+  int(a, b) { return a + Math.floor(this.next() * (b - a + 1)); }
+  chance(p) { return this.next() < p; }
+  pick(arr) { return arr[Math.floor(this.next() * arr.length)]; }
+  gauss() { return (this.next() + this.next() + this.next() - 1.5) * 1.414; }
+}
+
+// ---------------------------------------------------------------- feature normalisation
+// Terrain features are documented loosely ("{ type, name, ... }"), so accept common shapes:
+// points/polygon/path/line/vertices/coords/outline as [{x,z}|{x,y,z}|[x,z]|[x,y,z]].
+export function toXZ(p) {
+  if (!p) return null;
+  if (Array.isArray(p)) {
+    if (p.length >= 3) return { x: +p[0], z: +p[2] };
+    if (p.length === 2) return { x: +p[0], z: +p[1] };
+    return null;
+  }
+  if (typeof p === 'object' && Number.isFinite(p.x)) {
+    const z = Number.isFinite(p.z) ? p.z : (Number.isFinite(p.y) ? p.y : NaN);
+    if (Number.isFinite(z)) return { x: +p.x, z: +z };
+  }
+  return null;
+}
+
+export function featurePoints(f) {
+  if (!f) return null;
+  const raw = f.points || f.polygon || f.path || f.line || f.polyline || f.vertices || f.coords || f.outline || f.edge || f.boundary;
+  if (!Array.isArray(raw)) return null;
+  const out = [];
+  for (const p of raw) { const q = toXZ(p); if (q && Number.isFinite(q.x) && Number.isFinite(q.z)) out.push(q); }
+  return out.length ? out : null;
+}
+
+export function featurePos(f) {
+  if (!f) return null;
+  const p = toXZ(f.position || f.center || f.centre || f.pos || f.site || f.location);
+  if (p) return p;
+  if (Number.isFinite(f.x) && Number.isFinite(f.z)) return { x: f.x, z: f.z };
+  if (Number.isFinite(f.cx) && Number.isFinite(f.cz)) return { x: f.cx, z: f.cz };
+  const pts = featurePoints(f);
+  if (pts) { let x = 0, z = 0; for (const q of pts) { x += q.x; z += q.z; } return { x: x / pts.length, z: z / pts.length }; }
+  return null;
+}
+
+export function featureYaw(f, fallback = 0) {
+  const v = f && (f.heading ?? f.yaw ?? f.rotation ?? f.angle ?? f.orientation);
+  return Number.isFinite(v) ? v : fallback;
+}
+
+export function featureRadius(f, fallback) {
+  const v = f && (f.radius ?? f.r ?? f.size);
+  return Number.isFinite(v) ? v : fallback;
+}
+
+// ---------------------------------------------------------------- 2D geometry
+export function pointInPoly(x, z, poly) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i], b = poly[j];
+    if ((a.z > z) !== (b.z > z) && x < ((b.x - a.x) * (z - a.z)) / (b.z - a.z) + a.x) inside = !inside;
+  }
+  return inside;
+}
+
+export function distToSeg(x, z, ax, az, bx, bz) {
+  const dx = bx - ax, dz = bz - az;
+  const l2 = dx * dx + dz * dz;
+  let t = l2 > 0 ? ((x - ax) * dx + (z - az) * dz) / l2 : 0;
+  t = t < 0 ? 0 : t > 1 ? 1 : t;
+  const px = ax + dx * t - x, pz = az + dz * t - z;
+  return Math.sqrt(px * px + pz * pz);
+}
+
+export function distToPolyline(x, z, pts, closed = false) {
+  let d = Infinity;
+  const n = pts.length;
+  if (n === 1) return Math.hypot(x - pts[0].x, z - pts[0].z);
+  const m = closed ? n : n - 1;
+  for (let i = 0; i < m; i++) {
+    const a = pts[i], b = pts[(i + 1) % n];
+    const e = distToSeg(x, z, a.x, a.z, b.x, b.z);
+    if (e < d) d = e;
+  }
+  return d;
+}
+
+// Segment intersection (2D, xz). Returns true if segments p1p2 and p3p4 cross.
+export function segsCross(ax, az, bx, bz, cx, cz, dx, dz) {
+  const d1 = (dx - cx) * (az - cz) - (dz - cz) * (ax - cx);
+  const d2 = (dx - cx) * (bz - cz) - (dz - cz) * (bx - cx);
+  const d3 = (bx - ax) * (cz - az) - (bz - az) * (cx - ax);
+  const d4 = (bx - ax) * (dz - az) - (bz - az) * (dx - ax);
+  return ((d1 > 0) !== (d2 > 0)) && ((d3 > 0) !== (d4 > 0));
+}
+
+export function polyArea(poly) {
+  let a = 0;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) a += (poly[j].x + poly[i].x) * (poly[j].z - poly[i].z);
+  return Math.abs(a) / 2;
+}
+
+export function polyCentroid(poly) {
+  let x = 0, z = 0;
+  for (const p of poly) { x += p.x; z += p.z; }
+  return { x: x / poly.length, z: z / poly.length };
+}
+
+// ---------------------------------------------------------------- geometry builder
+const _v = new THREE.Vector3();
+const _c = new THREE.Color();
+const _m = new THREE.Matrix4();
+const _q = new THREE.Quaternion();
+const _e = new THREE.Euler();
+const _s = new THREE.Vector3();
+const _p = new THREE.Vector3();
+
+export function mat(x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) {
+  _e.set(rx, ry, rz, 'YXZ');
+  _q.setFromEuler(_e);
+  _p.set(x, y, z);
+  _s.set(sx, sy, sz);
+  return new THREE.Matrix4().compose(_p, _q, _s);
+}
+
+// Collects non-indexed, vertex-coloured triangles; build() gives a flat-shaded BufferGeometry.
+export class GeoBuilder {
+  constructor() { this.pos = []; this.col = []; }
+  // colorFn(faceIndex, cx, cy, cz) -> hex or null (override per face, e.g. flowers on a canopy)
+  add(geometry, matrix, color, colorFn = null) {
+    const g = geometry.index ? geometry.toNonIndexed() : geometry;
+    const p = g.attributes.position;
+    _c.set(color);
+    const base = this.pos.length;
+    for (let i = 0; i < p.count; i++) {
+      _v.fromBufferAttribute(p, i);
+      if (matrix) _v.applyMatrix4(matrix);
+      this.pos.push(_v.x, _v.y, _v.z);
+    }
+    for (let f = 0; f < p.count / 3; f++) {
+      let r = _c.r, gg = _c.g, b = _c.b;
+      if (colorFn) {
+        const o = base + f * 9;
+        const cx = (this.pos[o] + this.pos[o + 3] + this.pos[o + 6]) / 3;
+        const cy = (this.pos[o + 1] + this.pos[o + 4] + this.pos[o + 7]) / 3;
+        const cz = (this.pos[o + 2] + this.pos[o + 5] + this.pos[o + 8]) / 3;
+        const hex = colorFn(f, cx, cy, cz);
+        if (hex != null) { const cc = new THREE.Color(hex); r = cc.r; gg = cc.g; b = cc.b; }
+      }
+      for (let k = 0; k < 3; k++) this.col.push(r, gg, b);
+    }
+    if (g !== geometry) g.dispose();
+    return this;
+  }
+  // Raw quad / triangle helpers (world coords)
+  tri(a, b, c, color) {
+    _c.set(color);
+    this.pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+    for (let k = 0; k < 3; k++) this.col.push(_c.r, _c.g, _c.b);
+  }
+  quad(a, b, c, d, color) { this.tri(a, b, c, color); this.tri(a, c, d, color); }
+  get triangles() { return this.pos.length / 9; }
+  build() {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
+    g.computeVertexNormals();
+    g.computeBoundingSphere();
+    return g;
+  }
+}
+
+// ---------------------------------------------------------------- materials (shared, cheap)
+let _mats = null;
+export function materials() {
+  if (_mats) return _mats;
+  _mats = {
+    lambert: new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }),
+    lambertDouble: new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide }),
+    wire: new THREE.LineBasicMaterial({ vertexColors: true }),
+    power: new THREE.LineBasicMaterial({ color: 0x2a2a2a }),
+  };
+  return _mats;
+}
+
+export function instanced(geometry, material, count, name) {
+  const m = new THREE.InstancedMesh(geometry, material, Math.max(1, count));
+  m.count = count;
+  m.name = name;
+  m.frustumCulled = false; // instances span the whole map and many move
+  m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  return m;
+}
+
+// ---------------------------------------------------------------- spatial hash
+export class SpatialGrid {
+  constructor(cell = 16, min = -1024, size = 2048) {
+    this.cell = cell;
+    this.min = min;
+    this.n = Math.ceil(size / cell);
+    this.cells = new Array(this.n * this.n).fill(null);
+    this.touched = []; // for dynamic grids: cell indices with content
+  }
+  ci(v) { const i = Math.floor((v - this.min) / this.cell); return i < 0 ? 0 : i >= this.n ? this.n - 1 : i; }
+  insert(c, minx, minz, maxx, maxz) {
+    const x0 = this.ci(minx), x1 = this.ci(maxx), z0 = this.ci(minz), z1 = this.ci(maxz);
+    for (let iz = z0; iz <= z1; iz++) {
+      for (let ix = x0; ix <= x1; ix++) {
+        const k = iz * this.n + ix;
+        let a = this.cells[k];
+        if (!a) { a = this.cells[k] = []; }
+        if (a.length === 0) this.touched.push(k);
+        a.push(c);
+      }
+    }
+  }
+  clear() {
+    for (let i = 0; i < this.touched.length; i++) { const a = this.cells[this.touched[i]]; if (a) a.length = 0; }
+    this.touched.length = 0;
+  }
+}
+
+export function smoothstep(a, b, x) { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); }
+export function clamp(x, a, b) { return x < a ? a : x > b ? b : x; }

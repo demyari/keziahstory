@@ -176,7 +176,6 @@ function startAim(sel) {
   state = 'aim';
   hud.hide();
   flick.enable();
-  hud.toast && hud.toast(`${spec.name} — ${Math.round(spec.mass)} kg. Swipe up to send it!`, 2200);
 }
 
 function placeAimWheel() {
@@ -198,8 +197,6 @@ function placeAimWheel() {
   const fx = -Math.sin(heading), fz = -Math.cos(heading);
   const ax = p.x + fx * (spec.outerRadius + 0.6), az = p.z + fz * (spec.outerRadius + 0.6);
   aimArrow.position.set(ax, terrain.heightAt(ax, az) + 0.06, az);
-  aimArrow.rotation.set(-Math.PI / 2, 0, heading + Math.PI, 'YXZ');
-  aimArrow.rotation.set(0, 0, 0);
   aimArrow.quaternion.setFromAxisAngle(yAxis, heading).multiply(tmpQ.setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2));
   const s = Math.max(0.6, spec.outerRadius * 1.6);
   aimArrow.scale.set(s, s, 1);

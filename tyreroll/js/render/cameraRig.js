@@ -53,11 +53,10 @@ export class CameraRig {
       this.posSmooth.copy(this.hilltopEye);
       this.look.copy(p);
       const dist = this.hilltopEye.distanceTo(p);
-      // binocular zoom: keep the tyre at least ~2.5% of the view height
-      // (field of view shrinks roughly with distance, scaled by tyre size, never below 8°)
-      const zoomStart = 35 + radius * 40;
-      const target = dist < zoomStart ? this.baseFov
-        : THREE.MathUtils.clamp(this.baseFov * zoomStart / dist, 8, this.baseFov);
+      // binocular zoom: keep the tyre about 5% of the view height once it's away from the top
+      const frac = 0.05;
+      const want = THREE.MathUtils.radToDeg(2 * Math.atan(radius / (frac * Math.max(dist, 1))));
+      const target = THREE.MathUtils.clamp(want, 6, this.baseFov);
       this.fov += (target - this.fov) * Math.min(1, dt * 1.5);
       this.lookSmooth.lerp(this.look, Math.min(1, dt * 8));
     } else if (this.mode === 'chase') {

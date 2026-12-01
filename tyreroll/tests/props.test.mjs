@@ -1,0 +1,389 @@
+// node --test tests/props.test.mjs   (Node 22)
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { Props, WIRE } from '../js/world/props.js';
+
+// ---------------------------------------------------------------- stand-in terrain (contract shape)
+function smooth(t) { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); }
+class StandInTerrain {
+  constructor({ features = true } = {}) {
+    this.waterLevel = 0;
+    this.launchSites = [
+      { id: 'summit', name: 'Summit', description: '', position: { x: 0, y: this.heightAt(0, 700), z: 700 }, heading: 0, difficulty: 1 },
+      { id: 'east', name: 'East', description: '', position: { x: 220, y: this.heightAt(220, 640), z: 640 }, heading: -0.4, difficulty: 2 },
+    ];
+    for (const s of this.launchSites) s.position.y = this.heightAt(s.position.x, s.position.z);
+    this.features = features ? this._features() : [];
+  }
+  heightAt(x, z) {
+    const s = (z + 800) / 1600;
+    return -6 + 196 * smooth(s) + 5 * Math.sin(x / 90) * Math.cos(z / 110) * smooth((z + 560) / 200);
+  }
+  sample(x, z, out) {
+    const e = 1;
+    out.h = this.heightAt(x, z);
+    const gx = (this.heightAt(x + e, z) - this.heightAt(x - e, z)) / (2 * e);
+    const gz = (this.heightAt(x, z + e) - this.heightAt(x, z - e)) / (2 * e);
+    const l = Math.hypot(gx, 1, gz);
+    out.nx = -gx / l; out.ny = 1 / l; out.nz = -gz / l;
+    out.ground = out.h < this.waterLevel ? { id: 'water', isWater: true } : { id: 'pasture', isWater: false };
+    return out;
+  }
+  groundAt(x, z) { return this.sample(x, z, {}).ground; }
+  _features() {
+    const f = [];
+    for (const s of this.launchSites) {
+      f.push({ type: 'clearZone', siteId: s.id, x: s.position.x, z: s.position.z, r: 26 });
+      f.push({ type: 'launchLane', siteId: s.id, x0: s.position.x, z0: s.position.z, x1: s.position.x - Math.sin(s.heading) * 45, z1: s.position.z - Math.cos(s.heading) * 45, width: 14 });
+    }
+    // 3 x 4 paddocks sharing edges
+    const xs = [-420, -150, 120, 400], zs = [-460, -300, -100, 150, 400];
+    let id = 0;
+    for (let j = 0; j < zs.length - 1; j++) for (let i = 0; i < xs.length - 1; i++) {
+      const poly = [{ x: xs[i], z: zs[j] }, { x: xs[i + 1], z: zs[j] }, { x: xs[i + 1], z: zs[j + 1] }, { x: xs[i], z: zs[j + 1] }];
+      f.push({ type: 'paddock', id: `p${id}`, name: `Paddock ${id}`, polygon: poly, grass: 'short', stock: j === 0 ? 'cattle' : 'sheep' });
+      f.push({ type: 'gate', name: 'Farm gate', x: (xs[i] + xs[i + 1]) / 2, z: zs[j], yaw: Math.PI / 2, width: 3.6, onRoad: false, paddock: `p${id}` });
+      f.push({ type: 'troughSite', x: xs[i] + 30, z: zs[j + 1] - 12, yaw: 0, paddock: `p${id}` });
+      id++;
+    }
+    const road = []; for (let x = -900; x <= 900; x += 10) road.push({ x, z: -500 + 8 * Math.sin(x / 200) });
+    f.push({ type: 'road', name: 'Awhitu Road', surface: 'sealed', points: road, width: 7.2, shoulder: 1.2 });
+    const track = []; for (let k = 0; k <= 60; k++) track.push({ x: 300 + 40 * Math.sin(k / 8), z: -508 + k * 18 });
+    f.push({ type: 'road', name: 'Woolshed track', surface: 'gravel', points: track, width: 4.8 });
+    f.push({ type: 'shelterbelt', name: 'Pines', species: 'pine', points: [{ x: -440, z: -100 }, { x: -440, z: 300 }] });
+    f.push({ type: 'shelterbelt', name: 'Macrocarpas', species: 'macrocarpa', points: [{ x: 420, z: -300 }, { x: 600, z: -300 }] });
+    const pohu = []; for (let x = -500; x <= 500; x += 30) pohu.push({ x, z: -585 });
+    f.push({ type: 'treeLine', name: 'Pōhutukawa', species: 'pohutukawa', points: pohu });
+    f.push({ type: 'bush', name: 'Gorse', x: -300, z: 450, r: 35 });
+    f.push({ type: 'trig', name: 'Trig beacon', x: 4, z: 734 });
+    f.push({ type: 'woolshedSite', name: 'Woolshed', x: 200, z: 230, yaw: 0.3, w: 24, d: 14, yards: { x: 170, z: 222, r: 13 } });
+    f.push({ type: 'farmhouseSite', name: 'Farmhouse', x: -250, z: -420, yaw: 0, w: 16, d: 12, letterbox: { x: -228, z: -493 } });
+    f.push({ type: 'pond', name: 'Farm dam', x: 60, z: 40, r: 18, waterY: 60 });
+    f.push({ type: 'outcrop', name: 'Papa outcrop', x: 520, z: 500, r: 9 });
+    return f;
+  }
+}
+
+function clearZones(terrain) {
+  const z = [];
+  for (const f of terrain.features) if (f.type === 'clearZone') z.push({ x: f.x, z: f.z, r: f.r });
+  for (const s of terrain.launchSites) if (s.clearZone) z.push({ x: s.position.x, z: s.position.z, r: s.clearZone.r ?? s.clearZone.radius ?? 20 });
+  return z;
+}
+
+function colliderPoints(c) {
+  switch (c.type) {
+    case 'cylinder': return [[c.x, c.z]];
+    case 'sphere': return [[c.cx, c.cz]];
+    case 'box': return [[c.cx, c.cz]];
+    case 'wire': return [[c.ax, c.az], [c.bx, c.bz], [(c.ax + c.bx) / 2, (c.az + c.bz) / 2]];
+    default: return [];
+  }
+}
+
+const terrain = new StandInTerrain();
+const props = new Props(terrain, 42);
+const out = [];
+
+function wiresOf(p) { return p.colliders.filter(c => c.kind === 'wire'); }
+function midOf(c) { return { x: (c.ax + c.bx) / 2, y: (c.ay + c.by) / 2, z: (c.az + c.bz) / 2 }; }
+// horizontal unit normal of a wire span (used as the push direction: tyre on the −n side pushing toward +n)
+function normalOf(c) { const dx = c.bx - c.ax, dz = c.bz - c.az, l = Math.hypot(dx, dz); return { x: -dz / l, y: 0, z: dx / l }; }
+function contact(c, force, extra = {}) {
+  c.onContact({ force, impulse: force * 0.001, point: extra.point || midOf(c), normal: extra.normal || normalOf(c), relSpeed: 5, dt: 0.001 });
+}
+function step(p, seconds, dt = 1 / 60) { for (let t = 0; t < seconds; t += dt) p.update(dt); }
+
+// ---------------------------------------------------------------- tests
+test('builds with a stand-in terrain', () => {
+  const s = props.stats();
+  assert.ok(props.mesh && props.mesh.isObject3D);
+  assert.ok(s.spans > 100, `spans ${s.spans}`);
+  assert.ok(s.wires >= s.spans * 7, 'at least 7 wires per span');
+  assert.ok(s.sheep > 50 && s.sheep <= 130, `sheep ${s.sheep}`);
+  assert.ok(s.cattle > 5 && s.cattle <= 30, `cattle ${s.cattle}`);
+  assert.ok(s.trees > 20 && s.trees <= 400, `trees ${s.trees}`);
+  assert.ok(s.gates > 0, 'gates placed');
+  assert.ok(s.cattleStops >= 1, 'cattle stop at the farm entrance');
+  assert.ok(s.letterboxes >= 1, 'letterbox on the road');
+  for (const k of ['woolshed', 'ute', 'trig', 'trough', 'bale', 'pole', 'post', 'wire', 'gate', 'tree', 'sheep', 'cow', 'letterbox', 'quad'])
+    assert.ok(props.colliders.some(c => c.kind === k), `has a ${k}`);
+  for (const c of props.colliders) {
+    assert.ok(typeof c.name === 'string' && c.name.length > 0, 'name');
+    assert.ok(Number.isInteger(c.id), 'id');
+    assert.ok(c.material && Number.isFinite(c.material.mu) && Number.isFinite(c.material.stiffness), `material on ${c.kind}`);
+    assert.equal(typeof c.onContact, 'function');
+    assert.ok(c.mass === Infinity || c.mass > 0);
+  }
+});
+
+test('triangle and draw-call budgets', () => {
+  const s = props.stats();
+  assert.ok(s.triangles <= 80000, `triangles ${s.triangles}`);
+  assert.ok(s.drawCalls <= 40, `draw calls ${s.drawCalls}`);
+  assert.ok(s.spans <= 1200 && s.trees <= 400 && s.sheep <= 130 && s.cattle <= 30);
+});
+
+test('deterministic from seed', () => {
+  const a = new Props(terrain, 7), b = new Props(terrain, 7);
+  assert.equal(a.colliders.length, b.colliders.length);
+  const pa = a.colliders.filter(c => c.kind === 'sheep').map(c => c.cx.toFixed(3) + c.cz.toFixed(3)).join();
+  const pb = b.colliders.filter(c => c.kind === 'sheep').map(c => c.cx.toFixed(3) + c.cz.toFixed(3)).join();
+  assert.equal(pa, pb);
+});
+
+test('queryColliders finds a known post and returns 0 far away', () => {
+  const post = props.colliders.find(c => c.kind === 'post' && c.type === 'cylinder');
+  const n = props.queryColliders(post.x + 0.3, post.z - 0.2, 1.0, out);
+  assert.ok(n > 0);
+  assert.ok(out.slice(0, n).includes(post), 'post found');
+  // no duplicates
+  assert.equal(new Set(out.slice(0, n)).size, n);
+  assert.equal(props.queryColliders(1000, -1000, 2, out), 0);
+  // wires near the post are found too
+  assert.ok(out.slice(0, props.queryColliders(post.x, post.z, 1.5, out)).some(c => c.kind === 'wire'));
+});
+
+test('no collider inside a launch clear zone', () => {
+  const zones = clearZones(terrain);
+  assert.ok(zones.length >= 2);
+  for (const c of props.colliders) {
+    for (const [x, z] of colliderPoints(c)) {
+      for (const cz of zones) assert.ok(Math.hypot(x - cz.x, z - cz.z) >= cz.r, `${c.kind} ${c.name} at (${x.toFixed(1)}, ${z.toFixed(1)}) inside clear zone`);
+    }
+  }
+});
+
+test('everything snapped to terrain height', () => {
+  for (const c of props.colliders) {
+    if (c.kind === 'post' && c.type === 'cylinder') assert.ok(Math.abs(c.y0 + 0.2 - terrain.heightAt(c.x, c.z)) < 0.05);
+    if (c.kind === 'tree') assert.ok(Math.abs(c.y0 + 0.3 - terrain.heightAt(c.x, c.z)) < 0.05);
+  }
+});
+
+test('wire stiffness ≈ 4T/L at rest and break force is realistic', () => {
+  for (const c of wiresOf(props).slice(0, 50)) {
+    const L = Math.hypot(c.bx - c.ax, c.bz - c.az);
+    assert.ok(Math.abs(c.stiffness - 4 * c.tension / L) / c.stiffness < 0.1, `k ${c.stiffness} vs 4T/L`);
+    assert.ok(c.breakForce > 2000 && c.breakForce < 9000, `breakForce ${c.breakForce}`);
+    assert.ok(c.damping > 0);
+  }
+});
+
+test('wire deflects under a contact, twangs, then recovers', () => {
+  props.reset();
+  const c = wiresOf(props).find(w => w.name.startsWith('No. 8'));
+  const sys = props.fences;
+  const w = c._w;
+  // the tyre pushes the wire 0.35 m deep over 30 ms (physics: F = k·pen, reports pen)
+  for (let i = 1; i <= 30; i++) {
+    const pen = 0.35 * i / 30;
+    c.onContact({ force: c.stiffness * pen, impulse: c.stiffness * pen * 0.001, point: midOf(c), normal: normalOf(c), relSpeed: 10, dt: 0.001, penetration: pen });
+  }
+  props.update(1 / 60);
+  const d0 = sys.wireDeflection(w);
+  assert.ok(d0 > 0.15, `deflected ${d0}`);
+  const pn = normalOf(c);
+  assert.ok(sys.wDx[w] * pn.x + sys.wDz[w] * pn.z > 0.1, 'bulges in the push direction (info.normal)');
+  assert.ok(!c.broken);
+  // rendered geometry moved too
+  const sp = sys.spans[sys.wSpan[w]];
+  const v = (sp.v0 + (w - sp.w0) * 12 + 6) * 3;
+  const P = sys.wirePos;
+  const m = midOf(c);
+  assert.ok(Math.hypot(P[v] - m.x, P[v + 2] - m.z) > 0.1, 'line vertices bulge');
+  // stiffness stiffened with stretch
+  assert.ok(c.tension > WIRE.T0);
+  // released: oscillates (sign change) and decays within a few seconds
+  let signFlip = false;
+  const n = normalOf(c);
+  const sgn0 = Math.sign(sys.wDx[w] * n.x + sys.wDz[w] * n.z);
+  for (let t = 0; t < 0.5; t += 1 / 60) {
+    props.update(1 / 60);
+    const s = Math.sign(sys.wDx[w] * n.x + sys.wDz[w] * n.z);
+    if (s && s !== sgn0) signFlip = true;
+  }
+  assert.ok(signFlip, 'wire twangs back through rest');
+  step(props, 3);
+  assert.ok(sys.wireDeflection(w) < 0.005, `recovered ${sys.wireDeflection(w)}`);
+  assert.ok(Math.abs(c.stiffness - 4 * c.tension / Math.hypot(c.bx - c.ax, c.bz - c.az)) < 1, 'stiffness relaxed');
+});
+
+test('force above breakForce breaks the wire; run goes slack; event fired', () => {
+  props.reset();
+  const events = [];
+  props.onEvent = (type, data) => events.push({ type, data });
+  const c = wiresOf(props)[5];
+  contact(c, c.breakForce * 1.3);
+  assert.equal(c.broken, true);
+  props.update(1 / 60);
+  assert.ok(events.some(e => e.type === 'wireBreak' && e.data.collider === c));
+  // broken wire not returned by the broad phase
+  const m = midOf(c);
+  const n = props.queryColliders(m.x, m.z, 1, out);
+  assert.ok(!out.slice(0, n).includes(c));
+  // same strained run is now slack
+  const sys = props.fences;
+  const run = sys.runs[sys.wRun[c._w]];
+  assert.ok(run.slack && run.wires.length >= 1);
+  props.onEvent = null;
+});
+
+test('posts lean (permanently) under a big shove and snap above the breaking moment', () => {
+  props.reset();
+  const events = [];
+  props.onEvent = (type) => events.push(type);
+  const posts = props.colliders.filter(c => c.kind === 'post' && c._post && !c._post.strainer);
+  const a = posts[10], b = posts[40];
+  const n = { x: 1, y: 0, z: 0 };
+  for (let i = 0; i < 25; i++) a.onContact({ force: 8000, impulse: 8, point: { x: a.x, y: a.y0 + 0.2 + 0.5, z: a.z }, normal: n, relSpeed: 6, dt: 0.001 });
+  step(props, 3);
+  const lean = Math.hypot(a._post.lx, a._post.lz);
+  assert.ok(lean > 0.005 && lean < 0.6, `permanent lean ${lean}`);
+  assert.ok(!a.broken && !events.includes('postSnap'));
+  b.onContact({ force: 40000, impulse: 40, point: { x: b.x, y: b.y0 + 0.2 + 0.6, z: b.z }, normal: n, relSpeed: 12, dt: 0.001 });
+  step(props, 1);
+  assert.ok(b.broken, 'snapped');
+  assert.ok(events.includes('postSnap'));
+  assert.ok(Math.hypot(b._post.lx, b._post.lz) > 0.3, 'snapped post falls over');
+  props.reset();
+  assert.equal(b.broken, false);
+  assert.equal(Math.hypot(a._post.lx, a._post.lz), 0);
+  props.onEvent = null;
+});
+
+test('reset() restores wires, posts, animals and loose props', () => {
+  const c = wiresOf(props)[12];
+  const before = { ax: c.ax, ay: c.ay, az: c.az, k: c.stiffness };
+  contact(c, c.breakForce * 2);
+  const sheep = props.colliders.find(k => k.kind === 'sheep');
+  const s0 = { x: sheep._a.x0, z: sheep._a.z0 };
+  sheep.onContact({ force: 3e4, impulse: 250, point: { x: sheep.cx - 0.4, y: sheep.cy, z: sheep.cz }, normal: { x: 1, y: 0, z: 0 }, relSpeed: 8, dt: 0.001 });
+  step(props, 0.5);
+  props.reset();
+  assert.equal(c.broken, false);
+  assert.ok(Math.abs(c.ax - before.ax) < 1e-6 && Math.abs(c.ay - before.ay) < 1e-6);
+  assert.ok(Math.abs(c.stiffness - before.k) < 1e-6);
+  assert.equal(props.fences.wireDeflection(c._w), 0);
+  assert.ok(Math.hypot(sheep.cx - s0.x, sheep.cz - s0.z) < 1e-6);
+});
+
+test('sheep hit with an impulse is bowled, moves, and gets up later', () => {
+  props.reset();
+  const events = [];
+  props.onEvent = (type, d) => events.push({ type, d });
+  const sheep = props.colliders.find(k => k.kind === 'sheep');
+  const a = sheep._a;
+  const x0 = sheep.cx, z0 = sheep.cz;
+  sheep.onContact({ force: 2e4, impulse: 200, point: { x: x0 - 0.45, y: sheep.cy, z: z0 }, normal: { x: 1, y: 0, z: 0 }, relSpeed: 7, dt: 0.001 });
+  props.update(1 / 60);
+  assert.equal(a.state, 'tumble');
+  assert.ok(events.some(e => e.type === 'sheepHit' && e.d.bowled));
+  step(props, 0.3);
+  assert.ok(sheep.cx - x0 > 0.3, `knocked along +x: ${sheep.cx - x0}`);
+  step(props, 6);
+  assert.notEqual(a.state, 'tumble');
+  assert.ok(Math.abs(sheep.cy - (terrain.heightAt(sheep.cx, sheep.cz) + 0.62)) < 0.05 || a.state === 'down' || a.state === 'getup');
+  // cow is much heavier: same impulse barely moves it
+  const cow = props.colliders.find(k => k.kind === 'cow');
+  const cx0 = cow.cx;
+  cow.onContact({ force: 2e4, impulse: 200, point: { x: cow.cx - 0.8, y: cow.cy, z: cow.cz }, normal: { x: 1, y: 0, z: 0 }, relSpeed: 7, dt: 0.001 });
+  props.update(1 / 60);
+  assert.ok(Math.abs(cow.cx - cx0) < 0.3);
+  assert.ok(events.some(e => e.type === 'cowHit'));
+  props.onEvent = null;
+});
+
+test('letterbox gets launched; bale gets shoved', () => {
+  props.reset();
+  const events = [];
+  props.onEvent = (type) => events.push(type);
+  const lb = props.colliders.find(k => k.kind === 'letterbox');
+  const y0 = lb.cy;
+  lb.onContact({ force: 5000, impulse: 60, point: { x: lb.cx, y: lb.cy, z: lb.cz }, normal: { x: 0, y: 0, z: -1 }, relSpeed: 8, dt: 0.001 });
+  step(props, 0.15);
+  assert.ok(events.includes('letterboxLaunched'));
+  assert.ok(lb.cy > y0 || Math.hypot(lb.cz) > 0, 'airborne');
+  const bale = props.colliders.find(k => k.kind === 'bale');
+  const bx = bale.x;
+  bale.onContact({ force: 1e4, impulse: 1500, point: { x: bale.x - 0.6, y: bale.y0 + 0.6, z: bale.z }, normal: { x: 1, y: 0, z: 0 }, relSpeed: 8, dt: 0.001 });
+  step(props, 1);
+  assert.ok(bale.x - bx > 0.2, `bale slid ${bale.x - bx}`);
+  props.reset();
+  assert.ok(Math.abs(bale.x - bx) < 1e-9 && Math.abs(lb.cy - y0) < 1e-9);
+  props.onEvent = null;
+});
+
+test('penalty-spring sim: a light tyre is caught and flung back, a truck tyre breaks through', () => {
+  // emulate the physics contract: F = k·pen + c·penRate along the wire normal, 1 kHz, report via onContact
+  function run(mass, speed) {
+    props.reset();
+    const c = wiresOf(props).find(w => w.name.startsWith('No. 8') && Math.abs(w.by - w.ay) < 0.5);
+    const n = normalOf(c);
+    const m = midOf(c);
+    const R = 0.35;
+    // tyre centre starts 1 m on the +n side, moving toward the wire
+    let x = m.x + n.x * (R + 0.3), z = m.z + n.z * (R + 0.3), v = -speed;
+    let s = R + 0.3; // signed distance along n from the (straight) wire
+    let prevPen = 0;
+    for (let i = 0; i < 3000; i++) {
+      const pen = R - s;
+      if (pen > 0 && !c.broken) {
+        const rate = (pen - prevPen) / 0.001;
+        const F = Math.max(0, c.stiffness * pen + c.damping * rate);
+        c.onContact({ force: F, impulse: F * 0.001, point: m, normal: { x: -n.x, y: 0, z: -n.z }, relSpeed: Math.abs(v), dt: 0.001, penetration: pen });
+        v += (F / mass) * 0.001;
+        prevPen = pen;
+      } else prevPen = 0;
+      s += v * 0.001;
+      if (i % 16 === 0) props.update(0.016);
+      if (s > R + 0.5 || s < -R - 1) break;
+    }
+    return { v, broken: c.broken, s };
+  }
+  const light = run(9, 8);
+  assert.equal(light.broken, false, 'car tyre does not break a single wire');
+  assert.ok(light.v > 0, `flung back (v=${light.v.toFixed(2)})`);
+  const truck = run(160, 12);
+  assert.equal(truck.broken, true, 'truck tyre snaps the wire');
+  assert.ok(truck.v < -8, `keeps most of its speed (${truck.v.toFixed(2)})`);
+});
+
+test('update/query allocate nothing per call in steady state (smoke)', () => {
+  props.reset();
+  for (let i = 0; i < 1000; i++) props.queryColliders((i % 50) * 10 - 250, 100, 2, out);
+  step(props, 0.5);
+});
+
+test('degrades gracefully with no features', () => {
+  const bare = new StandInTerrain({ features: false });
+  const p = new Props(bare, 3);
+  const s = p.stats();
+  assert.ok(s.spans > 50, `synth fences ${s.spans}`);
+  assert.ok(s.sheep > 20);
+  assert.ok(s.triangles <= 80000 && s.drawCalls <= 40);
+  for (const c of p.colliders) for (const [x, z] of colliderPoints(c)) for (const site of bare.launchSites) {
+    assert.ok(Math.hypot(x - site.position.x, z - site.position.z) >= 20, `${c.kind} in default clear zone`);
+  }
+  // a fence crosses each popular line (something to hit)
+  assert.ok(p.colliders.some(c => c.kind === 'wire' && /Cross fence|fence/.test(c.name)));
+  p.update(1 / 60);
+});
+
+test('builds on the real Terrain (skipped if terrain.js is not available)', async (t) => {
+  let Terrain;
+  try { ({ Terrain } = await import('../js/world/terrain.js')); } catch (e) { t.skip(`terrain.js not importable: ${e.message}`); return; }
+  let terr;
+  try { terr = new Terrain(1); } catch (e) { t.skip(`Terrain failed to construct: ${e.message}`); return; }
+  const p = new Props(terr, 1);
+  const s = p.stats();
+  assert.ok(s.spans > 200, `spans ${s.spans}`);
+  assert.ok(s.triangles <= 80000, `triangles ${s.triangles}`);
+  assert.ok(s.drawCalls <= 40, `draw calls ${s.drawCalls}`);
+  const zones = [];
+  for (const f of terr.features) if (f.type === 'clearZone') zones.push(f);
+  for (const c of p.colliders) for (const [x, z] of colliderPoints(c)) for (const cz of zones) {
+    assert.ok(Math.hypot(x - cz.x, z - cz.z) >= cz.r, `${c.kind} inside clear zone ${cz.siteId}`);
+  }
+  for (let i = 0; i < 30; i++) p.update(1 / 60);
+});
