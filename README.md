@@ -21,3 +21,9 @@ version with `cd storybook && npm start`.
 
 The earlier API-based "Story Stars" app was removed from the tree. It is still in the git
 history (commit 979bb62) if it is ever wanted again.
+
+## Also in this repo: Tyre Roll: Awhitu
+
+`tyreroll/` is a 3D tyre-rolling game set on an Awhitu Peninsula hill, and `tyreroll-android/` wraps it as
+`TyreRoll.apk`, published by `.github/workflows/tyreroll.yml` as the **"Tyre Roll: Awhitu (latest build)"**
+pre-release. See `tyreroll/README.md`.

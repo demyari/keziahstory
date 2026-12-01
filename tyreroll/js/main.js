@@ -363,7 +363,7 @@ function frame(now) {
   }
 }
 
-window.__tyre = { get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, startAim, launch, finishRun };
+window.__tyre = { renderer, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, startAim, launch, finishRun };
 
 boot().catch(err => {
   console.error(err);
