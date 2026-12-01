@@ -1,0 +1,747 @@
+// TyreBody: full 3D rigid-body tyre/wheel for Tyre Roll: Awhitu. Owned by the physics agent.
+//
+// Model
+//  - State: position, linear velocity, orientation quaternion, angular momentum L (world frame).
+//    Axisymmetric inertia: axial Ia about the axle, diametral Id. omega = L/Id + (1/Ia - 1/Id)(L.u)u, so
+//    gyroscopic precession / nutation (a leaning rolling tyre curves, a fast tyre resists falling, a slow one
+//    wobbles down Euler's-disk style) come out of the equations rather than being scripted.
+//  - Body frame: the AXLE IS LOCAL +Y (same as js/render/wheelMesh.js, so the mesh can copy body.quaternion).
+//  - Fixed 1 kHz substeps, semi-implicit Euler, exact quaternion exponential for the rotation update.
+//  - Shape: "rounded cylinder" = core cylinder (radius a = R - rs, half-width b = W/2 - rs) swept by a sphere of
+//    radius rs (crown/shoulder radius). Ground contact uses the analytic lowest points of three tread circles
+//    (shoulder, crown, shoulder) - no polygonal bumping - plus two sidewall rings (a continuous ring of springs
+//    at 0.8 a on each side, integrated in closed form) so a tyre lying flat rests on its sidewall and settles
+//    Euler's-disk style without pumping energy. The terrain is sampled once per substep under the contact.
+//  - Normal force: tyre radial stiffness in series with ground stiffness (ground.stiffness x contact size),
+//    damping chosen from the combined restitution (tyre restitution x ground restitution factor), soft
+//    plastic "sinkage" layer for mud/sand, bump stop when the tyre bottoms onto the rim. No tension.
+//  - Friction: regularised Coulomb at each contact point (v_reg = 0.1 m/s), mu = ground.mu x tyre rubber factor,
+//    with an implicit-style cap so it can never reverse the slip within one substep.
+//  - Rolling resistance torque (tyre Crr + ground.rollRes scaled by wheel size) x N x R about the axle,
+//    pivot-scrub torque about the contact normal at low speed, ground.drag (1/s), quadratic air drag, light
+//    spin damping.
+//  - Water: buoyancy from the displaced volume (4 sample chunks around the tyre so it tips flat and floats
+//    like a ring), quadratic + linear water drag, trapped air in a bare tyre slowly leaks out.
+//  - Props: colliders from props.queryColliders (once per frame) handled by collide.js; penalty spring +
+//    damper + friction; reports to collider.onContact(info) every substep in contact.
+//
+// Heading convention: heading/yaw 0 = rolling toward -Z (downhill); positive yaw turns toward -X
+// (counter-clockwise seen from above, same as THREE's rotation.y).
+
+import * as THREE from '../../vendor/three.module.min.js';
+import { collideTyre } from './collide.js';
+
+const G = 9.81;
+const H = 0.001;              // substep (s)
+const MAX_FRAME = 0.05;       // s per step() call
+const RHO_AIR = 1.225;
+const V_REG = 0.1;            // friction regularisation (m/s)
+
+// Ground contact = 3 tread points (analytic lowest points of the two shoulder circles + crown circle) plus
+// 2 sidewall rings (continuous ring of springs at 0.8 a, integrated in closed form) for lying flat.
+const TREAD_W = [0.25, 0.5, 0.25];
+const RING_R = 0.8;
+
+const NREC = 16;
+
+function clamp(x, a, b) { return x < a ? a : x > b ? b : x; }
+function dampingRatio(e) {
+  const l = Math.log(clamp(e, 0.005, 0.95));
+  return -l / Math.sqrt(Math.PI * Math.PI + l * l);
+}
+function groundRestFactor(r) { return clamp(0.35 + 1.3 * (r ?? 0.3), 0.2, 1.0); }
+
+export class TyreBody {
+  constructor(spec) {
+    this.spec = spec;
+    const R = spec.outerRadius, W = spec.width;
+    this.R = R;
+    this.W = W;
+    this.m = spec.mass;
+    this.Ia = spec.inertia.axial;
+    this.Id = spec.inertia.diametral;
+    this.rs = Math.min(spec.shoulderRadius ?? Math.min(W * 0.45, spec.sectionHeight * 0.3), W * 0.5 - 1e-4);
+    this.a = R - this.rs;
+    this.b = Math.max(0, W / 2 - this.rs);
+    this.kt = spec.radialStiffness;
+    this.eT = spec.restitution ?? 0.6;
+    this.muT = spec.mu ?? 1;
+    this.crr = spec.rollingResistance ?? 0.01;
+    this.sh = spec.sectionHeight;
+    this.kMax = 0.25 * this.m / (H * H);         // keeps omega*h <= 0.5 per contact
+    this.cMax = 0.5 * this.m / H;
+    this.contactScale = 2 * Math.sqrt(W * R);    // metres of "contact" for ground.stiffness
+    this.sizeRR = clamp(Math.sqrt(0.35 / R), 0.45, 1.6);
+    this.vol = spec.volume || { sealed: Math.PI * R * R * W * 0.5, trappedAir: 0 };
+    this.rMid = ((spec.innerRadius ?? R * 0.6) + R) / 2;
+
+    // public
+    this.position = new THREE.Vector3();
+    this.quaternion = new THREE.Quaternion();
+    this.velocity = new THREE.Vector3();
+    this.angularVelocity = new THREE.Vector3();
+    this.axis = new THREE.Vector3(1, 0, 0);
+    this.state = 'stopped';
+    this.onEvent = null;
+    this.stats = {};
+    // live extras (handy for audio / camera / HUD)
+    this.groundContact = false;
+    this.ground = null;
+    this.contactForce = 0;
+    this.slipSpeed = 0;
+    this.submerged = 0;
+    this.waterState = null;  // 'floating' | 'sunk' | null (kept even after state becomes 'stopped')
+    this.lean = 0;            // radians from upright (0 upright, pi/2 lying flat)
+    this.simTime = 0;
+
+    // scratch
+    this._geom = { cx: 0, cy: 0, cz: 0, ux: 0, uy: 0, uz: 0, a: this.a, b: this.b, rs: this.rs, R };
+    this._hit = { pen: 0, nx: 0, ny: 0, nz: 0, px: 0, py: 0, pz: 0, t: 0 };
+    this._sample = { h: 0, nx: 0, ny: 1, nz: 0, ground: null };
+    this._colliders = [];
+    this._nCol = 0;
+    this._info = {
+      force: 0, impulse: 0, point: { x: 0, y: 0, z: 0 }, normal: { x: 0, y: 0, z: 0 }, relSpeed: 0, dt: H,
+      tyreVelocity: { x: 0, y: 0, z: 0 }, tyreMass: this.m, body: this,
+    };
+    this._recs = [];
+    for (let i = 0; i < NREC; i++) {
+      this._recs.push({ col: null, active: false, nx: 0, ny: 0, nz: 0, last: -1, start: 0, J: 0, Jcap: Infinity, speed0: 0, reported: true, lastImpact: -10 });
+    }
+    this._tmpSticky = { active: false, nx: 0, ny: 0, nz: 0 };
+    this._gCache = null;
+    this.reset({ x: 0, y: R, z: 0 });
+  }
+
+  // ------------------------------------------------------------------------------------------------
+  /** Place the body. quaternion default: upright, axle along +X (rolling toward -Z). */
+  reset(position, quaternion, linearVelocity, angularVelocity) {
+    const p = position || { x: 0, y: this.R, z: 0 };
+    this.px = p.x; this.py = p.y; this.pz = p.z;
+    if (quaternion) { this.qx = quaternion.x; this.qy = quaternion.y; this.qz = quaternion.z; this.qw = quaternion.w; }
+    else { this.qx = 0; this.qy = 0; this.qz = -Math.SQRT1_2; this.qw = Math.SQRT1_2; }
+    const ql = Math.hypot(this.qx, this.qy, this.qz, this.qw) || 1;
+    this.qx /= ql; this.qy /= ql; this.qz /= ql; this.qw /= ql;
+    const v = linearVelocity || { x: 0, y: 0, z: 0 };
+    this.vx = v.x; this.vy = v.y; this.vz = v.z;
+    const w = angularVelocity || { x: 0, y: 0, z: 0 };
+    this._axis();
+    const wu = w.x * this.ux + w.y * this.uy + w.z * this.uz;
+    const d = this.Ia - this.Id;
+    this.Lx = this.Id * w.x + d * wu * this.ux;
+    this.Ly = this.Id * w.y + d * wu * this.uy;
+    this.Lz = this.Id * w.z + d * wu * this.uz;
+    this._omega();
+
+    this.nX = 0; this.nY = 1; this.nZ = 0;     // last ground normal
+    this.acc = 0;
+    this.simTime = 0;
+    this.trappedAir = this.vol.trappedAir || 0;
+    this.origin = { x: p.x, z: p.z };
+    this.contactTimer = 0; this.airTimer = 0; this.lastContactTime = 0;
+    this.groundContact = false;
+    this.ground = null; this._groundReported = null;
+    this.state = 'flying';
+    this._stoppedTimer = 0; this._stoppedFired = false;
+    this._apex = 0; this._lastH = p.y - this.R; this._wasAirborne = false;
+    this._lastSplash = -10; this._wasWet = false;
+    this._slipMax = 0; this._nTread = 0; this._nSide = 0; this._sinceContact = 1;
+    this._gCache = null;
+    for (const r of this._recs) { r.col = null; r.active = false; r.last = -1; r.lastImpact = -10; r.reported = true; }
+    this.stats = {
+      distance: 0, maxSpeed: 0, maxHeightAboveGround: 0, airTime: 0, longestAir: 0, bounces: 0,
+      speed: 0, airborne: false, heightAboveGround: 0, time: 0, impacts: 0,
+    };
+    this._sync();
+  }
+
+  /**
+   * Launch helper. opts: { power 0..1, aimYaw (rad, added to heading), spin -1..1 (top(+)/back(-) spin),
+   * lean (rad, + tilts the top toward the right), position (on the ground), heading (rad, 0 = toward -Z),
+   * terrain (optional, to follow the slope), speed (optional m/s, overrides power) }.
+   * Speed: up to 14 m/s for light wheels; heavier wheels limited by a ~700 J two-handed shove
+   * (energy-limited, including rotational energy), floor 1.5 m/s at full power.
+   */
+  applyLaunch(opts = {}) {
+    const power = clamp(opts.power ?? 0.7, 0, 1);
+    const yaw = (opts.heading ?? 0) + (opts.aimYaw ?? 0);
+    const lean = clamp(opts.lean ?? 0, -1.2, 1.2);
+    const spin = clamp(opts.spin ?? 0, -1, 1);
+    const pos = opts.position || { x: this.px, y: this.py - this.R, z: this.pz };
+    let nx = 0, ny = 1, nz = 0;
+    if (opts.terrain && opts.terrain.sample) {
+      const s = opts.terrain.sample(pos.x, pos.z, this._sample);
+      nx = s.nx; ny = s.ny; nz = s.nz;
+    }
+    // orientation: yaw about Y, then lean+base about Z (local Y axle -> world X)
+    const th = -Math.PI / 2 - lean;
+    const qz = Math.sin(th / 2), qwz = Math.cos(th / 2);
+    const sy = Math.sin(yaw / 2), cy = Math.cos(yaw / 2);
+    // q = qYaw * qZ  with qYaw=(0,sy,0,cy), qZ=(0,0,qz,qwz)
+    const q = { x: sy * qz, y: sy * qwz, z: cy * qz, w: cy * qwz };
+    // direction of travel along the ground
+    let dx = -Math.sin(yaw), dy = 0, dz = -Math.cos(yaw);
+    const dn = dx * nx + dz * nz;
+    dx -= dn * nx; dy -= dn * ny; dz -= dn * nz;
+    const dl = Math.hypot(dx, dy, dz) || 1; dx /= dl; dy /= dl; dz /= dl;
+    const mEff = this.m + this.Ia / (this.R * this.R);
+    const vCap = Math.max(1.5, Math.min(14, Math.sqrt((2 * 700) / mEff)));
+    const speed = Number.isFinite(opts.speed) ? Math.max(0, opts.speed) : power * vCap;
+    // centre: up the disc plane from the contact by a, plus rs vertically, minus a little static squash
+    // axle after rotation, then 'up' = ground normal projected into the disc plane
+    const aux = 2 * (q.x * q.y - q.w * q.z), auy = 1 - 2 * (q.x * q.x + q.z * q.z), auz = 2 * (q.y * q.z + q.w * q.x);
+    const nu = nx * aux + ny * auy + nz * auz;
+    let upx = nx - nu * aux, upy = ny - nu * auy, upz = nz - nu * auz;
+    const ul = Math.hypot(upx, upy, upz) || 1; upx /= ul; upy /= ul; upz /= ul;
+    const sink = Math.min(0.02, (this.m * G) / Math.max(1e3, this.kt) * 0.5);
+    const c = {
+      x: pos.x + upx * this.a + nx * this.rs,
+      y: pos.y + upy * this.a + ny * this.rs - sink,
+      z: pos.z + upz * this.a + nz * this.rs,
+    };
+    const v = { x: dx * speed, y: dy * speed, z: dz * speed };
+    // rolling: spin about the (possibly leaned) axle with |omega| = v/R, sense from n x v; spin adds top/back spin
+    const cx_ = ny * v.z - nz * v.y, cy_ = nz * v.x - nx * v.z, cz_ = nx * v.y - ny * v.x;
+    const sgn = cx_ * aux + cy_ * auy + cz_ * auz >= 0 ? 1 : -1;
+    const om = sgn * speed * (1 + 0.8 * spin) / this.R;
+    const w = { x: aux * om, y: auy * om, z: auz * om };
+    this.reset(c, q, v, w);
+    this.origin = { x: pos.x, z: pos.z };
+    this.state = 'rolling';
+    return { speed, heading: yaw };
+  }
+
+  // ------------------------------------------------------------------------------------------------
+  _axis() {
+    const { qx, qy, qz, qw } = this;
+    this.ux = 2 * (qx * qy - qw * qz);
+    this.uy = 1 - 2 * (qx * qx + qz * qz);
+    this.uz = 2 * (qy * qz + qw * qx);
+  }
+  _omega() {
+    const Lu = this.Lx * this.ux + this.Ly * this.uy + this.Lz * this.uz;
+    const iD = 1 / this.Id, k = 1 / this.Ia - iD;
+    this.wx = this.Lx * iD + k * Lu * this.ux;
+    this.wy = this.Ly * iD + k * Lu * this.uy;
+    this.wz = this.Lz * iD + k * Lu * this.uz;
+  }
+
+  _emit(type, data) {
+    if (this.onEvent) { try { this.onEvent(type, data); } catch (e) { /* never let a listener kill physics */ } }
+  }
+
+  _groundParams(g) {
+    if (this._gCache === g) return;
+    this._gCache = g;
+    const kg = Math.max(1e3, (g.stiffness ?? 1e6) * this.contactScale);
+    let k = (this.kt * kg) / (this.kt + kg);
+    if (k > this.kMax) k = this.kMax;
+    this.kS = k;
+    const e = this.eT * groundRestFactor(g.restitution);
+    let c = 2 * dampingRatio(e) * Math.sqrt(k * this.m);
+    if (c > this.cMax) c = this.cMax;
+    this.cS = c;
+    this.sink = Math.max(0, g.sinkage || 0);
+    this.kSoft = this.sink > 0 ? Math.min(k, (0.6 * this.m * G) / this.sink) : 0;
+    this.cSoft = this.sink > 0 ? Math.min(this.cMax, 2 * Math.sqrt(this.kSoft * this.m)) : 0;
+    this.muG = (g.mu ?? 0.6) * this.muT;
+    this.rrTotal = this.crr + (g.rollRes || 0) * this.sizeRR;
+    this.dragG = g.drag || 0;
+  }
+
+  // ------------------------------------------------------------------------------------------------
+  /** Advance by one frame (dt seconds, capped at 0.05) in fixed 1 ms substeps. */
+  step(dt, terrain, props) {
+    if (!(dt > 0)) return;
+    if (dt > MAX_FRAME) dt = MAX_FRAME;
+    this.acc += dt;
+    // broad phase once per frame
+    this._nCol = 0;
+    if (props && props.queryColliders) {
+      const sp = Math.hypot(this.vx, this.vy, this.vz);
+      const rad = this.R + this.W + 0.5 + sp * MAX_FRAME;
+      this._colliders.length = 0;
+      const n = props.queryColliders(this.px, this.pz, rad, this._colliders);
+      this._nCol = typeof n === 'number' ? Math.min(n, this._colliders.length) : this._colliders.length;
+    }
+    let steps = 0;
+    while (this.acc >= H && steps < 60) {
+      this._substep(terrain);
+      this.acc -= H;
+      this.simTime += H;
+      steps++;
+    }
+    if (steps >= 60) this.acc = 0;
+    this._postFrame(dt, terrain);
+    this._sync();
+  }
+
+  _substep(terrain) {
+    const m = this.m;
+    this._axis();
+    this._omega();
+    const ux = this.ux, uy = this.uy, uz = this.uz;
+    const cx = this.px, cy = this.py, cz = this.pz;
+    const vx = this.vx, vy = this.vy, vz = this.vz;
+    const wx = this.wx, wy = this.wy, wz = this.wz;
+    const a = this.a, b = this.b, rs = this.rs;
+
+    let Fx = 0, Fy = -m * G, Fz = 0, Tx = 0, Ty = 0, Tz = 0;
+
+    // ---- in-plane directions relative to the ground normal --------------------------------------------
+    let nx = this.nX, ny = this.nY, nz = this.nZ;
+    let nu = nx * ux + ny * uy + nz * uz;
+    let ex = -nx + nu * ux, ey = -ny + nu * uy, ez = -nz + nu * uz;  // -n projected into the disc plane
+    let el = Math.sqrt(ex * ex + ey * ey + ez * ez);
+    const elRaw = el;
+    if (el < 1e-3) {
+      // lying flat: use a body-fixed in-plane direction (local +X) so the pattern rotates with the tyre
+      const { qx, qy, qz, qw } = this;
+      ex = 1 - 2 * (qy * qy + qz * qz); ey = 2 * (qx * qy + qw * qz); ez = 2 * (qx * qz - qw * qy);
+      const d = ex * ux + ey * uy + ez * uz;
+      ex -= d * ux; ey -= d * uy; ez -= d * uz;
+      el = Math.sqrt(ex * ex + ey * ey + ez * ez) || 1;
+    }
+    ex /= el; ey /= el; ez /= el;
+    // f = u x e
+    const fx = uy * ez - uz * ey, fy = uz * ex - ux * ez, fz = ux * ey - uy * ex;
+
+    // ---- terrain sample under the lowest tread point -------------------------------------------------
+    // (when lying flat the probe slides to the centre so the sampled plane does not swing around with the wobble)
+    const pr = a * (elRaw >= 0.35 ? 1 : elRaw / 0.35);
+    const probeX = cx + pr * ex - rs * nx, probeZ = cz + pr * ez - rs * nz;
+    const s = terrain.sample(probeX, probeZ, this._sample);
+    const ground = s.ground || this._gCache || DEFAULT_GROUND;
+    nx = s.nx; ny = s.ny; nz = s.nz;
+    this.nX = nx; this.nY = ny; this.nZ = nz;
+    let planeH = s.h;
+    this._lastH = s.h;
+    const waterLevel = terrain.waterLevel ?? 0;
+    let surf = -Infinity;
+    if (ground.isWater || s.h < waterLevel) {
+      if (s.h < waterLevel) surf = waterLevel;
+      else { surf = s.h; planeH = s.h - 1.2; }      // pond/dam: terrain gives the surface; bed ~1.2 m down
+    }
+    const bedGround = ground;
+    this._groundParams(bedGround);
+
+    // ---- ground contact --------------------------------------------------------------------------------
+    nu = nx * ux + ny * uy + nz * uz;
+    const ne = nx * ex + ny * ey + nz * ez;
+    const nP0 = nx * probeX + ny * planeH + nz * probeZ;
+    const nc = nx * cx + ny * cy + nz * cz;
+    const kS = this.kS, cS = this.cS, sink = this.sink, kSoft = this.kSoft, cSoft = this.cSoft, mu = this.muG;
+    const bumpAt = this.spec.solid ? Infinity : this.sh * (this.spec.hasRim ? 0.72 : 0.85);
+    const mT = 0.4 * m;
+    const fade = elRaw >= 0.15 ? 1 : elRaw / 0.15;        // shoulder points hand over to the rings when flat
+    const ar = RING_R * a;
+    let nTread = 0, nSide = 0, slipMax = 0, nTot = 0, treadSlip = 0, pivot = 0;
+    for (let i = 0; i < 5; i++) {
+      let rx, ry, rz, F, cd, w, pen, soft;
+      if (i < 3) {
+        const sAx = (i - 1) * b;
+        w = TREAD_W[i] * (i === 1 ? 1 : fade);
+        if (w <= 0) continue;
+        pen = nP0 - (nc + sAx * nu + a * ne - rs);
+        if (pen <= 0) continue;
+        rx = sAx * ux + a * ex - rs * nx + pen * nx;
+        ry = sAx * uy + a * ey - rs * ny + pen * ny;
+        rz = sAx * uz + a * ez - rs * nz + pen * nz;
+        F = sink > 0 ? (pen > sink ? kS * (pen - sink) : 0) : kS * pen;
+        const dT = F / this.kt;                         // rim strike: tyre's own deflection too large
+        if (dT > bumpAt) F += 5 * this.kt * (dT - bumpAt);
+        F *= w;
+        soft = sink > 0 ? kSoft * (pen < sink ? pen : sink) * w : 0;
+        cd = (sink > 0 && pen <= sink ? 0 : cS) * w;
+      } else {
+        const sAx = (i === 3 ? -1 : 1) * b;
+        const A = -ar * ne;                             // >= 0
+        const p0 = nP0 - (nc + sAx * nu) + rs;
+        if (p0 + A <= 0) continue;
+        let al = Math.PI, sa = 0;
+        if (p0 < A) { al = Math.acos(-p0 / A); sa = Math.sin(al); }
+        const Fs = (kS / Math.PI) * (p0 * al + A * sa);
+        if (Fs <= 0) continue;
+        const Mm = (kS * ar / Math.PI) * (p0 * sa + A * (al / 2 + Math.sin(2 * al) / 4));
+        const d = Mm / Fs;
+        w = al / Math.PI;
+        pen = p0 + (ar > 0 ? A * d / ar : 0); if (pen < 0) pen = 0;
+        rx = sAx * ux + d * ex - rs * nx + pen * nx;
+        ry = sAx * uy + d * ey - rs * ny + pen * ny;
+        rz = sAx * uz + d * ez - rs * nz + pen * nz;
+        F = Fs;
+        cd = cS * w;
+        soft = 0;
+      }
+      const pvx = vx + wy * rz - wz * ry, pvy = vy + wz * rx - wx * rz, pvz = vz + wx * ry - wy * rx;
+      const vn = pvx * nx + pvy * ny + pvz * nz;
+      const penRate = -vn;
+      if (soft > 0) {
+        // soft plastic layer (mud, sand, turf): compresses with heavy damping, gives little back
+        F += soft * (0.65 + 0.35 * Math.tanh(penRate * 20));
+        if (penRate > 0 && pen < sink) F += cSoft * w * penRate;
+      }
+      F += cd * penRate;
+      if (F <= 0) continue;
+      // friction
+      const tx = pvx - vn * nx, ty = pvy - vn * ny, tz = pvz - vn * nz;
+      const vt = Math.sqrt(tx * tx + ty * ty + tz * tz);
+      let fxT = 0, fyT = 0, fzT = 0;
+      if (vt > 1e-9) {
+        let Ft = mu * F;
+        const lin = Ft * vt / V_REG;
+        if (lin < Ft) Ft = lin;
+        const cap = w * mT * vt / H * 0.5;
+        if (cap < Ft) Ft = cap;
+        const k = -Ft / vt;
+        fxT = tx * k; fyT = ty * k; fzT = tz * k;
+      }
+      const fX = F * nx + fxT, fY = F * ny + fyT, fZ = F * nz + fzT;
+      Fx += fX; Fy += fY; Fz += fZ;
+      Tx += ry * fZ - rz * fY; Ty += rz * fX - rx * fZ; Tz += rx * fY - ry * fX;
+      nTot += F;
+      if (i < 3) { nTread += F; treadSlip += vt * F; } else { nSide += F; pivot += F * w; }
+      if (vt > slipMax) slipMax = vt;
+    }
+    if (pivot > 0) {
+      // ring contact spinning about the normal (tyre spinning flat on its side): friction torque mu N r
+      const wn = wx * nx + wy * ny + wz * nz;
+      let tq = mu * pivot * ar * 0.8 * clamp(wn * ar / V_REG, -1, 1);
+      const capT = 0.5 * this.Id * Math.abs(wn) / H;
+      if (Math.abs(tq) > capT) tq = Math.sign(tq) * capT;
+      Tx -= tq * nx; Ty -= tq * ny; Tz -= tq * nz;
+      // rolling resistance of the sidewall ring as it rolls around its edge (kills Euler's-disk wobble)
+      const tX = wx - wn * nx, tY = wy - wn * ny, tZ = wz - wn * nz;
+      const wt = Math.sqrt(tX * tX + tY * tY + tZ * tZ);
+      if (wt > 1e-6) {
+        let tr = 6 * this.rrTotal * pivot * ar * Math.min(1, wt / 0.5);
+        const capR = 0.5 * this.Id * wt / H;
+        if (tr > capR) tr = capR;
+        Tx -= tr * tX / wt; Ty -= tr * tY / wt; Tz -= tr * tZ / wt;
+      }
+    }
+    const lyingness = Math.abs(nu);
+    if (nTread > 0) {
+      // rolling resistance about the axle, fading out as the tyre lies down
+      const wu = wx * ux + wy * uy + wz * uz;
+      const rr = this.rrTotal * nTread * this.R * (1 - lyingness) * clamp(wu * this.R / 0.05, -1, 1);
+      Tx -= rr * ux; Ty -= rr * uy; Tz -= rr * uz;
+      // pivot scrub about the normal (contact patch twisting), mostly at low speed
+      const wn = wx * nx + wy * ny + wz * nz;
+      const sp = Math.sqrt(vx * vx + vy * vy + vz * vz);
+      const sc = mu * nTread * this.W * 0.12 * clamp(wn / 0.5, -1, 1) / (1 + sp / 0.5);
+      Tx -= sc * nx; Ty -= sc * ny; Tz -= sc * nz;
+    }
+    if (nTot > 0) {
+      // ground drag (long grass, scrub): deceleration per unit speed
+      if (this.dragG > 0) {
+        const share = Math.min(1, nTot / (m * G));
+        let k = this.dragG * share; if (k * H > 0.5) k = 0.5 / H;
+        Fx -= k * m * vx; Fy -= k * m * vy; Fz -= k * m * vz;
+        const Tk = k * 0.3 * this.Ia;
+        Tx -= Tk * wx; Ty -= Tk * wy; Tz -= Tk * wz;
+      }
+      this.ground = bedGround;
+      this._sinceContact = 0;
+    } else {
+      this._sinceContact += H;
+    }
+    this.contactForce = nTot;
+    this._nTread = nTread; this._nSide = nSide;
+    this.slipSpeed = nTread > 0 ? treadSlip / nTread : slipMax;
+
+    // ---- air drag -----------------------------------------------------------------------------------
+    const sp2 = vx * vx + vy * vy + vz * vz;
+    if (sp2 > 1e-6) {
+      const spd = Math.sqrt(sp2);
+      const uv = Math.abs(ux * vx + uy * vy + uz * vz) / spd;
+      const area = 2 * this.R * this.W + uv * (Math.PI * this.R * this.R - 2 * this.R * this.W);
+      const k = 0.5 * RHO_AIR * (this.spec.dragCd ?? 0.9) * area * spd;
+      Fx -= k * vx; Fy -= k * vy; Fz -= k * vz;
+    }
+    {
+      const ks = 0.02 * this.Ia + 0.002 * this.Id;
+      Tx -= ks * wx; Ty -= ks * wy; Tz -= ks * wz;
+    }
+
+    // ---- water -----------------------------------------------------------------------------------------
+    let wet = 0;
+    if (surf > -Infinity && cy - this.R - this.W < surf) {
+      const V = (this.vol.sealed || 0) + this.trappedAir;
+      const rho = (ground.density || 1025);
+      const rM = this.rMid, halfSh = this.sh * 0.5, halfW = this.W * 0.5, uyA = Math.abs(uy);
+      for (let i = 0; i < 4; i++) {
+        // radial dir d and tangent t for the 4 chunks: +e, -e, +f, -f
+        let dx, dy, dz;
+        if (i === 0) { dx = ex; dy = ey; dz = ez; } else if (i === 1) { dx = -ex; dy = -ey; dz = -ez; }
+        else if (i === 2) { dx = fx; dy = fy; dz = fz; } else { dx = -fx; dy = -fy; dz = -fz; }
+        const tyy = uz * dx - ux * dz;          // y of t = u x d
+        const pyI = cy + rM * dy;
+        const hv = halfSh * Math.abs(dy) + halfW * uyA + 0.7 * rM * Math.abs(tyy) + 0.01;
+        let frac = (surf - pyI + hv) / (2 * hv);
+        if (frac <= 0) continue;
+        if (frac > 1) frac = 1;
+        wet += frac * 0.25;
+        const Fb = rho * G * V * 0.25 * frac;
+        const rx = rM * dx, rz = rM * dz;
+        Fy += Fb;
+        Tx += -rz * Fb; Tz += rx * Fb;          // r x (0,Fb,0)
+      }
+      if (wet > 0) {
+        const spd = Math.sqrt(sp2);
+        const uv = spd > 1e-6 ? Math.abs(ux * vx + uy * vy + uz * vz) / spd : 0;
+        const area = 2 * this.R * this.W + uv * (Math.PI * this.R * this.R - 2 * this.R * this.W);
+        let k = wet * (0.5 * rho * 1.0 * area * spd + m * (0.6 + (ground.drag || 0)));
+        if (k * H > 0.5 * m) k = 0.5 * m / H;
+        Fx -= k * vx; Fy -= k * vy; Fz -= k * vz;
+        const wm = Math.sqrt(wx * wx + wy * wy + wz * wz);
+        let kr = wet * (0.15 * rho * Math.pow(this.R, 4) * this.W * wm + 0.8 * this.Ia);
+        if (kr * H > 0.5 * this.Id) kr = 0.5 * this.Id / H;
+        Tx -= kr * wx; Ty -= kr * wy; Tz -= kr * wz;
+        // harbour chop: a small rocking torque about the in-plane horizontal so a floating tyre
+        // does not balance upright forever (an upright floating ring is an unstable equilibrium)
+        const chop = 0.03 * m * G * rM * wet * Math.sin(1.7 * this.simTime + 0.6);
+        Tx += chop * fx; Ty += chop * fy; Tz += chop * fz;
+        if (this.trappedAir > 0 && wet > 0.2) this.trappedAir *= 1 - H / (this.spec.trappedAirLeakTime || 90);
+      }
+    }
+    if (wet > 0 && !this._wasWet) {
+      const spd = Math.sqrt(sp2);
+      if (this.simTime - this._lastSplash > 0.5 && spd > 0.3) {
+        this._lastSplash = this.simTime;
+        this._emit('splash', { speed: spd, position: { x: cx, y: surf, z: cz } });
+      }
+    }
+    this._wasWet = wet > 0;
+    this.submerged = wet;
+
+    // ---- props -------------------------------------------------------------------------------------------
+    if (this._nCol > 0) {
+      const T = this._collide(Fx, Fy, Fz);
+      Fx = T[0]; Fy = T[1]; Fz = T[2]; Tx += T[3]; Ty += T[4]; Tz += T[5];
+    }
+
+    // ---- integrate (semi-implicit Euler) ------------------------------------------------------------------
+    const im = H / m;
+    this.vx = vx + Fx * im; this.vy = vy + Fy * im; this.vz = vz + Fz * im;
+    this.Lx += Tx * H; this.Ly += Ty * H; this.Lz += Tz * H;
+    this.px = cx + this.vx * H; this.py = cy + this.vy * H; this.pz = cz + this.vz * H;
+    this._omega();
+    const ox = this.wx, oy = this.wy, oz = this.wz;
+    const om = Math.sqrt(ox * ox + oy * oy + oz * oz);
+    if (om > 1e-12) {
+      const half = 0.5 * om * H, sn = Math.sin(half) / om, cs = Math.cos(half);
+      const rx = ox * sn, ry = oy * sn, rz = oz * sn;
+      const { qx, qy, qz, qw } = this;
+      // q' = r * q
+      let nqw = cs * qw - rx * qx - ry * qy - rz * qz;
+      let nqx = cs * qx + rx * qw + ry * qz - rz * qy;
+      let nqy = cs * qy - rx * qz + ry * qw + rz * qx;
+      let nqz = cs * qz + rx * qy - ry * qx + rz * qw;
+      const ql = 1 / Math.sqrt(nqx * nqx + nqy * nqy + nqz * nqz + nqw * nqw);
+      this.qx = nqx * ql; this.qy = nqy * ql; this.qz = nqz * ql; this.qw = nqw * ql;
+    }
+  }
+
+  // ------------------------------------------------------------------------------------------------
+  _findRec(col) {
+    let free = null, oldest = null;
+    for (let i = 0; i < NREC; i++) {
+      const r = this._recs[i];
+      if (r.col === col) return r;
+      if (!r.active && (free === null || r.last < free.last)) free = r;
+      if (oldest === null || r.last < oldest.last) oldest = r;
+    }
+    const r = free || oldest;
+    r.col = col; r.active = false; r.last = -1; r.lastImpact = -10; r.reported = true; r.J = 0;
+    return r;
+  }
+
+  _collide(Fx, Fy, Fz) {
+    const out = this._colOut || (this._colOut = [0, 0, 0, 0, 0, 0]);
+    let Tx = 0, Ty = 0, Tz = 0;
+    const g = this._geom;
+    g.cx = this.px; g.cy = this.py; g.cz = this.pz; g.ux = this.ux; g.uy = this.uy; g.uz = this.uz;
+    const hit = this._hit, m = this.m, now = this.simTime;
+    for (let i = 0; i < this._nCol; i++) {
+      const c = this._colliders[i];
+      if (!c || c.broken) continue;
+      let rec = null;
+      for (let j = 0; j < NREC; j++) if (this._recs[j].col === c) { rec = this._recs[j]; break; }
+      if (rec && rec.active && now - rec.last > 0.05) this._endContact(rec);
+      let sticky = null;
+      if (c.type === 'wire') { sticky = rec || this._tmpSticky; if (!rec) sticky.active = false; }
+      if (!collideTyre(g, c, hit, sticky)) continue;
+      if (!rec) rec = this._findRec(c);
+      const mat = c.material || {};
+      const nX = hit.nx, nY = hit.ny, nZ = hit.nz;
+      const rx = hit.px - this.px, ry = hit.py - this.py, rz = hit.pz - this.pz;
+      const pvx = this.vx + this.wy * rz - this.wz * ry;
+      const pvy = this.vy + this.wz * rx - this.wx * rz;
+      const pvz = this.vz + this.wx * ry - this.wy * rx;
+      const vn = pvx * nX + pvy * nY + pvz * nZ;
+      const penRate = -vn;
+      const M = c.mass;
+      const finite = Number.isFinite(M) && M > 0;
+      const mRed = finite ? (m * M) / (m + M) : m;
+      let k, cd;
+      if (c.type === 'wire') {
+        k = c.stiffness ?? mat.stiffness ?? 1500;
+        cd = c.damping ?? mat.damping ?? 2 * 0.15 * Math.sqrt(k * mRed);
+      } else {
+        const kc = mat.stiffness ?? c.stiffness ?? 5e5;
+        k = (kc * this.kt) / (kc + this.kt);
+        const e = clamp(this.eT * (0.35 + 1.3 * (mat.restitution ?? c.restitution ?? 0.3)), 0.02, 0.9);
+        cd = 2 * dampingRatio(e) * Math.sqrt(k * mRed);
+      }
+      if (k > this.kMax) k = this.kMax;
+      if (cd > this.cMax) cd = this.cMax;
+      let F = k * hit.pen + cd * penRate;
+      if (F <= 0) { rec.last = now; continue; }
+      // new contact?
+      if (!rec.active) {
+        rec.active = true; rec.start = now; rec.J = 0; rec.speed0 = Math.max(0, penRate);
+        const e = clamp(mat.restitution ?? 0.3, 0, 1);
+        rec.Jcap = finite ? (1 + e) * mRed * Math.max(0.5, penRate) + mRed * G * 0.5 : Infinity;
+        if (now - rec.lastImpact > 0.3) { rec.reported = false; rec.lastImpact = now; }
+        if (c.type === 'wire') { rec.nx = nX; rec.ny = nY; rec.nz = nZ; }
+      }
+      rec.last = now;
+      // finite-mass colliders: stop pushing once a momentum-conserving collision impulse has been delivered
+      if (finite && rec.J >= rec.Jcap) F = 0;
+      const muc = (mat.mu ?? c.mu ?? 0.5) * this.muT;
+      let tx = pvx - vn * nX, ty = pvy - vn * nY, tz = pvz - vn * nZ;
+      const vt = Math.sqrt(tx * tx + ty * ty + tz * tz);
+      let fx = F * nX, fy = F * nY, fz = F * nZ;
+      if (vt > 1e-9 && F > 0) {
+        let Ft = muc * F;
+        const lin = Ft * vt / V_REG; if (lin < Ft) Ft = lin;
+        const cap = 0.2 * m * vt / H; if (cap < Ft) Ft = cap;
+        fx -= tx / vt * Ft; fy -= ty / vt * Ft; fz -= tz / vt * Ft;
+      }
+      Fx += fx; Fy += fy; Fz += fz;
+      Tx += ry * fz - rz * fy; Ty += rz * fx - rx * fz; Tz += rx * fy - ry * fx;
+      rec.J += F * H;
+      if (c.onContact) {
+        const info = this._info;
+        info.force = F; info.impulse = F * H; info.dt = H; info.relSpeed = penRate;
+        info.point.x = hit.px; info.point.y = hit.py; info.point.z = hit.pz;
+        // normal: direction the COLLIDER is pushed (from tyre into collider)
+        info.normal.x = -nX; info.normal.y = -nY; info.normal.z = -nZ;
+        info.tyreVelocity.x = this.vx; info.tyreVelocity.y = this.vy; info.tyreVelocity.z = this.vz;
+        info.penetration = hit.pen;
+        info.collider = c;
+        try { c.onContact(info); } catch (e) { /* ignore listener errors */ }
+      }
+      if (!rec.reported && now - rec.start >= 0.06) this._reportImpact(rec);
+    }
+    out[0] = Fx; out[1] = Fy; out[2] = Fz; out[3] = Tx; out[4] = Ty; out[5] = Tz;
+    return out;
+  }
+
+  _endContact(rec) {
+    rec.active = false;
+    if (!rec.reported) this._reportImpact(rec);
+  }
+
+  _reportImpact(rec) {
+    rec.reported = true;
+    this.stats.impacts++;
+    const c = rec.col;
+    this._emit('impact', { collider: c, impulse: rec.J, speed: rec.speed0, kind: c && c.kind, name: c && c.name, id: c && c.id });
+  }
+
+  // ------------------------------------------------------------------------------------------------
+  _postFrame(dt, terrain) {
+    // close contacts that ended
+    for (let i = 0; i < NREC; i++) {
+      const r = this._recs[i];
+      if (r.active && this.simTime - r.last > 0.05) this._endContact(r);
+    }
+    const st = this.stats;
+    const vx = this.vx, vy = this.vy, vz = this.vz;
+    const speed = Math.sqrt(vx * vx + vy * vy + vz * vz);
+    st.speed = speed;
+    st.time = this.simTime;
+    if (speed > st.maxSpeed) st.maxSpeed = speed;
+    st.distance = Math.hypot(this.px - this.origin.x, this.pz - this.origin.z);
+    // height of tyre bottom above the terrain below the centre
+    const hT = terrain.heightAt ? terrain.heightAt(this.px, this.pz) : this._lastH;
+    const ext = this.a * Math.sqrt(Math.max(0, 1 - this.uy * this.uy)) + this.b * Math.abs(this.uy) + this.rs;
+    const hag = Math.max(0, this.py - ext - Math.max(hT, this._wasWet ? (terrain.waterLevel ?? 0) : -Infinity));
+    st.heightAboveGround = hag;
+
+    const inContact = this._sinceContact < 0.03;
+    this.groundContact = inContact;
+    const airborne = !inContact && this.submerged <= 0;
+    st.airborne = airborne;
+    if (airborne) {
+      st.airTime += dt;
+      if (st.airTime > st.longestAir && st.airTime > 0.1) st.longestAir = st.airTime;
+      if (hag > this._apex) this._apex = hag;
+      if (hag > st.maxHeightAboveGround) st.maxHeightAboveGround = hag;
+      this._wasAirborne = true;
+    } else {
+      if (this._wasAirborne && st.airTime > 0.12 && this._apex > 0.05 && inContact) {
+        st.bounces++;
+        this._emit('bounce', { height: this._apex, speed, ground: this.ground, airTime: st.airTime });
+      }
+      this._wasAirborne = false;
+      st.airTime = 0;
+      this._apex = 0;
+    }
+    if (inContact && this.ground && this.ground !== this._groundReported) {
+      const prev = this._groundReported;
+      this._groundReported = this.ground;
+      this._emit('groundChange', { ground: this.ground, previous: prev });
+    }
+
+    // state machine
+    const prevState = this.state;
+    const nu = Math.abs(this.ux * this.nX + this.uy * this.nY + this.uz * this.nZ);
+    this.lean = Math.asin(clamp(nu, 0, 1));
+    const wmag = Math.sqrt(this.wx * this.wx + this.wy * this.wy + this.wz * this.wz);
+    let s;
+    this.waterState = this.submerged > 0.02 ? (this.submerged > 0.97 ? 'sunk' : 'floating') : null;
+    if (this.waterState) s = this.waterState;
+    else if (!inContact) s = 'flying';
+    else if (nu > 0.8) s = 'lying';
+    else if (this.slipSpeed > 0.6) s = 'sliding';
+    else if (nu > 0.26 || (nu > 0.12 && speed < 2.5)) s = 'wobbling';
+    else s = 'rolling';
+    // stopped detection
+    if (speed < 0.05 && wmag < 0.3) this._stoppedTimer += dt; else this._stoppedTimer = 0;
+    if (this._stoppedFired) {
+      if (speed > 0.4 || wmag > 2) this._stoppedFired = false; else s = 'stopped';
+    } else if (this._stoppedTimer >= 1.0) {
+      this._stoppedFired = true;
+      s = 'stopped';
+      this._emit('stopped', { position: { x: this.px, y: this.py, z: this.pz }, distance: st.distance, state: prevState });
+    }
+    if (s === 'lying' && (prevState === 'rolling' || prevState === 'wobbling' || prevState === 'sliding')) {
+      this._emit('toppled', { speed });
+    }
+    this.state = s;
+  }
+
+  _sync() {
+    this._axis();
+    this._omega();
+    this.position.set(this.px, this.py, this.pz);
+    this.quaternion.set(this.qx, this.qy, this.qz, this.qw);
+    this.velocity.set(this.vx, this.vy, this.vz);
+    this.angularVelocity.set(this.wx, this.wy, this.wz);
+    this.axis.set(this.ux, this.uy, this.uz);
+  }
+
+  /** Total mechanical energy (J) relative to y = 0 - handy for tests/debug. */
+  energy() {
+    const v2 = this.vx * this.vx + this.vy * this.vy + this.vz * this.vz;
+    const Lu = this.Lx * this.ux + this.Ly * this.uy + this.Lz * this.uz;
+    const L2 = this.Lx * this.Lx + this.Ly * this.Ly + this.Lz * this.Lz;
+    const rot = 0.5 * (Lu * Lu / this.Ia + (L2 - Lu * Lu) / this.Id);
+    return 0.5 * this.m * v2 + rot + this.m * G * this.py;
+  }
+}
+
+const DEFAULT_GROUND = { id: 'default', mu: 0.6, rollRes: 0.02, restitution: 0.3, stiffness: 1e6, damping: 1e4, sinkage: 0, drag: 0, isWater: false };

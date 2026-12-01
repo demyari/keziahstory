@@ -1,0 +1,510 @@
+// Tyre + rim catalogue and wheel-spec builder for Tyre Roll: Awhitu.
+// Owned by the physics agent. Pure data + maths, no THREE dependency (works in Node).
+//
+// buildWheelSpec(tyreId, rimId, sizeIndex) -> spec consumed by TyreBody (js/physics/tyreBody.js)
+// and by the renderer (js/render/wheelMesh.js). SI units throughout (m, kg, s, N, Pa).
+//
+// Sources for masses / pressures (retail + manufacturer listings, rounded; brands vary by +-15%):
+//  - Bicycle: Continental GP5000 700x25c ~215 g, 28c ~250 g; Maxxis Minion DHF 29x2.4 EXO ~950-1000 g;
+//    BMX 20x2.2 folding ~550-650 g; kids' 16x2.125 wire bead ~500-600 g. ETRTO bead-seat diameters
+//    (ISO 5775): 700c/29" = 622 mm, 27.5" = 584, 20" BMX = 406, 16" = 305, 12" = 203.
+//  - Motorcycle: Michelin Pilot Road 120/70ZR17 ~4.5 kg, 180/55ZR17 ~6.5 kg; Dunlop MX 80/100-21 ~3.8 kg,
+//    110/100-18 ~5.5 kg; scooter 120/70-12 ~3.2 kg. Pressures 2.5/2.9 bar road, ~1 bar off-road.
+//  - Car: 175/65R14 ~6.7 kg, 205/55R16 ~8.5-9 kg, 265/70R17 mud-terrain (BFG KM3) ~23-24 kg; placards 210-240 kPa.
+//  - LT/van: 195/75R16C ~12 kg, 215/75R16C ~14 kg, 450-475 kPa.
+//  - Truck: 295/80R22.5 61-73 kg (Bohnenkamp: Semperit Runner D2 61.8 kg, Michelin X Works 66.4 kg),
+//    11R22.5 57-63 kg (Sailun SDR1 57.8 kg, Windpower WDC53 62.8 kg); 385/65R22.5 ~70 kg. 760-900 kPa.
+//  - Tractor: 18.4R38 (=460/85R38) 108-146 kg (Alliance 324 114 kg, BKT TR135 115 kg, CEAT Farmax R85 146 kg),
+//    520/85R42 ~230 kg, 650/65R38 ~250 kg; 80-160 kPa. Fronts 380/70R24 ~70 kg, 11.2R24 ~45 kg.
+//  - OTR: 29.5R25 L3 loader ~624 kg (Westlake WR03 listing 1375 lb), 23.5R25 ~410 kg; 40.00R57 haul truck ~3.9 t.
+//  - Forklift solid resilient: 6.50-10 ~34 kg, 18x7-8 ~15 kg, 28x9-15 ~54 kg.
+//  - Rims: pressed steel 16x6.5 ~9.5 kg, cast alloy 16x7 ~8.5 kg, 22.5x8.25 steel truck ~36 kg,
+//    W15x38 tractor ~110 kg incl. centre, 25-25.00/3.5 five-piece OTR rim ~350 kg, 700c wheel ~0.9 kg (rim 450 g,
+//    hub 250 g, 32 spokes ~180 g), 21" wire moto wheel ~5.5 kg, 17" cast moto 4.4/6 kg.
+//  - Vertical tyre stiffness: passenger cars typically 150-300 kN/m, trucks 0.8-1.2 MN/m (ride-model literature,
+//    e.g. Flat-Trac studies; ~12-14 % stiffer per +10 % pressure). We use k = 2.4 * p * sqrt(W * D) + carcass,
+//    i.e. pressure x growth rate of the contact patch with deflection, which lands in those ranges.
+
+const IN = 0.0254;
+const RHO_STEEL = 7850, RHO_ALU = 2700, RHO_WOOD = 700, RHO_TYRE = 1250; // tyre = rubber + steel/textile cords
+
+// ---------------------------------------------------------------------------------------------
+// Size parsing
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Parse a tyre size code into { width, sectionHeight, rimRadius, outerRadius } (metres).
+ * Supported:
+ *   ISO metric   "205/55R16", "120/70ZR17", "80/100-21", "195/75R16C", "460/85R38"
+ *   ETRTO (bike) "25-622"  (section width - bead seat diameter, mm)
+ *   Flotation    "25x8-12", "18x8.50-8", "35x12.50R17", "28x9-15" (overall dia x width - rim, inches)
+ *   Inch/numeric "18.4R38", "11R22.5", "29.5R25", "4.00-8", "6.50-10" (width - rim, inches; aspect from opts)
+ */
+export function parseTyreSize(code, opts = {}) {
+  const s = String(code).replace(/\s+/g, '').toUpperCase();
+  let m;
+  if ((m = s.match(/^(\d{2,3})\/(\d{2,3})Z?[RB-]?-?(\d+(?:\.\d+)?)C?$/))) {
+    const width = +m[1] / 1000, aspect = +m[2] / 100, rimRadius = (+m[3] * IN) / 2;
+    const sectionHeight = width * aspect;
+    return { width, sectionHeight, rimRadius, outerRadius: rimRadius + sectionHeight };
+  }
+  if ((m = s.match(/^(\d{2})-(\d{3})$/))) {
+    const width = +m[1] / 1000, rimRadius = +m[2] / 2000;
+    const sectionHeight = width * (opts.aspect ?? 0.95); // bike tyres are ~round in section
+    return { width, sectionHeight, rimRadius, outerRadius: rimRadius + sectionHeight };
+  }
+  if ((m = s.match(/^(\d+(?:\.\d+)?)X(\d+(?:\.\d+)?)[R-](\d+(?:\.\d+)?)$/))) {
+    const outerRadius = (+m[1] * IN) / 2, width = +m[2] * IN, rimRadius = (+m[3] * IN) / 2;
+    return { width, sectionHeight: outerRadius - rimRadius, rimRadius, outerRadius };
+  }
+  if ((m = s.match(/^(\d+(?:\.\d+)?)[R-](\d+(?:\.\d+)?)$/))) {
+    const width = +m[1] * IN, rimRadius = (+m[2] * IN) / 2;
+    const sectionHeight = width * (opts.aspect ?? 0.9);
+    return { width, sectionHeight, rimRadius, outerRadius: rimRadius + sectionHeight };
+  }
+  throw new Error(`Unrecognised tyre size "${code}"`);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Tyres
+// ---------------------------------------------------------------------------------------------
+// Per type: family (rim compatibility), crr (rolling resistance on a hard surface, inflated),
+// mu (rubber grip factor, multiplies ground.mu), restitution (inflated, on hard ground),
+// rimWidthFactor (rim width / section width), shoulder (shoulder radius / sectionHeight, or 'round'),
+// rimDuty (rim mass multiplier for heavy-duty fitments).
+// Per size: code, label, mass (kg, tyre only), pressureKPa (typical cold pressure), optional aspect,
+// pattern override, description override.
+
+export const TYRES = [
+  {
+    id: 'kidsBike', preferredRim: 'bikeSpoked', name: "Kids' bike tyre", category: 'bike', family: 'bike',
+    description: 'Knobbly little tyre off a hand-me-down bike. Light, bouncy, goes everywhere it should not.',
+    blurb: 'Light and bouncy', crr: 0.012, mu: 1.0, restitution: 0.6, rimWidthFactor: 0.55, shoulder: 'round',
+    pattern: 'block', tyreColor: 0x202022, sidewallColor: 0x3a3a3a,
+    sizes: [
+      { code: '57-203', label: '12 x 2.125"', mass: 0.40, pressureKPa: 240 },
+      { code: '57-305', label: '16 x 2.125"', mass: 0.55, pressureKPa: 240 },
+      { code: '50-406', label: '20 x 1.95"', mass: 0.62, pressureKPa: 280 },
+    ],
+  },
+  {
+    id: 'roadBike', preferredRim: 'bikeSpoked', name: 'Road bike tyre', category: 'bike', family: 'bike',
+    description: 'Skinny high-pressure racing slick. Barely weighs a thing and rolls forever on the seal.',
+    blurb: 'Skinny and fast', crr: 0.0045, mu: 1.05, restitution: 0.62, rimWidthFactor: 0.72, shoulder: 'round',
+    pattern: 'slick', tyreColor: 0x1b1b1d, sidewallColor: 0xb89a62,
+    sizes: [
+      { code: '25-622', label: '700 x 25c', mass: 0.22, pressureKPa: 620 },
+      { code: '28-622', label: '700 x 28c', mass: 0.26, pressureKPa: 550 },
+      { code: '32-622', label: '700 x 32c', mass: 0.33, pressureKPa: 450 },
+    ],
+  },
+  {
+    id: 'mtb', preferredRim: 'bikeSpoked', name: 'Mountain bike tyre', category: 'bike', family: 'bike',
+    description: 'Fat knobbly trail tyre at low pressure. Grips the paddock, shrugs off the bumps.',
+    blurb: 'Grippy and fat', crr: 0.012, mu: 1.0, restitution: 0.55, rimWidthFactor: 0.5, shoulder: 'round',
+    pattern: 'knobby', tyreColor: 0x1d1d1f, sidewallColor: 0x2c2c2c,
+    sizes: [
+      { code: '57-622', label: '29 x 2.25"', mass: 0.75, pressureKPa: 180 },
+      { code: '61-622', label: '29 x 2.4"', mass: 0.95, pressureKPa: 165 },
+      { code: '66-584', label: '27.5 x 2.6"', mass: 0.95, pressureKPa: 150 },
+    ],
+  },
+  {
+    id: 'bmx', preferredRim: 'bikeSpoked', name: 'BMX tyre', category: 'bike', family: 'bike',
+    description: 'Stubby 20 inch tyre pumped hard for the pump track. Pops off everything.',
+    blurb: 'Hard and poppy', crr: 0.008, mu: 1.0, restitution: 0.64, rimWidthFactor: 0.55, shoulder: 'round',
+    pattern: 'block', tyreColor: 0x1e1e20, sidewallColor: 0x8e2a2a,
+    sizes: [
+      { code: '47-406', label: '20 x 1.75"', mass: 0.45, pressureKPa: 480 },
+      { code: '55-406', label: '20 x 2.2"', mass: 0.60, pressureKPa: 450 },
+    ],
+  },
+  {
+    id: 'wheelbarrow', preferredRim: 'steel', name: 'Wheelbarrow tyre', category: 'other', family: 'small',
+    description: 'From the old barrow behind the woolshed. Chunky zigzag tread, perpetually a bit flat.',
+    blurb: 'Stubby and stubborn', crr: 0.02, mu: 0.95, restitution: 0.5, rimWidthFactor: 0.65, shoulder: 0.45,
+    pattern: 'block', tyreColor: 0x222224, sidewallColor: 0x2d2d2d,
+    sizes: [
+      { code: '3.50-8', label: '3.50-8', mass: 1.6, pressureKPa: 200, aspect: 1.0 },
+      { code: '4.00-8', label: '4.00-8', mass: 2.0, pressureKPa: 200, aspect: 1.0 },
+    ],
+  },
+  {
+    id: 'atv', preferredRim: 'steel', name: 'Quad / ride-on mower tyre', category: 'other', family: 'small',
+    description: 'Balloon tyres off the farm quad and the ride-on. Soft as a pillow, about 5 psi.',
+    blurb: 'Squishy balloon', crr: 0.03, mu: 0.95, restitution: 0.45, rimWidthFactor: 0.8, shoulder: 0.4,
+    pattern: 'lug', tyreColor: 0x1f1f21, sidewallColor: 0x2b2b2b,
+    sizes: [
+      { code: '15x6.00-6', label: 'Mower front 15x6.00-6', mass: 1.8, pressureKPa: 100, pattern: 'road' },
+      { code: '18x8.50-8', label: 'Mower rear 18x8.50-8', mass: 3.2, pressureKPa: 100, pattern: 'block' },
+      { code: '25x8-12', label: 'Quad front 25x8-12', mass: 7.0, pressureKPa: 35 },
+      { code: '25x10-12', label: 'Quad rear 25x10-12', mass: 8.6, pressureKPa: 35 },
+    ],
+  },
+  {
+    id: 'motoRoad', preferredRim: 'motoCast', name: 'Motorbike / scooter tyre', category: 'motorbike', family: 'moto',
+    description: 'Round-profile road tyre built to lean. Spins up like a gyroscope and holds its line.',
+    blurb: 'Leans and carves', crr: 0.012, mu: 1.05, restitution: 0.6, rimWidthFactor: 0.76, shoulder: 'round',
+    pattern: 'road', tyreColor: 0x19191b, sidewallColor: 0xcfcfcf,
+    sizes: [
+      { code: '120/70-12', label: 'Scooter 120/70-12', mass: 3.2, pressureKPa: 200 },
+      { code: '120/70ZR17', label: 'Front 120/70R17', mass: 4.6, pressureKPa: 250 },
+      { code: '180/55ZR17', label: 'Rear 180/55R17', mass: 6.5, pressureKPa: 290 },
+    ],
+  },
+  {
+    id: 'motoDirt', preferredRim: 'motoWire', name: 'Dirt bike tyre', category: 'motorbike', family: 'moto',
+    description: 'Tall skinny motocross knobbly. Built for ruts and air time.',
+    blurb: 'Tall and knobbly', crr: 0.02, mu: 1.0, restitution: 0.55, rimWidthFactor: 0.45, shoulder: 'round',
+    pattern: 'knobby', tyreColor: 0x1c1c1e, sidewallColor: 0x2b2b2b,
+    sizes: [
+      { code: '80/100-21', label: 'Front 80/100-21', mass: 3.9, pressureKPa: 100 },
+      { code: '110/100-18', label: 'Rear 110/100-18', mass: 5.5, pressureKPa: 100 },
+    ],
+  },
+  {
+    id: 'car', preferredRim: 'alloy', name: 'Car tyre', category: 'car', family: 'car',
+    description: 'Everyday car tyre, from a little hatchback up to a 4x4 mud-terrain off the farm ute.',
+    blurb: 'The classic', crr: 0.010, mu: 1.0, restitution: 0.65, rimWidthFactor: 0.8, shoulder: 0.3,
+    pattern: 'road', tyreColor: 0x1b1b1d, sidewallColor: 0x2c2c2e,
+    sizes: [
+      { code: '175/65R14', label: '175/65R14', mass: 6.7, pressureKPa: 220 },
+      { code: '205/55R16', label: '205/55R16', mass: 8.6, pressureKPa: 230 },
+      { code: '265/70R17', label: '265/70R17 mud-terrain', mass: 23.5, pressureKPa: 240, pattern: 'block', crr: 0.014, sidewallColor: 0xe6e6e0 },
+    ],
+  },
+  {
+    id: 'van', preferredRim: 'steel', name: 'Van / light truck tyre', category: 'car', family: 'car',
+    description: 'Commercial "C" tyre off a courier van. Stiff carcass, high pressure, heavy for its size.',
+    blurb: 'Stiff workhorse', crr: 0.009, mu: 1.0, restitution: 0.62, rimWidthFactor: 0.78, shoulder: 0.28, rimDuty: 1.2,
+    pattern: 'road', tyreColor: 0x1b1b1d, sidewallColor: 0x2c2c2e,
+    sizes: [
+      { code: '195/75R16C', label: '195/75R16C', mass: 12.0, pressureKPa: 450 },
+      { code: '215/75R16C', label: '215/75R16C', mass: 14.0, pressureKPa: 475 },
+    ],
+  },
+  {
+    id: 'truck', preferredRim: 'truckSteel', name: 'Heavy truck tyre', category: 'truck', family: 'truck',
+    description: 'Off a stock truck. 60-70 kg of steel-belted rubber at over 8 bar. Fences beware.',
+    blurb: 'Heavy hitter', crr: 0.0065, mu: 0.95, restitution: 0.6, rimWidthFactor: 0.72, shoulder: 0.25,
+    pattern: 'road', tyreColor: 0x1d1d1f, sidewallColor: 0x2e2e30,
+    sizes: [
+      { code: '11R22.5', label: '11R22.5', mass: 59, pressureKPa: 760, aspect: 0.86 },
+      { code: '295/80R22.5', label: '295/80R22.5', mass: 66, pressureKPa: 830 },
+      { code: '385/65R22.5', label: '385/65R22.5 trailer', mass: 72, pressureKPa: 900 },
+    ],
+  },
+  {
+    id: 'tractorRear', preferredRim: 'tractorSteel', name: 'Tractor rear tyre', category: 'tractor', family: 'ag',
+    description: 'Big chevron-lugged drive tyre at barely 1 bar. Taller than you and it knows it.',
+    blurb: 'Big and soft', crr: 0.035, mu: 0.9, restitution: 0.45, rimWidthFactor: 0.82, shoulder: 0.35, rimDuty: 1.0,
+    pattern: 'lug', tyreColor: 0x202022, sidewallColor: 0x2b2b2b,
+    sizes: [
+      { code: '18.4R38', label: '18.4R38', mass: 140, pressureKPa: 110, aspect: 0.84 },
+      { code: '520/85R42', label: '520/85R42', mass: 230, pressureKPa: 110 },
+      { code: '650/65R38', label: '650/65R38', mass: 255, pressureKPa: 100 },
+    ],
+  },
+  {
+    id: 'tractorFront', preferredRim: 'tractorSteel', name: 'Tractor front tyre', category: 'tractor', family: 'ag',
+    description: 'Steering tyre off the front of the tractor, from the old ribbed Fergie type to a modern lugged one.',
+    blurb: 'Lugged and lumpy', crr: 0.03, mu: 0.9, restitution: 0.48, rimWidthFactor: 0.8, shoulder: 0.35, rimDuty: 0.9,
+    pattern: 'lug', tyreColor: 0x202022, sidewallColor: 0x2b2b2b,
+    sizes: [
+      { code: '7.50-16', label: '7.50-16 ribbed', mass: 18, pressureKPa: 250, aspect: 1.0, pattern: 'road' },
+      { code: '11.2R24', label: '11.2R24', mass: 45, pressureKPa: 160, aspect: 0.89 },
+      { code: '380/70R24', label: '380/70R24', mass: 70, pressureKPa: 120 },
+    ],
+  },
+  {
+    id: 'earthmover', preferredRim: 'tractorSteel', name: 'Earthmover tyre', category: 'earthmover', family: 'otr',
+    description: 'Borrowed off a loader at the quarry. Weighs as much as a small car. Nothing stops it.',
+    blurb: 'Absolute unit', crr: 0.025, mu: 0.9, restitution: 0.42, rimWidthFactor: 0.85, shoulder: 0.3, rimDuty: 3.0,
+    pattern: 'block', tyreColor: 0x232325, sidewallColor: 0x2e2e2e,
+    sizes: [
+      { code: '23.5R25', label: '23.5R25 loader', mass: 410, pressureKPa: 450, aspect: 0.83 },
+      { code: '29.5R25', label: '29.5R25 loader', mass: 624, pressureKPa: 450, aspect: 0.83 },
+      { code: '40.00R57', label: '40.00R57 haul truck', mass: 3900, pressureKPa: 700, aspect: 1.04 },
+    ],
+  },
+  {
+    id: 'forklift', preferredRim: 'steel', name: 'Solid forklift tyre', category: 'other', family: 'small', solid: true,
+    description: 'Solid rubber, no air at all. Heavy, dead-ish bounce, and it will never go flat.',
+    blurb: 'Solid rubber', crr: 0.02, mu: 0.9, restitution: 0.45, rimWidthFactor: 0.7, shoulder: 0.22, rimDuty: 1.4,
+    pattern: 'block', tyreColor: 0x2a2a2a, sidewallColor: 0x3a3a3a,
+    sizes: [
+      { code: '18x7-8', label: '18x7-8', mass: 15, pressureKPa: 0 },
+      { code: '6.50-10', label: '6.50-10', mass: 34, pressureKPa: 0, aspect: 0.98 },
+      { code: '28x9-15', label: '28x9-15', mass: 54, pressureKPa: 0 },
+    ],
+  },
+];
+
+// ---------------------------------------------------------------------------------------------
+// Rims
+// ---------------------------------------------------------------------------------------------
+// Mass model: m = refMass * (D * Wr) / (refD * refW) * duty   (barrel + disc area scales with D x width),
+// plus `hubMass` (kg, fixed) for spoked wheels; spoke mass scales with spoke length.
+// Mass split for inertia: barrel (thin shell at rim radius), disc (solid disc to 0.8 r), hub (at ~0.1 r),
+// spokes (rods hub -> rim).
+
+export const RIMS = [
+  { id: 'none', name: 'No rim', description: 'Just the tyre. Floppy, unpressurised and unpredictable.', style: 'none', families: [] },
+  {
+    id: 'steel', name: 'Pressed steel', style: 'steel', families: ['car', 'small'], density: RHO_STEEL,
+    description: 'Plain black pressed-steel wheel. Heavy, cheap, indestructible.',
+    ref: { D: 16 * IN, W: 6.5 * IN, mass: 9.5 }, split: { barrel: 0.6, disc: 0.4 }, color: 0x2b2d30,
+  },
+  {
+    id: 'alloy', name: 'Cast alloy', style: 'alloy5', families: ['car', 'small'], density: RHO_ALU,
+    description: 'Five-spoke cast aluminium. Lighter than steel, shinier than steel.',
+    ref: { D: 16 * IN, W: 7 * IN, mass: 8.5 }, split: { barrel: 0.55, disc: 0.45 }, color: 0xb9bfc6, spokeCount: 5,
+  },
+  {
+    id: 'chrome', name: 'Chrome mag', style: 'chrome', families: ['car', 'moto', 'truck'], density: RHO_STEEL * 0.5 + RHO_ALU * 0.5,
+    description: 'Deep-dish chrome bling. Heavy plating, heavy wallet, very shiny.',
+    ref: { D: 16 * IN, W: 7 * IN, mass: 11.5 }, split: { barrel: 0.6, disc: 0.4 }, color: 0xe9eef2, spokeCount: 6,
+  },
+  {
+    id: 'bikeSpoked', name: 'Spoked bike wheel', style: 'spoked', families: ['bike'], density: RHO_ALU,
+    description: 'Aluminium rim, 32 steel spokes and a hub. Light and springy.',
+    ref: { D: 0.622, W: 0.019, mass: 0.45 }, hubMass: 0.25, spokeMassPerM: 0.018, spokeCount: 32,
+    split: { barrel: 1, disc: 0 }, color: 0xaeb3b8,
+  },
+  {
+    id: 'motoWire', name: 'Wire-spoked moto wheel', style: 'wire', families: ['moto'], density: RHO_ALU,
+    description: 'Laced 36-spoke motorbike wheel, motocross style. Flexes, survives.',
+    ref: { D: 21 * IN, W: 1.6 * IN, mass: 2.4 }, hubMass: 1.6, spokeMassPerM: 0.14, spokeCount: 36,
+    split: { barrel: 1, disc: 0 }, color: 0x8a8f95,
+  },
+  {
+    id: 'motoCast', name: 'Cast moto wheel', style: 'alloy5', families: ['moto'], density: RHO_ALU,
+    description: 'Three-spoke cast aluminium sportsbike wheel.',
+    ref: { D: 17 * IN, W: 3.5 * IN, mass: 4.4 }, split: { barrel: 0.55, disc: 0.45 }, color: 0x2a2c30, spokeCount: 3,
+  },
+  {
+    id: 'truckSteel', name: 'Truck steel wheel', style: 'truck', families: ['truck'], density: RHO_STEEL,
+    description: '10-stud 22.5 inch steel truck wheel. Thirty-odd kilos of it.',
+    ref: { D: 22.5 * IN, W: 8.25 * IN, mass: 36 }, split: { barrel: 0.6, disc: 0.4 }, color: 0xd9d9d6,
+  },
+  {
+    id: 'tractorSteel', name: 'Tractor / OTR steel rim', style: 'tractor', families: ['ag', 'otr'], density: RHO_STEEL,
+    description: 'Heavy farm or quarry steel rim with a bolted centre. Seriously heavy.',
+    ref: { D: 38 * IN, W: 15 * IN, mass: 110 }, split: { barrel: 0.65, disc: 0.35 }, color: 0xc8a62a,
+  },
+  {
+    id: 'wood', name: 'Wooden cart wheel', style: 'wood', families: ['small', 'ag'], density: RHO_WOOD,
+    description: 'Hand-made wooden wheel from the old dray. Not airtight, so the tyre is just along for the ride.',
+    ref: { D: 0.9, W: 0.08, mass: 22 }, hubMass: 0, split: { barrel: 0.55, disc: 0, spokes: 0.25, hub: 0.2 },
+    color: 0x8a5a2b, spokeCount: 12, airtight: false,
+  },
+];
+
+const TYRE_BY_ID = Object.fromEntries(TYRES.map(t => [t.id, t]));
+const RIM_BY_ID = Object.fromEntries(RIMS.map(r => [r.id, r]));
+
+/** Rims (objects) that fit this tyre type, excluding 'none'; the usual fitment first. */
+export function rimsFor(tyreId) {
+  const t = TYRE_BY_ID[tyreId];
+  if (!t) return [];
+  const list = RIMS.filter(r => {
+    if (r.id === 'none') return false;
+    if (t.solid) return r.id === 'steel' || r.id === 'tractorSteel';
+    if (r.id === 'wood' && t.id === 'kidsBike') return true;   // the silly option
+    return r.families.includes(t.family);
+  });
+  // the usual fitment first (menus default to the first entry), novelty rims last
+  const rank = r => (r.id === t.preferredRim ? 0 : r.id === 'chrome' ? 2 : r.id === 'wood' ? 3 : 1);
+  return list.sort((x, y) => rank(x) - rank(y));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Inertia helpers (axis = axle). All return { m, ia, id } with ia about the axle, id about a diameter
+// through the wheel centre.
+// ---------------------------------------------------------------------------------------------
+function thinRing(m, r, w) { return { m, ia: m * r * r, id: m * (r * r / 2 + w * w / 12) }; }
+function annulusPlates(m, r0, r1, z) { // two flat annular plates at axial +-z
+  const rr = (r0 * r0 + r1 * r1);
+  return { m, ia: m * rr / 2, id: m * (rr / 4 + z * z) };
+}
+function solidDisc(m, r, t) { return { m, ia: m * r * r / 2, id: m * (r * r / 4 + t * t / 12) }; }
+function solidAnnulus(m, r0, r1, w) { // thick uniform annulus (solid tyre)
+  const rr = r0 * r0 + r1 * r1;
+  return { m, ia: m * rr / 2, id: m * (rr / 4 + w * w / 12) };
+}
+function spokes(m, rh, r, w) { // rods from hub to rim, splayed to +-w/2 at the hub
+  const ia = m * (r * r + r * rh + rh * rh) / 3;
+  return { m, ia, id: ia / 2 + m * w * w / 12 };
+}
+function sum(...parts) {
+  const o = { m: 0, ia: 0, id: 0 };
+  for (const p of parts) { o.m += p.m; o.ia += p.ia; o.id += p.id; }
+  return o;
+}
+
+// Tyre inertia: tread band (thin ring near the outer radius) + sidewalls (annular plates) + bead bundles.
+function tyreInertia(mass, R, ri, W, sh, solid) {
+  if (solid) return solidAnnulus(mass, ri, R, W);
+  const tTread = Math.min(sh * 0.25, 0.012 + sh * 0.08);
+  const tread = thinRing(mass * 0.6, R - tTread / 2, W);
+  const side = annulusPlates(mass * 0.3, ri + sh * 0.05, R - tTread, W * 0.45);
+  const bead = thinRing(mass * 0.1, ri + 0.004, W * 0.7);
+  return sum(tread, side, bead);
+}
+
+/** Damping coefficient for a linear spring-mass with restitution e. */
+export function dampingRatioForRestitution(e) {
+  const l = Math.log(Math.min(0.999, Math.max(0.005, e)));
+  return -l / Math.sqrt(Math.PI * Math.PI + l * l);
+}
+
+// ---------------------------------------------------------------------------------------------
+// buildWheelSpec
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Build a physics + visual spec for one wheel.
+ * @param {string} tyreId   one of TYRES[].id
+ * @param {string|null} rimId  one of RIMS[].id, or 'none'/null for a bare tyre. An incompatible rim falls
+ *                             back to the first compatible one.
+ * @param {number} sizeIndex index into the tyre's sizes (clamped)
+ */
+export function buildWheelSpec(tyreId, rimId = 'none', sizeIndex = 0) {
+  const t = TYRE_BY_ID[tyreId] || TYRES[0];
+  const si = Math.max(0, Math.min(t.sizes.length - 1, sizeIndex | 0));
+  const size = t.sizes[si];
+  const dims = parseTyreSize(size.code, size);
+  const R = dims.outerRadius, W = dims.width, sh = dims.sectionHeight, ri = dims.rimRadius;
+
+  let rim = rimId && rimId !== 'none' ? RIM_BY_ID[rimId] : null;
+  if (rim) {
+    const fits = rimsFor(t.id);
+    if (!fits.includes(rim)) rim = fits[0] || null;
+  }
+  const hasRim = !!rim;
+  const solid = !!t.solid;
+  const tyreMass = size.mass;
+
+  // ---- rim mass + inertia -------------------------------------------------------------------
+  let rimMass = 0, rimI = { m: 0, ia: 0, id: 0 }, rimVolume = 0;
+  const rimW = W * t.rimWidthFactor;
+  if (rim) {
+    const ref = rim.ref;
+    const duty = t.rimDuty || 1;
+    const areaScale = (2 * ri * rimW) / (ref.D * ref.W);
+    let mBody = ref.mass * areaScale * duty;
+    let mHub = 0, mSpokes = 0;
+    if (rim.hubMass != null && rim.spokeMassPerM) {
+      mHub = rim.hubMass * Math.sqrt(Math.max(0.2, 2 * ri / ref.D)) * duty;
+      mSpokes = rim.spokeMassPerM * rim.spokeCount * ri * 0.9 * duty;
+    }
+    if (rim.id === 'wood') { // scale whole wooden wheel by size: felloe+spokes+hub
+      mBody = ref.mass * Math.pow((2 * ri) / ref.D, 2) * Math.max(0.6, rimW / ref.W);
+      mBody = Math.max(1.0, mBody);
+    }
+    rimMass = mBody + mHub + mSpokes;
+    const sp = rim.split;
+    const parts = [thinRing(mBody * sp.barrel, ri - 0.004, rimW)];
+    if (sp.disc) parts.push(solidDisc(mBody * sp.disc, ri * 0.8, rimW * 0.15));
+    if (sp.spokes) parts.push(spokes(mBody * sp.spokes, ri * 0.15, ri * 0.95, rimW));
+    if (sp.hub) parts.push(solidDisc(mBody * sp.hub, ri * 0.15, rimW * 1.5));
+    if (mHub) parts.push(solidDisc(mHub, Math.min(0.05, ri * 0.12), rimW * 2));
+    if (mSpokes) parts.push(spokes(mSpokes, Math.min(0.03, ri * 0.08), ri * 0.98, Math.max(0.05, rimW * 3)));
+    rimI = sum(...parts);
+    rimVolume = rimMass / rim.density;
+  }
+
+  // ---- tyre inertia ---------------------------------------------------------------------------
+  const tyreI = tyreInertia(tyreMass, R, ri, W, sh, solid);
+  const total = sum(tyreI, rimI);
+  const mass = tyreMass + rimMass;
+
+  // ---- stiffness --------------------------------------------------------------------------------
+  // Carcass-only stiffness of an empty tyre: roughly proportional to rubber mass per unit section height.
+  const carcass = 500 * tyreMass / sh;
+  const airtight = hasRim && rim.airtight !== false && !solid;
+  const p = airtight ? size.pressureKPa * 1000 : 0;
+  let radialStiffness;
+  let restitution;
+  let floppy = 0;
+  if (solid) {
+    radialStiffness = 1.2e7 * W;             // solid resilient tyres: ~1.5-3 MN/m
+    restitution = t.restitution;
+  } else if (airtight) {
+    radialStiffness = 2.4 * p * Math.sqrt(W * 2 * R) + carcass;
+    restitution = t.restitution;
+  } else if (hasRim) {                       // mounted but unpressurised (wooden wheel): rim supports bead
+    radialStiffness = carcass * 2.5;
+    restitution = 0.3;
+    floppy = 0.5;
+  } else {                                   // bare tyre: floppy carcass
+    radialStiffness = carcass;
+    restitution = 0.35;
+    floppy = 1;
+  }
+  const zeta = dampingRatioForRestitution(restitution);
+  const radialDamping = 2 * zeta * Math.sqrt(radialStiffness * mass);
+
+  // Shoulder (crown) radius of the tread profile.
+  const shoulderRadius = t.shoulder === 'round' ? W * 0.48 : Math.min(W * 0.45, sh * (typeof t.shoulder === 'number' ? t.shoulder : 0.3));
+
+  // ---- volumes for buoyancy ---------------------------------------------------------------------
+  const tTread = Math.min(sh * 0.25, 0.012 + sh * 0.08);
+  const rubberVolume = tyreMass / (solid ? 1180 : RHO_TYRE);
+  const envelopeVolume = 2 * Math.PI * (ri + sh / 2) * (0.85 * sh * W);
+  const cavityVolume = solid ? 0 : Math.max(0, 2 * Math.PI * (ri + sh / 2) * 0.78 * (sh - tTread) * (W * 0.9) - rubberVolume * 0.3);
+  // Sealed (rimmed, airtight): displaces the whole envelope + rim metal. Bare: rubber + air trapped inside the
+  // casing, which slowly escapes (trappedAirLeakTime).
+  const sealedVolume = solid ? rubberVolume + rimVolume : airtight ? Math.max(envelopeVolume, rubberVolume + cavityVolume) + rimVolume : rubberVolume + rimVolume;
+  const trappedAirVolume = airtight || solid ? 0 : cavityVolume * 0.55;
+
+  const pattern = size.pattern || t.pattern;
+  const muByPattern = { slick: 1.0, road: 1.0, block: 0.97, knobby: 0.95, lug: 0.92, smooth: 0.88 };
+  const crrBase = size.crr ?? t.crr;
+  const rollingResistance = solid ? crrBase : airtight ? crrBase : crrBase * (hasRim ? 2.5 : 3.0) + 0.01;
+
+  const name = `${t.name} ${size.label}${rim ? ' on ' + rim.name.toLowerCase() : ' (no rim)'}`;
+  return {
+    name,
+    tyreId: t.id, rimId: rim ? rim.id : 'none', sizeIndex: si, sizeLabel: size.label, category: t.category,
+    outerRadius: R,
+    width: W,
+    sectionHeight: sh,
+    innerRadius: ri,
+    rimWidth: hasRim ? rimW : 0,
+    shoulderRadius,
+    mass,
+    tyreMass,
+    rimMass,
+    inertia: { axial: total.ia, diametral: total.id },
+    radialStiffness,
+    radialDamping,
+    restitution,
+    mu: t.mu * (muByPattern[pattern] ?? 1),
+    rollingResistance,
+    hasRim,
+    rimType: rim ? rim.id : 'none',
+    solid,
+    airtight,
+    floppy,                      // 0 = rigid-ish pumped wheel, 1 = bare floppy carcass
+    airPressureKPa: airtight ? size.pressureKPa : 0,
+    ratedPressureKPa: size.pressureKPa,
+    volume: { sealed: sealedVolume, trappedAir: trappedAirVolume, envelope: envelopeVolume, rubber: rubberVolume, rim: rimVolume },
+    trappedAirLeakTime: 90,      // s, e-folding time for air to bubble out of a bare floating tyre
+    dragCd: 0.9,
+    visual: {
+      treadPattern: pattern,
+      sidewallText: size.label,
+      tyreColor: t.tyreColor,
+      sidewallColor: size.sidewallColor ?? t.sidewallColor,
+      rimStyle: rim ? rim.style : 'none',
+      rimColor: rim ? rim.color : null,
+      spokeCount: rim ? rim.spokeCount || 0 : 0,
+      spokes: rim ? rim.spokeCount || 0 : 0,
+      axle: 'localY',            // TyreBody's axle is the body's local +Y, same as wheelMesh (LatheGeometry)
+    },
+  };
+}
+
+export const TYRE_IDS = TYRES.map(t => t.id);
+export const RIM_IDS = RIMS.map(r => r.id);
