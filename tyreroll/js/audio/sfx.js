@@ -1,0 +1,432 @@
+// Tyre Roll: Awhitu — synthesised sound effects (WebAudio only, no files).
+//
+//   const sfx = new Sfx();
+//   window.addEventListener('pointerdown', () => sfx.unlock(), { once: true });
+//   per frame: sfx.rolling(speedMps, groundId, airborne); sfx.wind(airborne ? speedMps : 0);
+//   one-shots: thud(i) twang(i) crack(i) baa() moo() clang(i) splash(i) whoosh(i) ding() cheer()
+// Every public method is a safe no-op when WebAudio is missing or still locked.
+
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+
+export class Sfx {
+  constructor({ volume = 0.9 } = {}) {
+    this.ctx = null;
+    this.muted = false;
+    this.volume = volume;
+    this.ok = false;
+    this._lastShot = {};
+    this._groundId = '';
+    try {
+      const AC = (typeof window !== 'undefined') && (window.AudioContext || window.webkitAudioContext);
+      if (!AC) return;
+      this.ctx = new AC({ latencyHint: 'interactive' });
+      this._build();
+      this.ok = true;
+    } catch (e) {
+      this.ctx = null;
+      this.ok = false;
+    }
+  }
+
+  _build() {
+    const ctx = this.ctx;
+    this.master = ctx.createGain();
+    this.master.gain.value = this.muted ? 0 : this.volume;
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -14;
+    comp.knee.value = 10;
+    comp.ratio.value = 8;
+    comp.attack.value = 0.003;
+    comp.release.value = 0.2;
+    this.master.connect(comp);
+    comp.connect(ctx.destination);
+    this.sfxBus = ctx.createGain();
+    this.sfxBus.gain.value = 0.9;
+    this.sfxBus.connect(this.master);
+
+    // Shared noise buffers (white + brown), 2 s each.
+    const len = Math.floor(ctx.sampleRate * 2);
+    this.white = ctx.createBuffer(1, len, ctx.sampleRate);
+    this.brown = ctx.createBuffer(1, len, ctx.sampleRate);
+    const w = this.white.getChannelData(0);
+    const b = this.brown.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < len; i++) {
+      const r = Math.random() * 2 - 1;
+      w[i] = r;
+      last = (last + 0.02 * r) / 1.02;
+      b[i] = last * 3.5;
+    }
+
+    // Continuous rolling loop: noise -> bandpass (texture) + brown -> lowpass (rumble), both gated by rollGain.
+    this.rollGain = ctx.createGain();
+    this.rollGain.gain.value = 0;
+    this.rollGain.connect(this.sfxBus);
+
+    const n1 = this._loopSource(this.white);
+    this.rollFilter = ctx.createBiquadFilter();
+    this.rollFilter.type = 'bandpass';
+    this.rollFilter.frequency.value = 600;
+    this.rollFilter.Q.value = 0.8;
+    this.texGain = ctx.createGain();
+    this.texGain.gain.value = 0.25;
+    n1.connect(this.rollFilter).connect(this.texGain).connect(this.rollGain);
+
+    const n2 = this._loopSource(this.brown);
+    this.rumbleFilter = ctx.createBiquadFilter();
+    this.rumbleFilter.type = 'lowpass';
+    this.rumbleFilter.frequency.value = 120;
+    this.rumbleGain = ctx.createGain();
+    this.rumbleGain.gain.value = 0.9;
+    n2.connect(this.rumbleFilter).connect(this.rumbleGain).connect(this.rollGain);
+
+    // Tread "thump" — low oscillator amplitude-modulated at the wheel rotation rate.
+    this.treadOsc = ctx.createOscillator();
+    this.treadOsc.type = 'triangle';
+    this.treadOsc.frequency.value = 55;
+    this.treadAM = ctx.createGain();
+    this.treadAM.gain.value = 0;
+    this.treadLfo = ctx.createOscillator();
+    this.treadLfo.frequency.value = 2;
+    const lfoDepth = ctx.createGain();
+    lfoDepth.gain.value = 0.12;
+    this.treadLfo.connect(lfoDepth).connect(this.treadAM.gain);
+    this.treadOsc.connect(this.treadAM).connect(this.rollGain);
+    this.treadOsc.start();
+    this.treadLfo.start();
+
+    // Wind loop (airborne).
+    const n3 = this._loopSource(this.white);
+    this.windFilter = ctx.createBiquadFilter();
+    this.windFilter.type = 'bandpass';
+    this.windFilter.frequency.value = 400;
+    this.windFilter.Q.value = 1.5;
+    this.windGain = ctx.createGain();
+    this.windGain.gain.value = 0;
+    n3.connect(this.windFilter).connect(this.windGain).connect(this.sfxBus);
+  }
+
+  _loopSource(buf) {
+    const s = this.ctx.createBufferSource();
+    s.buffer = buf;
+    s.loop = true;
+    s.loopStart = Math.random();
+    s.start(0, Math.random() * 1.5);
+    return s;
+  }
+
+  /** Call from a user gesture (pointerdown / click). Safe to call repeatedly. */
+  unlock() {
+    if (!this.ctx) return;
+    try {
+      if (this.ctx.state !== 'running') this.ctx.resume();
+      // iOS: play a silent blip inside the gesture.
+      const o = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      g.gain.value = 0;
+      o.connect(g).connect(this.ctx.destination);
+      o.start();
+      o.stop(this.ctx.currentTime + 0.02);
+    } catch (_) { /* ignore */ }
+  }
+
+  setMuted(m) {
+    this.muted = !!m;
+    if (!this.ok) return;
+    try { this.master.gain.setTargetAtTime(this.muted ? 0 : this.volume, this.ctx.currentTime, 0.03); } catch (_) {}
+  }
+
+  setVolume(v) {
+    this.volume = clamp(v, 0, 1);
+    this.setMuted(this.muted);
+  }
+
+  /** Pause all continuous loops (end of run / menus). */
+  silence() {
+    this.rolling(0, '', true);
+    this.wind(0);
+  }
+
+  get _live() {
+    return this.ok && !this.muted && this.ctx.state === 'running';
+  }
+
+  /** Continuous rolling sound. speed m/s, groundId e.g. 'pasture'|'gravelRoad'|'mud', airborne bool. Call each frame. */
+  rolling(speed, groundId = 'pasture', airborne = false, wheelRadius = 0.4) {
+    if (!this.ok) return;
+    try {
+      const t = this.ctx.currentTime;
+      const s = Math.max(0, speed || 0);
+      const g = String(groundId || '').toLowerCase();
+      let bright = 1, rumble = 1, tex = 0.25;
+      if (/seal|tarmac|asphalt/.test(g)) { bright = 2.2; tex = 0.18; rumble = 0.7; }
+      else if (/gravel|road|metal|rock/.test(g)) { bright = 2.8; tex = 0.55; rumble = 0.9; }
+      else if (/mud|swamp|sand/.test(g)) { bright = 0.45; tex = 0.35; rumble = 1.2; }
+      else if (/long|scrub|gorse|bush/.test(g)) { bright = 1.4; tex = 0.45; rumble = 0.8; }
+      else if (/water/.test(g)) { bright = 0.6; tex = 0.6; rumble = 0.3; }
+      const vol = airborne ? 0 : clamp(s / 14, 0, 1) * 0.55;
+      this.rollGain.gain.setTargetAtTime(vol, t, airborne ? 0.02 : 0.08);
+      this.rollFilter.frequency.setTargetAtTime(clamp((250 + s * 45) * bright, 80, 9000), t, 0.1);
+      this.texGain.gain.setTargetAtTime(tex, t, 0.15);
+      this.rumbleFilter.frequency.setTargetAtTime(clamp(60 + s * 6, 50, 400), t, 0.1);
+      this.rumbleGain.gain.setTargetAtTime(rumble, t, 0.15);
+      const rot = s / (2 * Math.PI * Math.max(0.1, wheelRadius));
+      this.treadLfo.frequency.setTargetAtTime(clamp(rot, 0.2, 40), t, 0.1);
+      this.treadAM.gain.setTargetAtTime(airborne ? 0 : clamp(s / 20, 0, 0.2), t, 0.1);
+      this.treadOsc.frequency.setTargetAtTime(clamp(40 + s * 2, 40, 140), t, 0.1);
+    } catch (_) {}
+  }
+
+  /** Wind rush; pass airborne speed (m/s) or 0. */
+  wind(speed) {
+    if (!this.ok) return;
+    try {
+      const t = this.ctx.currentTime;
+      const s = Math.max(0, speed || 0);
+      this.windGain.gain.setTargetAtTime(clamp(s / 30, 0, 0.5), t, 0.12);
+      this.windFilter.frequency.setTargetAtTime(clamp(300 + s * 40, 200, 3000), t, 0.2);
+    } catch (_) {}
+  }
+
+  // ---------- one-shot helpers ----------
+  _rate(name, minGap) {
+    const now = this.ctx.currentTime;
+    if (now - (this._lastShot[name] || 0) < minGap) return false;
+    this._lastShot[name] = now;
+    return true;
+  }
+
+  _env(gainNode, t, peak, attack, decay) {
+    const g = gainNode.gain;
+    g.cancelScheduledValues(t);
+    g.setValueAtTime(0.0001, t);
+    g.linearRampToValueAtTime(peak, t + attack);
+    g.exponentialRampToValueAtTime(0.0001, t + attack + decay);
+  }
+
+  _noise(t, dur, { type = 'bandpass', freq = 1000, q = 1, peak = 0.5, attack = 0.002, brown = false, freqEnd = null } = {}) {
+    const ctx = this.ctx;
+    const src = ctx.createBufferSource();
+    src.buffer = brown ? this.brown : this.white;
+    const f = ctx.createBiquadFilter();
+    f.type = type;
+    f.frequency.setValueAtTime(freq, t);
+    if (freqEnd) f.frequency.exponentialRampToValueAtTime(freqEnd, t + dur);
+    f.Q.value = q;
+    const g = ctx.createGain();
+    this._env(g, t, peak, attack, dur);
+    src.connect(f).connect(g).connect(this.sfxBus);
+    src.start(t, Math.random() * 1.5);
+    src.stop(t + attack + dur + 0.05);
+    return src;
+  }
+
+  _tone(t, dur, { type = 'sine', freq = 440, freqEnd = null, peak = 0.3, attack = 0.005, dest = null } = {}) {
+    const ctx = this.ctx;
+    const o = ctx.createOscillator();
+    o.type = type;
+    o.frequency.setValueAtTime(freq, t);
+    if (freqEnd) o.frequency.exponentialRampToValueAtTime(freqEnd, t + dur);
+    const g = ctx.createGain();
+    this._env(g, t, peak, attack, dur);
+    o.connect(g).connect(dest || this.sfxBus);
+    o.start(t);
+    o.stop(t + attack + dur + 0.05);
+    return o;
+  }
+
+  _shot(name, minGap, fn) {
+    if (!this._live) return;
+    try {
+      if (!this._rate(name, minGap)) return;
+      fn(this.ctx.currentTime + 0.005);
+    } catch (_) { /* never throw from audio */ }
+  }
+
+  /** Bounce / landing thud. intensity 0..1 */
+  thud(intensity = 0.5) {
+    const k = clamp(intensity, 0.05, 1);
+    this._shot('thud', 0.05, (t) => {
+      this._tone(t, 0.18 + 0.2 * k, { freq: 90 + 40 * k, freqEnd: 38, peak: 0.6 * k + 0.15 });
+      this._noise(t, 0.12 + 0.1 * k, { type: 'lowpass', freq: 500 + 900 * k, peak: 0.35 * k + 0.05, brown: true });
+    });
+  }
+
+  /** Fence-wire twang: Karplus-Strong plucked string rendered into a small buffer. */
+  twang(intensity = 0.6) {
+    const k = clamp(intensity, 0.1, 1);
+    this._shot('twang', 0.08, (t) => {
+      const ctx = this.ctx;
+      const sr = ctx.sampleRate;
+      const dur = 1.4;
+      const f0 = 95 + Math.random() * 60; // tensioned No.8 span
+      const buf = ctx.createBuffer(1, Math.floor(sr * dur), sr);
+      const d = buf.getChannelData(0);
+      const N = Math.max(2, Math.floor(sr / f0));
+      const ring = new Float32Array(N);
+      for (let i = 0; i < N; i++) ring[i] = Math.random() * 2 - 1;
+      let idx = 0;
+      const decay = 0.996;
+      for (let i = 0; i < d.length; i++) {
+        const nxt = (idx + 1) % N;
+        const v = ring[idx];
+        ring[idx] = decay * 0.5 * (v + ring[nxt]);
+        d[i] = v;
+        idx = nxt;
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.playbackRate.setValueAtTime(1.15, t); // a little pitch drop as the wire relaxes
+      src.playbackRate.exponentialRampToValueAtTime(0.92, t + dur);
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 70;
+      const g = ctx.createGain();
+      this._env(g, t, 0.55 * k + 0.1, 0.002, dur);
+      src.connect(hp).connect(g).connect(this.sfxBus);
+      src.start(t);
+      src.stop(t + dur + 0.05);
+      // metallic "zing" on top
+      this._tone(t, 0.5, { type: 'sawtooth', freq: f0 * 6, freqEnd: f0 * 5, peak: 0.04 * k });
+    });
+  }
+
+  /** Wooden post snapping. */
+  crack(intensity = 0.7) {
+    const k = clamp(intensity, 0.1, 1);
+    this._shot('crack', 0.06, (t) => {
+      this._noise(t, 0.06, { type: 'highpass', freq: 1800, peak: 0.7 * k + 0.1 });
+      for (let i = 0; i < 4; i++) {
+        const tt = t + 0.02 + i * (0.025 + Math.random() * 0.03);
+        this._noise(tt, 0.05, { type: 'bandpass', freq: 900 + Math.random() * 1500, q: 3, peak: 0.35 * k });
+      }
+      this._tone(t, 0.15, { type: 'square', freq: 180, freqEnd: 60, peak: 0.12 * k });
+    });
+  }
+
+  /** A slightly silly sheep. */
+  baa() {
+    this._shot('baa', 0.4, (t) => {
+      const ctx = this.ctx;
+      const dur = 0.75;
+      const o = ctx.createOscillator();
+      o.type = 'sawtooth';
+      const f = 310 + Math.random() * 80;
+      o.frequency.setValueAtTime(f, t);
+      o.frequency.linearRampToValueAtTime(f * 1.08, t + 0.15);
+      o.frequency.linearRampToValueAtTime(f * 0.92, t + dur);
+      const vib = ctx.createOscillator();
+      vib.frequency.value = 24; // the bleat
+      const vibG = ctx.createGain();
+      vibG.gain.value = f * 0.06;
+      vib.connect(vibG).connect(o.frequency);
+      const amp = ctx.createGain();
+      this._env(amp, t, 0.3, 0.04, dur);
+      const trem = ctx.createGain();
+      trem.gain.value = 0.6;
+      const tremLfo = ctx.createOscillator();
+      tremLfo.frequency.value = 24;
+      const tremD = ctx.createGain();
+      tremD.gain.value = 0.4;
+      tremLfo.connect(tremD).connect(trem.gain);
+      // formants "eh-eh"
+      const f1 = ctx.createBiquadFilter(); f1.type = 'bandpass'; f1.frequency.value = 650; f1.Q.value = 5;
+      const f2 = ctx.createBiquadFilter(); f2.type = 'bandpass'; f2.frequency.value = 1900; f2.Q.value = 7;
+      const mix = ctx.createGain(); mix.gain.value = 2.2;
+      o.connect(f1).connect(mix);
+      o.connect(f2).connect(mix);
+      mix.connect(trem).connect(amp).connect(this.sfxBus);
+      [o, vib, tremLfo].forEach((n) => { n.start(t); n.stop(t + dur + 0.1); });
+    });
+  }
+
+  moo() {
+    this._shot('moo', 0.8, (t) => {
+      const ctx = this.ctx;
+      const dur = 1.3;
+      const o = ctx.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(105, t);
+      o.frequency.linearRampToValueAtTime(150, t + 0.35);
+      o.frequency.linearRampToValueAtTime(95, t + dur);
+      const f = ctx.createBiquadFilter();
+      f.type = 'lowpass';
+      f.Q.value = 6;
+      f.frequency.setValueAtTime(300, t);
+      f.frequency.linearRampToValueAtTime(900, t + 0.4); // "mmm-OOO"
+      f.frequency.linearRampToValueAtTime(350, t + dur);
+      const g = ctx.createGain();
+      this._env(g, t, 0.35, 0.12, dur);
+      o.connect(f).connect(g).connect(this.sfxBus);
+      o.start(t);
+      o.stop(t + dur + 0.2);
+    });
+  }
+
+  /** Corrugated iron / woolshed / ute panel. */
+  clang(intensity = 0.7) {
+    const k = clamp(intensity, 0.1, 1);
+    this._shot('clang', 0.1, (t) => {
+      const base = 140 + Math.random() * 40;
+      [1, 2.76, 5.4, 8.93, 13.3].forEach((r, i) => {
+        this._tone(t, 1.2 / (1 + i * 0.6), { type: 'sine', freq: base * r, freqEnd: base * r * 0.985, peak: (0.25 * k) / (1 + i * 0.4), attack: 0.001 });
+      });
+      this._noise(t, 0.25, { type: 'bandpass', freq: 3000, q: 1.5, peak: 0.3 * k });
+    });
+  }
+
+  splash(intensity = 0.8) {
+    const k = clamp(intensity, 0.1, 1);
+    this._shot('splash', 0.3, (t) => {
+      this._noise(t, 0.9 * k + 0.3, { type: 'lowpass', freq: 4000, freqEnd: 400, peak: 0.6 * k + 0.1, attack: 0.01 });
+      this._tone(t, 0.25, { freq: 160, freqEnd: 50, peak: 0.4 * k });
+      for (let i = 0; i < 8; i++) { // droplets / bubbles
+        const tt = t + 0.15 + Math.random() * 0.8;
+        this._tone(tt, 0.06, { freq: 600 + Math.random() * 900, freqEnd: 1400 + Math.random() * 800, peak: 0.05 });
+      }
+    });
+  }
+
+  /** Launch whoosh. power 0..1 */
+  whoosh(power = 0.7) {
+    const k = clamp(power, 0.1, 1);
+    this._shot('whoosh', 0.2, (t) => {
+      this._noise(t, 0.45, { type: 'bandpass', freq: 300, freqEnd: 2200 * k + 400, q: 2, peak: 0.45 * k + 0.1, attack: 0.08 });
+    });
+  }
+
+  /** Little score ding; pitch rises with level (0..4). */
+  ding(level = 0) {
+    this._shot('ding', 0.06, (t) => {
+      const f = 880 * Math.pow(2, clamp(level, 0, 6) / 6);
+      this._tone(t, 0.35, { type: 'triangle', freq: f, peak: 0.2, attack: 0.002 });
+      this._tone(t, 0.25, { type: 'sine', freq: f * 2.01, peak: 0.06, attack: 0.002 });
+    });
+  }
+
+  /** Crowd-ish cheer + arpeggio for the result card. */
+  cheer(big = false) {
+    this._shot('cheer', 0.6, (t) => {
+      [0, 4, 7, 12].forEach((s, i) => this._tone(t + i * 0.09, 0.4, { type: 'triangle', freq: 523.25 * Math.pow(2, s / 12), peak: 0.16 }));
+      if (big) this._noise(t + 0.1, 1.4, { type: 'bandpass', freq: 1500, q: 0.6, peak: 0.22, attack: 0.25 });
+    });
+  }
+
+  /** Map a scoring award kind to a sound. */
+  forAward(kind, intensity = 0.7) {
+    switch (kind) {
+      case 'wireTwang': return this.twang(intensity);
+      case 'wireBreak': this.twang(1); return this.crack(0.5);
+      case 'postHit': return this.thud(0.4);
+      case 'postSnap': return this.crack(intensity);
+      case 'sheep': return this.baa();
+      case 'cow': return this.moo();
+      case 'woolshed': case 'ute': case 'letterbox': case 'trough': case 'water_tank': case 'trig':
+        return this.clang(intensity);
+      case 'splash': return this.splash(intensity);
+      default: return this.thud(intensity * 0.6);
+    }
+  }
+}
+
+export default Sfx;

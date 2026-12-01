@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Tyre Roll UI harness</title>
+<link rel="stylesheet" href="../css/game.css">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #6fb34a; }
+  /* stand-in for the 3D scene */
+  #game {
+    position: fixed; inset: 0;
+    background:
+      radial-gradient(140% 60% at 30% 105%, #3f7d2c 0 40%, transparent 41%),
+      radial-gradient(120% 55% at 85% 100%, #4f9136 0 45%, transparent 46%),
+      radial-gradient(160% 70% at 50% 120%, #6aa848 0 50%, transparent 51%),
+      linear-gradient(180deg, #8fd3ff 0%, #cfeeff 38%, #bfe3a0 39%, #7fbf55 60%, #4f8f34 100%);
+  }
+  #fakePreview {
+    position: fixed; border-radius: 50%; pointer-events: none;
+    background: radial-gradient(circle, #c9ced6 0 22%, #222 23% 60%, #111 61% 64%, transparent 65%);
+    animation: spin 3s linear infinite; display: none;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #fakeTyre {
+    position: fixed; left: 50%; top: 80%; width: 70px; height: 90px; transform: translate(-50%, -50%);
+    background: radial-gradient(ellipse 45% 50%, #9aa 0 30%, #1b1b1b 31% 95%, transparent 96%);
+    display: none; pointer-events: none;
+  }
+  #log { position: fixed; right: 4px; bottom: 4px; font: 11px monospace; color: #000; background: rgba(255,255,255,.6); max-width: 60%; pointer-events: none; z-index: 99; white-space: pre; }
+</style>
+</head>
+<body>
+<div id="game"></div>
+<div id="fakePreview"></div>
+<div id="fakeTyre"></div>
+<pre id="log"></pre>
+<script type="module">
+import { Menu } from '../js/ui/menu.js';
+import { Hud } from '../js/ui/hud.js';
+import { FlickInput } from '../js/ui/flick.js';
+import { ensureUiRoot } from '../js/ui/dom.js';
+import { Scoring } from '../js/game/scoring.js';
+import { Sfx } from '../js/audio/sfx.js';
+
+const params = new URLSearchParams(location.search);
+const logEl = document.getElementById('log');
+if (params.has('shot')) logEl.style.display = 'none';
+const log = (...a) => { logEl.textContent = a.map((x) => typeof x === 'string' ? x : JSON.stringify(x)).join(' ').slice(0, 300); console.log(...a); };
+
+// ---- fake data (overridden by the real js/data/tyres.js when present unless ?fake=1) ----
+let TYRES = [
+  { id: 'bmx', name: 'BMX tyre', category: 'bike', description: 'Pops off everything.', sizes: [{ label: '20 x 1.75"' }, { label: '20 x 2.2"' }] },
+  { id: 'car', name: 'Car tyre', category: 'car', description: 'Everyday car tyre.', sizes: [{ label: '175/65R14' }, { label: '205/55R16' }, { label: '265/70R17' }] },
+  { id: 'truck', name: 'Heavy truck tyre', category: 'truck', description: 'Fences beware.', sizes: [{ label: '11R22.5' }] },
+  { id: 'tractorRear', name: 'Tractor rear tyre', category: 'tractor', description: 'Taller than you.', sizes: [{ label: '18.4R38' }, { label: '520/85R42' }] },
+  { id: 'earthmover', name: 'Earthmover tyre', category: 'earthmover', description: 'Absolute unit.', sizes: [{ label: '23.5R25' }, { label: '59/80R63' }] },
+];
+let RIMS = [{ id: 'none', name: 'No rim' }, { id: 'steel', name: 'Pressed steel' }, { id: 'alloy', name: 'Cast alloy' }, { id: 'bikeSpoked', name: 'Spoked' }];
+let rimsFor = (id) => id === 'bmx' ? ['bikeSpoked'] : ['steel', 'alloy'];
+let buildWheelSpec = (tyreId, rimId, sizeIndex) => {
+  const R = { bmx: 0.25, car: 0.32, truck: 0.53, tractorRear: 0.9, earthmover: 1.3 }[tyreId] * (1 + sizeIndex * 0.08);
+  const m = { bmx: 1.2, car: 14, truck: 77, tractorRear: 250, earthmover: 1800 }[tyreId] * (1 + sizeIndex * 0.3);
+  return { outerRadius: R, width: R * 0.5, mass: m, airPressureKPa: rimId && rimId !== 'none' ? 240 : 0, hasRim: !!(rimId && rimId !== 'none'), rollingResistance: 0.012, inertia: { axial: m * R * R } };
+};
+if (params.get('fake') !== '1') {
+  try {
+    const real = await import('../js/data/tyres.js');
+    if (real.TYRES && real.TYRES.length) ({ TYRES, RIMS, rimsFor, buildWheelSpec } = real);
+  } catch (e) { console.warn('using fake tyres', e); }
+}
+const SITES = [
+  { id: 'trig', name: 'Trig Station', description: 'The very top. Big views, big drop, straight down the guts.', position: { x: 0, y: 190, z: 760 }, heading: 0, difficulty: 2 },
+  { id: 'woolshed', name: "Woolshed Paddock", description: 'Line it up past the woolshed and the stock yards. Mind the ute.', position: { x: 120, y: 170, z: 650 }, heading: 0.2, difficulty: 3 },
+  { id: 'gully', name: 'Gorse Gully Rim', description: 'Steep and scrubby. She’ll be right... probably.', position: { x: -200, y: 160, z: 620 }, heading: -0.3, difficulty: 5 },
+  { id: 'road', name: 'Roadside Gate', description: 'Gentle start by the letterbox, across the gravel road.', position: { x: 60, y: 150, z: 600 }, heading: 0.1, difficulty: 1 },
+];
+
+localStorage.clear();
+const root = ensureUiRoot();
+const sfx = new Sfx();
+window.addEventListener('pointerdown', () => sfx.unlock(), { once: true });
+const pv = document.getElementById('fakePreview');
+
+let hud, flick;
+const menu = new Menu({
+  root, tyres: TYRES, rims: RIMS, rimsFor, sites: SITES, buildWheelSpec,
+  onSound: (m) => sfx.setMuted(m),
+  onPreview: (p) => {
+    log('preview', { t: p.tyreId, s: p.sizeIndex, r: p.rimId, mass: p.spec && Math.round(p.spec.mass) });
+    if (p.rect) {
+      const size = Math.min(p.rect.width, p.rect.height) * 0.55;
+      Object.assign(pv.style, { display: 'block', width: size + 'px', height: size + 'px', left: (p.rect.left + p.rect.width / 2 - size / 2) + 'px', top: (p.rect.top + p.rect.height / 2 - size / 2) + 'px' });
+    }
+  },
+  onScreenChange: (s) => { if (s !== 'garage') pv.style.display = 'none'; },
+  onStart: (sel) => { log('start', sel); go('aim'); },
+});
+hud = new Hud({
+  root,
+  onReplay: () => go('aim'), onChangeTyre: () => go('garage'), onChangeSite: () => go('sites'),
+  onCameraToggle: (c) => log('camera', c), onSkip: () => go('result'),
+});
+flick = new FlickInput(root, {
+  onAim: (y) => log('aim', y.toFixed(3)),
+  onFlick: (f) => { log('flick', f); sfx.whoosh(f.power); window.lastFlick = f; },
+});
+
+function fakeResult() {
+  const sc = new Scoring({ tyreSpec: { mass: 77 }, site: SITES[1] });
+  sc.update(0.1, { distance: 612, maxSpeed: 19.4, maxHeightAboveGround: 4.2, longestAir: 1.8, bounces: 9 });
+  sc.onPropEvent('wireTwang', { id: 1 });
+  sc.update(1, {});
+  sc.onPropEvent('sheepHit', { id: 2 });
+  sc.update(1, {});
+  sc.onPropEvent('postSnap', { id: 3 });
+  sc.onBodyEvent('groundChange', { ground: 'gravelRoad' });
+  sc.onBodyEvent('groundChange', { ground: 'pasture' });
+  sc.onBodyEvent('splash', { speed: 6, position: { z: -700 } });
+  return sc.finish({});
+}
+
+function go(screen) {
+  menu.hide(); hud.hide(); hud.hideResult(); flick.disable();
+  document.getElementById('fakeTyre').style.display = 'none';
+  if (['title', 'garage', 'sites'].includes(screen)) menu.show(screen);
+  if (screen === 'aim' || screen === 'aimManual') {
+    flick.setMode(screen === 'aimManual' ? 'manual' : 'swipe');
+    document.getElementById('fakeTyre').style.display = screen === 'aim' ? 'block' : 'none';
+    flick.enable();
+    flick.setAim(-0.18);
+  }
+  if (screen === 'hud') {
+    hud.show();
+    hud.update({ speed: 14.2, distance: 236.4, height: 3.4, airTime: 0.8, airborne: true, ground: { id: 'gravelRoad', name: 'Gravel road' }, score: 742 }, true);
+    hud.hit('Twanged a fence wire!', 25);
+    hud.hit('Bowled a sheep!', 188, { combo: 'Combo x1.25' });
+    hud.hit('Snapped a strainer post!', 225, { combo: 'Combo x1.5' });
+  }
+  if (screen === 'toast') { hud.show(); hud.toast('Getting ready…', 0); }
+  if (screen === 'result') hud.showResult(fakeResult(), { tyreId: 'truck', siteId: 'woolshed', tyreName: 'Heavy truck tyre', siteName: 'Woolshed Paddock' });
+}
+window.harness = { go, menu, hud, flick, sfx };
+window.tyreBack = () => hud.handleBack() || menu.handleBack();
+go(params.get('screen') || 'title');
+window.harnessReady = true;
+</script>
+</body>
+</html>

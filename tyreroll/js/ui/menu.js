@@ -1,0 +1,463 @@
+// Tyre Roll: Awhitu — menus (title, garage, launch-site picker). DOM overlay inside div#ui.
+//
+// new Menu({ root, tyres, rims, rimsFor, sites, buildWheelSpec, onStart, onPreview, initial,
+//            onScreenChange, onSitePreview, onSound, muted })
+//   onStart({ tyreId, sizeIndex, rimId, siteId })
+//   onPreview({ tyreId, sizeIndex, rimId, spec, rect })  rect = DOMRect of the transparent preview window
+//   onScreenChange(screen)  'title' | 'garage' | 'sites' | null (hidden)
+//   onSitePreview(site)     whenever the highlighted launch site changes
+//   onSound(muted)          optional; shows a sound toggle on the title screen
+
+import { el, ensureUiRoot, storeGet, storeSet, clamp, tyreIcon } from './dom.js';
+
+const STORE_KEY = 'tyreroll.selection.v1';
+
+export const CATEGORIES = [
+  { id: 'bike', label: 'Bike' },
+  { id: 'motorbike', label: 'Motorbike' },
+  { id: 'car', label: 'Car/4x4' },
+  { id: 'truck', label: 'Truck' },
+  { id: 'tractor', label: 'Tractor' },
+  { id: 'earthmover', label: 'Earthmover' },
+  { id: 'other', label: 'Other' },
+];
+
+/** Map whatever category string the data uses onto our chip ids. */
+export function categoryOf(tyre) {
+  const c = String((tyre && (tyre.category || tyre.type)) || '').toLowerCase();
+  if (/motor|moto|dirt|scooter|quad|atv/.test(c)) return 'motorbike';
+  if (/bike|bicycle|cycle|bmx|mtb|pram|barrow/.test(c)) return 'bike';
+  if (/car|4x4|suv|ute|van|passenger|light/.test(c)) return 'car';
+  if (/truck|lorry|bus|heavy/.test(c)) return 'truck';
+  if (/tractor|farm|ag/.test(c)) return 'tractor';
+  if (/earth|mining|loader|dozer|digger|haul|otr|giant/.test(c)) return 'earthmover';
+  return 'other';
+}
+
+const fmt1 = (v) => (Math.round(v * 10) / 10).toString();
+
+export class Menu {
+  constructor({
+    root = null, tyres = [], rims = [], rimsFor = null, sites = [], buildWheelSpec = null,
+    onStart = () => {}, onPreview = () => {}, initial = null,
+    onScreenChange = null, onSitePreview = null, onSound = null, muted = false,
+  } = {}) {
+    this.root = root || ensureUiRoot();
+    this.tyres = tyres || [];
+    this.rims = rims || [];
+    this.rimsForFn = rimsFor;
+    this.sites = sites || [];
+    this.buildWheelSpec = buildWheelSpec;
+    this.onStart = onStart;
+    this.onPreview = onPreview;
+    this.onScreenChange = onScreenChange;
+    this.onSitePreview = onSitePreview;
+    this.onSound = onSound;
+    this.muted = muted;
+    this.screen = null;
+    this.spec = null;
+
+    this.noRimId = (this.rims.find((r) => /^(none|no-?rim|bare)$/i.test(String(r.id))) || {}).id ?? null;
+    this.sel = this._initialSelection(initial);
+
+    this.el = el('div.tr-menu', { 'aria-live': 'polite' });
+    this.root.appendChild(this.el);
+    this._buildTitle();
+    this._buildGarage();
+    this._buildSites();
+    this._onResize = () => this._emitPreview();
+    window.addEventListener('resize', this._onResize);
+    this.hide();
+  }
+
+  // ---------------- selection state ----------------
+  _initialSelection(initial) {
+    const saved = storeGet(STORE_KEY, {}) || {};
+    const s = { ...saved, ...(initial || {}) };
+    let tyre = this.tyres.find((t) => t.id === s.tyreId) || this.tyres.find((t) => categoryOf(t) === 'car') || this.tyres[0];
+    const tyreId = tyre ? tyre.id : null;
+    const nSizes = tyre && tyre.sizes ? tyre.sizes.length : 1;
+    const sizeIndex = clamp(Number.isInteger(s.sizeIndex) ? s.sizeIndex : Math.floor((nSizes - 1) / 2), 0, Math.max(0, nSizes - 1));
+    const site = this.sites.find((x) => x.id === s.siteId) || this.sites[0];
+    const sel = { tyreId, sizeIndex, rimId: null, siteId: site ? site.id : null, mount: s.mount !== false, lastRim: s.lastRim || s.rimId || null };
+    if (initial && 'rimId' in initial) {
+      const none = initial.rimId == null || initial.rimId === this.noRimId || /^(none|no-?rim|bare)$/i.test(String(initial.rimId));
+      sel.mount = !none;
+      if (!none) sel.lastRim = initial.rimId;
+    }
+    sel.category = tyre ? categoryOf(tyre) : 'car';
+    this._fixRim(sel);
+    return sel;
+  }
+
+  _rimChoices(tyreId) {
+    let list = [];
+    try {
+      list = this.rimsForFn ? this.rimsForFn(tyreId) || [] : this.rims;
+    } catch (_) { list = this.rims; }
+    return list
+      .map((r) => (typeof r === 'string' ? this.rims.find((x) => x.id === r) || { id: r, name: r } : r))
+      .filter((r) => r && r.id !== this.noRimId && !/^(none|no-?rim|bare)$/i.test(String(r.id)));
+  }
+
+  _fixRim(sel = this.sel) {
+    const choices = this._rimChoices(sel.tyreId);
+    if (!choices.length) sel.mount = false;
+    if (sel.mount) {
+      const keep = choices.find((r) => r.id === sel.lastRim) || choices[0];
+      sel.rimId = keep.id;
+      sel.lastRim = keep.id;
+    } else {
+      sel.rimId = this.noRimId;
+    }
+    return choices;
+  }
+
+  get selection() {
+    const { tyreId, sizeIndex, rimId, siteId } = this.sel;
+    return { tyreId, sizeIndex, rimId, siteId };
+  }
+
+  _save() {
+    const { tyreId, sizeIndex, rimId, siteId, mount, lastRim } = this.sel;
+    storeSet(STORE_KEY, { tyreId, sizeIndex, rimId, siteId, mount, lastRim });
+  }
+
+  _tyre() {
+    return this.tyres.find((t) => t.id === this.sel.tyreId) || null;
+  }
+
+  // ---------------- screens ----------------
+  show(screen = 'title') {
+    this.screen = screen;
+    this.el.hidden = false;
+    for (const [name, node] of Object.entries(this.screens)) {
+      const on = name === screen;
+      node.hidden = !on;
+      node.classList.toggle('tr-in', on);
+    }
+    if (screen === 'garage') this._renderGarage();
+    if (screen === 'sites') this._renderSites();
+    if (this.onScreenChange) try { this.onScreenChange(screen); } catch (e) { console.error(e); }
+    if (screen === 'garage') requestAnimationFrame(() => this._emitPreview());
+  }
+
+  hide() {
+    this.screen = null;
+    this.el.hidden = true;
+    for (const node of Object.values(this.screens || {})) node.hidden = true;
+    if (this.onScreenChange) try { this.onScreenChange(null); } catch (e) { console.error(e); }
+  }
+
+  get visible() {
+    return this.screen != null;
+  }
+
+  back() {
+    return this.handleBack();
+  }
+
+  /** Android back button. Returns true if the menu handled it. */
+  handleBack() {
+    if (this.screen === 'sites') { this.show('garage'); return true; }
+    if (this.screen === 'garage') { this.show('title'); return true; }
+    return false;
+  }
+
+  setMuted(m) {
+    this.muted = !!m;
+    if (this.soundBtn) {
+      this.soundBtn.textContent = this.muted ? 'Sound: off' : 'Sound: on';
+      this.soundBtn.setAttribute('aria-pressed', String(!this.muted));
+    }
+  }
+
+  setSites(sites) {
+    this.sites = sites || [];
+    if (!this.sites.find((s) => s.id === this.sel.siteId)) this.sel.siteId = this.sites[0] ? this.sites[0].id : null;
+    if (this.screen === 'sites') this._renderSites();
+  }
+
+  /** DOMRect of the transparent preview window (garage), or null. */
+  getPreviewRect() {
+    if (this.screen !== 'garage' || !this.previewWin) return null;
+    return this.previewWin.getBoundingClientRect();
+  }
+
+  destroy() {
+    window.removeEventListener('resize', this._onResize);
+    this.el.remove();
+  }
+
+  // ---------------- title ----------------
+  _buildTitle() {
+    this.soundBtn = this.onSound
+      ? el('button.tr-btn.tr-btn-ghost.tr-btn-sm', {
+        type: 'button',
+        onclick: () => { this.setMuted(!this.muted); this.onSound(this.muted); },
+      }, '')
+      : null;
+    const node = el('section.tr-screen.tr-title-screen', {},
+      el('div.tr-title-card',
+        el('div.tr-title-kicker', { text: 'Awhitu Peninsula Tyre Club presents' }),
+        el('h1.tr-title', {}, el('span.tr-title-a', { text: 'Tyre Roll' }), el('span.tr-title-b', { text: 'Awhitu' })),
+        el('p.tr-tagline', { text: 'Grab a tyre. Find a hill. Send it.' }),
+        el('button.tr-btn.tr-btn-primary.tr-btn-xl', { type: 'button', onclick: () => this.show('garage') }, 'Play'),
+        el('div.tr-title-row', {}, this.soundBtn),
+        el('p.tr-fineprint', { text: 'No sheep were harmed. A few were mildly inconvenienced.' }),
+      ));
+    this.screens = { title: node };
+    this.el.appendChild(node);
+    this.setMuted(this.muted);
+  }
+
+  // ---------------- garage ----------------
+  _header(title, onBack) {
+    return el('header.tr-panel-head', {},
+      el('button.tr-btn.tr-btn-icon', { type: 'button', 'aria-label': 'Back', onclick: onBack, html: '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>' }),
+      el('h2.tr-panel-title', { text: title }));
+  }
+
+  _buildGarage() {
+    this.previewWin = el('div.tr-preview-window', {},
+      el('div.tr-preview-label', {}, el('span.tr-preview-name'), el('span.tr-preview-size')),
+      el('div.tr-statstrip'));
+    this.chipRow = el('div.tr-chips', { role: 'tablist', 'aria-label': 'Tyre type' });
+    this.cardRow = el('div.tr-cards', { role: 'listbox', 'aria-label': 'Tyres' });
+    this.tyreDesc = el('p.tr-desc');
+    this.sizeSeg = el('div.tr-seg', { role: 'radiogroup', 'aria-label': 'Size' });
+    this.rimToggle = el('button.tr-toggle', {
+      type: 'button', role: 'switch',
+      onclick: () => { this.sel.mount = !this.sel.mount; this._fixRim(); this._changed(); },
+    }, el('span.tr-toggle-track', {}, el('span.tr-toggle-knob')), el('span.tr-toggle-label'));
+    this.rimRow = el('div.tr-chips.tr-rimchips', { role: 'radiogroup', 'aria-label': 'Rim' });
+    this.meters = el('div.tr-meters');
+    const next = el('button.tr-btn.tr-btn-primary.tr-btn-wide', { type: 'button', onclick: () => this.show('sites') }, 'Pick a launch spot');
+
+    const panel = el('div.tr-panel.tr-garage-panel', {},
+      this._header('The Garage', () => this.show('title')),
+      el('div.tr-panel-body', {},
+        this.chipRow,
+        this.cardRow,
+        this.tyreDesc,
+        el('div.tr-field', {}, el('div.tr-label', { text: 'Size' }), this.sizeSeg),
+        el('div.tr-field', {}, el('div.tr-label-row', {}, el('div.tr-label', { text: 'Rim?' }), this.rimToggle), this.rimRow),
+        el('div.tr-field', {}, el('div.tr-label', { text: 'Hill-o-meter' }), this.meters),
+      ),
+      el('footer.tr-panel-foot', {}, next));
+    const node = el('section.tr-screen.tr-split.tr-garage', {}, this.previewWin, panel);
+    this.screens.garage = node;
+    this.el.appendChild(node);
+  }
+
+  _visibleCategories() {
+    const have = new Set(this.tyres.map(categoryOf));
+    return CATEGORIES.filter((c) => have.has(c.id));
+  }
+
+  _renderGarage() {
+    const tyre = this._tyre();
+    if (tyre) this.sel.category = categoryOf(tyre);
+    // chips
+    this.chipRow.replaceChildren(...this._visibleCategories().map((c) => el('button.tr-chip', {
+      type: 'button', role: 'tab', 'aria-selected': String(c.id === this.sel.category),
+      class: c.id === this.sel.category ? 'is-on' : '',
+      onclick: () => {
+        if (this.sel.category === c.id) return;
+        this.sel.category = c.id;
+        const first = this.tyres.find((t) => categoryOf(t) === c.id);
+        if (first) this._pickTyre(first.id);
+      },
+    }, c.label)));
+    // cards
+    const list = this.tyres.filter((t) => categoryOf(t) === this.sel.category);
+    this.cardRow.replaceChildren(...list.map((t) => {
+      const on = t.id === this.sel.tyreId;
+      const cat = categoryOf(t);
+      const ratio = { bike: 0.82, motorbike: 0.62, car: 0.62, truck: 0.55, tractor: 0.5, earthmover: 0.45 }[cat] || 0.6;
+      const tread = cat === 'tractor' ? 'lug' : cat === 'earthmover' || cat === 'motorbike' ? 'knobby' : 'road';
+      const card = el('button.tr-card', {
+        type: 'button', role: 'option', 'aria-selected': String(on), class: on ? 'is-on' : '',
+        onclick: () => this._pickTyre(t.id),
+      },
+      el('span.tr-card-icon', { html: tyreIcon({ ratio, rim: true, spokes: cat === 'bike' ? 16 : 5, tread }) }),
+      el('span.tr-card-name', { text: t.name || t.id }),
+      el('span.tr-card-meta', { text: t.sizes && t.sizes.length > 1 ? `${t.sizes.length} sizes` : (t.sizes && t.sizes[0] && t.sizes[0].label) || '' }));
+      return card;
+    }));
+    const onCard = this.cardRow.querySelector('.is-on');
+    if (onCard) requestAnimationFrame(() => { try { onCard.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (_) {} });
+    this.tyreDesc.textContent = tyre ? tyre.description || '' : 'No tyres in the shed. Odd.';
+    // sizes
+    const sizes = (tyre && tyre.sizes) || [];
+    this.sizeSeg.replaceChildren(...sizes.map((s, i) => el('button.tr-seg-btn', {
+      type: 'button', role: 'radio', 'aria-checked': String(i === this.sel.sizeIndex),
+      class: i === this.sel.sizeIndex ? 'is-on' : '',
+      onclick: () => { this.sel.sizeIndex = i; this._changed(); },
+    }, s.label || s.name || `Size ${i + 1}`)));
+    this.sizeSeg.classList.toggle('is-many', sizes.length > 3);
+    // rims
+    const choices = this._rimChoices(this.sel.tyreId);
+    this.rimToggle.disabled = !choices.length;
+    this.rimToggle.setAttribute('aria-checked', String(this.sel.mount));
+    this.rimToggle.classList.toggle('is-on', this.sel.mount);
+    this.rimToggle.querySelector('.tr-toggle-label').textContent = !choices.length ? 'No rim fits' : this.sel.mount ? 'On a rim' : 'Just the tyre';
+    this.rimRow.hidden = !this.sel.mount || !choices.length;
+    this.rimRow.replaceChildren(...choices.map((r) => el('button.tr-chip', {
+      type: 'button', role: 'radio', 'aria-checked': String(r.id === this.sel.rimId),
+      class: r.id === this.sel.rimId ? 'is-on' : '',
+      title: r.description || '',
+      onclick: () => { this.sel.rimId = r.id; this.sel.lastRim = r.id; this._changed(); },
+    }, r.name || r.id)));
+    this._renderStats();
+  }
+
+  _pickTyre(id) {
+    const prev = this._tyre();
+    const prevLabel = prev && prev.sizes && prev.sizes[this.sel.sizeIndex] ? prev.sizes[this.sel.sizeIndex] : null;
+    this.sel.tyreId = id;
+    const t = this._tyre();
+    const n = t && t.sizes ? t.sizes.length : 1;
+    // keep relative size position (small/medium/large feel)
+    const rel = prev && prev.sizes && prev.sizes.length > 1 ? this.sel.sizeIndex / (prev.sizes.length - 1) : 0.5;
+    this.sel.sizeIndex = n > 1 ? Math.round(rel * (n - 1)) : 0;
+    void prevLabel;
+    this._fixRim();
+    this._changed();
+  }
+
+  _changed() {
+    this._save();
+    if (this.screen === 'garage') this._renderGarage();
+    this._emitPreview();
+  }
+
+  _computeSpec() {
+    if (!this.buildWheelSpec || !this.sel.tyreId) return null;
+    try {
+      return this.buildWheelSpec(this.sel.tyreId, this.sel.rimId, this.sel.sizeIndex) || null;
+    } catch (e) {
+      console.warn('buildWheelSpec failed', e);
+      return null;
+    }
+  }
+
+  _renderStats() {
+    const spec = this.spec = this._computeSpec();
+    const tyre = this._tyre();
+    const size = tyre && tyre.sizes ? tyre.sizes[this.sel.sizeIndex] : null;
+    this.previewWin.querySelector('.tr-preview-name').textContent = tyre ? tyre.name : '';
+    this.previewWin.querySelector('.tr-preview-size').textContent = size ? size.label || '' : '';
+    const strip = this.previewWin.querySelector('.tr-statstrip');
+    const tile = (k, v, sub) => el('div.tr-stat', {}, el('div.tr-stat-v', { text: v }), sub ? el('div.tr-stat-sub', { text: sub }) : null, el('div.tr-stat-k', { text: k }));
+    if (!spec) {
+      strip.replaceChildren(tile('Diam.', '—'), tile('Mass', '—'));
+      this.meters.replaceChildren();
+      return;
+    }
+    const dM = 2 * (spec.outerRadius || 0);
+    const kpa = spec.airPressureKPa || 0;
+    const mounted = kpa > 0;
+    const mass = spec.mass || 0;
+    strip.replaceChildren(
+      tile('Diam.', `${Math.round(dM * 100)} cm`, `${fmt1(dM * 39.37)}″`),
+      tile('Width', `${Math.round((spec.width || 0) * 1000)} mm`),
+      tile('Mass', mass >= 1000 ? `${fmt1(mass / 1000)} t` : `${mass >= 10 ? Math.round(mass) : fmt1(mass)} kg`),
+      tile('Pressure', mounted ? `${Math.round(kpa)} kPa` : spec.solid ? 'Solid' : 'Unmounted', mounted ? `${Math.round(kpa * 0.145038)} psi` : ''),
+    );
+    const m = hillOMeter(spec, mounted || !!spec.solid);
+    const bar = (label, v, quip) => el('div.tr-meter', {},
+      el('span.tr-meter-k', { text: label }),
+      el('span.tr-meter-bar', {}, el('span.tr-meter-fill', { style: { width: `${Math.round(v * 100)}%` } })),
+      el('span.tr-meter-q', { text: quip }));
+    this.meters.replaceChildren(
+      bar('Bounce', m.bounce, m.bounce > 0.75 ? 'boing!' : m.bounce > 0.45 ? 'springy' : m.bounce > 0.25 ? 'thuddy' : 'splat'),
+      bar('Roll', m.roll, m.roll > 0.75 ? 'goes forever' : m.roll > 0.45 ? 'decent' : 'meh'),
+      bar('Heft', m.heft, m.heft > 0.85 ? 'absolute unit' : m.heft > 0.6 ? 'hefty' : m.heft > 0.3 ? 'solid' : 'featherweight'),
+    );
+  }
+
+  _emitPreview() {
+    if (this.screen !== 'garage') return;
+    if (!this.spec) this.spec = this._computeSpec();
+    const rect = this.getPreviewRect();
+    try {
+      this.onPreview({ ...this.selection, spec: this.spec, rect });
+    } catch (e) { console.error(e); }
+  }
+
+  // ---------------- sites ----------------
+  _buildSites() {
+    this.siteList = el('div.tr-sitelist', { role: 'radiogroup', 'aria-label': 'Launch spot' });
+    const go = el('button.tr-btn.tr-btn-primary.tr-btn-wide', { type: 'button', onclick: () => this._start() }, 'Let’s roll!');
+    this.siteWin = el('div.tr-preview-window.tr-site-window', {}, el('div.tr-preview-label', {}, el('span.tr-preview-name'), el('span.tr-preview-size')));
+    const panel = el('div.tr-panel.tr-sites-panel', {},
+      this._header('Launch spot', () => this.show('garage')),
+      el('div.tr-panel-body', {}, this.siteList),
+      el('footer.tr-panel-foot', {}, go));
+    const node = el('section.tr-screen.tr-split.tr-sites', {}, this.siteWin, panel);
+    this.screens.sites = node;
+    this.el.appendChild(node);
+  }
+
+  _renderSites() {
+    const tyre = this._tyre();
+    const nm = this.siteWin.querySelector('.tr-preview-name');
+    const sz = this.siteWin.querySelector('.tr-preview-size');
+    nm.textContent = tyre ? tyre.name : '';
+    const rim = this._rimChoices(this.sel.tyreId).find((r) => r.id === this.sel.rimId);
+    sz.textContent = [tyre && tyre.sizes && tyre.sizes[this.sel.sizeIndex] && tyre.sizes[this.sel.sizeIndex].label, rim ? rim.name : 'no rim'].filter(Boolean).join(' · ');
+    this.siteList.replaceChildren(...this.sites.map((s) => {
+      const on = s.id === this.sel.siteId;
+      const d = difficulty5(s.difficulty);
+      const pips = el('span.tr-pips', { 'aria-label': `Difficulty ${d} of 5` },
+        ...[1, 2, 3, 4, 5].map((i) => el('span.tr-pip', { class: i <= d ? 'is-on' : '' })));
+      return el('button.tr-site', {
+        type: 'button', role: 'radio', 'aria-checked': String(on), class: on ? 'is-on' : '',
+        onclick: () => {
+          this.sel.siteId = s.id;
+          this._save();
+          this._renderSites();
+          this._emitSite();
+        },
+      },
+      el('span.tr-site-top', {}, el('span.tr-site-name', { text: s.name || s.id }), pips),
+      el('span.tr-site-desc', { text: s.description || '' }));
+    }));
+    this._emitSite();
+  }
+
+  _emitSite() {
+    const s = this.sites.find((x) => x.id === this.sel.siteId);
+    if (s && this.onSitePreview) try { this.onSitePreview(s); } catch (e) { console.error(e); }
+  }
+
+  _start() {
+    if (!this.sel.tyreId || !this.sel.siteId) return;
+    this._save();
+    const sel = this.selection;
+    this.hide();
+    try { this.onStart(sel); } catch (e) { console.error(e); }
+  }
+}
+
+export function difficulty5(d) {
+  const n = Number(d);
+  if (!Number.isFinite(n)) return 1;
+  if (n > 0 && n <= 1 && !Number.isInteger(n)) return clamp(Math.round(n * 5), 1, 5);
+  return clamp(Math.round(n), 1, 5);
+}
+
+/** Fun 0..1 bars from a wheel spec. */
+export function hillOMeter(spec, mounted = true) {
+  const mass = Math.max(0.1, spec.mass || 1);
+  const R = Math.max(0.05, spec.outerRadius || 0.3);
+  const heft = clamp(Math.log10(mass) / Math.log10(4000), 0.04, 1);
+  const rr = spec.rollingResistance ?? 0.015;
+  const roll = clamp((0.3 + 0.7 * Math.sqrt(R / 1.4)) * (1 - clamp(rr * 12, 0, 0.6)), 0.05, 1);
+  const kpa = spec.airPressureKPa || 0;
+  const bounce = mounted ? clamp(0.25 + (kpa / 650) * 0.65 - heft * 0.2, 0.08, 1) : clamp(0.5 - heft * 0.25, 0.1, 1);
+  return { bounce, roll, heft };
+}
+
+export default Menu;

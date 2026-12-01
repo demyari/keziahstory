@@ -1,0 +1,312 @@
+// Tyre Roll: Awhitu — in-run HUD, hit ticker, toasts and the end-of-run result card.
+//
+// const hud = new Hud({ root, onReplay, onChangeTyre, onChangeSite, onCameraToggle, onSkip, cameras })
+//   onCameraToggle(modeId)   modeId from cameras (default 'hilltop' | 'chase' | 'follow')
+//   onSkip()                 player tapped Skip during a run
+// hud.show() / hud.hide()                    in-run HUD visibility
+// hud.update(stats)                          every frame; DOM touched at most ~10 Hz and only on change
+//    stats: { speed (m/s), distance (m), height (m above ground), airTime (s, current hop), airborne,
+//             ground (GROUNDS entry or string), score }
+// hud.hit(label, points, opts?)              push a ticker line ("Twanged a fence wire! +25")
+// hud.toast(text, ms?)                       brief centred message ("Getting ready…")
+// hud.setCamera(modeId)
+// hud.showResult(result, { tyreId, siteId, tyreName, siteName }) -> { personalBest, overallBest, best }
+// hud.hideResult(); hud.handleBack() -> bool
+
+import { el, ensureUiRoot, storeGet, storeSet } from './dom.js';
+
+const BEST_KEY = 'tyreroll.best.v1';
+const DEFAULT_CAMERAS = [
+  { id: 'hilltop', label: 'Hilltop POV' },
+  { id: 'chase', label: 'Chase' },
+  { id: 'follow', label: 'Follow-zoom' },
+];
+
+const GROUND_NAMES = {
+  pasture: 'Pasture', longgrass: 'Long grass', mud: 'Mud', gravelroad: 'Gravel road', sealedroad: 'Sealed road',
+  sand: 'Sand', rock: 'Rock', scrub: 'Gorse & scrub', water: 'Harbour', air: 'Airborne!',
+};
+
+export function groundLabel(g) {
+  if (!g) return '';
+  if (typeof g === 'object') return g.name || groundLabel(g.id);
+  const k = String(g).toLowerCase().replace(/[^a-z]/g, '');
+  return GROUND_NAMES[k] || String(g).replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, (c) => c.toUpperCase());
+}
+
+export class Hud {
+  constructor({
+    root = null, onReplay = () => {}, onChangeTyre = () => {}, onChangeSite = () => {},
+    onCameraToggle = () => {}, onSkip = () => {}, cameras = DEFAULT_CAMERAS, camera = null,
+  } = {}) {
+    this.root = root || ensureUiRoot();
+    this.onReplay = onReplay;
+    this.onChangeTyre = onChangeTyre;
+    this.onChangeSite = onChangeSite;
+    this.onCameraToggle = onCameraToggle;
+    this.onSkip = onSkip;
+    this.cameras = cameras && cameras.length ? cameras : DEFAULT_CAMERAS;
+    this.camIndex = Math.max(0, this.cameras.findIndex((c) => c.id === camera));
+    this._shown = {};
+    this._pending = null;
+    this._lastFlush = 0;
+    this._build();
+    this.hide();
+    this.hideResult();
+  }
+
+  _build() {
+    const stat = (key, unit) => {
+      const v = el('span.tr-hud-v', { text: '0' });
+      const node = el('div.tr-hud-stat', { 'data-k': key }, v, el('span.tr-hud-u', { text: unit }));
+      this[`_${key}`] = v;
+      return node;
+    };
+    this.camBtn = el('button.tr-btn.tr-btn-ghost.tr-btn-sm.tr-cam', { type: 'button', onclick: () => this._cycleCamera() });
+    this.skipBtn = el('button.tr-btn.tr-btn-ghost.tr-btn-sm.tr-skip', { type: 'button', onclick: () => { try { this.onSkip(); } catch (e) { console.error(e); } } }, 'Skip');
+    this.scoreV = el('span.tr-hud-score-v', { text: '0' });
+    this.groundPill = el('div.tr-hud-ground');
+    this.airPill = el('div.tr-hud-air');
+    this.bar = el('div.tr-hud-bar', {},
+      el('div.tr-hud-stats', {},
+        stat('speed', 'km/h'),
+        stat('distance', 'm'),
+        stat('height', 'm up'),
+        el('div.tr-hud-score', {}, this.scoreV, el('span.tr-hud-u', { text: 'pts' }))),
+      el('div.tr-hud-btns', {}, this.camBtn, this.skipBtn));
+    this.sub = el('div.tr-hud-sub', {}, this.groundPill, this.airPill);
+    this.tickerEl = el('div.tr-ticker', { 'aria-live': 'polite' });
+    this.hudEl = el('div.tr-hud', {}, this.bar, this.sub, this.tickerEl);
+
+    this.toastEl = el('div.tr-toast', { role: 'status' });
+
+    // result card
+    this.resHeadline = el('div.tr-res-headline');
+    this.resSub = el('div.tr-res-sub');
+    this.resTotal = el('div.tr-res-total');
+    this.resPB = el('div.tr-res-pb', { text: 'Personal best!' });
+    this.resLines = el('div.tr-res-lines');
+    this.resMedals = el('div.tr-res-medals');
+    this.resBest = el('div.tr-res-best');
+    this.resultEl = el('div.tr-result', { role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Run result' },
+      el('div.tr-res-card.tr-panel', {},
+        el('div.tr-res-top', {}, this.resHeadline, this.resSub),
+        el('div.tr-res-score', {}, this.resTotal, el('div.tr-res-pts', { text: 'points' }), this.resPB),
+        el('div.tr-res-scroll', {}, this.resMedals, this.resLines, this.resBest),
+        el('div.tr-res-btns', {},
+          el('button.tr-btn.tr-btn-primary.tr-res-again', { type: 'button', onclick: () => this._act(this.onReplay) }, 'Again!'),
+          el('button.tr-btn.tr-btn-ghost', { type: 'button', onclick: () => this._act(this.onChangeTyre) }, 'Change tyre'),
+          el('button.tr-btn.tr-btn-ghost', { type: 'button', onclick: () => this._act(this.onChangeSite) }, 'Change spot'))));
+
+    this.root.append(this.hudEl, this.toastEl, this.resultEl);
+    this.setCamera(this.cameras[this.camIndex].id);
+  }
+
+  _act(fn) {
+    this.hideResult();
+    try { fn(); } catch (e) { console.error(e); }
+  }
+
+  // ---------------- run HUD ----------------
+  show() {
+    this.hudEl.hidden = false;
+    this.reset();
+  }
+
+  hide() {
+    this.hudEl.hidden = true;
+  }
+
+  get visible() {
+    return !this.hudEl.hidden;
+  }
+
+  reset() {
+    this._shown = {};
+    this._pending = null;
+    this.tickerEl.replaceChildren();
+    this.update({ speed: 0, distance: 0, height: 0, airTime: 0, ground: '', score: 0 }, true);
+  }
+
+  update(stats, force = false) {
+    this._pending = stats;
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (!force && now - this._lastFlush < 100) return;
+    this._lastFlush = now;
+    this._flush();
+  }
+
+  _set(key, node, text) {
+    if (this._shown[key] === text) return;
+    this._shown[key] = text;
+    node.textContent = text;
+  }
+
+  _flush() {
+    const s = this._pending;
+    if (!s) return;
+    const kmh = Math.max(0, (s.speed || 0) * 3.6);
+    this._set('speed', this._speed, String(Math.round(kmh)));
+    this._set('distance', this._distance, String(Math.round(s.distance || 0)));
+    const h = Math.max(0, s.height || 0);
+    this._set('height', this._height, h < 10 ? h.toFixed(1) : String(Math.round(h)));
+    this._set('score', this.scoreV, String(Math.round(s.score || 0)));
+    const g = groundLabel(s.ground);
+    this._set('ground', this.groundPill, g);
+    const air = s.airborne || (s.airTime || 0) > 0.15;
+    this._set('airOn', this.airPill, air ? `Air ${(s.airTime || 0).toFixed(1)} s` : '');
+    const on = air ? '1' : '0';
+    if (this._shown.airCls !== on) {
+      this._shown.airCls = on;
+      this.airPill.classList.toggle('is-on', air);
+      this.groundPill.classList.toggle('is-dim', air);
+    }
+    if (this._shown.gHidden !== !g) {
+      this._shown.gHidden = !g;
+      this.groundPill.hidden = !g;
+    }
+  }
+
+  /** Ticker line. opts: { combo: 'Combo x1.5', big: bool } */
+  hit(label, points = 0, opts = {}) {
+    const pts = points ? el('span.tr-tick-pts', { text: `+${Math.round(points)}` }) : null;
+    const combo = opts.combo ? el('span.tr-tick-combo', { text: opts.combo }) : null;
+    const node = el('div.tr-tick', { class: (opts.big || points >= 200) ? 'is-big' : '' }, el('span.tr-tick-t', { text: label }), pts, combo);
+    this.tickerEl.prepend(node);
+    while (this.tickerEl.children.length > 4) this.tickerEl.lastChild.remove();
+    setTimeout(() => node.classList.add('is-out'), 2600);
+    setTimeout(() => node.remove(), 3200);
+    return node;
+  }
+
+  /** Accepts a scoring award object directly. */
+  award(a) {
+    if (a) this.hit(a.label, a.points, { combo: a.comboText });
+  }
+
+  ticker(label, points, opts) {
+    return this.hit(label, points, opts);
+  }
+
+  toast(text, ms = 1600) {
+    this.toastEl.textContent = text;
+    this.toastEl.classList.remove('is-on');
+    void this.toastEl.offsetWidth;
+    this.toastEl.classList.add('is-on');
+    clearTimeout(this._toastT);
+    if (ms > 0) this._toastT = setTimeout(() => this.toastEl.classList.remove('is-on'), ms);
+  }
+
+  hideToast() {
+    clearTimeout(this._toastT);
+    this.toastEl.classList.remove('is-on');
+  }
+
+  _cycleCamera() {
+    this.camIndex = (this.camIndex + 1) % this.cameras.length;
+    const cam = this.cameras[this.camIndex];
+    this.setCamera(cam.id);
+    try { this.onCameraToggle(cam.id); } catch (e) { console.error(e); }
+  }
+
+  setCamera(id) {
+    const i = this.cameras.findIndex((c) => c.id === id);
+    if (i >= 0) this.camIndex = i;
+    const cam = this.cameras[this.camIndex];
+    this.camBtn.innerHTML = '';
+    this.camBtn.append(
+      el('span.tr-cam-ico', { html: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 8h3l2-2h6l2 2h3v11H4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/></svg>' }),
+      el('span', { text: cam.label }));
+    this.camBtn.setAttribute('aria-label', `Camera: ${cam.label}. Tap to change.`);
+  }
+
+  // ---------------- result card ----------------
+  static loadBest() {
+    const b = storeGet(BEST_KEY, null);
+    return b && typeof b === 'object' ? { overall: b.overall || null, byCombo: b.byCombo || {}, byTyre: b.byTyre || {} } : { overall: null, byCombo: {}, byTyre: {} };
+  }
+
+  showResult(result, ctx = {}) {
+    const r = result || { total: 0, lines: [], medals: [], headline: '' };
+    const total = Math.round(r.total || 0);
+    const best = Hud.loadBest();
+    const comboKey = `${ctx.tyreId || '?'}|${ctx.siteId || '?'}`;
+    const prevCombo = best.byCombo[comboKey] || 0;
+    const prevTyre = best.byTyre[ctx.tyreId || '?'] || 0;
+    const prevOverall = best.overall ? best.overall.score : 0;
+    const personalBest = total > 0 && total > prevCombo;
+    const overallBest = total > 0 && total > prevOverall;
+    if (personalBest) best.byCombo[comboKey] = total;
+    if (total > prevTyre) best.byTyre[ctx.tyreId || '?'] = total;
+    if (overallBest) best.overall = { score: total, tyreName: ctx.tyreName || '', siteName: ctx.siteName || '' };
+    storeSet(BEST_KEY, best);
+
+    this.resHeadline.textContent = r.headline || 'Good as gold';
+    this.resSub.textContent = r.subline || [ctx.tyreName, ctx.siteName].filter(Boolean).join(' from ');
+    this.resPB.textContent = overallBest && prevOverall > 0 ? 'New all-time record!' : 'Personal best!';
+    this.resPB.hidden = !personalBest;
+    this.resultEl.classList.toggle('is-pb', personalBest);
+
+    this.resLines.replaceChildren(...(r.lines || []).map((l) => el('div.tr-res-line', { class: l.points >= 300 ? 'is-big' : '' },
+      el('span.tr-res-l', { text: l.label }),
+      el('span.tr-res-val', { text: l.value || '' }),
+      el('span.tr-res-p', { text: `${l.points >= 0 ? '+' : ''}${l.points}` }))));
+    this.resMedals.replaceChildren(...(r.medals || []).map((m) => el('span.tr-medal', { title: m.desc || '' }, el('span.tr-medal-dot'), m.name || String(m))));
+    this.resMedals.hidden = !(r.medals && r.medals.length);
+
+    const here = Math.max(prevCombo, total);
+    const ever = best.overall ? best.overall.score : total;
+    this.resBest.replaceChildren(
+      el('div.tr-best', {}, el('span', { text: 'Best with this tyre here' }), el('b', { text: String(here) })),
+      el('div.tr-best', {}, el('span', { text: 'Best this tyre anywhere' }), el('b', { text: String(Math.max(prevTyre, total)) })),
+      el('div.tr-best', {}, el('span', { text: 'Best ever' + (best.overall && best.overall.tyreName ? ` (${best.overall.tyreName})` : '') }), el('b', { text: String(ever) })));
+
+    this.hide();
+    this.resultEl.hidden = false;
+    this.resultEl.classList.remove('is-in');
+    void this.resultEl.offsetWidth;
+    this.resultEl.classList.add('is-in');
+    this._countUp(total);
+    setTimeout(() => { try { this.resultEl.querySelector('.tr-res-again').focus({ preventScroll: true }); } catch (_) {} }, 50);
+    return { personalBest, overallBest, best };
+  }
+
+  _countUp(total) {
+    cancelAnimationFrame(this._countRaf);
+    const t0 = performance.now();
+    const dur = Math.min(1200, 300 + total / 4);
+    const step = (now) => {
+      const f = Math.min(1, (now - t0) / dur);
+      const e = 1 - Math.pow(1 - f, 3);
+      this.resTotal.textContent = String(Math.round(total * e));
+      if (f < 1) this._countRaf = requestAnimationFrame(step);
+    };
+    this.resTotal.textContent = '0';
+    this._countRaf = requestAnimationFrame(step);
+  }
+
+  hideResult() {
+    cancelAnimationFrame(this._countRaf);
+    this.resultEl.hidden = true;
+    this.resultEl.classList.remove('is-in');
+  }
+
+  get resultVisible() {
+    return !this.resultEl.hidden;
+  }
+
+  /** Android back: result card -> change tyre (garage); during a run -> skip. Returns true if handled. */
+  handleBack() {
+    if (this.resultVisible) { this._act(this.onChangeTyre); return true; }
+    if (this.visible) { try { this.onSkip(); } catch (e) { console.error(e); } return true; }
+    return false;
+  }
+
+  destroy() {
+    this.hudEl.remove();
+    this.toastEl.remove();
+    this.resultEl.remove();
+  }
+}
+
+export default Hud;
