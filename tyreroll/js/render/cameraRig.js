@@ -1,0 +1,110 @@
+// Camera modes: aim (stand behind the tyre at the top), hilltop POV (stay at the top, track and zoom
+// like a spotter with binoculars), chase (follow behind), and drone (high side view).
+import * as THREE from '../../vendor/three.module.min.js';
+
+export const CAMERA_MODES = ['hilltop', 'chase', 'drone'];
+export const CAMERA_LABELS = { hilltop: 'Hilltop POV', chase: 'Chase cam', drone: 'Drone' };
+
+export class CameraRig {
+  constructor(camera, terrain) {
+    this.camera = camera;
+    this.terrain = terrain;
+    this.mode = 'hilltop';
+    this.eye = new THREE.Vector3();
+    this.look = new THREE.Vector3();
+    this.lookSmooth = new THREE.Vector3();
+    this.posSmooth = new THREE.Vector3();
+    this.baseFov = 60;
+    this.fov = 60;
+    this._v = new THREE.Vector3();
+    this._d = new THREE.Vector3();
+    this.shake = 0;
+  }
+
+  /** Stand behind the launch point, looking down the hill along heading (0 = toward -Z). */
+  setAim(site, heading, wheelRadius) {
+    const fx = -Math.sin(heading), fz = -Math.cos(heading);
+    const p = site.position;
+    const back = 2.2 + wheelRadius * 2.5;
+    const ex = p.x - fx * back, ez = p.z - fz * back;
+    const ground = this.terrain.heightAt(ex, ez);
+    this.eye.set(ex, Math.max(ground, p.y) + 1.6 + wheelRadius * 0.8, ez);
+    this.look.set(p.x + fx * 60, p.y - 14, p.z + fz * 60);
+    this.hilltopEye = this.eye.clone();
+    this.posSmooth.copy(this.eye);
+    this.lookSmooth.copy(this.look);
+    this.fov = this.baseFov;
+    this.apply(0, true);
+  }
+
+  cycle() {
+    const i = CAMERA_MODES.indexOf(this.mode);
+    this.mode = CAMERA_MODES[(i + 1) % CAMERA_MODES.length];
+    return this.mode;
+  }
+
+  addShake(a) { this.shake = Math.min(1.2, this.shake + a); }
+
+  follow(dt, body, radius) {
+    const p = body.position, v = body.velocity;
+    const t = this.terrain;
+    if (this.mode === 'hilltop') {
+      // Stay at the top (step back up the slope a little as it gets far away so the hill doesn't hide it).
+      this.posSmooth.copy(this.hilltopEye);
+      this.look.copy(p);
+      const dist = this.hilltopEye.distanceTo(p);
+      // binocular zoom: keep the tyre at least ~2.5% of the view height
+      // (field of view shrinks roughly with distance, scaled by tyre size, never below 8°)
+      const zoomStart = 35 + radius * 40;
+      const target = dist < zoomStart ? this.baseFov
+        : THREE.MathUtils.clamp(this.baseFov * zoomStart / dist, 8, this.baseFov);
+      this.fov += (target - this.fov) * Math.min(1, dt * 1.5);
+      this.lookSmooth.lerp(this.look, Math.min(1, dt * 8));
+    } else if (this.mode === 'chase') {
+      const sp = Math.hypot(v.x, v.z);
+      if (sp > 0.5) this._d.set(v.x / sp, 0, v.z / sp); else if (this._d.lengthSq() < 0.5) this._d.set(0, 0, -1);
+      const back = 4 + radius * 6;
+      this._v.set(p.x - this._d.x * back, 0, p.z - this._d.z * back);
+      const gh = t.heightAt(this._v.x, this._v.z);
+      this._v.y = Math.max(gh + 1.2, p.y + 1.2 + radius * 2);
+      this.posSmooth.lerp(this._v, Math.min(1, dt * 3));
+      const gNow = t.heightAt(this.posSmooth.x, this.posSmooth.z);
+      if (this.posSmooth.y < gNow + 0.8) this.posSmooth.y = gNow + 0.8;
+      this.look.set(p.x + this._d.x * 4, p.y + radius * 0.5, p.z + this._d.z * 4);
+      this.lookSmooth.lerp(this.look, Math.min(1, dt * 6));
+      this.fov += (this.baseFov + Math.min(20, sp * 0.6) - this.fov) * Math.min(1, dt * 2);
+    } else {
+      // drone: high, off to the side of the direction of travel
+      const sp = Math.hypot(v.x, v.z);
+      if (sp > 0.5) this._d.set(v.x / sp, 0, v.z / sp); else if (this._d.lengthSq() < 0.5) this._d.set(0, 0, -1);
+      const side = 18 + radius * 10;
+      this._v.set(p.x - this._d.z * side - this._d.x * 6, 0, p.z + this._d.x * side - this._d.z * 6);
+      this._v.y = Math.max(t.heightAt(this._v.x, this._v.z) + 6, p.y + 10 + radius * 4);
+      this.posSmooth.lerp(this._v, Math.min(1, dt * 1.8));
+      this.look.copy(p);
+      this.lookSmooth.lerp(this.look, Math.min(1, dt * 6));
+      this.fov += (this.baseFov - this.fov) * Math.min(1, dt * 2);
+    }
+    this.apply(dt);
+  }
+
+  apply(dt, snap = false) {
+    const c = this.camera;
+    c.position.copy(snap ? this.eye : this.posSmooth);
+    if (this.shake > 0.001) {
+      const s = this.shake * 0.15;
+      c.position.x += (Math.random() - 0.5) * s; c.position.y += (Math.random() - 0.5) * s;
+      this.shake *= Math.exp(-dt * 6);
+    }
+    c.lookAt(snap ? this.look : this.lookSmooth);
+    if (Math.abs(c.fov - this.fov) > 0.01) { c.fov = this.fov; c.updateProjectionMatrix(); }
+  }
+
+  /** Free orbit for the garage preview is handled elsewhere; this is for the menu backdrop. */
+  idle(dt, t, center) {
+    const a = t * 0.04;
+    this.camera.position.set(center.x + Math.sin(a) * 60, center.y + 25, center.z + Math.cos(a) * 60);
+    this.camera.lookAt(center.x, center.y - 20, center.z - 80);
+    if (this.camera.fov !== this.baseFov) { this.camera.fov = this.baseFov; this.camera.updateProjectionMatrix(); }
+  }
+}

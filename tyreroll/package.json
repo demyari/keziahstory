@@ -1,0 +1,11 @@
+{
+  "name": "tyre-roll-awhitu",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Flick a tyre down an Awhitu Peninsula hill and watch it go.",
+  "scripts": {
+    "start": "python3 -m http.server 8090",
+    "test": "node --test tests/*.test.mjs"
+  }
+}

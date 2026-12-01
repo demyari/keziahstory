@@ -1,0 +1,144 @@
+package nz.storystars.tyreroll
+
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.graphics.Color
+import android.os.Build
+import android.os.Bundle
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowInsets
+import android.view.WindowInsetsController
+import android.view.WindowManager
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import android.window.OnBackInvokedDispatcher
+import java.io.IOException
+
+/**
+ * Full-screen Tyre Roll. The game is the bundled web app in assets/tyreroll,
+ * served from a private https address inside the app so nothing goes to the internet.
+ */
+class MainActivity : Activity() {
+
+    private lateinit var web: WebView
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+
+        web = WebView(this)
+        web.setBackgroundColor(Color.parseColor("#8EC5E8"))
+        web.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true // best scores (localStorage)
+            mediaPlaybackRequiresUserGesture = false
+            allowFileAccess = false
+            allowContentAccess = false
+            setSupportZoom(false)
+            textZoom = 100
+        }
+        web.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = true
+
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                val url = request.url
+                if (url.host != HOST) {
+                    return WebResourceResponse("text/plain", "utf-8", 403, "Offline", emptyMap(), null)
+                }
+                var path = url.path ?: "/"
+                if (path.endsWith("/")) path += "index.html"
+                return try {
+                    val stream = assets.open("tyreroll" + path)
+                    WebResourceResponse(mimeFor(path), if (isText(path)) "utf-8" else null, stream)
+                } catch (e: IOException) {
+                    WebResourceResponse("text/plain", "utf-8", 404, "Not found", emptyMap(), null)
+                }
+            }
+        }
+        web.isLongClickable = false
+        web.setOnLongClickListener { true }
+        web.isHapticFeedbackEnabled = false
+
+        val frame = FrameLayout(this)
+        frame.setBackgroundColor(Color.parseColor("#8EC5E8"))
+        frame.addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        setContentView(frame)
+
+        if (Build.VERSION.SDK_INT >= 30) {
+            window.setDecorFitsSystemWindows(false)
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { goBack() }
+        }
+
+        web.loadUrl("https://$HOST/index.html")
+    }
+
+    private fun goBack() {
+        web.evaluateJavascript("(window.tyreBack && window.tyreBack()) ? 1 : 0") { handled ->
+            if (handled != "1") finish()
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        goBack()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideSystemBars()
+    }
+
+    private fun hideSystemBars() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            window.insetsController?.let {
+                it.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                it.hide(WindowInsets.Type.systemBars())
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility =
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+        }
+    }
+
+    override fun onPause() {
+        web.evaluateJavascript("window.tyrePause && window.tyrePause()", null)
+        web.onPause()
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        web.onResume()
+    }
+
+    override fun onDestroy() {
+        web.destroy()
+        super.onDestroy()
+    }
+
+    companion object {
+        const val HOST = "appassets.androidplatform.net"
+
+        fun isText(path: String) = path.endsWith(".html") || path.endsWith(".js") || path.endsWith(".css") ||
+            path.endsWith(".json") || path.endsWith(".webmanifest")
+
+        fun mimeFor(path: String): String = when (path.substringAfterLast('.', "").lowercase()) {
+            "html" -> "text/html"
+            "js", "mjs" -> "text/javascript"
+            "css" -> "text/css"
+            "json" -> "application/json"
+            "webmanifest" -> "application/manifest+json"
+            "png" -> "image/png"
+            "svg" -> "image/svg+xml"
+            else -> "application/octet-stream"
+        }
+    }
+}
