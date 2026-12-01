@@ -29,11 +29,15 @@ export const TUNING = {
   rimStrikeGain: 5,          // extra stiffness multiple beyond the strike point
 
   // Tread sample points (circle, angle from the lowest point toward the direction of travel, weight).
-  // Crown points at +-35/70 deg only engage on concave ground (steps, gullies, terrace risers).
+  // Extra crown points at +-17/37/63 deg only engage on concave ground (steps, gullies, terrace risers, bumps
+  // between samples) or deep landings (the contact patch growing).
   treadWeights: [0.25, 0.5, 0.25],
-  crownExtraAngles: [0.61, -0.61, 1.22, -1.22],
-  crownExtraWeight: 0.5,
-  ringRadiusFrac: 0.8,       // sidewall ring (lying flat) radius / core radius
+  crownExtraAngles: [0.3, -0.3, 0.65, -0.65, 1.1, -1.1],
+  crownExtraWeight: 0.35,
+  concaveGate: 0.005,        // m: sample the next extra angle out only if the ground there rises this much above the plane
+  ringRadiusFrac: 1.0,       // sidewall ring (lying flat) radius / core radius (its outer shoulder)
+  ringFadeEl: 0.3,           // ring weight = 1 - el/ringFadeEl (el = sin of the axle's angle from the normal = cos tilt)
+  shoulderFadeEl: 0.15,      // shoulder tread points fade out below this el (lying flat)
 
   // ---- friction / rolling --------------------------------------------------------------------------
   vReg: 0.1,                 // m/s friction regularisation

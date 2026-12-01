@@ -19,7 +19,7 @@
 // and fling upward = throw. Release speed over the last ~120 ms -> power, release direction -> small aim nudge.
 
 import { el, storeGet, storeSet, clamp } from './dom.js';
-import { VSlider, OrientationPad, loftGlyph, spinGlyph } from './controls.js';
+import { VSlider, OrientationPad, loftGlyph, spinGlyph, powerGlyph } from './controls.js';
 
 const DEG = Math.PI / 180;
 const WINDOW_MS = 120;
@@ -122,8 +122,8 @@ export class FlickInput {
       onInput: (v) => this._tune({ spin: v }),
     });
     this.powerSlider = new VSlider({
-      label: 'Power', min: 0, max: 1, step: 0.01, value: 0.6, className: 'tr-vs-power',
-      format: (v) => `${Math.round(v * 100)}%`,
+      label: 'Power', min: 0, max: 1, step: 0.01, value: 0.6, top: 'hard', bottom: 'soft', className: 'tr-vs-power',
+      format: (v) => `${Math.round(v * 100)}%`, glyph: powerGlyph,
       onInput: (v) => { this.params.power = v; this._draw(); this._schedulePose(); this._saveParams(); },
     });
     this.pad = new OrientationPad({
@@ -278,8 +278,8 @@ export class FlickInput {
     this.layer.classList.toggle('is-manual', this.mode === 'manual');
     this.powerSlider.el.hidden = this.mode !== 'manual';
     this.sendBtn.hidden = this.mode !== 'manual';
-    this.modeBtn.textContent = this.mode === 'manual' ? 'Swipe' : 'Sliders';
-    this.modeBtn.setAttribute('aria-label', this.mode === 'manual' ? 'Switch to swipe throwing' : 'Switch to slider throwing');
+    this.modeBtn.textContent = this.mode === 'manual' ? 'Swipe' : 'Button';
+    this.modeBtn.setAttribute('aria-label', this.mode === 'manual' ? 'Switch to swipe throwing' : 'Switch to power slider and Send it button');
     this._renderHint();
     this._draw();
     if (!silent && this.onModeChange) try { this.onModeChange(this.mode); } catch (e) { console.error(e); }

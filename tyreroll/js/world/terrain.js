@@ -53,6 +53,7 @@
 import { GROUNDS, GROUND_LIST } from './grounds.js';
 import { buildTerrainData, N, CELL, X0 } from './terrain/build.js';
 import { buildTerrainMesh } from './terrain/mesh.js';
+import { microEval } from './terrain/micro.js';
 
 export const DEFAULT_SEED = 20251;
 export const WORLD_HALF = 1024;
@@ -70,6 +71,9 @@ export class Terrain {
     this._roads = d.roads;
     this._stream = d.stream;
     this._streamBed = d.streamBed;
+    this._fields = d.fields;
+    this._mi = d.micro;
+    this._mo = { m: 0, dx: 0, dz: 0 };
     this.features = d.features;
     this.paddocks = d.features.filter((f) => f.type === 'paddock');
     this.launchSites = d.launchSites;
@@ -84,10 +88,12 @@ export class Terrain {
     this.triangles = 0;
   }
 
-  // Surface: every 2 m grid cell is split into two triangles along its (i,j)-(i+1,j+1) diagonal (south-west to
-  // north-east corner in x,z). heightAt, sample and the render detail patch all use this same triangulation, so the
-  // rendered ground near the tyre is exactly the physics ground. Normals are constant per triangle.
-  heightAt(x, z) {
+  // Surface = base + micro-relief.
+  //  base: every 2 m grid cell is split into two triangles along its (i,j)-(i+1,j+1) diagonal (south-west to north-east
+  //        corner in x,z); the render detail patch uses the same triangulation.
+  //  micro: terrain/micro.js — noise pugging/clumps, contour terracettes, sparse tussocks/holes/potholes by ground type.
+  // heightAt and sample evaluate the same function; sample's normal is its exact (analytic) gradient.
+  baseHeightAt(x, z) {
     let fx = (x - X0) * 0.5, fz = (z - X0) * 0.5;
     fx = fx > 0 ? (fx < 1023.99999 ? fx : 1023.99999) : 0;
     fz = fz > 0 ? (fz < 1023.99999 ? fz : 1023.99999) : 0;
@@ -97,24 +103,54 @@ export class Terrain {
       : h00 + (h[k + 1026] - h[k + 1025]) * u + (h[k + 1025] - h00) * v;
   }
 
+  heightAt(x, z) {
+    let fx = (x - X0) * 0.5, fz = (z - X0) * 0.5;
+    fx = fx > 0 ? (fx < 1023.99999 ? fx : 1023.99999) : 0;
+    fz = fz > 0 ? (fz < 1023.99999 ? fz : 1023.99999) : 0;
+    const i = fx | 0, j = fz | 0, u = fx - i, v = fz - j, h = this._h, k = j * 1025 + i;
+    const h00 = h[k], h11 = h[k + 1026];
+    let gx, gz;
+    if (u >= v) { const h10 = h[k + 1]; gx = h10 - h00; gz = h11 - h10; }
+    else { const h01 = h[k + 1025]; gx = h11 - h01; gz = h01 - h00; }
+    const hb = h00 + gx * u + gz * v;
+    const mi = this._mi;
+    microEval(mi.A, mi.T, mi.B, x, z, hb, gx * 0.5, gz * 0.5, this._mo);
+    return hb + this._mo.m;
+  }
+
   sample(x, z, out) {
     let fx = (x - X0) * 0.5, fz = (z - X0) * 0.5;
     fx = fx > 0 ? (fx < 1023.99999 ? fx : 1023.99999) : 0;
     fz = fz > 0 ? (fz < 1023.99999 ? fz : 1023.99999) : 0;
     const i = fx | 0, j = fz | 0, u = fx - i, v = fz - j, h = this._h, k = j * 1025 + i;
     const h00 = h[k], h11 = h[k + 1026];
-    let gx, gz; // height change per cell
+    let gx, gz; // base height change per cell
     if (u >= v) { const h10 = h[k + 1]; gx = h10 - h00; gz = h11 - h10; }
     else { const h01 = h[k + 1025]; gx = h11 - h01; gz = h01 - h00; }
-    out.h = h00 + gx * u + gz * v;
-    const dhdx = gx * 0.5, dhdz = gz * 0.5;
+    const hb = h00 + gx * u + gz * v;
+    const mi = this._mi, mo = this._mo;
+    microEval(mi.A, mi.T, mi.B, x, z, hb, gx * 0.5, gz * 0.5, mo);
+    out.h = hb + mo.m;
+    const dhdx = gx * 0.5 + mo.dx, dhdz = gz * 0.5 + mo.dz;
     const inv = 1 / Math.sqrt(dhdx * dhdx + dhdz * dhdz + 1);
     out.nx = -dhdx * inv; out.ny = inv; out.nz = -dhdz * inv;
     const gi = this._g[(j + (v > 0.5 ? 1 : 0)) * 1025 + i + (u > 0.5 ? 1 : 0)];
     const g = GROUND_LIST[gi];
     out.ground = g;
     out.waterY = g.isWater ? this.waterLevelAt(x, z) : -Infinity;
+    // local micro-relief amplitude (m): noise amplitude + terracette amplitude, bilinear
+    const A = mi.A, T = mi.T;
+    const ra = (A[k] + T[k]) + ((A[k + 1] + T[k + 1]) - (A[k] + T[k])) * u;
+    const rb = (A[k + 1025] + T[k + 1025]) + ((A[k + 1026] + T[k + 1026]) - (A[k + 1025] + T[k + 1025])) * u;
+    out.rough = (ra + (rb - ra) * v) * 0.001;
     return out;
+  }
+
+  /** Micro-relief amplitude (m) at (x, z): noise + terracette amplitude (bumps/holes come on top, sparsely). */
+  microAmplitudeAt(x, z) {
+    const i = Math.max(0, Math.min(1024, Math.round((x - X0) * 0.5))), j = Math.max(0, Math.min(1024, Math.round((z - X0) * 0.5)));
+    const k = j * 1025 + i;
+    return (this._mi.A[k] + this._mi.T[k]) * 0.001;
   }
 
   groundIndexAt(x, z) {
@@ -138,10 +174,19 @@ export class Terrain {
     return this.waterLevel;
   }
 
-  /** Smoothed unit normal by central differences over e metres (render/props use; physics uses sample()). */
+  /** Smoothed unit normal by central differences over e metres of heightAt (includes the micro-relief). */
   normalAt(x, z, out = { x: 0, y: 1, z: 0 }, e = 2) {
     const gx = (this.heightAt(x + e, z) - this.heightAt(x - e, z)) / (2 * e);
     const gz = (this.heightAt(x, z + e) - this.heightAt(x, z - e)) / (2 * e);
+    const inv = 1 / Math.sqrt(gx * gx + gz * gz + 1);
+    out.x = -gx * inv; out.y = inv; out.z = -gz * inv;
+    return out;
+  }
+
+  /** Same over the base (2 m grid) surface only — what the render meshes shade with. */
+  baseNormalAt(x, z, out = { x: 0, y: 1, z: 0 }, e = 2) {
+    const gx = (this.baseHeightAt(x + e, z) - this.baseHeightAt(x - e, z)) / (2 * e);
+    const gz = (this.baseHeightAt(x, z + e) - this.baseHeightAt(x, z - e)) / (2 * e);
     const inv = 1 / Math.sqrt(gx * gx + gz * gz + 1);
     out.x = -gx * inv; out.y = inv; out.z = -gz * inv;
     return out;

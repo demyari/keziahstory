@@ -181,3 +181,87 @@ test('onAward callback fires', () => {
   assert.equal(got.length, 1);
   assert.equal(got[0].points, 500 * s.destructionMult);
 });
+
+// ---------------- pass 2: throw style ----------------
+const DEG = Math.PI / 180;
+
+test('setThrow: lob carry recorded at first touchdown (airborne -> ground) and scored 5/m', () => {
+  const got = [];
+  const s = new Scoring({ tyreSpec: carSpec, site, onAward: (a) => got.push(a) });
+  s.setThrow({ preset: 'lob', style: 'lob', loft: 37 * DEG, tilt: 0 }, { speed: 5.2, loft: 37 * DEG });
+  assert.equal(s.update(0.1, { distance: 3, airborne: true }), null);
+  assert.equal(s.update(0.1, { distance: 7.4, airborne: true }), null);
+  const a = s.update(0.1, { distance: 7.5, airborne: false });
+  assert.ok(a, 'carry award on touchdown');
+  assert.equal(a.kind, 'carry');
+  assert.match(a.label, /Carry 7\.5 m/);
+  assert.equal(a.points, 38);
+  assert.equal(s.update(0.1, { distance: 8, airborne: false }), null, 'only once');
+  tick(s, 3);
+  const r = s.finish({ distance: 40 });
+  assert.equal(linePts(r, 'Carry'), 38);
+  assert.equal(linePts(r, 'Stuck the landing'), 75);
+  assert.equal(r.stats.carry, 7.5);
+  assert.equal(r.stats.style, 'lob');
+  assert.equal(r.total, r.lines.reduce((x, l) => x + l.points, 0));
+});
+
+test('setThrow: first bounce event also counts as touchdown', () => {
+  const s = new Scoring({ tyreSpec: carSpec, site });
+  s.setThrow({ preset: 'lob', loft: 0.6 });
+  s.update(0.2, { distance: 9.2, airborne: true });
+  const a = s.onBodyEvent('bounce', { height: 1.2 });
+  assert.equal(a.kind, 'carry');
+  assert.equal(s.carry, 9.2);
+  assert.equal(s.bounceCount, 1);
+});
+
+test('setThrow: cartwheel when it topples soon after landing', () => {
+  const s = new Scoring({ tyreSpec: carSpec, site });
+  s.setThrow({ preset: 'tumble', style: 'tumble', loft: 22 * DEG, yawOffset: Math.PI / 2 });
+  s.update(0.2, { distance: 5, airborne: true });
+  s.update(0.1, { distance: 5.2, airborne: false });
+  tick(s, 1);
+  s.onBodyEvent('toppled');
+  const r = s.finish({ distance: 12 });
+  assert.equal(linePts(r, 'Cartwheeled'), 40);
+  assert.equal(linePts(r, 'Stuck the landing'), undefined);
+});
+
+test('setThrow: frisbee landing line', () => {
+  const s = new Scoring({ tyreSpec: carSpec, site });
+  s.setThrow({ preset: 'frisbee', style: 'frisbee', loft: 12 * DEG, tilt: Math.PI / 2 });
+  s.update(0.3, { distance: 11, airborne: true });
+  s.update(0.1, { distance: 11.3, airborne: false });
+  const r = s.finish({ distance: 20 });
+  assert.equal(linePts(r, 'Frisbee landing'), 50);
+});
+
+test('setThrow: a bowl/shove along the ground gets no carry or landing lines', () => {
+  const s = new Scoring({ tyreSpec: carSpec, site });
+  s.setThrow({ preset: 'roll', style: 'roll', loft: 3 * DEG });
+  s.update(0.1, { distance: 0.5, airborne: false });
+  tick(s, 4);
+  const r = s.finish({ distance: 100 });
+  assert.equal(linePts(r, 'Carry'), undefined);
+  assert.equal(linePts(r, 'Stuck the landing'), undefined);
+  assert.equal(r.total, 100);
+});
+
+test('without setThrow, update() returns null and no style lines', () => {
+  const s = new Scoring({ tyreSpec: carSpec, site });
+  assert.equal(s.update(0.1, { distance: 5, airborne: false }), null);
+  const r = s.finish({ distance: 5 });
+  assert.equal(r.stats.style, null);
+  assert.ok(!r.lines.some((l) => /Carry|landing|Cartwheel/.test(l.label)));
+});
+
+test('big lob headline', () => {
+  const s = new Scoring({ tyreSpec: carSpec, site });
+  s.setThrow({ preset: 'lob', loft: 0.7 });
+  s.update(0.5, { distance: 14, airborne: true });
+  s.update(0.1, { distance: 14.2, airborne: false });
+  const r = s.finish({ distance: 60 });
+  assert.match(r.headline, /lob|over/i);
+  assert.ok(r.medals.some((m) => m.id === 'lobber'));
+});

@@ -21,6 +21,8 @@ const only = process.argv[2] ? process.argv[2].split(',') : Object.keys(WHEELS);
 const terrain = new Terrain();
 const S = { h: 0, nx: 0, ny: 1, nz: 0, ground: null };
 
+export const DEEP = { s: 0, psi: 0, rr: 0, full: false };
+const BAD = [];
 /** Rigid-shape penetration below the terrain (max over shape points), metres. */
 export function rigidPen(b) {
   const ux = b.axis.x, uy = b.axis.y, uz = b.axis.z;
@@ -43,7 +45,7 @@ export function rigidPen(b) {
         const qz = c.z + s * uz + rr * (Math.cos(psi) * ez + Math.sin(psi) * fz);
         terrain.sample(qx, qz, S);
         const pen = rs - S.ny * (qy - S.h);
-        if (pen > best) best = pen;
+        if (pen > best) { best = pen; DEEP.s = s / (hb || 1); DEEP.psi = psi; DEEP.rr = rr / a; DEEP.full = full; }
       }
     }
   }
@@ -83,7 +85,7 @@ for (const wname of only) {
     for (let i = 0; i < 180; i++) b.step(1 / 60, terrain);
     const pen = rigidPen(b);
     const rep = b.contact ? b.contact.deflection + b.contact.sink : NaN;
-    restRows.push(`${g.id.padEnd(11)} pen ${mm(pen)}  rep ${mm(rep)}  defl ${mm(b.contact ? b.contact.deflection : NaN)}  sink ${mm(b.contact ? b.contact.sink : NaN)}  sinkage ${mm(g.sinkage)}`);
+    restRows.push(`${g.id.padEnd(11)} pen ${mm(pen)}  rep ${mm(rep)}  defl ${mm(b.contact ? b.contact.deflection : NaN)}  sink ${mm(b.contact ? b.contact.sink : NaN)}  sinkage ${mm(g.sinkage)}  ${b.state} lean ${(b.lean * 57.3).toFixed(0)}deg slope ${(terrain.slopeAt(b.position.x, b.position.z)*57.3).toFixed(1)}`);
   }
   console.log('at rest (mm):\n  ' + restRows.join('\n  '));
   // ---- rolling runs from every launch site at three powers + bowled speeds on a pasture
@@ -114,10 +116,13 @@ for (const wname of only) {
         const landing = b.simTime - landT < 0.15;
         const sb = v < 3 ? 'v<3' : v < 7.5 ? 'v~5' : v < 15 ? 'v~10' : 'v>15';
         add(landing ? 'landing' : (firm ? 'firm ' : 'soft ') + sb, pen, rep, tol);
+        if (process.env.CLIP_DEBUG && pen - rep > 0.02 && BAD.length < 6) BAD.push(`   contact: active=${b.contact.active} pt=(${b.contact.px.toFixed(2)},${b.contact.py.toFixed(2)},${b.contact.pz.toFixed(2)}) n=(${b.contact.nx.toFixed(2)},${b.contact.ny.toFixed(2)},${b.contact.nz.toFixed(2)}) defl=${(b.contact.deflection*1000).toFixed(0)} sink=${(b.contact.sink*1000).toFixed(0)} | deepest rigid pt psi=${(DEEP.psi*57.3).toFixed(0)} s=${DEEP.s} c=(${b.position.x.toFixed(2)},${b.position.y.toFixed(2)},${b.position.z.toFixed(2)}) h(c)=${terrain.heightAt(b.position.x,b.position.z).toFixed(2)} ground=${g.id} sinkLayer=${(b.sink*1000).toFixed(0)}`);
+        if (process.env.CLIP_DEBUG && pen - rep > 0.02) BAD.push(`${landing ? 'L' : 'R'} ex=${((pen - rep) * 1000).toFixed(0)}mm s=${DEEP.s.toFixed(2)} psi=${(DEEP.psi * 57.3).toFixed(0)} rr=${DEEP.rr.toFixed(1)} lean=${(b.lean * 57.3).toFixed(0)} slope=${(slope * 57.3).toFixed(0)} v=${v.toFixed(1)} vy=${b.velocity.y.toFixed(1)} ${b.state}`);
         if (!landing && slope > 0.45) add('steep>24deg', pen, rep, tol);
       }
     }
   }
+  if (process.env.CLIP_DEBUG) { console.log(BAD.slice(0, 40).join('\n')); BAD.length = 0; }
   console.log('rolling (mm):            n   p50     p95     p99     max   | pen-rep p50   p95    max  | >tol');
   for (const k of Object.keys(buckets).sort()) {
     const bk = buckets[k];

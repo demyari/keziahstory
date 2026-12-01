@@ -1,7 +1,7 @@
 // Tyre Roll: Awhitu — in-run HUD, hit ticker, toasts and the end-of-run result card.
 //
 // const hud = new Hud({ root, onReplay, onChangeTyre, onChangeSite, onCameraToggle, onSkip, cameras })
-//   onCameraToggle(modeId)   modeId from cameras (default 'hilltop' | 'chase' | 'follow')
+//   onCameraToggle(modeId)   modeId from cameras (default 'hilltop' | 'chase' | 'drone')
 //   onSkip()                 player tapped Skip during a run
 // hud.show() / hud.hide()                    in-run HUD visibility
 // hud.update(stats)                          every frame; DOM touched at most ~10 Hz and only on change
@@ -19,7 +19,7 @@ const BEST_KEY = 'tyreroll.best.v1';
 const DEFAULT_CAMERAS = [
   { id: 'hilltop', label: 'Hilltop POV' },
   { id: 'chase', label: 'Chase' },
-  { id: 'follow', label: 'Follow-zoom' },
+  { id: 'drone', label: 'Drone' },
 ];
 
 const GROUND_NAMES = {

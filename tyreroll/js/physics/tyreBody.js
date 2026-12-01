@@ -40,10 +40,24 @@ const MAX_FRAME = TUNING.maxFrame; // s per step() call
 // Ground contact = 3 tread points (analytic lowest points of the two shoulder circles + crown circle), 4 extra
 // crown points ahead/behind (engage only on concave ground: steps, gullies, terrace risers), each with its own
 // terrain sample and local plane, plus 2 sidewall rings (continuous ring of springs, closed form) for lying flat.
-const TP_S = [-1, 0, 1, 0, 0, 0, 0];
-const TP_A = [0, 0, 0, ...TUNING.crownExtraAngles];
-const TP_W = [...TUNING.treadWeights, ...TUNING.crownExtraAngles.map(() => TUNING.crownExtraWeight)];
-const TP_FADE = [1, 0, 1, 0, 0, 0, 0];
+// Tread points: for each angle (0 = lowest point, then the extras) a crown point and two shoulder points.
+// Order per angle: crown first (it owns the terrain sample), then shoulders. At angle 0 the shoulders take their
+// own samples (side slopes); at the extra angles they reuse the crown sample's local plane.
+// Extra angles come per side, nearest first: [0, +a1, +a2.., -a1, -a2..]. Further-out angles are only sampled
+// when the terrain at the previous one rises above the main contact plane (concave ground) - keeps sampling cheap.
+const EXA = TUNING.crownExtraAngles.filter((x) => x > 0).sort((x, y) => x - y);
+const ANG = [0, ...EXA, ...EXA.map((x) => -x)];
+const TP_S = [], TP_A = [], TP_W = [], TP_FADE = [], TP_OWN = [], TP_GATE = [];
+for (let j = 0; j < ANG.length; j++) {
+  const wa = j === 0 ? 1 : TUNING.crownExtraWeight;
+  const sideIdx = j === 0 ? -1 : (j - 1) % EXA.length;   // 0 = nearest extra on its side
+  for (const sIdx of [1, 0, 2]) {           // crown, shoulder-, shoulder+
+    TP_S.push(sIdx - 1); TP_A.push(ANG[j]); TP_W.push(TUNING.treadWeights[sIdx] * wa);
+    TP_FADE.push(sIdx === 1 ? 0 : 1);
+    TP_OWN.push(sIdx === 1 || j === 0 ? 1 : 0);
+    TP_GATE.push(sIdx === 1 ? (j === 0 ? 0 : sideIdx === 0 ? 1 : 2) : 0); // 1 = first on a side, 2 = gated
+  }
+}
 const TP_C = TP_A.map(Math.cos), TP_SN = TP_A.map(Math.sin);
 const NTP = TP_S.length;
 
@@ -54,6 +68,7 @@ function dampingRatio(e) {
   const l = Math.log(clamp(e, 0.005, 0.95));
   return -l / Math.sqrt(Math.PI * Math.PI + l * l);
 }
+function planeFitPending(el) { return el < TUNING.ringFadeEl; }
 function groundRestFactor(r) { return clamp(TUNING.restA + TUNING.restB * (r ?? 0.3), TUNING.restMin, 1.0); }
 
 export class TyreBody {
@@ -340,7 +355,8 @@ export class TyreBody {
     // ---- terrain sample under the contact (main plane: normal, ground type, water, sidewall rings) --------
     // (when lying flat the probe slides to the centre so the sampled plane does not swing around with the wobble)
     const pr = a * (elRaw >= 0.35 ? 1 : elRaw / 0.35);
-    const probeX = cx + pr * ex - rs * nx, probeZ = cz + pr * ez - rs * nz;
+    const probeIsCrown = pr === a && !planeFitPending(elRaw);
+    const probeX = cx + pr * ex, probeZ = cz + pr * ez;
     const s = terrain.sample(probeX, probeZ, this._sample);
     const ground = s.ground || this._gCache || DEFAULT_GROUND;
     nx = s.nx; ny = s.ny; nz = s.nz;
@@ -354,6 +370,34 @@ export class TyreBody {
       if (s.h < waterLevel) surf = waterLevel;
       else { surf = Number.isFinite(s.waterY) && s.waterY > s.h ? s.waterY : s.h; planeH = s.h - pondDepth; }
     }
+    // lying (nearly) flat: the tyre spans its whole diameter of ground, so fit the contact plane to 4 samples
+    // around the shoulder ring instead of trusting the local facet under the centre (crests, terrace edges)
+    if (elRaw < TUNING.ringFadeEl) {
+      const ar0 = TUNING.ringRadiusFrac * a, s3 = this._sample2;
+      let sh = 0, gxN = 0, gzN = 0, sxx = 0, szz = 0, sxz = 0, gx = 0, gz = 0;
+      for (let k = 0; k < 4; k++) {
+        const dX = k === 0 ? ex : k === 1 ? -ex : k === 2 ? fx : -fx;
+        const dZ = k === 0 ? ez : k === 1 ? -ez : k === 2 ? fz : -fz;
+        const X = ar0 * dX, Z = ar0 * dZ;
+        terrain.sample(cx + X, cz + Z, s3);
+        sh += s3.h; sxx += X * X; szz += Z * Z; sxz += X * Z; gx += X * s3.h; gz += Z * s3.h;
+      }
+      const hc = sh / 4;
+      gx -= hc * 0; gz -= hc * 0;      // offsets sum to zero (symmetric pairs)
+      const det = sxx * szz - sxz * sxz;
+      if (det > 1e-9) {
+        const sxh = gx, szh = gz;
+        gxN = (szz * sxh - sxz * szh) / det; gzN = (sxx * szh - sxz * sxh) / det;
+        const blend = 1 - elRaw / TUNING.ringFadeEl;   // fade in, so the plane does not jump at the threshold
+        const fnx = -gxN, fnz = -gzN, il = 1 / Math.sqrt(fnx * fnx + 1 + fnz * fnz);
+        let bx = nx + (fnx * il - nx) * blend, by = ny + (il - ny) * blend, bz = nz + (fnz * il - nz) * blend;
+        const bl = 1 / Math.sqrt(bx * bx + by * by + bz * bz);
+        nx = bx * bl; ny = by * bl; nz = bz * bl;
+        const hFit = hc + gxN * (probeX - cx) + gzN * (probeZ - cz) - (s.h - planeH);
+        planeH += (hFit - planeH) * blend;
+        this.nX = nx; this.nY = ny; this.nZ = nz;
+      }
+    }
     const bedGround = ground;
     this._groundParams(bedGround);
 
@@ -365,27 +409,51 @@ export class TyreBody {
     const kS = this.kS, cS = this.cS, sink = this.sink, kSoft = this.kSoft, cSoft = this.cSoft, mu = this.muG;
     const kt = this.kt, bumpAt = this.bumpAt, vReg = TUNING.vReg, softRet = 1 - TUNING.softRebound;
     const mT = TUNING.tangentMassFrac * m;
-    const fade = elRaw >= 0.15 ? 1 : elRaw / 0.15;        // shoulder points hand over to the rings when flat
+    const fade = elRaw >= TUNING.shoulderFadeEl ? 1 : elRaw / TUNING.shoulderFadeEl;        // shoulder points hand over to the rings when flat
     const ar = TUNING.ringRadiusFrac * a;
+    // sidewall rings take over from the shoulder points as the tyre lies down (|tilt| beyond ~73 deg)
+    const ringW = elRaw >= TUNING.ringFadeEl ? 0 : 1 - elRaw / TUNING.ringFadeEl;
     const s2 = this._sample2;
     const ct = this.contact;
+    let skipAngle = false, sideOpen = true, cpx = 0, cpy = 0, cpz = 0, cnx = 0, cny = 1, cnz = 0;
     let mainF = 0, nTread = 0, nSide = 0, slipMax = 0, nTot = 0, treadSlip = 0, pivot = 0;
     for (let i = 0; i < NTP + 2; i++) {
       let rx, ry, rz, F, cd, w, pen, soft, lnx, lny, lnz, defl;
       if (i < NTP) {
         // ---- tread point with its own terrain sample and local plane
+        const isCrown = TP_S[i] === 0;
+        if (isCrown) skipAngle = false; else if (skipAngle) continue;
         w = TP_W[i] * (TP_FADE[i] ? fade : 1);
         if (w <= 0) continue;
         const sAx = TP_S[i] * b, co = TP_C[i], si = TP_SN[i];
         const qx = cx + sAx * ux + a * (co * ex + si * fx);
         const qy = cy + sAx * uy + a * (co * ey + si * fy);
         const qz = cz + sAx * uz + a * (co * ez + si * fz);
-        // cheap reject against the main plane (terrain within a tyre's reach is never 0.25 m off its plane)
-        if (nP0 - (nx * qx + ny * qy + nz * qz) + rs < -0.25) continue;
-        terrain.sample(qx, qz, s2);
-        let hb = s2.h;
-        if (s2.ground && s2.ground.isWater && s2.h >= waterLevel) hb -= pondDepth;
-        lnx = s2.nx; lny = s2.ny; lnz = s2.nz;
+        let hb;
+        if (TP_OWN[i]) {
+          const gate = TP_GATE[i];
+          if (gate === 1) sideOpen = true;
+          const planePen = nP0 - (nx * qx + ny * qy + nz * qz) + rs;
+          // cheap rejects: far above the main plane, or a further-out point on a side that is not concave
+          if (planePen < -0.25 - b || (gate === 2 && !sideOpen)) { if (isCrown && i > 0) skipAngle = true; continue; }
+          if (i === 0 && probeIsCrown) {
+            hb = planeH; lnx = nx; lny = ny; lnz = nz;   // the probe sample IS the lowest crown point
+          } else {
+            terrain.sample(qx, qz, s2);
+            hb = s2.h;
+            if (s2.ground && s2.ground.isWater && s2.h >= waterLevel) hb -= pondDepth;
+            lnx = s2.nx; lny = s2.ny; lnz = s2.nz;
+          }
+          if (isCrown) {
+            cpx = qx; cpy = hb; cpz = qz; cnx = lnx; cny = lny; cnz = lnz;
+            // keep sampling further out on this side only while the ground rises above the main plane
+            if (gate > 0) sideOpen = (rs - lny * (qy - hb)) - planePen > TUNING.concaveGate;
+          }
+        } else {
+          // shoulder at an extra angle: extrapolate the crown sample's local plane across the tread
+          lnx = cnx; lny = cny; lnz = cnz;
+          hb = cpy - (lnx * (qx - cpx) + lnz * (qz - cpz)) / lny;
+        }
         pen = rs - lny * (qy - hb);
         if (pen <= 0) continue;
         // contact point on the (undisturbed) ground surface, relative to the centre
@@ -399,17 +467,19 @@ export class TyreBody {
         cd = (sink > 0 && pen <= sink ? 0 : cS) * w;
       } else {
         // ---- sidewall ring (lying flat), closed-form ring of springs against the main plane
+        if (ringW <= 0) continue;
         const sAx = (i === NTP ? -1 : 1) * b;
         const A = -ar * ne;                             // >= 0
         const p0 = nP0 - (nc + sAx * nu) + rs;
         if (p0 + A <= 0) continue;
         let al = Math.PI, sa = 0;
         if (p0 < A) { al = Math.acos(-p0 / A); sa = Math.sin(al); }
-        const Fs = (kS / Math.PI) * (p0 * al + A * sa);
+        const kR = kS * ringW;
+        const Fs = (kR / Math.PI) * (p0 * al + A * sa);
         if (Fs <= 0) continue;
-        const Mm = (kS * ar / Math.PI) * (p0 * sa + A * (al / 2 + Math.sin(2 * al) / 4));
+        const Mm = (kR * ar / Math.PI) * (p0 * sa + A * (al / 2 + Math.sin(2 * al) / 4));
         const d = Mm / Fs;
-        w = al / Math.PI;
+        w = ringW * al / Math.PI;
         pen = p0 + (ar > 0 ? A * d / ar : 0); if (pen < 0) pen = 0;
         lnx = nx; lny = ny; lnz = nz;
         rx = sAx * ux + d * ex - rs * nx + pen * nx;
@@ -419,6 +489,16 @@ export class TyreBody {
         defl = pen * kS / kt;
         cd = cS * w;
         soft = 0;
+      }
+      // main contact for the renderer = the deepest point (tracked even while the damper has the force at 0:
+      // a rebounding tyre is still squashed)
+      if (pen > mainF) {
+        mainF = pen;
+        // tyre's own compression: spring share of the (series) compression beyond the soft layer
+        const dTy = defl < pen ? defl : pen;
+        ct.deflection = dTy; ct.sink = pen - dTy;
+        ct.nx = lnx; ct.ny = lny; ct.nz = lnz;
+        ct.px = cx + rx; ct.py = cy + ry; ct.pz = cz + rz;
       }
       const pvx = vx + wy * rz - wz * ry, pvy = vy + wz * rx - wx * rz, pvz = vz + wx * ry - wy * rx;
       const vn = pvx * lnx + pvy * lny + pvz * lnz;
@@ -449,14 +529,6 @@ export class TyreBody {
       nTot += F;
       if (i < NTP) { nTread += F; treadSlip += vt * F; } else { nSide += F; pivot += F * w; }
       if (vt > slipMax) slipMax = vt;
-      // main contact for the renderer = the most loaded point
-      if (F / w > mainF) {
-        mainF = F / w;
-        ct.deflection = defl < pen ? defl : pen;
-        ct.sink = pen - ct.deflection;
-        ct.nx = lnx; ct.ny = lny; ct.nz = lnz;
-        ct.px = cx + rx; ct.py = cy + ry; ct.pz = cz + rz;
-      }
     }
     ct.active = mainF > 0;
     ct.force = nTot;

@@ -78,7 +78,7 @@ export function roadAttrs(terrain, i, j, out, o) {
 
 /** Linear-space tint multiplier at (x, z) (y = height, ny = normal.y, e = footprint metres) into out[o..o+2]. */
 export function vertexTint(terrain, n2, x, z, y, ny, e, out, o) {
-  const H = (a, b) => terrain.heightAt(a, b);
+  const H = (a, b) => terrain.baseHeightAt(a, b);
   const gi = terrain.groundIndexAt(x, z);
   let r = 1, g = 1, b = 1;
   const ground = GROUND_LIST[gi];

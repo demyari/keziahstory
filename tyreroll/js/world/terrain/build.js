@@ -16,6 +16,7 @@
 import { GridNoise, Noise2, noiseTile, mulberry32, hashSeed, smoothstep, lerp, clamp } from './noise.js';
 import { resampleSpline, stampPolyline, stampDisc, polyToPoints, round1, pointInPolygon, polygonBounds, segIntersect } from './geom.js';
 import { GROUNDS } from '../grounds.js';
+import { buildMicroFields } from './micro.js';
 
 export const N = 1025;
 export const CELL = 2;
@@ -493,9 +494,11 @@ export function buildTerrainData(seed) {
     });
   }
 
+  const micro = buildMicroFields(h, ground, (i, j) => sampleCoarse(phaseC, X0 + i * CELL, X0 + j * CELL), launchSites, ponds);
+  mark('micro');
   const t1 = now();
   return { h, ground, features, launchSites, ponds, paddockMap, buildMs: t1 - t0, timings, coastX, zShore, roads: { gravel, sealed }, stream: streamFull, streamBed: bed,
-    fields: { gravelSD, sealedSD, sealedArc, waterD } };
+    fields: { gravelSD, sealedSD, sealedArc, waterD }, micro };
 }
 
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());

@@ -4,7 +4,8 @@
 //   s.start();
 //   body.onEvent = (type, data) => { const a = s.onBodyEvent(type, data); if (a) hud.hit(a.label, a.points); };
 //   props event -> s.onPropEvent(type, data)  (same return value)
-//   each frame: s.update(dt, body.stats)
+//   after the throw: s.setThrow(params, info)   (optional; enables carry + landing style lines)
+//   each frame: const a = s.update(dt, body.stats)   (returns an award once, e.g. "Carry 7.4 m", else null)
 //   end:        const result = s.finish(body.stats)  -> { total, lines, medals, headline, subline, stats }
 
 export const POINTS = {
@@ -29,6 +30,9 @@ export const POINTS = {
   splash: 300,
   pondSplash: 150,
   roadCross: 75,
+  frisbeeLanding: 50,
+  cartwheel: 40,
+  stuckLanding: 75,
 };
 
 // Kind table: label shown in the ticker + aggregated breakdown label.
@@ -103,6 +107,7 @@ export const HEADLINES = {
   epic: ['Sweet as!', 'Mean as, bro!', 'Choice!'],
   sheep: ['Sorry, sheep. Nothing personal.', 'Bowled a maiden over (a ewe, technically)'],
   air: ['Frequent flyer! Air New Zealand called.', 'Hang time, sweet as!'],
+  lob: ['What a lob!', 'Up and over, mean as!'],
   short: ["Didn't even make it off the lawn, aye", 'Bit of a fizzer, mate'],
   ok: ['Good as gold', 'Not bad, not bad at all', 'Tidy roll'],
 };
@@ -122,6 +127,9 @@ export class Scoring {
     this.tyreSpec = tyreSpec || {};
     this.site = site || {};
     this.onAward = onAward;
+    this.throwParams = null;
+    this.throwInfo = null;
+    this.lofted = false;
     const mass = clamp(num(this.tyreSpec.mass, 20), 0.2, 100000);
     this.mass = mass;
     // Heft handicap: tiddlers get a distance bonus, giants get a destruction bonus.
@@ -153,6 +161,40 @@ export class Scoring {
     this._air = 0;
     this._colliderSeen = new Map(); // key -> { t, n }
     this.unknownEvents = 0;
+    this.landed = false;
+    this.carry = 0;
+    this.landAt = null;
+    this.toppledAt = null;
+    this._lastDist = 0;
+  }
+
+  /**
+   * Optional: the throw that started this run. params = FlickInput onThrow payload { loft, tilt, style, preset, ... },
+   * info = applyThrow() result { speed, loft, releaseHeight }. Enables "Carry" and landing-style lines for lofted throws.
+   */
+  setThrow(params = {}, info = {}) {
+    this.throwParams = { ...(params || {}) };
+    this.throwInfo = { ...(info || {}) };
+    const loft = num(this.throwInfo.loft, num(this.throwParams.loft));
+    const kind = String(this.throwParams.preset || this.throwParams.style || '');
+    this.lofted = loft > 0.15 || /lob|frisbee|tumble/.test(kind);
+    this.frisbee = /frisbee/.test(kind) || Math.abs(num(this.throwParams.tilt)) > 1.05;
+  }
+
+  /** First touchdown after the throw. Returns a carry award for lofted throws. */
+  _land(distance) {
+    if (this.landed || !this.throwParams) return null;
+    this.landed = true;
+    this.carry = Math.max(0, num(distance));
+    this.landAt = this.time;
+    if (this.lofted && this.carry >= 1) {
+      return this._award({ kind: 'carry', label: `Carry ${this.carry.toFixed(1)} m`, points: Math.round(this.carry * 5), time: this.time });
+    }
+    return null;
+  }
+
+  get carryPoints() {
+    return this.lofted && this.carry >= 1 ? Math.round(this.carry * 5) : 0;
   }
 
   get comboMultiplier() {
@@ -163,7 +205,7 @@ export class Scoring {
   get liveScore() {
     const hitPts = this.hits.reduce((a, h) => a + h.points, 0);
     return Math.round(this.max.distance * this.distanceMult + this.max.height * 20 + this.max.air * 30 +
-      this.bouncePoints + hitPts + (this.splash ? this.splash.points : 0) + this.roadCrossings * POINTS.roadCross);
+      this.bouncePoints + hitPts + (this.splash ? this.splash.points : 0) + this.roadCrossings * POINTS.roadCross + this.carryPoints);
   }
 
   _award(a) {
@@ -219,7 +261,12 @@ export class Scoring {
     data = data || {};
     switch (type) {
       case 'bounce': {
+        const landing = this._land(this._lastDist);
         const h = num(data.height, 1);
+        if (landing) {
+          if (h >= 0.15) { this.bounceCount += 1; this.bouncePoints += Math.max(1, Math.round(5 * Math.pow(0.85, this.bounceCount - 1))); }
+          return landing;
+        }
         if (h < 0.15) return null;
         this.bounceCount += 1;
         const pts = Math.max(1, Math.round(5 * Math.pow(0.85, this.bounceCount - 1)));
@@ -262,6 +309,7 @@ export class Scoring {
         return null;
       case 'toppled':
         this.toppled = true;
+        if (this.toppledAt == null) this.toppledAt = this.time;
         return null;
       default:
         this.unknownEvents += 1;
@@ -295,20 +343,24 @@ export class Scoring {
 
   /** Per-frame: dt seconds, stats = body.stats (+ optional airborne/height/speed fields). */
   update(dt, stats = {}) {
-    if (!this.running) return;
+    if (!this.running) return null;
     dt = clamp(num(dt), 0, 0.25);
     this.time += dt;
     this._absorb(stats);
+    let award = null;
     if (stats && stats.airborne) {
       this._air += dt;
       this.max.air = Math.max(this.max.air, this._air);
     } else if (stats && stats.airborne === false) {
       this._air = 0;
+      if (this.throwParams && !this.landed && this.time > 0.03) award = this._land(this._lastDist);
     }
+    return award;
   }
 
   _absorb(stats) {
     if (!stats) return;
+    if (typeof stats.distance === 'number' && Number.isFinite(stats.distance)) this._lastDist = stats.distance;
     const m = this.max;
     m.distance = Math.max(m.distance, num(stats.distance));
     m.speed = Math.max(m.speed, num(stats.maxSpeed), num(stats.speed));
@@ -370,6 +422,14 @@ export class Scoring {
     if (comboExtra >= 1) add('Combo bonus', `best x${this.bestCombo} chain`, comboExtra);
     if (heftExtra >= 1) add('Heft bonus', `x${this.destructionMult.toFixed(2)} destruction`, heftExtra);
 
+    // Throw style (only when setThrow() was called)
+    if (this.throwParams && this.landed && this.lofted) {
+      if (this.carry >= 1) add('Carry', `${this.carry.toFixed(1)} m`, this.carryPoints);
+      if (this.frisbee) add('Frisbee landing', 'flat out', POINTS.frisbeeLanding);
+      else if (this.toppledAt != null && this.toppledAt - this.landAt < 2.5) add('Cartwheeled', 'on landing', POINTS.cartwheel);
+      else if (this.time - this.landAt >= 2) add('Stuck the landing', 'and kept rolling', POINTS.stuckLanding);
+    }
+
     if (this.splash) add(this.splash.harbour ? 'Harbour splashdown' : 'Pond splash', this.splash.harbour ? 'Manukau' : 'pond', this.splash.points);
     if (this.roadCrossings) add('Road crossings', `x${this.roadCrossings}`, this.roadCrossings * POINTS.roadCross);
 
@@ -393,6 +453,8 @@ export class Scoring {
         bounces,
         hits: this.hits.length,
         bestCombo: this.bestCombo,
+        carry: this.carry,
+        style: this.throwParams ? this.throwParams.preset || this.throwParams.style || null : null,
         splash: !!this.splash,
         harbour: !!(this.splash && this.splash.harbour),
         time: this.time,
@@ -420,6 +482,7 @@ export class Scoring {
     if (this.mass >= 500) medal('unit', 'Absolute Unit', 'Half a tonne of rubber, or more');
     if (this.mass <= 3 && m.distance >= 200) medal('tiddler', 'Mighty Tiddler', 'Tiny wheel, big trip');
     if (this.roadCrossings >= 1) medal('road', 'Road Warrior', 'Crossed the road');
+    if (this.lofted && this.carry >= 10) medal('lobber', 'Lob Legend', 'Carried 10 m+ before touchdown');
     if (total >= 2000) medal('legend', 'Awhitu Legend', '2000+ points');
     return out;
   }
@@ -438,6 +501,7 @@ export class Scoring {
     else if (m.distance < 15) headline = pick(HEADLINES.short, seed);
     else if (gullyGround && m.distance < 600) headline = pick(HEADLINES.gully, seed);
     else if (this._count('sheep') >= 1) headline = pick(HEADLINES.sheep, seed);
+    else if (this.lofted && this.carry >= 12) headline = pick(HEADLINES.lob, seed);
     else if (m.air >= 2.5) headline = pick(HEADLINES.air, seed);
     else if (m.distance >= 400 || total >= 1500) headline = pick(HEADLINES.epic, seed);
     else headline = pick(HEADLINES.ok, seed);

@@ -22,18 +22,16 @@
     animation: spin 3s linear infinite; display: none;
   }
   @keyframes spin { to { transform: rotate(360deg); } }
-  #fakeTyre {
-    position: fixed; left: 50%; top: 80%; width: 70px; height: 90px; transform: translate(-50%, -50%);
-    background: radial-gradient(ellipse 45% 50%, #9aa 0 30%, #1b1b1b 31% 95%, transparent 96%);
-    display: none; pointer-events: none;
-  }
+  #fakeTyre { position: fixed; left: 0; top: 0; display: none; pointer-events: none; transform: translate(-50%, -50%); }
+  #fakeTyre svg { display: block; }
+  #fakeTyreInfo { position: absolute; left: 50%; top: 100%; transform: translateX(-50%); font: 700 10px system-ui; color: #fff; text-shadow: 0 1px 2px #000; white-space: nowrap; }
   #log { position: fixed; right: 4px; bottom: 4px; font: 11px monospace; color: #000; background: rgba(255,255,255,.6); max-width: 60%; pointer-events: none; z-index: 99; white-space: pre; }
 </style>
 </head>
 <body>
 <div id="game"></div>
 <div id="fakePreview"></div>
-<div id="fakeTyre"></div>
+<div id="fakeTyre"><span id="fakeTyreSvg"></span><span id="fakeTyreInfo"></span></div>
 <pre id="log"></pre>
 <script type="module">
 import { Menu } from '../js/ui/menu.js';
@@ -42,6 +40,7 @@ import { FlickInput } from '../js/ui/flick.js';
 import { ensureUiRoot } from '../js/ui/dom.js';
 import { Scoring } from '../js/game/scoring.js';
 import { Sfx } from '../js/audio/sfx.js';
+import { tyreBackView } from '../js/ui/controls.js';
 
 const params = new URLSearchParams(location.search);
 const logEl = document.getElementById('log');
@@ -76,7 +75,7 @@ const SITES = [
   { id: 'road', name: 'Roadside Gate', description: 'Gentle start by the letterbox, across the gravel road.', position: { x: 60, y: 150, z: 600 }, heading: 0.1, difficulty: 1 },
 ];
 
-localStorage.clear();
+if (!params.has('keep')) { try { localStorage.clear(); sessionStorage.clear(); } catch (e) {} }
 const root = ensureUiRoot();
 const sfx = new Sfx();
 window.addEventListener('pointerdown', () => sfx.unlock(), { once: true });
@@ -101,10 +100,46 @@ hud = new Hud({
   onReplay: () => go('aim'), onChangeTyre: () => go('garage'), onChangeSite: () => go('sites'),
   onCameraToggle: (c) => log('camera', c), onSkip: () => go('result'),
 });
+// fake throwLimits() results for three wheels
+const WHEELS = {
+  bike: { spec: { tyreId: 'bmx', rimId: 'bikeSpoked', sizeIndex: 0, mass: 1.2, name: 'BMX wheel' }, limits: { maxSpeed: 16, maxLoft: 1.0, releaseHeight: 1.1, canLift: true, maxSpin: 40, note: '' }, R: 0.25 },
+  car: { spec: { tyreId: 'car', rimId: 'steel', sizeIndex: 1, mass: 18, name: 'Car wheel' }, limits: { maxSpeed: 6, maxLoft: 0.7, releaseHeight: 0.9, canLift: true, maxSpin: 15, note: '18 kg: a two-handed heave' }, R: 0.32 },
+  tractor: { spec: { tyreId: 'tractorRear', rimId: 'tractorSteel', sizeIndex: 0, mass: 250, name: 'Tractor wheel' }, limits: { maxSpeed: 1.6, maxLoft: 0, releaseHeight: 0.88, canLift: false, maxSpin: 2, note: '250 kg: too heavy to lob, you can only shove it' }, R: 0.88 },
+};
+let wheelId = params.get('wheel') || 'bike';
+const fakeTyre = document.getElementById('fakeTyre');
+const TARGET = { x: 0.5, y: 0.78 };
+window.poses = [];
+function drawFakeTyre(p) {
+  const H = innerHeight, W = innerWidth;
+  const base = Math.max(34, Math.min(110, WHEELS[wheelId].R * 120));
+  const fx = p.held ? p.held.fx : TARGET.x, fy = p.held ? p.held.fy : TARGET.y;
+  const lift = p.held ? 0 : Math.min(30, p.loft * 30); // held up a little when lofting
+  fakeTyre.style.left = fx * W + 'px';
+  fakeTyre.style.top = (fy * H - lift) + 'px';
+  document.getElementById('fakeTyreSvg').innerHTML = tyreBackView(p.tilt, p.yawOffset, base * 2.2, { ground: false });
+  document.getElementById('fakeTyreInfo').textContent = p.held ? `held pull ${p.held.pull.toFixed(2)}` : '';
+}
 flick = new FlickInput(root, {
   onAim: (y) => log('aim', y.toFixed(3)),
-  onFlick: (f) => { log('flick', f); sfx.whoosh(f.power); window.lastFlick = f; },
+  onPose: (p) => { window.poses.push(p); if (window.poses.length > 200) window.poses.shift(); drawFakeTyre(p); },
+  onThrow: (f) => {
+    const L = WHEELS[wheelId].limits;
+    window.throws = (window.throws || 0) + 1;
+    window.lastFlick = f;
+    log('throw', { p: f.power, v: +(f.power * L.maxSpeed).toFixed(1), loft: Math.round(f.loft * 57.3), tilt: Math.round(f.tilt * 57.3), style: f.style, ss: f.swipeSpeed && +f.swipeSpeed.toFixed(2) });
+    sfx.whoosh(f.power);
+    const verb = f.loft > 0.3 ? 'Lobbed' : f.style === 'frisbee' ? 'Spun' : L.canLift ? 'Bowled' : 'Shoved';
+    hud.toast(`${verb} at ${(f.power * L.maxSpeed).toFixed(1)} m/s, ${Math.round(f.loft * 57.3)}°`, 1800);
+  },
 });
+function setWheel(id) {
+  wheelId = id;
+  const w = WHEELS[id];
+  flick.setLimits(w.limits, w.spec);
+}
+setWheel(wheelId);
+flick.setTarget(TARGET.x, TARGET.y, Math.max(34, Math.min(110, WHEELS[wheelId].R * 120)) / innerHeight);
 
 function fakeResult() {
   const sc = new Scoring({ tyreSpec: { mass: 77 }, site: SITES[1] });
@@ -126,9 +161,11 @@ function go(screen) {
   if (['title', 'garage', 'sites'].includes(screen)) menu.show(screen);
   if (screen === 'aim' || screen === 'aimManual') {
     flick.setMode(screen === 'aimManual' ? 'manual' : 'swipe');
-    document.getElementById('fakeTyre').style.display = screen === 'aim' ? 'block' : 'none';
+    fakeTyre.style.display = 'block';
+    hud.hideToast();
     flick.enable();
-    flick.setAim(-0.18);
+    if (params.has('preset')) flick.applyPreset(params.get('preset'));
+    flick.setAim(params.has('aim') ? Number(params.get('aim')) : -0.07);
   }
   if (screen === 'hud') {
     hud.show();
@@ -140,7 +177,7 @@ function go(screen) {
   if (screen === 'toast') { hud.show(); hud.toast('Getting ready…', 0); }
   if (screen === 'result') hud.showResult(fakeResult(), { tyreId: 'truck', siteId: 'woolshed', tyreName: 'Heavy truck tyre', siteName: 'Woolshed Paddock' });
 }
-window.harness = { go, menu, hud, flick, sfx };
+window.harness = { go, menu, hud, flick, sfx, setWheel, WHEELS };
 window.tyreBack = () => hud.handleBack() || menu.handleBack();
 go(params.get('screen') || 'title');
 window.harnessReady = true;

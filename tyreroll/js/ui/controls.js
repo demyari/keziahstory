@@ -120,6 +120,16 @@ export function loftGlyph(rad) {
   return `<svg viewBox="0 0 30 28" width="30" height="28" aria-hidden="true"><path d="M3 24 H28" stroke="rgba(255,255,255,.5)" stroke-width="2"/><path d="M4 24 L${x.toFixed(1)} ${y.toFixed(1)}" stroke="#ffc21a" stroke-width="3" stroke-linecap="round"/><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3" fill="#ffc21a"/></svg>`;
 }
 
+/** Power glyph: four rising bars, lit up to the value. */
+export function powerGlyph(v) {
+  let bars = '';
+  for (let i = 0; i < 4; i++) {
+    const h = 6 + i * 5, on = v >= (i + 0.5) / 4.2;
+    bars += `<rect x="${3 + i * 6.5}" y="${25 - h}" width="5" height="${h}" rx="1.5" fill="${on ? '#ffc21a' : 'rgba(255,255,255,.3)'}"/>`;
+  }
+  return `<svg viewBox="0 0 30 28" width="30" height="28" aria-hidden="true">${bars}</svg>`;
+}
+
 /** Spin glyph: a small wheel with a curved arrow showing direction. */
 export function spinGlyph(s) {
   if (Math.abs(s) < 0.1) return '<svg viewBox="0 0 28 28" width="28" height="28" aria-hidden="true"><circle cx="14" cy="14" r="9" fill="none" stroke="#fff" stroke-width="3"/></svg>';
