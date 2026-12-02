@@ -123,7 +123,7 @@ export const TYRES = [
     id: 'wheelbarrow', preferredRim: 'steel', name: 'Wheelbarrow tyre', category: 'other', family: 'small',
     description: 'From the old barrow behind the woolshed. Chunky zigzag tread, perpetually a bit flat.',
     blurb: 'Stubby and stubborn', crr: 0.02, mu: 0.95, restitution: 0.5, rimWidthFactor: 0.65, shoulder: 0.45,
-    pattern: 'block', tyreColor: 0x222224, sidewallColor: 0x2d2d2d,
+    pattern: 'block', tread: 'barrowRib', rimColor: 0xb3261e, tyreColor: 0x222224, sidewallColor: 0x2d2d2d,
     sizes: [
       { code: '3.50-8', label: '3.50-8', mass: 1.6, pressureKPa: 200, aspect: 1.0 },
       { code: '4.00-8', label: '4.00-8', mass: 2.0, pressureKPa: 200, aspect: 1.0 },
@@ -133,10 +133,10 @@ export const TYRES = [
     id: 'atv', preferredRim: 'steel', name: 'Quad / ride-on mower tyre', category: 'other', family: 'small',
     description: 'Balloon tyres off the farm quad and the ride-on. Soft as a pillow, about 5 psi.',
     blurb: 'Squishy balloon', crr: 0.03, mu: 0.95, restitution: 0.45, rimWidthFactor: 0.8, shoulder: 0.4,
-    pattern: 'lug', tyreColor: 0x1f1f21, sidewallColor: 0x2b2b2b,
+    pattern: 'lug', tread: 'atv', tyreColor: 0x1f1f21, sidewallColor: 0x2b2b2b,
     sizes: [
-      { code: '15x6.00-6', label: 'Mower front 15x6.00-6', mass: 1.8, pressureKPa: 100, pattern: 'road' },
-      { code: '18x8.50-8', label: 'Mower rear 18x8.50-8', mass: 3.2, pressureKPa: 100, pattern: 'block' },
+      { code: '15x6.00-6', label: 'Mower front 15x6.00-6', mass: 1.8, pressureKPa: 100, pattern: 'road', tread: 'turf', rimColor: 0xe4dfcc },
+      { code: '18x8.50-8', label: 'Mower rear 18x8.50-8', mass: 3.2, pressureKPa: 100, pattern: 'block', tread: 'turf', rimColor: 0xe4dfcc },
       { code: '25x8-12', label: 'Quad front 25x8-12', mass: 7.0, pressureKPa: 35 },
       { code: '25x10-12', label: 'Quad rear 25x10-12', mass: 8.6, pressureKPa: 35 },
     ],
@@ -187,7 +187,7 @@ export const TYRES = [
     id: 'truck', preferredRim: 'truckSteel', name: 'Heavy truck tyre', category: 'truck', family: 'truck',
     description: 'Off a stock truck. 60-70 kg of steel-belted rubber at over 8 bar. Fences beware.',
     blurb: 'Heavy hitter', crr: 0.0065, mu: 0.95, restitution: 0.6, rimWidthFactor: 0.72, shoulder: 0.25,
-    pattern: 'road', tyreColor: 0x1d1d1f, sidewallColor: 0x2e2e30,
+    pattern: 'road', tread: 'truckRib', tyreColor: 0x1d1d1f, sidewallColor: 0x2e2e30,
     sizes: [
       { code: '11R22.5', label: '11R22.5', mass: 59, pressureKPa: 760, aspect: 0.86 },
       { code: '295/80R22.5', label: '295/80R22.5', mass: 66, pressureKPa: 830 },
@@ -202,7 +202,7 @@ export const TYRES = [
     sizes: [
       { code: '18.4R38', label: '18.4R38', mass: 140, pressureKPa: 110, aspect: 0.84 },
       { code: '520/85R42', label: '520/85R42', mass: 230, pressureKPa: 110 },
-      { code: '710/70R42', label: '710/70R42 (big tractor)', mass: 395, pressureKPa: 120 },
+      { code: '710/70R42', label: '710/70R42 big', mass: 395, pressureKPa: 120 },
       { code: '650/65R38', label: '650/65R38', mass: 255, pressureKPa: 100 },
     ],
   },
@@ -212,7 +212,7 @@ export const TYRES = [
     blurb: 'Lugged and lumpy', crr: 0.02, mu: 0.9, restitution: 0.48, rimWidthFactor: 0.8, shoulder: 0.35, rimDuty: 0.9,
     pattern: 'lug', tyreColor: 0x202022, sidewallColor: 0x2b2b2b,
     sizes: [
-      { code: '7.50-16', label: '7.50-16 ribbed', mass: 18, pressureKPa: 250, aspect: 1.0, pattern: 'road' },
+      { code: '7.50-16', label: '7.50-16 ribbed', mass: 18, pressureKPa: 250, aspect: 1.0, pattern: 'road', tread: 'triRib' },
       { code: '11.2R24', label: '11.2R24', mass: 45, pressureKPa: 160, aspect: 0.89 },
       { code: '380/70R24', label: '380/70R24', mass: 70, pressureKPa: 120 },
     ],
@@ -221,11 +221,11 @@ export const TYRES = [
     id: 'earthmover', preferredRim: 'tractorSteel', name: 'Earthmover tyre', category: 'earthmover', family: 'otr',
     description: 'Borrowed off a loader at the quarry. Weighs as much as a small car. Nothing stops it.',
     blurb: 'Absolute unit', crr: 0.025, mu: 0.9, restitution: 0.42, rimWidthFactor: 0.85, shoulder: 0.3, rimDuty: 3.0,
-    pattern: 'block', tyreColor: 0x232325, sidewallColor: 0x2e2e2e,
+    pattern: 'block', tread: 'loader', tyreColor: 0x232325, sidewallColor: 0x2e2e2e,
     sizes: [
       { code: '23.5R25', label: '23.5R25 loader', mass: 410, pressureKPa: 450, aspect: 0.83 },
       { code: '29.5R25', label: '29.5R25 loader', mass: 624, pressureKPa: 450, aspect: 0.83 },
-      { code: '40.00R57', label: '40.00R57 haul truck', mass: 3900, pressureKPa: 700, aspect: 1.04 },
+      { code: '40.00R57', label: '40.00R57 haul truck', mass: 3900, pressureKPa: 700, aspect: 1.04, tread: 'rock' },
     ],
   },
   {
@@ -233,11 +233,11 @@ export const TYRES = [
     id: 'dumpTruck', preferredRim: 'tractorSteel', name: 'Dump truck tyre', category: 'earthmover', family: 'otr',
     description: 'Off a rigid dump truck at the quarry. Rock tread a hand deep, and it takes a crane to stand it up.',
     blurb: 'Quarry giant', crr: 0.02, mu: 0.9, restitution: 0.42, rimWidthFactor: 0.8, shoulder: 0.3, rimDuty: 3.0,
-    pattern: 'block', tyreColor: 0x222224, sidewallColor: 0x303030,
+    pattern: 'block', tread: 'rock', tyreColor: 0x222224, sidewallColor: 0x303030,
     sizes: [
-      { code: '18.00R33', label: '18.00R33 (35 t truck)', mass: 520, pressureKPa: 650, aspect: 0.98 },
-      { code: '24.00R35', label: '24.00R35 (60 t truck)', mass: 900, pressureKPa: 700, aspect: 0.98 },
-      { code: '27.00R49', label: '27.00R49 (100 t truck)', mass: 1750, pressureKPa: 700, aspect: 0.98 },
+      { code: '18.00R33', label: '18.00R33 · 35 t', mass: 520, pressureKPa: 650, aspect: 0.98 },
+      { code: '24.00R35', label: '24.00R35 · 60 t', mass: 900, pressureKPa: 700, aspect: 0.98 },
+      { code: '27.00R49', label: '27.00R49 · 100 t', mass: 1750, pressureKPa: 700, aspect: 0.98 },
     ],
   },
   {
@@ -245,11 +245,11 @@ export const TYRES = [
     id: 'aircraft', preferredRim: 'aircraftAlloy', name: 'Aircraft tyre', category: 'aircraft', family: 'aircraft',
     description: 'Ribbed, rock hard and built to hit a runway at 250 km/h. Pumped to pressures a car tyre would burst at.',
     blurb: 'Rock hard, bounces like mad', crr: 0.012, mu: 0.95, restitution: 0.6, rimWidthFactor: 0.7, shoulder: 0.45,
-    pattern: 'road', tyreColor: 0x1c1c1e, sidewallColor: 0x2c2c2e,
+    pattern: 'road', tread: 'ribs', tyreColor: 0x1c1c1e, sidewallColor: 0x2c2c2e,
     sizes: [
-      { code: '17.5x6.3-6', label: '6.00-6 (Cessna)', mass: 3.4, pressureKPa: 290 },
-      { code: '22x5.75-12', label: '22x5.75-12 (business jet)', mass: 9.5, pressureKPa: 1100 },
-      { code: '44.5x16.5-21', label: 'H44.5x16.5-21 (airliner main)', mass: 95, pressureKPa: 1400 },
+      { code: '17.5x6.3-6', label: '6.00-6 Cessna', mass: 3.4, pressureKPa: 290 },
+      { code: '22x5.75-12', label: '22x5.75-12 jet', mass: 9.5, pressureKPa: 1100 },
+      { code: '44.5x16.5-21', label: 'H44.5x16.5-21 airliner', mass: 95, pressureKPa: 1400 },
     ],
   },
   {
@@ -259,7 +259,7 @@ export const TYRES = [
     blurb: 'Sticky and dead soft', crr: 0.02, mu: 1.2, restitution: 0.5, rimWidthFactor: 0.8, shoulder: 0.35,
     pattern: 'slick', tyreColor: 0x19191b, sidewallColor: 0xe8e2d0,
     sizes: [
-      { code: '26x4.5-15', label: '26x4.5-15 front runner', mass: 4.6, pressureKPa: 240, crr: 0.01, mu: 1.0 },
+      { code: '26x4.5-15', label: '26x4.5-15 front runner', mass: 4.6, pressureKPa: 240, crr: 0.01, mu: 1.0, tread: 'runner' },
       { code: '28x10.5-15', label: '28x10.5-15 slick', mass: 9.8, pressureKPa: 80 },
       { code: '33x16-15', label: '33x16-15 big slick', mass: 17, pressureKPa: 55 },
       { code: '36x17.5-16', label: '36x17.5-16 top fuel', mass: 23, pressureKPa: 48 },
@@ -269,7 +269,7 @@ export const TYRES = [
     id: 'forklift', preferredRim: 'steel', name: 'Solid forklift tyre', category: 'other', family: 'small', solid: true,
     description: 'Solid rubber, no air at all. Heavy, dead-ish bounce, and it will never go flat.',
     blurb: 'Solid rubber', crr: 0.02, mu: 0.9, restitution: 0.45, rimWidthFactor: 0.7, shoulder: 0.22, rimDuty: 1.4,
-    pattern: 'block', tyreColor: 0x2a2a2a, sidewallColor: 0x3a3a3a,
+    pattern: 'block', tread: 'solidLug', rimColor: 0xd9a514, tyreColor: 0x2a2a2a, sidewallColor: 0x3a3a3a,
     sizes: [
       { code: '18x7-8', label: '18x7-8', mass: 15, pressureKPa: 0 },
       { code: '6.50-10', label: '6.50-10', mass: 34, pressureKPa: 0, aspect: 0.98 },
@@ -326,9 +326,9 @@ export const RIMS = [
     ref: { D: 22.5 * IN, W: 8.25 * IN, mass: 36 }, split: { barrel: 0.6, disc: 0.4 }, color: 0xd9d9d6,
   },
   {
-    id: 'aircraftAlloy', name: 'Forged aircraft wheel', style: 'truck', families: ['aircraft'], density: RHO_ALU,
+    id: 'aircraftAlloy', name: 'Forged aircraft wheel', style: 'aircraft', families: ['aircraft'], density: RHO_ALU,
     description: 'Two forged alloy halves bolted together around the tyre. Light for its size and brutally strong.',
-    ref: { D: 21 * IN, W: 12 * IN, mass: 34 }, split: { barrel: 0.55, disc: 0.45 }, color: 0xc9ced3,
+    ref: { D: 21 * IN, W: 12 * IN, mass: 34 }, split: { barrel: 0.55, disc: 0.45 }, color: 0xe2dfd2,
   },
   {
     id: 'tractorSteel', name: 'Tractor / OTR steel rim', style: 'tractor', families: ['ag', 'otr'], density: RHO_STEEL,
@@ -644,11 +644,12 @@ export function buildWheelSpec(tyreId, rimId = 'none', sizeIndex = 0, opts = {})
     broadsideSolidity,
     visual: {
       treadPattern: pattern,
-      sidewallText: size.label,
+      tread: size.tread ?? t.tread ?? null,   // look only (render/wheel/tyre.js); physics goes by treadPattern
+      sidewallText: size.code || size.label,     // the size as moulded, not the menu label
       tyreColor: t.tyreColor,
       sidewallColor: size.sidewallColor ?? t.sidewallColor,
       rimStyle: rim ? rim.style : 'none',
-      rimColor: rim ? rim.color : null,
+      rimColor: rim ? (rim.id === 'steel' && (size.rimColor ?? t.rimColor)) || rim.color : null,
       spokeCount: rim ? rim.spokeCount || 0 : 0,
       spokes: rim ? rim.spokeCount || 0 : 0,
       axle: 'localY',            // TyreBody's axle is the body's local +Y, same as wheelMesh (LatheGeometry)

@@ -27,7 +27,8 @@ function finish(cv, repeatS = true) {
 
 /**
  * Tread tile, a greyscale multiplier on the tread colour. u (canvas x) runs round the tyre and repeats; v (canvas y)
- * runs across the tread zone, shoulder to shoulder. kind: 'road' | 'roadRound' | 'slick'.
+ * runs across the tread zone, shoulder to shoulder. kind: 'road' | 'roadRound' | 'slick' | 'ribs' | 'ribRound' |
+ * 'runner' | 'truckRib'.
  */
 export function treadTexture(kind) {
   if (!HAS_DOM || !kind) return null;
@@ -81,6 +82,36 @@ export function treadTexture(kind) {
     sweep(S * 0.05, true, 9); sweep(S * 0.55, true, 9); sweep(S * 0.3, false, 9); sweep(S * 0.8, false, 9);
     g.strokeStyle = grey(52);
     sweep(S * 0.3, true, 4); sweep(S * 0.8, true, 4); sweep(S * 0.05, false, 4); sweep(S * 0.55, false, 4);
+  } else if (kind === 'ribs' || kind === 'ribRound' || kind === 'runner') {
+    // plain grooves right round and nothing else: aircraft, wheelbarrow, drag front runner
+    const at = kind === 'ribs' ? [0.2, 0.4, 0.6, 0.8] : kind === 'ribRound' ? [0.14, 0.32, 0.5, 0.68, 0.86] : [0.36, 0.64];
+    const w = kind === 'ribs' ? 9 : kind === 'ribRound' ? 13 : 7;
+    for (const v of at) {
+      g.fillStyle = dark; g.fillRect(0, v * S - w / 2, S, w);
+      g.fillStyle = grey(10); g.fillRect(0, v * S - w / 4, S, w / 2);
+      g.fillStyle = grey(250, 0.3); g.fillRect(0, v * S - w / 2 - 1.5, S, 1.5); g.fillRect(0, v * S + w / 2, S, 1.5);
+    }
+    if (kind === 'ribs') {            // wear-depth dimples in the ribs and a mould line
+      g.fillStyle = grey(50, 0.8);
+      g.beginPath(); g.arc(S * 0.3, S * 0.5, 3, 0, 7); g.fill();
+      g.beginPath(); g.arc(S * 0.8, S * 0.3, 3, 0, 7); g.fill();
+      g.beginPath(); g.arc(S * 0.8, S * 0.7, 3, 0, 7); g.fill();
+    }
+  } else if (kind === 'truckRib') {
+    // steer / trailer rib: four zigzag grooves, solid shoulders with shallow notches, short sipes off the groove edges
+    const zig = (v, amp, n, lw, col) => {
+      g.strokeStyle = col; g.lineWidth = lw; g.lineJoin = 'miter'; g.beginPath();
+      for (let i = 0; i <= n * 2; i++) { const x = i * S / (n * 2), y = v * S + (i % 2 ? amp : -amp); if (i) g.lineTo(x, y); else g.moveTo(x, y); }
+      g.stroke();
+    };
+    g.strokeStyle = grey(70, 0.85); g.lineWidth = 1.5;
+    for (let i = 0; i < 16; i++) {
+      const x = (i + 0.5) * S / 16;
+      for (const v of [0.2, 0.4, 0.6, 0.8]) { g.beginPath(); g.moveTo(x, v * S - 14); g.lineTo(x + 3, v * S + 14); g.stroke(); }
+    }
+    for (const v of [0.2, 0.4, 0.6, 0.8]) { zig(v, 4, 8, 13, dark); zig(v, 4, 8, 5, grey(10)); }
+    g.fillStyle = grey(60, 0.9);
+    for (let i = 0; i < 8; i++) { const x = (i + 0.25) * S / 8; g.fillRect(x, 0, 5, S * 0.06); g.fillRect(x + S / 16, S * 0.94, 5, S * 0.06); }
   } else {   // slick: file tread on the shoulders, mould line, wear dimples
     g.strokeStyle = grey(90, 0.5); g.lineWidth = 1;
     for (let i = 0; i < 64; i++) {

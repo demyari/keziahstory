@@ -290,6 +290,30 @@ export function buildRim(spec, shape, G) {
     }
     faceAtRim = pl(yP, 1);
     info.shininess = chrome ? 260 : 100; info.reflectivity = chrome ? 0.86 : moto ? 0.2 : 0.34; info.specular = chrome ? 0xffffff : 0xaaaaaa;
+  } else if (style === 'aircraft') {
+    // two forged halves held together by a ring of tie bolts: a plain painted web with round lightening holes,
+    // no hand holes or spokes, and (off the axle) an open bore with the bearing cup showing
+    const cP = paint(1, 0.6), cPd = paint(0.5, 0.3), cPl = paint(1.08, 0.75);
+    const hole = col(0x101214, 1, 0.1), cup = col(0x8d9299, 1, 1);
+    barrel(G, { rf, hw, tf, rIn, segs, cLip: cPl, cFace: cP, cIn: cPd });
+    const t = clamp(0.04 * ri, 0.004, 0.014);
+    const yF = 0.5 * hw, yB = yF + hw * 0.07;
+    lathe(G, [
+      { r: R1(1) + tb * 0.3, y: 0.42 * hw, c: cP }, { r: R1(0.9), y: yF, c: cPl }, { r: R1(0.4), y: yF, c: cP, brk: true },
+      { r: R1(0.36), y: yB, c: cPl }, { r: R1(0.25), y: yB, c: cPl, brk: true },
+      { r: R1(0.22), y: yB - hw * 0.04, c: cup }, { r: R1(0.19), y: yB - hw * 0.1, c: cup, brk: true },
+      { r: R1(0.16), y: yB - hw * 0.6, c: hole }, { r: 0.0001, y: yB - hw * 0.6, c: hole },
+    ], segs);
+    lathe(G, [{ r: 0.0001, y: yB - hw * 0.6 - t, c: cPd }, { r: R1(0.4), y: yF - t, c: cPd }, { r: R1(1) + tb * 0.3, y: 0.42 * hw - t, c: cPd }], 16);
+    const nb = ri < 0.1 ? 3 : ri < 0.2 ? 6 : 9;
+    nuts(G, nb, R1(0.52), yF, R1(ri < 0.2 ? 0.05 : 0.036), R1(0.035), zincD, zinc, 0.1, R1(0.02));
+    for (let i = 0; i < nb; i++) {
+      const a = 0.1 + ((i + 0.5) / nb) * TAU;
+      prismY(G, Math.cos(a) * R1(0.68), Math.sin(a) * R1(0.68), yF, R1(0.004), R1(ri < 0.2 ? 0.075 : 0.055), 10, hole, hole, a);
+    }
+    prismY(G, Math.cos(2.4) * R1(0.82), Math.sin(2.4) * R1(0.82), yF, R1(0.02), R1(0.035), 8, col(0xb02a20, 1, 0.5), col(0xc23328, 1, 0.5), 0);   // fuse plug
+    faceAtRim = 0.42; valveLen = clamp(0.14 * ri, 0.016, 0.05);
+    info.shininess = 40; info.reflectivity = 0.1; info.specular = 0x777777; info.hubHalfWidth = yB;
   } else if (style === 'truck') {
     const cP = paint(1, 0.55), cPd = paint(0.55, 0.3);
     barrel(G, { rf, hw, tf, rIn, segs, cLip: paint(1.05, 0.7), cFace: cP, cIn: cPd });
@@ -311,25 +335,35 @@ export function buildRim(spec, shape, G) {
     lathe(G, [{ r: 0.0001, y: yH - t, c: steelDark }, { r: R1(0.33), y: yH - t, c: steelDark }], 12);
     faceAtRim = 0.3; valveLen = clamp(0.2 * ri, 0.03, 0.07);
     info.shininess = 35; info.reflectivity = 0.1; info.specular = 0x666666; info.hubHalfWidth = yH + hw * 0.28;
-  } else if (style === 'tractor') {
+  } else if (style === 'tractor' || (style === 'steel' && spec.solid)) {
     const otr = spec.category === 'earthmover', fork = !!spec.solid || small;
     const cP = paint(1, 0.4), cPd = paint(0.5, 0.2), cPl = paint(1.1, 0.5);
     barrel(G, { rf, hw, tf, rIn, segs, cLip: cPl, cFace: cP, cIn: cPd });
     const t = clamp(0.03 * ri, 0.004, 0.03);
     if (otr || fork) {
-      // flat bolted disc with a big hub dome (planetary hub cover on a loader)
+      // flat bolted disc with a big hub (planetary hub cover on a loader or haul truck, drive hub on a forklift)
       const yF = (otr ? 0.3 : 0.4) * hw;
-      const rHub = otr ? 0.58 : 0.34;
+      const rHub = otr ? 0.56 : 0.34;
+      const yT = yF + hw * (otr ? 0.3 : 0.26);                 // top of the hub
       lathe(G, [
         { r: R1(1) + tb * 0.3, y: yF * 0.8, c: cP }, { r: R1(rHub + 0.14), y: yF, c: cP }, { r: R1(rHub), y: yF, c: cPl, brk: true },
-        { r: R1(rHub), y: yF + hw * 0.1, c: cPl, brk: true }, { r: R1(rHub * 0.86), y: yF + hw * 0.22, c: cP }, { r: R1(rHub * 0.5), y: yF + hw * (otr ? 0.36 : 0.26), c: cP, brk: true },
-        { r: R1(rHub * 0.3), y: yF + hw * (otr ? 0.38 : 0.28), c: steelDark }, { r: 0.0001, y: yF + hw * (otr ? 0.38 : 0.28), c: steelDark },
-      ], 20);
+        { r: R1(rHub), y: yT - hw * 0.05, c: cPl, brk: true }, { r: R1(rHub * 0.93), y: yT, c: cP, brk: true },
+        { r: R1(rHub * 0.34), y: yT, c: cP, brk: true }, { r: R1(rHub * 0.3), y: yT + hw * 0.03, c: steelDark, brk: true }, { r: 0.0001, y: yT + hw * 0.03, c: steelDark },
+      ], otr ? 28 : 20);
       lathe(G, [{ r: 0.0001, y: yF - t, c: cPd }, { r: R1(1) + tb * 0.3, y: yF * 0.8 - t, c: cPd }], 16);
       const nn = otr ? clamp(Math.round(ri * 28 / 4) * 4, 12, 24) : 6;
-      nuts(G, nn, R1(otr ? 0.8 : 0.62), yF * (otr ? 0.9 : 1), R1(otr ? 0.03 : 0.07), R1(otr ? 0.04 : 0.08), zincD, zinc, 0.1, R1(otr ? 0.02 : 0.03));
+      nuts(G, nn, R1(otr ? 0.82 : 0.62), yF * (otr ? 0.9 : 1), R1(otr ? 0.034 : 0.07), R1(otr ? 0.04 : 0.08), zincD, zinc, 0.1, R1(otr ? 0.025 : 0.03));
+      if (otr) {
+        nuts(G, 12, R1(rHub * 0.76), yT, R1(0.02), R1(0.02), zincD, zinc, 0.26);        // hub cover bolts
+        // multi-piece rim: lock ring and bead seat band standing proud of the outer flange
+        const yo = hw + tf, k = fh * 0.16;
+        lathe(G, [
+          { r: ri + fh * 0.34, y: yo - 0.0005, c: cPl }, { r: ri + fh * 0.26, y: yo + k, c: cPl }, { r: ri + fh * 0.02, y: yo + k, c: cP },
+          { r: ri - fh * 0.06, y: yo + k * 0.4, c: cPd, brk: true }, { r: ri - fh * 0.14, y: yo + k * 1.1, c: cPl }, { r: rIn + tf * 0.5, y: yo + k * 1.1, c: cP }, { r: rIn, y: yo - 0.0005, c: cPd },
+        ], segs);
+      }
       faceAtRim = (otr ? 0.3 : 0.4) * 0.8;
-      info.hubHalfWidth = yF + hw * 0.4;
+      info.hubHalfWidth = yT + hw * 0.04;
     } else {
       // deep dished ag centre: recessed hub with 8 studs, cone out to a flange bolted to the rim, six round holes
       const yP = [[0.16, -0.12], [0.42, -0.12], [0.5, -0.06], [0.8, 0.34], [0.86, 0.38], [1, 0.38]];

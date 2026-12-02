@@ -25,7 +25,17 @@ const DEG = Math.PI / 180;
 const WINDOW_MS = 120;
 const MODE_KEY = 'tyreroll.flickMode';
 const PARAMS_KEY = 'tyreroll.throw.v1';
-const THROWN_KEY = 'tyreroll.thrownOnce';
+const THROWN_KEY = 'tyreroll.thrownOnce';      // (older builds: '1' after the first throw)
+const THROWS_KEY = 'tyreroll.throws';          // how many throws so far: the how-to hints show for the first HINT_THROWS
+const HINT_THROWS = 2;
+
+function throwCount() {
+  try {
+    const n = Number(localStorage.getItem(THROWS_KEY));
+    if (Number.isFinite(n) && n > 0) return n;
+    return localStorage.getItem(THROWN_KEY) === '1' ? 1 : 0;
+  } catch (_) { return 0; }
+}
 
 /** Grip presets. `lift` presets need limits.canLift; `heavy` presets are offered only when it can't be lifted. */
 export const PRESETS = [
@@ -98,14 +108,12 @@ export class FlickInput {
     this.ringBg = svg.querySelector('.tr-ring-bg');
     this.ringPower = svg.querySelector('.tr-ring-power');
 
-    // top: aim readout, params readout, limits note, hints
-    this.aimLabel = el('div.tr-flick-aim', { text: 'Aim: dead ahead' });
-    this.readout = el('div.tr-throw-readout');
-    this.note = el('div.tr-throw-note');
+    // top: one small aim readout, and two how-to hints that go away after the first couple of throws
+    this.aimLabel = el('div.tr-flick-aim', { text: 'Aim: straight' });
     this.hint = el('div.tr-flick-hint', {},
-      el('span.tr-flick-hint-a', { text: 'Drag the sky sideways to aim' }),
-      el('span.tr-flick-hint-b', { text: 'Flick up from the tyre to throw' }));
-    this.top = el('div.tr-throw-top', {}, this.aimLabel, this.readout, this.note, this.hint);
+      el('span.tr-flick-hint-a', { text: 'Drag sideways: aim' }),
+      el('span.tr-flick-hint-b', { text: 'Flick up: throw' }));
+    this.top = el('div.tr-throw-top', {}, this.aimLabel, this.hint);
     this.powerLabel = el('div.tr-flick-power');
 
     this.modeBtn = el('button.tr-btn.tr-btn-ghost.tr-btn-sm.tr-flick-mode.tr-ctl', { type: 'button', onclick: () => this.setMode(this.mode === 'swipe' ? 'manual' : 'swipe') });
@@ -174,9 +182,9 @@ export class FlickInput {
     this.layer.classList.remove('is-launched');
     this._livePower = 0;
     this.powerLabel.textContent = '';
-    let thrownBefore = false;
-    try { thrownBefore = localStorage.getItem(THROWN_KEY) === '1'; } catch (_) {}
-    this.hint.classList.toggle('is-faded', thrownBefore);
+    const learnt = throwCount() >= HINT_THROWS;
+    this.hint.classList.toggle('is-faded', learnt);
+    this.hint.classList.toggle('is-retired', learnt);       // from then on only a nudge ("Flick up, harder!") shows here
     window.addEventListener('keydown', this._key);
     this._renderAll();
     requestAnimationFrame(() => this._draw());
@@ -255,10 +263,18 @@ export class FlickInput {
     this._draw();
   }
 
+  setAimLabel() {
+    const deg = Math.round(-this.params.aimYaw / DEG); // + = right on screen
+    const text = deg === 0 ? 'Aim: straight' : `Aim: ${Math.abs(deg)}° ${deg > 0 ? 'right' : 'left'}`;
+    const heavy = !!(this.limits && this.limits.canLift === false);
+    if (this._aimShown === text + heavy) return;
+    this._aimShown = text + heavy;
+    this.aimLabel.replaceChildren(text, heavy ? el('small', { text: 'too heavy to lift' }) : '');
+  }
+
   setAim(yaw, emit = false) {
     this.params.aimYaw = clamp(yaw, -this.maxAim, this.maxAim);
-    const deg = Math.round(-this.params.aimYaw / DEG); // + = right on screen
-    this.aimLabel.textContent = deg === 0 ? 'Aim: dead ahead' : `Aim: ${Math.abs(deg)}° ${deg > 0 ? 'right' : 'left'}`;
+    this.setAimLabel();
     this._draw();
     this._schedulePose();
     if (emit) try { this.onAim(this.params.aimYaw); } catch (e) { console.error(e); }
@@ -278,7 +294,7 @@ export class FlickInput {
     this.layer.classList.toggle('is-manual', this.mode === 'manual');
     this.powerSlider.el.hidden = this.mode !== 'manual';
     this.sendBtn.hidden = this.mode !== 'manual';
-    this.modeBtn.textContent = this.mode === 'manual' ? 'Swipe' : 'Button';
+    this.modeBtn.textContent = this.mode === 'manual' ? '⇄ Button' : '⇄ Swipe';     // shows how you throw now; tap to swap
     this.modeBtn.setAttribute('aria-label', this.mode === 'manual' ? 'Switch to swipe throwing' : 'Switch to power slider and Send it button');
     this._renderHint();
     this._draw();
@@ -360,44 +376,27 @@ export class FlickInput {
     this.powerSlider.set(P.power);
     this.pad.set(P.tilt, P.yawOffset);
     // chips
-    const lightIds = PRESETS.filter((p) => p.lift).map((p) => p.id);
-    const heavyIds = PRESETS.filter((p) => p.heavy).map((p) => p.id);
-    const ids = this.limits.canLift ? lightIds : [...heavyIds, ...lightIds];
+    const ids = this._available().map((p) => p.id);       // only the holds this tyre's weight allows
     if (this._chipKey !== ids.join() + P.preset + this.custom) {
       this._chipKey = ids.join() + P.preset + this.custom;
       this.presetRow.replaceChildren(...ids.map((id) => {
         const p = PRESETS.find((x) => x.id === id);
-        const ok = this._presetAvailable(id);
         const on = id === P.preset;
         return el('button.tr-chip.tr-preset', {
-          type: 'button', role: 'radio', 'aria-checked': String(on), disabled: !ok,
+          type: 'button', role: 'radio', 'aria-checked': String(on),
           class: (on ? 'is-on' : '') + (on && this.custom ? ' is-custom' : ''),
-          title: ok ? p.blurb : 'Too heavy for that',
-          onclick: () => { if (ok) this.applyPreset(id); },
+          title: p.blurb,
+          onclick: () => this.applyPreset(id),
         }, p.label + (on && this.custom ? '*' : ''));
       }));
     }
-    // readout
-    const parts = [];
-    const tdeg = Math.round(P.tilt / DEG);
-    if (Math.abs(tdeg) >= 85) parts.push('flat');
-    else if (tdeg !== 0) parts.push(`tilt ${Math.abs(tdeg)}° ${tdeg > 0 ? 'R' : 'L'}`);
-    else parts.push('upright');
-    const ydeg = Math.round(Math.abs(P.yawOffset) / DEG);
-    if (ydeg >= 85) parts.push('broadside');
-    else if (ydeg > 0) parts.push(`turned ${ydeg}°`);
-    parts.push(`loft ${Math.round(P.loft / DEG)}°`);
-    parts.push(Math.abs(P.spin) < 0.1 ? 'no spin' : P.spin > 0 ? 'topspin' : 'backspin');
-    this.readout.textContent = parts.join(' · ');
-    const note = this.limits.note || '';
-    this.note.textContent = note;
-    this.note.hidden = !note;
+    this.setAimLabel();
     this._draw();
   }
 
   _renderHint() {
     const b = this.hint.querySelector('.tr-flick-hint-b');
-    if (b) b.textContent = this.mode === 'manual' ? 'Set the power, then Send it!' : 'Flick up from the tyre to throw';
+    if (b) b.textContent = this.mode === 'manual' ? 'Set power, tap Send it!' : 'Flick up: throw';
   }
 
   _rect() {
@@ -526,7 +525,7 @@ export class FlickInput {
     if (!res) {
       this._livePower = 0;
       this.powerLabel.textContent = '';
-      this._nudge('Flick it UP, and give it some welly!');
+      this._nudge('Flick up, harder!');
       this._draw();
       this._schedulePose();
       return;
@@ -572,7 +571,7 @@ export class FlickInput {
     this._thrown = true;
     this.held = null;
     this._saveParams();
-    try { localStorage.setItem(THROWN_KEY, '1'); } catch (_) {}
+    try { localStorage.setItem(THROWS_KEY, String(throwCount() + 1)); localStorage.setItem(THROWN_KEY, '1'); } catch (_) {}
     this.hint.classList.add('is-faded');
     this.layer.classList.add('is-launched');
     this.powerLabel.textContent = `${Math.round(this.params.power * 100)}%`;
@@ -589,7 +588,11 @@ export class FlickInput {
     void this.hint.offsetWidth;
     this.hint.classList.add('is-nudge');
     clearTimeout(this._nudgeT);
-    this._nudgeT = setTimeout(() => { this._renderHint(); this.hint.classList.remove('is-nudge'); }, 1800);
+    this._nudgeT = setTimeout(() => {
+      this._renderHint();
+      this.hint.classList.remove('is-nudge');
+      if (this.hint.classList.contains('is-retired')) this.hint.classList.add('is-faded');
+    }, 1800);
   }
 }
 

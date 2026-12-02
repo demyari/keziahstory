@@ -212,3 +212,33 @@ test('airborne: no flattening; ovalisation squashes along the axis and stretches
   assert.ok(minY > 0.003, `oval + plane keeps the tyre on the ground (${minY})`);
   assert.ok(low >= 8, 'and it still has a flat patch');
 });
+
+test('each working tyre gets its own tread look, and the look never changes the physics', () => {
+  const layoutOf = (id, size, rim) => {
+    const m = buildWheelMesh(buildWheelSpec(id, rim, size));
+    const l = m.userData.wheel.treadLayout; disposeWheel(m); return l;
+  };
+  assert.equal(layoutOf('dumpTruck', 2, 'tractorSteel'), 'rock');
+  assert.equal(layoutOf('earthmover', 0, 'tractorSteel'), 'rock');
+  assert.equal(layoutOf('forklift', 1, 'steel'), 'rock');
+  assert.equal(layoutOf('atv', 3, 'steel'), 'atv');
+  assert.equal(layoutOf('atv', 0, 'steel'), 'turf');
+  assert.equal(layoutOf('atv', 1, 'steel'), 'turf');
+  assert.equal(layoutOf('tractorFront', 0, 'tractorSteel'), 'triRib');
+  assert.equal(layoutOf('tractorRear', 0, 'tractorSteel'), 'chevron');
+  assert.equal(layoutOf('aircraft', 2, 'aircraftAlloy'), 'ribs');
+  assert.equal(layoutOf('truck', 0, 'truckSteel'), 'truckRib');
+  assert.equal(layoutOf('wheelbarrow', 0, 'steel'), 'ribRound');
+  assert.equal(layoutOf('dragSlick', 0, 'alloy'), 'runner');
+  assert.equal(layoutOf('dragSlick', 2, 'alloy'), 'slick');
+  assert.equal(layoutOf('car', 0, 'alloy'), 'road');
+  // the look is a separate field: grip and rolling resistance still go by the tyre's pattern
+  for (const t of TYRES) for (let i = 0; i < t.sizes.length; i++) {
+    const spec = buildWheelSpec(t.id, null, i);
+    assert.equal(spec.visual.treadPattern, t.sizes[i].pattern || t.pattern, `${t.id} ${i}`);
+  }
+  // aircraft wheels are their own style; a solid tyre on a steel rim gets the bolted forklift disc, in its own paint
+  assert.equal(buildWheelSpec('aircraft', 'aircraftAlloy', 0).visual.rimStyle, 'aircraft');
+  assert.equal(buildWheelSpec('forklift', 'steel', 0).visual.rimColor, 0xd9a514);
+  assert.notEqual(buildWheelSpec('forklift', 'tractorSteel', 0).visual.rimColor, 0xd9a514);
+});

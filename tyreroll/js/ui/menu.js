@@ -8,7 +8,7 @@
 //   onSitePreview(site)     whenever the highlighted launch site changes
 //   onSound(muted)          optional; shows a sound toggle on the title screen
 
-import { el, ensureUiRoot, storeGet, storeSet, clamp, tyreIcon } from './dom.js';
+import { el, ensureUiRoot, storeGet, storeSet, clamp, tyreIcon, scrollBox } from './dom.js';
 
 const STORE_KEY = 'tyreroll.selection.v1';
 
@@ -37,6 +37,18 @@ export function categoryOf(tyre) {
 }
 
 const fmt1 = (v) => (Math.round(v * 10) / 10).toString();
+
+const GARAGE_TABS = [['tyre', 'Tyre'], ['rim', 'Rim'], ['air', 'Air'], ['weights', 'Weights']];
+const WEIGHT_KINDS = [
+  ['none', 'None', 'No lead on it'],
+  ['balanced', 'Balanced', 'Lead all the way round: heavier, harder to stop'],
+  ['lopsided', 'Lopsided', 'One lump of lead: it gallops'],
+  ['wobble', 'Wobbly', 'Two lumps on opposite sides: it shimmies'],
+];
+const WEIGHT_AMOUNTS = [[0.05, 'A bit'], [0.2, 'Heaps'], [0.5, 'Ridiculous']];
+
+/** "Kids' bike tyre" -> "Kids' bike": the cards and tabs are all tyres already. */
+const shortName = (t) => String((t && (t.name || t.id)) || '').replace(/\s+tyre$/i, '');
 
 export class Menu {
   constructor({
@@ -146,6 +158,7 @@ export class Menu {
     }
     if (screen === 'garage') this._renderGarage();
     if (screen === 'sites') this._renderSites();
+    this._restoreScroll();
     this._applyFlowLabels();
     if (this.onScreenChange) try { this.onScreenChange(screen); } catch (e) { console.error(e); }
     if (screen === 'garage') requestAnimationFrame(() => this._emitPreview());
@@ -237,14 +250,11 @@ export class Menu {
       }, '')
       : null;
     const node = el('section.tr-screen.tr-title-screen', {},
-      el('div.tr-title-card',
-        el('div.tr-title-kicker', { text: 'Awhitu Peninsula Tyre Club presents' }),
+      el('div.tr-title-card', {},
         el('h1.tr-title', {}, el('span.tr-title-a', { text: 'Tyre Roll' }), el('span.tr-title-b', { text: 'Awhitu' })),
-        el('p.tr-tagline', { text: 'Grab a tyre. Find a hill. Send it.' }),
         el('button.tr-btn.tr-btn-primary.tr-btn-xl', { type: 'button', onclick: () => this.show('garage') }, 'Play'),
         this.onMultiplayer ? el('button.tr-btn.tr-btn-ghost.tr-btn-2p', { type: 'button', onclick: () => { try { this.onMultiplayer(); } catch (e) { console.error(e); } } }, 'Two players') : null,
         el('div.tr-title-row', {}, this.soundBtn),
-        el('p.tr-fineprint', { text: 'No sheep were harmed. A few were mildly inconvenienced.' }),
       ));
     this.screens = { title: node };
     this.el.appendChild(node);
@@ -252,62 +262,116 @@ export class Menu {
   }
 
   // ---------------- garage ----------------
-  _header(title, onBack) {
-    return el('header.tr-panel-head', {},
-      el('button.tr-btn.tr-btn-icon', { type: 'button', 'aria-label': 'Back', onclick: onBack, html: '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>' }),
-      el('h2.tr-panel-title', { text: title }));
+  _backBtn(onBack) {
+    return el('button.tr-btn.tr-btn-icon', { type: 'button', 'aria-label': 'Back', onclick: onBack, html: '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>' });
+  }
+
+  /** A scrolling page body that remembers where it was scrolled to (see show / _setTab). */
+  _scroller(cls, ...kids) {
+    const body = el(`div.tr-panel-body${cls}`, {}, ...kids);
+    body.addEventListener('scroll', () => { if (body.offsetParent) body._top = body.scrollTop; }, { passive: true });
+    (this._scrollers || (this._scrollers = [])).push(body);
+    return body;
+  }
+
+  _restoreScroll() {
+    for (const s of this._scrollers || []) {
+      if (s._top != null && s.offsetParent && Math.abs(s.scrollTop - s._top) > 1) s.scrollTop = s._top;
+      if (s._cue) s._cue();
+    }
+  }
+
+  /** One choice button. The list it sits in is only rebuilt when its choices change; picking one just re-marks it. */
+  _opt(cls, id, onClick, ...kids) {
+    return el(`button.${cls}`, { type: 'button', role: 'radio', 'data-id': String(id), 'aria-checked': 'false', onclick: onClick }, ...kids);
   }
 
   _buildGarage() {
+    // the transparent window over the 3D wheel: name, size, three quick meters and the numbers
+    this.meterFills = {};
+    const meter = (id, label) => el('div.tr-meter', {}, el('span.tr-meter-k', { text: label }),
+      el('span.tr-meter-bar', {}, (this.meterFills[id] = el('span.tr-meter-fill'))));
+    this.meters = el('div.tr-meters', {}, meter('bounce', 'Bounce'), meter('roll', 'Roll'), meter('heft', 'Heft'));
     this.previewWin = el('div.tr-preview-window', {},
       el('div.tr-preview-label', {}, el('span.tr-preview-name'), el('span.tr-preview-size')),
-      el('div.tr-statstrip'));
-    this.chipRow = el('div.tr-chips', { role: 'tablist', 'aria-label': 'Tyre type' });
-    this.cardRow = el('div.tr-cards', { role: 'listbox', 'aria-label': 'Tyres' });
-    this.tyreDesc = el('p.tr-desc');
-    this.sizeSeg = el('div.tr-seg', { role: 'radiogroup', 'aria-label': 'Size' });
-    this.rimToggle = el('button.tr-toggle', {
-      type: 'button', role: 'switch',
-      onclick: () => { this.sel.mount = !this.sel.mount; this._fixRim(); this._changed(); },
-    }, el('span.tr-toggle-track', {}, el('span.tr-toggle-knob')), el('span.tr-toggle-label'));
-    this.rimRow = el('div.tr-chips.tr-rimchips', { role: 'radiogroup', 'aria-label': 'Rim' });
-    this.meters = el('div.tr-meters');
-    // tyre pressure: more air = bouncier and faster, less = grippier and easier to place
+      el('div.tr-preview-foot', {}, this.meters, el('div.tr-statstrip')));
+
+    // four pages, one tab each: nothing scrolls sideways and each tab shows what is currently picked
+    this.tab = 'tyre';
+    this.tabBtns = {}; this.tabVals = {}; this.pages = {};
+    const tabBar = el('div.tr-tabs', { role: 'tablist', 'aria-label': 'Garage' }, ...GARAGE_TABS.map(([id, label]) => {
+      this.tabVals[id] = el('span.tr-tab-v');
+      return (this.tabBtns[id] = el('button.tr-tab', { type: 'button', role: 'tab', onclick: () => this._setTab(id) },
+        el('span.tr-tab-k', { text: label }), this.tabVals[id]));
+    }));
+
+    // tyre: type, tyre, size
+    this.catRow = el('div.tr-opts.tr-cats', { role: 'radiogroup', 'aria-label': 'Tyre type' },
+      ...this._visibleCategories().map((c) => this._opt('tr-chip', c.id, () => this._pickCategory(c.id), c.label)));
+    this.cardGrid = el('div.tr-cardgrid', { role: 'radiogroup', 'aria-label': 'Tyre' });
+    this.sizeSeg = el('div.tr-opts.tr-sizes', { role: 'radiogroup', 'aria-label': 'Size' });
+    this.pages.tyre = this._scroller('.tr-page', this.catRow, this.cardGrid,
+      el('div.tr-field', {}, el('div.tr-label', { text: 'Size' }), this.sizeSeg));
+
+    // rim: none, or one of the rims that fit
+    this.rimGrid = el('div.tr-opts.tr-rims', { role: 'radiogroup', 'aria-label': 'Rim' });
+    this.pages.rim = this._scroller('.tr-page', this.rimGrid);
+
+    // air: more = bouncier and faster, less = grippier and easier to place
     this.psiRead = el('span.tr-psi-read');
     this.psiSlider = el('input.tr-range', { type: 'range', min: '33', max: '160', step: '1', 'aria-label': 'Tyre pressure' });
     this.psiSlider.addEventListener('input', () => {
       let v = Number(this.psiSlider.value) / 100;
       if (Math.abs(v - 1) < 0.04) v = 1;                      // snaps to the usual pressure
       this.sel.psi = v;
-      this._save(); this._renderStats(); this._renderPsi(); this._emitPreview();
+      this._save(); this._renderStats(); this._renderPsi(); this._renderTabs(); this._emitPreview();
     });
-    this.psiField = el('div.tr-field', {},
-      el('div.tr-label-row', {}, el('div.tr-label', { text: 'Pressure' }), this.psiRead),
+    this.psiUsual = el('button.tr-chip.tr-psi-usual', { type: 'button', onclick: () => { this.sel.psi = 1; this._changed(); } }, 'Usual');
+    this.psiField = el('div.tr-field.tr-psi', {},
+      el('div.tr-label-row', {}, this.psiRead, this.psiUsual),
       this.psiSlider,
-      el('div.tr-range-ends', {}, el('span', { text: 'soft: grips, easy to place' }), el('span', { text: 'hard: bouncy and fast' })));
-    // wheel weights
-    this.weightRow = el('div.tr-chips', { role: 'radiogroup', 'aria-label': 'Wheel weights' });
-    this.weightAmt = el('div.tr-seg', { role: 'radiogroup', 'aria-label': 'How much weight' });
-    this.weightNote = el('p.tr-desc.tr-weight-note');
+      el('div.tr-range-ends', {}, el('span', { text: 'Grip' }), el('span', { text: 'Bounce' })));
+    this.pages.air = this._scroller('.tr-page', this.psiField);
+
+    // weights: lead on the rim
+    this.weightRow = el('div.tr-opts.tr-weights', { role: 'radiogroup', 'aria-label': 'Wheel weights' },
+      ...WEIGHT_KINDS.map(([id, label, tip]) => {
+        const b = this._opt('tr-chip', id, () => { this.sel.weightKind = id; this._changed(); }, label);
+        b.title = tip;
+        return b;
+      }));
+    this.weightAmt = el('div.tr-opts.tr-amounts', { role: 'radiogroup', 'aria-label': 'How much weight' },
+      ...WEIGHT_AMOUNTS.map(([v, label]) => this._opt('tr-chip', v, () => { this.sel.weightAmount = v; this._changed(); }, label)));
+    this.weightAmtField = el('div.tr-field', {}, el('div.tr-label', { text: 'How much' }), this.weightAmt);
+    this.pages.weights = this._scroller('.tr-page', this.weightRow, this.weightAmtField);
+
     const next = el('button.tr-btn.tr-btn-primary.tr-btn-wide', { type: 'button', onclick: () => this._garageNext() }, 'Pick a launch spot');
     this.garageNextBtn = next;
 
     const panel = el('div.tr-panel.tr-garage-panel', {},
-      this._header('The Garage', () => this._garageBack()),
-      el('div.tr-panel-body', {},
-        this.chipRow,
-        this.cardRow,
-        this.tyreDesc,
-        el('div.tr-field', {}, el('div.tr-label', { text: 'Size' }), this.sizeSeg),
-        el('div.tr-field', {}, el('div.tr-label-row', {}, el('div.tr-label', { text: 'Rim?' }), this.rimToggle), this.rimRow),
-        this.psiField,
-        el('div.tr-field', {}, el('div.tr-label', { text: 'Wheel weights' }), this.weightRow, this.weightAmt, this.weightNote),
-        el('div.tr-field', {}, el('div.tr-label', { text: 'Hill-o-meter' }), this.meters),
-      ),
+      el('header.tr-panel-head.tr-garage-head', {}, this._backBtn(() => this._garageBack()), tabBar),
+      ...GARAGE_TABS.map(([id]) => {
+        const box = scrollBox(this.pages[id]);
+        box.setAttribute('role', 'tabpanel');
+        this.pages[id]._box = box;
+        return box;
+      }),
       el('footer.tr-panel-foot', {}, next));
     const node = el('section.tr-screen.tr-split.tr-garage', {}, this.previewWin, panel);
     this.screens.garage = node;
     this.el.appendChild(node);
+    this._setTab(this.tab);
+  }
+
+  _setTab(id) {
+    this.tab = this.pages[id] ? id : 'tyre';
+    for (const [k, page] of Object.entries(this.pages)) {
+      const on = k === this.tab;
+      page._box.hidden = !on;
+      this.tabBtns[k].classList.toggle('is-on', on);
+      this.tabBtns[k].setAttribute('aria-selected', String(on));
+    }
+    this._restoreScroll();
   }
 
   _visibleCategories() {
@@ -315,80 +379,64 @@ export class Menu {
     return CATEGORIES.filter((c) => have.has(c.id));
   }
 
+  /** (Re)fill a list of choices only when the choices themselves changed, then mark the one that is on. */
+  _sync(box, key, build, isOn) {
+    if (box._key !== key) { box._key = key; box.replaceChildren(...build()); }
+    this._mark(box, isOn);
+  }
+
+  _mark(box, isOn) {
+    for (const b of box.children) {
+      const on = !!isOn(b.dataset.id);
+      b.classList.toggle('is-on', on);
+      b.setAttribute('aria-checked', String(on));
+    }
+  }
+
   _renderGarage() {
     const tyre = this._tyre();
     if (tyre) this.sel.category = categoryOf(tyre);
-    // chips
-    this.chipRow.replaceChildren(...this._visibleCategories().map((c) => el('button.tr-chip', {
-      type: 'button', role: 'tab', 'aria-selected': String(c.id === this.sel.category),
-      class: c.id === this.sel.category ? 'is-on' : '',
-      onclick: () => {
-        if (this.sel.category === c.id) return;
-        this.sel.category = c.id;
-        const first = this.tyres.find((t) => categoryOf(t) === c.id);
-        if (first) this._pickTyre(first.id);
-      },
-    }, c.label)));
-    // cards
-    const list = this.tyres.filter((t) => categoryOf(t) === this.sel.category);
-    this.cardRow.replaceChildren(...list.map((t) => {
-      const on = t.id === this.sel.tyreId;
+    const S = this.sel;
+    this._mark(this.catRow, (id) => id === S.category);
+    // tyres of this type
+    const list = this.tyres.filter((t) => categoryOf(t) === S.category);
+    this._sync(this.cardGrid, list.map((t) => t.id).join(), () => list.map((t) => {
       const cat = categoryOf(t);
       const ratio = { bike: 0.82, motorbike: 0.62, car: 0.62, truck: 0.55, tractor: 0.5, earthmover: 0.45 }[cat] || 0.6;
       const tread = cat === 'tractor' ? 'lug' : cat === 'earthmover' || cat === 'motorbike' ? 'knobby' : 'road';
-      const card = el('button.tr-card', {
-        type: 'button', role: 'option', 'aria-selected': String(on), class: on ? 'is-on' : '',
-        onclick: () => this._pickTyre(t.id),
-      },
-      el('span.tr-card-icon', { html: tyreIcon({ ratio, rim: true, spokes: cat === 'bike' ? 16 : 5, tread }) }),
-      el('span.tr-card-name', { text: t.name || t.id }),
-      el('span.tr-card-meta', { text: t.sizes && t.sizes.length > 1 ? `${t.sizes.length} sizes` : (t.sizes && t.sizes[0] && t.sizes[0].label) || '' }));
-      return card;
-    }));
-    const onCard = this.cardRow.querySelector('.is-on');
-    if (onCard) requestAnimationFrame(() => { try { onCard.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (_) {} });
-    this.tyreDesc.textContent = tyre ? tyre.description || '' : 'No tyres in the shed. Odd.';
+      return this._opt('tr-card', t.id, () => this._pickTyre(t.id),
+        el('span.tr-card-icon', { html: tyreIcon({ ratio, rim: true, spokes: cat === 'bike' ? 16 : 5, tread }) }),
+        el('span.tr-card-name', { text: shortName(t) }));
+    }), (id) => id === S.tyreId);
+    this.cardGrid.dataset.n = String(list.length);
     // sizes
     const sizes = (tyre && tyre.sizes) || [];
-    this.sizeSeg.replaceChildren(...sizes.map((s, i) => el('button.tr-seg-btn', {
-      type: 'button', role: 'radio', 'aria-checked': String(i === this.sel.sizeIndex),
-      class: i === this.sel.sizeIndex ? 'is-on' : '',
-      onclick: () => { this.sel.sizeIndex = i; this._changed(); },
-    }, s.label || s.name || `Size ${i + 1}`)));
-    this.sizeSeg.classList.toggle('is-many', sizes.length > 3);
-    // rims
-    const choices = this._rimChoices(this.sel.tyreId);
-    this.rimToggle.disabled = !choices.length;
-    this.rimToggle.setAttribute('aria-checked', String(this.sel.mount));
-    this.rimToggle.classList.toggle('is-on', this.sel.mount);
-    this.rimToggle.querySelector('.tr-toggle-label').textContent = !choices.length ? 'No rim fits' : this.sel.mount ? 'On a rim' : 'Just the tyre';
-    this.rimRow.hidden = !this.sel.mount || !choices.length;
-    this.rimRow.replaceChildren(...choices.map((r) => el('button.tr-chip', {
-      type: 'button', role: 'radio', 'aria-checked': String(r.id === this.sel.rimId),
-      class: r.id === this.sel.rimId ? 'is-on' : '',
-      title: r.description || '',
-      onclick: () => { this.sel.rimId = r.id; this.sel.lastRim = r.id; this._changed(); },
-    }, r.name || r.id)));
+    this._sync(this.sizeSeg, `${S.tyreId}:${sizes.length}`, () => sizes.map((sz, i) => this._opt('tr-chip', i,
+      () => { this.sel.sizeIndex = i; this._changed(); }, sz.label || sz.name || `Size ${i + 1}`)), (id) => Number(id) === S.sizeIndex);
+    // rims: "No rim" plus whatever fits this tyre
+    const choices = this._rimChoices(S.tyreId);
+    this._sync(this.rimGrid, `${S.tyreId}:${choices.map((r) => r.id).join()}`, () => [
+      this._opt('tr-chip', '', () => { this.sel.mount = false; this._fixRim(); this._changed(); }, 'No rim'),
+      ...choices.map((r) => this._opt('tr-chip', r.id, () => { this.sel.mount = true; this.sel.lastRim = r.id; this._fixRim(); this._changed(); }, r.name || r.id)),
+    ], (id) => (S.mount ? id === S.rimId : id === ''));
     // weights
-    const kinds = [['none', 'None'], ['balanced', 'Balanced'], ['lopsided', 'Lopsided'], ['wobble', 'Wobbly']];
-    this.weightRow.replaceChildren(...kinds.map(([id, label]) => el('button.tr-chip', {
-      type: 'button', role: 'radio', 'aria-checked': String(id === this.sel.weightKind), class: id === this.sel.weightKind ? 'is-on' : '',
-      onclick: () => { this.sel.weightKind = id; this._changed(); },
-    }, label)));
-    const amounts = [[0.05, 'A bit'], [0.2, 'Heaps'], [0.5, 'Ridiculous']];
-    this.weightAmt.hidden = this.sel.weightKind === 'none';
-    this.weightAmt.replaceChildren(...amounts.map(([v, label]) => el('button.tr-seg-btn', {
-      type: 'button', role: 'radio', 'aria-checked': String(v === this.sel.weightAmount), class: v === this.sel.weightAmount ? 'is-on' : '',
-      onclick: () => { this.sel.weightAmount = v; this._changed(); },
-    }, label)));
-    this.weightNote.textContent = {
-      none: 'No lead on it.',
-      balanced: 'Lead spread right round the rim: heavier, and a bigger flywheel. Harder to stop.',
-      lopsided: 'All the lead in one lump. It gallops, and the faster it goes the worse it gets.',
-      wobble: 'Two lumps on opposite sides and opposite faces. It shimmies like a shopping trolley.',
-    }[this.sel.weightKind];
+    this._mark(this.weightRow, (id) => id === S.weightKind);
+    this._mark(this.weightAmt, (id) => S.weightKind !== 'none' && Number(id) === S.weightAmount);
+    this.weightAmtField.classList.toggle('is-off', S.weightKind === 'none');
+    for (const b of this.weightAmt.children) b.disabled = S.weightKind === 'none';
     this._renderStats();
     this._renderPsi();
+    this._renderTabs();
+    this._restoreScroll();
+  }
+
+  _renderTabs() {
+    const S = this.sel, tyre = this._tyre(), spec = this.spec;
+    const rim = S.mount ? this._rimChoices(S.tyreId).find((r) => r.id === S.rimId) : null;
+    this.tabVals.tyre.textContent = tyre ? shortName(tyre) : '';
+    this.tabVals.rim.textContent = rim ? rim.name || rim.id : 'None';
+    this.tabVals.air.textContent = spec && spec.pressureRange ? `${Math.round(spec.airPressureKPa * 0.145038)} psi` : '–';
+    this.tabVals.weights.textContent = (WEIGHT_KINDS.find((k) => k[0] === S.weightKind) || WEIGHT_KINDS[0])[1];
   }
 
   _renderPsi() {
@@ -396,10 +444,26 @@ export class Menu {
     const range = spec && spec.pressureRange;
     this.psiField.classList.toggle('is-off', !range);
     this.psiSlider.disabled = !range;
-    if (!range) { this.psiRead.textContent = spec && spec.solid ? 'solid: no air in it' : 'no rim: no air to pump'; return; }
+    this.psiUsual.hidden = !range;
+    if (!range) { this.psiRead.textContent = spec && spec.solid ? 'Solid: no air' : 'No rim: no air'; return; }
     if (document.activeElement !== this.psiSlider) this.psiSlider.value = String(Math.round(this.sel.psi * 100));
     const psi = Math.round(spec.airPressureKPa * 0.145038), usual = Math.round(range.rated * 0.145038);
-    this.psiRead.textContent = Math.abs(this.sel.psi - 1) < 0.02 ? `${psi} psi (the usual)` : `${psi} psi (usually ${usual})`;
+    const atUsual = Math.abs(this.sel.psi - 1) < 0.02;
+    this.psiRead.textContent = `${psi} psi`;
+    this.psiUsual.textContent = `Usual: ${usual}`;
+    this.psiUsual.classList.toggle('is-on', atUsual);
+    this.psiUsual.setAttribute('aria-pressed', String(atUsual));
+  }
+
+  _pickCategory(id) {
+    if (this.sel.category === id) return;
+    const cur = this._tyre();
+    if (cur) (this._lastInCat || (this._lastInCat = {}))[categoryOf(cur)] = cur.id;
+    const inCat = this.tyres.filter((t) => categoryOf(t) === id);
+    const pick = inCat.find((t) => t.id === (this._lastInCat || {})[id]) || inCat[0];
+    if (!pick) return;
+    this.sel.category = id;
+    this._pickTyre(pick.id);
   }
 
   _pickTyre(id) {
@@ -449,10 +513,10 @@ export class Menu {
     this.previewWin.querySelector('.tr-preview-name').textContent = tyre ? tyre.name : '';
     this.previewWin.querySelector('.tr-preview-size').textContent = size ? size.label || '' : '';
     const strip = this.previewWin.querySelector('.tr-statstrip');
-    const tile = (k, v, sub) => el('div.tr-stat', {}, el('div.tr-stat-v', { text: v }), sub ? el('div.tr-stat-sub', { text: sub }) : null, el('div.tr-stat-k', { text: k }));
+    const tile = (k, v) => el('div.tr-stat', {}, el('div.tr-stat-v', { text: v }), el('div.tr-stat-k', { text: k }));
     if (!spec) {
       strip.replaceChildren(tile('Diam.', '—'), tile('Mass', '—'));
-      this.meters.replaceChildren();
+      for (const f of Object.values(this.meterFills)) f.style.width = '0%';
       return;
     }
     const dM = 2 * (spec.outerRadius || 0);
@@ -460,21 +524,13 @@ export class Menu {
     const mounted = kpa > 0;
     const mass = spec.mass || 0;
     strip.replaceChildren(
-      tile('Diam.', `${Math.round(dM * 100)} cm`, `${fmt1(dM * 39.37)}″`),
+      tile('Diam.', `${Math.round(dM * 100)} cm`),
       tile('Width', `${Math.round((spec.width || 0) * 1000)} mm`),
       tile('Mass', mass >= 1000 ? `${fmt1(mass / 1000)} t` : `${mass >= 10 ? Math.round(mass) : fmt1(mass)} kg`),
-      tile('Pressure', mounted ? `${Math.round(kpa)} kPa` : spec.solid ? 'Solid' : 'Unmounted', mounted ? `${Math.round(kpa * 0.145038)} psi` : ''),
+      tile('Air', mounted ? `${Math.round(kpa * 0.145038)} psi` : spec.solid ? 'Solid' : 'None'),
     );
     const m = hillOMeter(spec, mounted || !!spec.solid);
-    const bar = (label, v, quip) => el('div.tr-meter', {},
-      el('span.tr-meter-k', { text: label }),
-      el('span.tr-meter-bar', {}, el('span.tr-meter-fill', { style: { width: `${Math.round(v * 100)}%` } })),
-      el('span.tr-meter-q', { text: quip }));
-    this.meters.replaceChildren(
-      bar('Bounce', m.bounce, m.bounce > 0.75 ? 'boing!' : m.bounce > 0.45 ? 'springy' : m.bounce > 0.25 ? 'thuddy' : 'splat'),
-      bar('Roll', m.roll, m.roll > 0.75 ? 'goes forever' : m.roll > 0.45 ? 'decent' : 'meh'),
-      bar('Heft', m.heft, m.heft > 0.85 ? 'absolute unit' : m.heft > 0.6 ? 'hefty' : m.heft > 0.3 ? 'solid' : 'featherweight'),
-    );
+    for (const k of ['bounce', 'roll', 'heft']) this.meterFills[k].style.width = `${Math.round(m[k] * 100)}%`;
   }
 
   _emitPreview() {
@@ -494,13 +550,13 @@ export class Menu {
     this.siteWin = el('div.tr-preview-window.tr-site-window', {}, el('div.tr-preview-label', {}, el('span.tr-preview-name'), el('span.tr-preview-size')));
     // every spot has a second version with a giant ski jump and kickers down the hill
     this.rampToggle = el('button.tr-toggle.tr-ramp-toggle', {
-      type: 'button', role: 'switch',
+      type: 'button', role: 'switch', 'aria-label': 'Ramps',
       onclick: () => { this.sel.ramps = !this.sel.ramps; this._save(); this._renderRampToggle(); this._emitRamps(); },
-    }, el('span.tr-toggle-track', {}, el('span.tr-toggle-knob')), el('span.tr-toggle-label'));
+    }, el('span.tr-toggle-label', { text: 'Ramps' }), el('span.tr-toggle-track', {}, el('span.tr-toggle-knob')));
+    this.siteBody = this._scroller('', this.siteList);
     const panel = el('div.tr-panel.tr-sites-panel', {},
-      this._header('Launch spot', () => this._sitesBack()),
-      el('div.tr-ramp-row', {}, el('div.tr-label', { text: 'Ramps' }), this.rampToggle),
-      el('div.tr-panel-body', {}, this.siteList),
+      el('header.tr-panel-head', {}, this._backBtn(() => this._sitesBack()), el('h2.tr-panel-title', { text: 'Launch spot' }), this.rampToggle),
+      scrollBox(this.siteBody),
       el('footer.tr-panel-foot', {}, go));
     const node = el('section.tr-screen.tr-split.tr-sites', {}, this.siteWin, panel);
     this.screens.sites = node;
@@ -515,7 +571,6 @@ export class Menu {
     this.rampToggle.disabled = always;
     this.rampToggle.setAttribute('aria-checked', String(on));
     this.rampToggle.classList.toggle('is-on', on);
-    this.rampToggle.querySelector('.tr-toggle-label').textContent = always ? 'One giant ski jump' : on ? 'Ski jump and kickers' : 'Just the hill';
   }
 
   _emitRamps() {
@@ -530,23 +585,20 @@ export class Menu {
     nm.textContent = tyre ? tyre.name : '';
     const rim = this._rimChoices(this.sel.tyreId).find((r) => r.id === this.sel.rimId);
     sz.textContent = [tyre && tyre.sizes && tyre.sizes[this.sel.sizeIndex] && tyre.sizes[this.sel.sizeIndex].label, rim ? rim.name : 'no rim'].filter(Boolean).join(' · ');
-    this.siteList.replaceChildren(...this.sites.map((s) => {
-      const on = s.id === this.sel.siteId;
+    this._sync(this.siteList, this.sites.map((s) => s.id).join(), () => this.sites.map((s) => {
       const d = difficulty5(s.difficulty);
-      const pips = el('span.tr-pips', { 'aria-label': `Difficulty ${d} of 5` },
+      const pips = el('span.tr-pips', { role: 'img', 'aria-label': `Difficulty ${d} of 5` },
         ...[1, 2, 3, 4, 5].map((i) => el('span.tr-pip', { class: i <= d ? 'is-on' : '' })));
-      return el('button.tr-site', {
-        type: 'button', role: 'radio', 'aria-checked': String(on), class: on ? 'is-on' : '',
-        onclick: () => {
-          this.sel.siteId = s.id;
-          this._save();
-          this._renderSites();
-          this._emitSite();
-        },
+      return this._opt('tr-site', s.id, () => {
+        if (this.sel.siteId === s.id) return;
+        this.sel.siteId = s.id;
+        this._save();
+        this._renderSites();
       },
-      el('span.tr-site-top', {}, el('span.tr-site-name', { text: s.name || s.id }), s.bigAir ? el('span.tr-site-tag', { text: 'Ski jump' }) : null, pips),
-      el('span.tr-site-desc', { text: s.description || '' }));
-    }));
+      el('span.tr-site-name', { text: s.name || s.id }),
+      el('span.tr-site-meta', {}, pips, s.bigAir ? el('span.tr-site-tag', { text: 'Ski jump' }) : null));
+    }), (id) => id === this.sel.siteId);
+    this._restoreScroll();
     this._emitSite();
   }
 

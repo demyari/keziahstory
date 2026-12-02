@@ -1,0 +1,33 @@
+<!doctype html>
+<!-- Dev tool: look at one wheel up close. tools/wheel-viewer.html?tyre=dumpTruck&rim=tractorSteel&size=1
+     Left: three-quarter view. Right: tread-on view. (Serve the tyreroll folder: npm start.) -->
+<meta charset="utf-8">
+<title>Wheel viewer</title>
+<style>html,body{margin:0;background:#8fb3cf;overflow:hidden}canvas{display:block}</style>
+<canvas id="c"></canvas>
+<script type="module">
+import * as THREE from '../vendor/three.module.min.js';
+import { buildWheelSpec, rimsFor, TYRES } from '../js/data/tyres.js';
+import { buildWheelMesh } from '../js/render/wheelMesh.js';
+const q = new URLSearchParams(location.search);
+const tyreId = q.get('tyre') || 'car', size = +(q.get('size') || 0);
+const t = TYRES.find((x) => x.id === tyreId);
+const rim = q.get('rim') || t.preferredRim || (rimsFor(tyreId)[0] || {}).id || 'none';
+const spec = buildWheelSpec(tyreId, rim, size);
+const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x9fc0d8);
+scene.add(new THREE.HemisphereLight(0xdfeeff, 0x4a5a3a, 1.5));
+const sun = new THREE.DirectionalLight(0xfff2dd, 2.2); sun.position.set(3, 5, 4); scene.add(sun);
+const R = spec.outerRadius;
+const mk = (x, yaw) => { const g = buildWheelMesh(spec); g.position.set(x, 0, 0); g.rotation.set(0, 0, Math.PI / 2); const h = new THREE.Group(); h.add(g); h.rotation.y = yaw; h.position.x = x; g.position.set(0, 0, 0); scene.add(h); return h; };
+mk(-R * 1.25, Math.PI / 2 - 0.75);      // three-quarter
+mk(R * 1.25, 0.12);                      // nearly tread-on
+const cam = new THREE.PerspectiveCamera(32, innerWidth / innerHeight, 0.01, 200);
+const d = (R * 2.55) / (Math.tan(THREE.MathUtils.degToRad(16)) * cam.aspect);
+cam.position.set(0, R * 0.2, d); cam.lookAt(0, 0, 0);
+renderer.render(scene, cam);
+window.__done = true; window.__spec = spec;
+</script>

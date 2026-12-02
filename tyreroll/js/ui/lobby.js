@@ -5,7 +5,7 @@
 //   lobby.showHosting({ ips, port, tab })      // after hosting started: the address the other player types in
 //   lobby.showJoin(error?)                     // the address box (remembers the last one)
 //   lobby.showWait(text, { leave = true })     // a small card: "Waiting for the host to pick a spot…"
-//   lobby.status(text | null)                  // a small pill at the top during a two-player game
+//   lobby.status(text | null, where?)          // a small pill during a two-player game
 //   lobby.hide(); lobby.handleBack() -> bool
 import { el, ensureUiRoot, storeGet, storeSet } from './dom.js';
 
@@ -42,7 +42,7 @@ export class Lobby {
     if (screen !== 'choose') return;
     this._set('choose',
       el('h2.tr-lobby-title', { text: 'Two players' }),
-      el('p.tr-lobby-text', { text: 'Play someone anywhere over the internet. One of you hosts and reads out their address; the other joins with it. No accounts and nothing to set up on your router.' }),
+      el('p.tr-lobby-text', { text: 'Over the internet. One hosts, one joins.' }),
       this._btn('Host a game', () => this.onHost(), true),
       this._btn('Join a game', () => this.showJoin()),
       this._btn('Back', () => { this.hide(); this.onLeave('back'); }));
@@ -55,22 +55,20 @@ export class Lobby {
   showHosting({ internet = null, internetIsIp = false, internetError = '', lan = [], ips = null } = {}) {
     if (ips) {                       // two tabs of one browser (tests)
       this._set('hosting', el('h2.tr-lobby-title', { text: 'Hosting' }),
-        el('p.tr-lobby-text', { text: 'In the other tab, choose “Join a game” and press Join.' }),
-        el('div.tr-lobby-wait', {}, el('span.tr-lobby-spin'), el('span', { text: 'Waiting for the other player…' })),
+        el('p.tr-lobby-text', { text: 'Other tab: Join a game' }),
+        el('div.tr-lobby-wait', {}, el('span.tr-lobby-spin'), el('span', { text: 'Waiting for them…' })),
         this._btn('Cancel', () => { this.hide(); this.onLeave('cancel'); }));
       return;
     }
     this._set('hosting',
       el('h2.tr-lobby-title', { text: 'Hosting' }),
       internet
-        ? [el('p.tr-lobby-text', { text: 'Tell the other player to tap “Join a game” and type this:' }),
-           el('div.tr-lobby-ips', {}, el('div.tr-lobby-ip', {}, internet)),
-           el('p.tr-lobby-hint', { text: internetIsIp ? 'That is your internet address. It works from anywhere.' : 'Could not find your internet address, so this is a game code instead. It works the same way.' })]
-        : el('p.tr-lobby-error', { role: 'alert', text: `Internet play is not available right now (${internetError || 'no connection'}).` }),
+        ? [el('p.tr-lobby-text', { text: 'They join with:' }),
+           el('div.tr-lobby-ips', {}, el('div.tr-lobby-ip', {}, internet))]
+        : el('p.tr-lobby-error', { role: 'alert', text: `No internet play (${internetError || 'no connection'})` }),
+      lan.length ? el('p.tr-lobby-hint', {}, 'Same Wi-Fi: ', el('b.tr-lobby-lan', { text: lan[0] })) : null,
+      el('div.tr-lobby-wait', {}, el('span.tr-lobby-spin'), el('span', { text: 'Waiting for them… keep this open' })),
       internet ? (this.serviceEl = el('p.tr-lobby-hint.tr-lobby-service', { text: '' })) : null,
-      internet ? el('p.tr-lobby-hint', { text: 'Stay on this screen until they are in. If you switch apps to send the address, come straight back.' }) : null,
-      lan.length ? el('p.tr-lobby-hint', {}, 'On the same Wi-Fi they can also use ', el('b.tr-lobby-lan', { text: lan[0] }), internet ? ' (works with no internet).' : '.') : null,
-      el('div.tr-lobby-wait', {}, el('span.tr-lobby-spin'), el('span', { text: 'Waiting for the other player…' })),
       this._btn('Cancel', () => { this.hide(); this.onLeave('cancel'); }));
   }
 
@@ -85,14 +83,14 @@ export class Lobby {
       this._set('joining', el('h2.tr-lobby-title', { text: 'Joining…' }),
         el('div.tr-lobby-wait', {}, el('span.tr-lobby-spin'), el('span', { text: `Looking for ${ip || 'the host'}` })),
         (this.serviceEl = el('p.tr-lobby-hint.tr-lobby-service', { text: '' })),
-        el('p.tr-lobby-hint', { text: 'This keeps trying for up to 45 seconds. The host’s game must be open on its Hosting screen.' }),
+        el('p.tr-lobby-hint', { text: 'Host must be on its Hosting screen' }),
         this._btn('Cancel', () => { this.hide(); this.onLeave('cancel'); }));
       try { this.onJoin(ip); } catch (e) { console.error(e); }
     };
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
     this._set('join',
       el('h2.tr-lobby-title', { text: 'Join a game' }),
-      el('p.tr-lobby-text', { text: this.tab ? 'The other tab must be hosting first.' : 'Type the address shown on the host’s screen.' }),
+      el('p.tr-lobby-text', { text: this.tab ? 'Other tab hosts first' : 'Host’s address:' }),
       input,
       error ? el('p.tr-lobby-error', { role: 'alert', text: error }) : null,
       this._btn('Join', go, true),
@@ -110,14 +108,15 @@ export class Lobby {
   /** Show how the connection to the internet game service is doing (Hosting and Joining screens). */
   setService(connected, total) {
     if (!this.serviceEl || !this.serviceEl.isConnected) return;
-    this.serviceEl.textContent = connected > 0 ? `Game service: connected (${connected} of ${total})` : 'Game service: reconnecting…';
+    this.serviceEl.textContent = connected > 0 ? 'Online' : 'Reconnecting…';
     this.serviceEl.classList.toggle('is-bad', connected === 0);
   }
 
-  /** A small pill during a two-player game, e.g. "2P · waiting for their throw". null hides it. */
-  status(text, raised = false) {
+  /** A small pill during a two-player game, e.g. "Waiting for their throw". null hides it. where: true = above the throw controls, 'menu' = beside the garage / launch-spot preview. */
+  status(text, where = false) {
     this.pill.hidden = !text;
-    this.pill.classList.toggle('is-raised', !!raised);   // above the throw controls
+    this.pill.classList.toggle('is-raised', where === true);
+    this.pill.classList.toggle('is-menu', where === 'menu');
     if (text) this.pill.textContent = text;
   }
 

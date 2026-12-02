@@ -243,7 +243,7 @@ function setupUi() {
       const now = performance.now();
       if (now - backArmedAt < 2500) { mpLeave('You left the game'); return true; }
       backArmedAt = now;
-      hud.toast('Press back again to leave the two-player game', 2200);
+      hud.toast('Back again to leave', 2200);
       return true;
     }
     if (state === 'aim') { flick.disable(); hud.hide(); cleanupRun(); menu.show('sites'); return true; }
@@ -392,7 +392,7 @@ function launch(f) {
     mp.throwNow();
     if (state === 'aim' && mpThrow) {
       hud.toast('Locked in!', 1500);
-      lobby.status('2P · locked in, waiting for their throw', true);
+      lobby.status('Waiting for their throw', true);
     }
     return;
   }
@@ -426,8 +426,8 @@ function release(params) {
   }
   const kmh = (info.speed * 3.6).toFixed(0), deg = Math.round(info.loft * 180 / Math.PI);
   const verb = !limits.canLift ? 'Shoved' : deg >= 20 ? 'Lobbed' : Math.abs(params.tilt || 0) > 1 ? 'Spun' : 'Bowled';
-  hud.toast(`${verb} at ${kmh} km/h${deg >= 5 ? `, ${deg}° up` : ''}${limits.canLift ? '' : ` — ${Math.round(spec.mass)} kg, gravity will help`}`, 1800);
-  if (mpOn()) lobby.status('2P · go!');
+  hud.toast(`${verb}: ${kmh} km/h`, 1400);
+  if (mpOn()) lobby.status(null);
 }
 
 function award(a) {
@@ -492,8 +492,7 @@ function finishRun() {
     mp.finish({ total: result.total, headline: result.headline, distance: body.stats.distance, topSpeed: body.stats.maxSpeed,
       targets: scoring.targetsHit || 0, tyreName: spec.name || tyre?.name || '' });
     if (state === 'mpwait') {
-      hud.toast(`You scored ${Math.round(result.total)}`, 2200);
-      lobby.status(`You: ${Math.round(result.total)} pts · waiting for their tyre to stop`);
+      lobby.status(`You: ${Math.round(result.total)} pts · theirs is still rolling`);
     }
     return;
   }
@@ -513,13 +512,13 @@ async function mpSession() {
   const transport = await makeLink();
   if (!transport) return null;
   mpMode = '';
-  transport.onMode = (m) => { mpMode = m || ''; if (m === 'direct') hud.toast('Direct link to the other player', 1800); };
+  transport.onMode = (m) => { mpMode = m || ''; };
   let lastService = null;
   transport.onStatus = (st) => {
     lastService = st;
     lobby.setService(st.connected, st.total);
     // during a relayed game, say so if the service connection drops (it reconnects by itself)
-    if (mpOn() && mpMode === 'relay' && st.connected === 0) hud.toast('Connection to the game service lost: reconnecting…', 2500);
+    if (mpOn() && mpMode === 'relay' && st.connected === 0) hud.toast('Reconnecting…', 2500);
   };
   transport.lastService = () => lastService;
   mpBusy(true);
@@ -527,37 +526,37 @@ async function mpSession() {
     onPeer: () => {
       lobby.hide();
       sfx.ding();
-      hud.toast(mp.isHost ? 'They’re in! Pick the launch spot.' : 'Connected! Pick your tyre.', 2200);
+      hud.toast(mp.isHost ? 'They’re in!' : 'Connected!', 1800);
       mpToSetup(mp.isHost ? 'sites' : 'garage');
     },
-    onSite: () => { if (lobby.screen === 'wait') lobby.showWait('Waiting for the host to pick a tyre…'); },
+    onSite: () => { if (lobby.screen === 'wait') lobby.showWait('Host is picking a tyre…'); },
     onPeerReady: (sel) => { if (sel && lobby.screen === 'wait' && mp.isHost) lobby.showWait('Starting…', { leave: false }); },
     onStartAim: ({ siteId, ramps, mine, theirs }) => {
       lobby.hide(); hud.hideToast && hud.hideToast();
       menu.hide();
       startAim({ ...mine, siteId, ramps });
       setGhost(theirs, siteId);
-      lobby.status(`${mpTag()} · set up your throw, then fling`, true);
+      lobby.status(null);
     },
-    onPeerThrown: () => { if (!mpThrow && state === 'aim') { hud.toast('They’re locked in. Your throw!', 2500); lobby.status('2P · they are waiting for you', true); } },
+    onPeerThrown: () => { if (!mpThrow && state === 'aim') { hud.toast('Your throw!', 2000); lobby.status('They’re waiting for you', true); } },
     onGo: (delay) => {
-      hud.toast('Both locked in… GO!', Math.max(600, delay));
+      hud.toast('GO!', Math.max(600, delay));
       sfx.ding();
       clearTimeout(mpGoTimer);
       mpGoTimer = setTimeout(() => { if (mpThrow && state === 'aim') release(mpThrow); }, delay);
     },
     onPeerState: (m) => ghostPush(m),
     onPeerHit: (id) => targets.markTaken(id, true),
-    onPeerDone: (r) => { if (state === 'run') hud.toast(`Their tyre has stopped: ${r.total} points to beat`, 2600); },
+    onPeerDone: (r) => { if (state === 'run') hud.toast(`${r.total} to beat`, 2200); },
     onBothDone: ({ mine, theirs }) => mpShowResults(mine, theirs),
     onNext: (action) => { removeGhost(); cleanupRun(); hud.hide(); hud.hideResult(); mpToSetup(mp.isHost && action === 'sites' ? 'sites' : 'garage'); },
-    onVersionMismatch: () => hud.toast('You two have different versions of the game: both update to the latest, or the hills will not match', 6000),
+    onVersionMismatch: () => hud.toast('Different game versions: both update', 5000),
     onClosed: (reason) => mpEnded(reason),
   });
 }
 
 async function mpHost() {
-  lobby.showWait('Finding your address…', { leave: false });
+  lobby.showWait('Starting…', { leave: false });
   let session = null;
   try {
     session = mp = await mpSession();
@@ -572,7 +571,7 @@ async function mpHost() {
     mp = null;
     mpBusy(false);
     lobby.show('choose');
-    hud.toast(`Could not host: ${err && err.message || err}`, 4000);
+    hud.toast(`Can’t host: ${err && err.message || err}`, 4000);
   }
 }
 
@@ -592,8 +591,8 @@ async function mpJoin(text) {
     mpBusy(false);
     const why = String(err && err.message || 'no answer');
     lobby.showJoin(isLanAddress(addr)
-      ? `Could not connect (${why}). That is a home-network address: it only works on the same Wi-Fi. Over the internet, use the other address the host shows.`
-      : `Could not connect (${why}). Check the address, and that the host is still on the Hosting screen.`);
+      ? `No answer (${why}). That address only works on the same Wi-Fi.`
+      : `No answer (${why}). Check the address.`);
   }
 }
 
@@ -604,7 +603,7 @@ function mpToSetup(screen) {
     garageLabel: 'Ready!',
     onGarageNext: (sel) => {
       menu.hide(); state = 'lobby';
-      lobby.showWait(host ? 'Waiting for the other player to pick a tyre…' : (mp.siteId ? 'Waiting for the host to pick a tyre…' : 'Waiting for the host to pick a spot…'));
+      lobby.showWait(host ? 'They’re picking a tyre…' : (mp.siteId ? 'Host is picking a tyre…' : 'Host is picking a spot…'));
       mp.setReady(sel);
     },
     onGarageBack: () => { if (host) menu.show('sites'); else mpLeave('You left the game'); },
@@ -612,7 +611,7 @@ function mpToSetup(screen) {
     onSitesNext: (siteId) => { mp.setSite(siteId, menu.selection.ramps); menu.show('garage'); },
     onSitesBack: () => mpLeave('You left the game'),
   });
-  lobby.status(`${mpTag()} · ${host ? 'you are hosting' : 'joined'}`);
+  lobby.status(mpTag(), 'menu');
   menu.show(screen);
 }
 
@@ -630,7 +629,7 @@ function mpShowResults(mine, theirs) {
     : [{ label: 'Leave game', full: true, onClick: () => mpLeave('You left the game') }];
   hud.showResult(result, { tyreId: selection.tyreId, siteId: selection.siteId, tyreName: spec.name || tyre?.name, siteName: site.name,
     versus: { total: theirs.total, tyreName: theirs.tyreName, who: 'Them' }, buttons,
-    note: mp.isHost ? '' : 'The host picks what’s next' });
+    note: mp.isHost ? '' : 'Host picks next' });
   if (mine.total >= theirs.total) sfx.cheer(); else sfx.ding();
 }
 
@@ -651,14 +650,14 @@ function mpEnded(reason) {
     // carry on alone: the run in progress finishes as a normal single-player run
     mpBusy(false);
     removeGhost(); lobby.status(null); menu.setFlow(null);
-    hud.toast(`Two-player game ended: ${reason}`, 3000);
+    hud.toast(`Game ended: ${reason}`, 3000);
     if (state === 'mpwait' && mpResult) {
       state = 'result';
       hud.showResult(mpResult, { tyreId: selection.tyreId, siteId: selection.siteId, tyreName: spec.name, siteName: site.name });
     }
     return;
   }
-  mpTidy(`Two-player game ended: ${reason}`);
+  mpTidy(`Game ended: ${reason}`);
 }
 
 function mpTidy(message) {
@@ -950,7 +949,8 @@ function frame(now) {
     pvSpin += dt * 1.2;
     const R = pvWheel.userData.R || 0.4;
     pvWheel.rotation.set(0, 0, 0);
-    pvWheel.quaternion.setFromAxisAngle(yAxis, 0.6 + Math.sin(elapsed * 0.4) * 0.5).multiply(qAxleX);
+    // the outside face of the wheel (local +Y: nuts, hub, valve) is the one turned toward the camera
+    pvWheel.quaternion.setFromAxisAngle(yAxis, -(0.6 + Math.sin(elapsed * 0.4) * 0.5)).multiply(qAxleX);
     pvWheel.rotateY(pvSpin);
     pvCam.aspect = r.width / r.height; pvCam.updateProjectionMatrix();
     const dist = (R * 2.6) / Math.tan(THREE.MathUtils.degToRad(pvCam.fov / 2)) / Math.min(1, pvCam.aspect) * 0.5;

@@ -13,11 +13,11 @@
 // hud.showResult(result, { tyreId, siteId, tyreName, siteName }) -> { personalBest, overallBest, best }
 // hud.hideResult(); hud.handleBack() -> bool
 
-import { el, ensureUiRoot, storeGet, storeSet } from './dom.js';
+import { el, ensureUiRoot, storeGet, storeSet, scrollBox } from './dom.js';
 
 const BEST_KEY = 'tyreroll.best.v1';
 const DEFAULT_CAMERAS = [
-  { id: 'hilltop', label: 'Hilltop POV' },
+  { id: 'hilltop', label: 'Hilltop' },
   { id: 'chase', label: 'Chase' },
   { id: 'drone', label: 'Drone' },
 ];
@@ -94,7 +94,7 @@ export class Hud {
       el('div.tr-res-card.tr-panel', {},
         el('div.tr-res-top', {}, this.resHeadline, this.resSub, this.resVersus),
         el('div.tr-res-score', {}, this.resTotal, el('div.tr-res-pts', { text: 'points' }), this.resPB),
-        el('div.tr-res-scroll', {}, this.resMedals, this.resLines, this.resBest),
+        scrollBox(this.resScroll = el('div.tr-res-scroll', {}, this.resMedals, this.resLines, this.resBest)),
         this.resBtns));
     this._setResultButtons(null);
 
@@ -257,7 +257,7 @@ export class Hud {
     this._setResultButtons(ctx.buttons || null, ctx.note || '');
 
     this.resHeadline.textContent = r.headline || 'Good as gold';
-    this.resSub.textContent = r.subline || [ctx.tyreName, ctx.siteName].filter(Boolean).join(' from ');
+    this.resSub.textContent = '';
     this.resPB.textContent = overallBest && prevOverall > 0 ? 'New all-time record!' : 'Personal best!';
     this.resPB.hidden = !personalBest;
     this.resultEl.classList.toggle('is-pb', personalBest);
@@ -272,12 +272,13 @@ export class Hud {
     const here = Math.max(prevCombo, total);
     const ever = best.overall ? best.overall.score : total;
     this.resBest.replaceChildren(
-      el('div.tr-best', {}, el('span', { text: 'Best with this tyre here' }), el('b', { text: String(here) })),
-      el('div.tr-best', {}, el('span', { text: 'Best this tyre anywhere' }), el('b', { text: String(Math.max(prevTyre, total)) })),
-      el('div.tr-best', {}, el('span', { text: 'Best ever' + (best.overall && best.overall.tyreName ? ` (${best.overall.tyreName})` : '') }), el('b', { text: String(ever) })));
+      el('div.tr-best', {}, el('span', { text: 'Best here' }), el('b', { text: String(here) })),
+      el('div.tr-best', {}, el('span', { text: 'Best ever' }), el('b', { text: String(ever) })));
 
     this.hide();
     this.resultEl.hidden = false;
+    this.resScroll.scrollTop = 0;
+    if (this.resScroll._cue) requestAnimationFrame(() => this.resScroll._cue());
     this.resultEl.classList.remove('is-in');
     void this.resultEl.offsetWidth;
     this.resultEl.classList.add('is-in');

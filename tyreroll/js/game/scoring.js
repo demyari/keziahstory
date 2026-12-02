@@ -101,17 +101,17 @@ function groundId(g) {
 }
 
 export const HEADLINES = {
-  harbour: ['Chur, straight into the harbour!', 'Splashdown in the Manukau!', 'Gone fishing!'],
-  pond: ['Into the duck pond. The ducks are furious.'],
-  fenceWon: ['Yeah nah, that fence won', 'Number 8 wire: 1, you: 0'],
+  harbour: ['Into the harbour!', 'Manukau splashdown!', 'Gone fishing!'],
+  pond: ['Duck pond!'],
+  fenceWon: ['The fence won', 'Number 8 wire wins'],
   absoluteUnit: ['Absolute unit', 'Built like a woolshed'],
-  gully: ["She'll be right, it's in the gully", 'Lost in the gully. Grab a torch.'],
+  gully: ["She'll be right", 'Lost in the gully'],
   epic: ['Sweet as!', 'Mean as, bro!', 'Choice!'],
-  sheep: ['Sorry, sheep. Nothing personal.', 'Bowled a maiden over (a ewe, technically)'],
-  air: ['Frequent flyer! Air New Zealand called.', 'Hang time, sweet as!'],
-  lob: ['What a lob!', 'Up and over, mean as!'],
-  short: ["Didn't even make it off the lawn, aye", 'Bit of a fizzer, mate'],
-  ok: ['Good as gold', 'Not bad, not bad at all', 'Tidy roll'],
+  sheep: ['Sorry, sheep', 'Bowled a ewe'],
+  air: ['Frequent flyer!', 'Hang time!'],
+  lob: ['What a lob!', 'Up and over!'],
+  short: ['Never left the lawn', 'Bit of a fizzer'],
+  ok: ['Good as gold', 'Not bad', 'Tidy roll'],
 };
 
 function pick(list, seed) {

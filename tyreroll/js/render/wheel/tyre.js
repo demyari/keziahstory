@@ -16,6 +16,33 @@ export function dirtAt(th) {
   return 0.85 * Math.exp(-(a * a) / 0.5) + 0.45 * Math.exp(-(b * b) / 0.12);
 }
 
+/**
+ * Named tread looks (spec.visual.tread). These only change what the wheel looks like: the physics goes by the
+ * tyre's pattern. layout = real tread blocks (buildTread); tex = a painted tread tile (textures.js).
+ *   rock      haul-truck E-4: huge blocks with narrow cross grooves, alternating sides, zigzag down the middle
+ *   loader    loader L-3: the same idea, shallower and a little more open
+ *   solidLug  solid forklift tyre: square shoulder lugs either side of a solid centre
+ *   atv       quad balloon: a V of short lugs down the middle and chunky shoulder lugs
+ *   turf      ride-on mower: rows of small shallow blocks that will not mark the lawn
+ *   triRib    tractor front F-2: one tall centre rib and two low shoulder ribs
+ *   ribs      aircraft: plain grooves right round, nothing else
+ *   truckRib  truck steer / trailer: zigzag grooves, solid shoulders
+ *   barrowRib wheelbarrow: ribbed, round section
+ *   runner    drag front runner: two shallow grooves
+ */
+const TREADS = {
+  rock: { layout: 'rock', lugF: 0.07, twF: 0.97, crownF: 0.012, rsF: 0.15, pitch: 0.36, land: 0.76, reach: 0.1, skew: 0.1 },
+  loader: { layout: 'rock', lugF: 0.055, twF: 0.96, crownF: 0.018, rsF: 0.19, pitch: 0.34, land: 0.68, reach: 0.12, skew: 0.16 },
+  solidLug: { layout: 'rock', lugF: 0.07, twF: 0.98, crownF: 0.004, rsF: 0.1, pitch: 0.42, land: 0.6, reach: 0.34, skew: 0 },
+  atv: { layout: 'atv', lugF: 0.07, twF: 0.9, crownF: 0.1 },
+  turf: { layout: 'turf', lugF: 0.028, twF: 0.9, crownF: 0.07 },
+  triRib: { layout: 'triRib', lugF: 0.1, twF: 0.86, crownF: 0.05 },
+  ribs: { tex: 'ribs', twF: 0.8, crownF: 0.075 },
+  truckRib: { tex: 'truckRib' },
+  barrowRib: { tex: 'ribRound' },
+  runner: { tex: 'runner', twF: 0.84, crownF: 0.04 },
+};
+
 /** Per-tyre look decisions derived from the spec. */
 export function tyreLook(spec) {
   const v = spec.visual || {};
@@ -23,21 +50,28 @@ export function tyreLook(spec) {
   const id = spec.tyreId || '';
   const W = spec.width, sh = spec.sectionHeight;
   const pattern = v.treadPattern || 'road';
+  const named = TREADS[v.tread] || null;
   const round = cat === 'bike' || cat === 'motorbike' || spec.shoulderRadius >= W * 0.44;
   const kind = spec.solid ? 'solid' : cat === 'bike' ? 'bike' : cat === 'motorbike' ? 'moto' : cat === 'truck' ? 'truck'
-    : cat === 'tractor' ? 'tractor' : cat === 'earthmover' ? 'otr' : id === 'atv' ? 'atv' : id === 'wheelbarrow' ? 'barrow' : 'car';
+    : cat === 'tractor' ? 'tractor' : cat === 'earthmover' ? 'otr' : cat === 'aircraft' ? 'aircraft'
+      : id === 'atv' ? 'atv' : id === 'wheelbarrow' ? 'barrow' : 'car';
   let lugF = 0, layout = null;
-  if (pattern === 'knobby') { lugF = kind === 'moto' ? 0.12 : 0.075; layout = 'knobby'; }
+  if (named) { lugF = named.lugF || 0; layout = named.layout || null; }
+  else if (pattern === 'knobby') { lugF = kind === 'moto' ? 0.12 : 0.075; layout = 'knobby'; }
   else if (pattern === 'block' || pattern === 'mud') {
     if (round) { lugF = 0.05; layout = 'blockRound'; }
     else if (kind === 'car') { lugF = 0.05; layout = 'mud'; }
     else { lugF = kind === 'atv' ? 0.04 : 0.055; layout = 'bars'; }
   } else if (pattern === 'lug') { lugF = kind === 'atv' ? 0.075 : 0.085; layout = round ? 'knobby' : 'chevron'; }
   const lugH = layout ? clamp(W * lugF, 0.0022, sh * 0.3) : 0;
-  const twF = { car: 0.9, truck: 0.9, tractor: 0.96, otr: 0.94, atv: 0.92, barrow: 0.9, solid: 0.96 }[kind] ?? 0.9;
-  const crownF = { car: 0.012, truck: 0.01, tractor: 0.03, otr: 0.03, atv: 0.05, barrow: 0.07, solid: 0.01 }[kind] ?? 0.012;
-  const texKind = layout ? null : pattern === 'slick' || pattern === 'smooth' ? 'slick' : round ? 'roadRound' : 'road';
-  return { cat, kind, pattern, round, layout, lugH, twF, crownF, texKind, ridge: !round && (kind === 'car' || kind === 'truck') };
+  const twF = (named && named.twF) ?? ({ car: 0.9, truck: 0.9, tractor: 0.96, otr: 0.94, atv: 0.92, barrow: 0.9, solid: 0.96, aircraft: 0.82 }[kind] ?? 0.9);
+  const crownF = (named && named.crownF) ?? ({ car: 0.012, truck: 0.01, tractor: 0.03, otr: 0.03, atv: 0.05, barrow: 0.07, solid: 0.01, aircraft: 0.07 }[kind] ?? 0.012);
+  const texKind = layout ? null : named && named.tex ? (named.tex === 'ribRound' && !round ? 'ribs' : named.tex)
+    : pattern === 'slick' || pattern === 'smooth' ? 'slick' : round ? 'roadRound' : 'road';
+  return {
+    cat, kind, pattern, round, layout, lugH, twF, crownF, texKind, tread: named ? v.tread : null, params: named || {},
+    ridge: !round && (kind === 'car' || kind === 'truck'),
+  };
 }
 
 /**
@@ -53,7 +87,9 @@ export function tyreShape(spec, look) {
   const { round, lugH, kind } = look;
   const Rc = R - lugH;
   const rimW = spec.rimWidth > 0 ? spec.rimWidth : W * (round ? 0.6 : 0.78);
-  const flangeH = kind === 'bike' ? Math.min(0.006, sh * 0.3) : clamp(0.065 * ri, 0.008, Math.min(0.045, sh * 0.22));
+  const flangeH = kind === 'bike' ? Math.min(0.006, sh * 0.3)
+    : kind === 'otr' ? clamp(0.13 * ri, 0.03, Math.min(0.13, sh * 0.2))
+      : clamp(0.065 * ri, 0.008, Math.min(0.045, sh * 0.22));
   // wall thicknesses (liner offset)
   const tT = kind === 'bike' ? clamp(sh * 0.12, 0.002, 0.006) : Math.min(sh * 0.25, 0.012 + sh * 0.08);
   const tS = Math.max(0.0012, tT * 0.45);
@@ -83,12 +119,25 @@ export function tyreShape(spec, look) {
     }
   } else {
     const tw = W * look.twF - 1.5 * lugH;      // lugs wrap the shoulder and reach out to ~W
-    const rs = Math.max(0.002, Math.min(spec.shoulderRadius || sh * 0.3, tw * 0.45, (sh - lugH) * 0.6));
-    const yc = tw / 2 - rs;
+    const rsCap = look.params && look.params.rsF ? look.params.rsF * W : Infinity;
+    const rs = Math.max(0.002, Math.min(spec.shoulderRadius || sh * 0.3, tw * 0.45, (sh - lugH) * 0.6, rsCap));
     const drop = look.crownF * W;
-    for (const f of [0, 0.5, 1]) P(Rc - drop * f * f, yc * f, 'tread');
-    const cr = Rc - drop - rs;
-    for (const a of [22, 44, 66, 86]) { const t = a * Math.PI / 180; P(cr + rs * Math.cos(t), yc + rs * Math.sin(t), 'tread'); }
+    if (look.crownF >= 0.04) {
+      // a well-crowned tread: one big arc over the crown running tangent into the shoulder arc, no kink between them
+      let yc = tw / 2 - rs, Rcr = 1, al = 0;
+      for (let k = 0; k < 3; k++) {
+        Rcr = (yc * yc + drop * drop) / (2 * drop); al = Math.asin(Math.min(0.95, yc / Rcr));
+        yc = tw / 2 - rs * (Math.sin(86 * Math.PI / 180) - Math.sin(al));
+      }
+      for (const f of [0, 0.25, 0.5, 0.75, 1]) { const t = al * f; P(Rc - Rcr * (1 - Math.cos(t)), Rcr * Math.sin(t), 'tread'); }
+      const cr = Rc - Rcr * (1 - Math.cos(al)) - rs * Math.cos(al), cy = Rcr * Math.sin(al) - rs * Math.sin(al);
+      for (const f of [0.25, 0.5, 0.75, 1]) { const t = al + (86 * Math.PI / 180 - al) * f; P(cr + rs * Math.cos(t), cy + rs * Math.sin(t), 'tread'); }
+    } else {
+      const yc = tw / 2 - rs;
+      for (const f of [0, 0.5, 1]) P(Rc - drop * f * f, yc * f, 'tread');
+      const cr = Rc - drop - rs;
+      for (const a of [22, 44, 66, 86]) { const t = a * Math.PI / 180; P(cr + rs * Math.cos(t), yc + rs * Math.sin(t), 'tread'); }
+    }
     const S = half[half.length - 1];
     rM = lerp(rb, S.r, spec.solid ? 0.55 : 0.5);
     for (const t of [0.34, 0.67, 1]) P(lerp(S.r, rM, t), S.y + (W / 2 - S.y) * Math.sin(Math.PI * t / 2), 'side');
@@ -330,6 +379,7 @@ function knob(G, shape, th0, th1, u0, u1, h, o) {
     const s0 = st[i], s1 = st[i + 1];
     const d0 = s0.def, d1 = s1.def;
     G.flat([s0.At, s0.Bt, s1.Bt, s1.At], s0.n, cT, null, [d0, d0, d1, d1]);
+    if (o.open) continue;
     const tA = s0.tA;
     G.flat([s0.Ab, s0.At, s1.At, s1.Ab], [-tA[0], 0, -tA[2]], [cB, cS, cS, cB], null, [d0, d0, d1, d1]);
     G.flat([s0.Bb, s0.Bt, s1.Bt, s1.Bb], tA, [cB, cS, cS, cB], null, [d0, d0, d1, d1]);
@@ -387,6 +437,45 @@ function buildTread(spec, look, shape, G, treadC, dust) {
       const t = p * d;
       mk(t, 0.5 * d, -1.0, 0.12, lugH, { nu: 3, skew0: 0, skew1: 0.28 * d, thick1: 0.8, tU: 0.02, h0: 0.75 });
       mk(t + 0.5 * d, 0.5 * d, 1.0, -0.12, lugH, { nu: 3, skew0: 0, skew1: 0.28 * d, thick1: 0.8, tU: 0.02, h0: 0.75 });
+    }
+  } else if (layout === 'rock') {
+    // wide blocks from each shoulder to just past the middle, narrow grooves between them, the two sides half a
+    // pitch apart so the block ends lock into a zigzag down the centreline
+    const q = look.params;
+    const Np = clamp(Math.round(circ / (q.pitch * W)), 12, 44), d = TAU / Np;
+    for (let p = 0; p < Np; p++) {
+      const t = p * d;
+      const o = { nu: 3, skew0: 0, skew1: q.skew * d, thick1: 0.86, tU: 0.012, tT: 0.035, h0: 0.9 };
+      mk(t, q.land * d, -1.0, q.reach, lugH, o);
+      mk(t + 0.5 * d, q.land * d, 1.0, -q.reach, lugH, o);
+    }
+  } else if (layout === 'atv') {
+    const Np = clamp(Math.round(circ / (0.5 * W)), 10, 26), d = TAU / Np;
+    for (let p = 0; p < Np; p++) {
+      const t = p * d;
+      // a V down the middle ...
+      mk(t, 0.3 * d, -0.5, -0.04, lugH, { nu: 2, skew0: 0, skew1: 0.34 * d, tU: 0.05, tT: 0.1 });
+      mk(t, 0.3 * d, 0.5, 0.04, lugH, { nu: 2, skew0: 0, skew1: 0.34 * d, tU: 0.05, tT: 0.1 });
+      // ... and shoulder lugs in the gaps, wrapping well down the side
+      mk(t + 0.5 * d, 0.34 * d, -1.0, -0.56, lugH, { nu: 2, skew0: -0.1 * d, skew1: 0.08 * d, tU: 0.04, tT: 0.1, h0: 0.7, k: 0.93 });
+      mk(t + 0.5 * d, 0.34 * d, 1.0, 0.56, lugH, { nu: 2, skew0: -0.1 * d, skew1: 0.08 * d, tU: 0.04, tT: 0.1, h0: 0.7, k: 0.93 });
+    }
+  } else if (layout === 'turf') {
+    const Np = clamp(Math.round(circ / (0.26 * W)), 20, 44), d = TAU / Np;
+    for (let p = 0; p < Np; p++) {
+      const t = p * d;
+      for (const [uc, off] of [[-0.8, 0.5], [-0.4, 0], [0, 0.5], [0.4, 0], [0.8, 0.5]]) {
+        const a = Math.abs(uc);
+        mk(t + off * d, 0.62 * d, uc - 0.17, uc + 0.17, lugH, { tU: 0.08, tT: 0.1, k: a > 0.6 ? 0.92 : 1, skew0: uc < 0 ? 0.06 * d : -0.06 * d, skew1: uc < 0 ? -0.06 * d : 0.06 * d });
+      }
+    }
+  } else if (layout === 'triRib') {
+    const N = shape.segs, d = TAU / N;
+    for (let p = 0; p < N; p++) {
+      const t = p * d;
+      mk(t, d, -0.2, 0.2, lugH, { open: true, tT: 0, tU: 0.22, nu: 2 });
+      mk(t, d, -0.92, -0.5, lugH * 0.55, { open: true, tT: 0, tU: 0.14, k: 0.94 });
+      mk(t, d, 0.5, 0.92, lugH * 0.55, { open: true, tT: 0, tU: 0.14, k: 0.94 });
     }
   } else if (layout === 'chevron') {
     const Np = clamp(Math.round(circ / (0.5 * W)), 14, 30), d = TAU / Np;

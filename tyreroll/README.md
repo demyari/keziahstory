@@ -26,8 +26,14 @@ can clear the ramp and land on the hill beyond it; a shove rides it all the way 
 
 ## The garage
 
+Four tabs: **Tyre**, **Rim**, **Air**, **Weights**. Each tab shows what is picked under its name, nothing scrolls
+sideways, and changing something leaves the page where it was.
+
 - **Tyres**: bike, motorbike, car, drag slicks, van, truck, tractor (up to a 710/70R42), loader and dump-truck
   earthmover tyres, aircraft tyres (light plane to airliner main gear), plus a wheelbarrow, a quad and a solid forklift tyre.
+  Each has the tread and wheel of the real thing: haul-truck and loader tyres have huge rock blocks with narrow
+  cross grooves on a bolted multi-piece rim, aircraft tyres have plain grooves on a white two-piece wheel, the
+  ribbed tractor front has three ribs, the quad a V of chunky lugs, the mower small turf blocks.
 - **Rim**: none, or the rims that fit. A tyre with no rim holds no air: it is a floppy hoop of rubber.
 - **Pressure**: a slider from a third of the usual pressure up to 1.6 times it. Pumped up, the tyre is stiffer:
   it bounces higher and rolls further. Let down, it squashes more, grips more and loses more at every landing, so it
@@ -119,6 +125,7 @@ Budget on a phone: ~265k triangles, ~45 draw calls, one small shadow map. `?lowr
   carry of lobs on the real hill).
 - `tools/simulate.mjs [tyreIds]`: runs every tyre from every launch site headlessly and prints distance, top speed, air and hits.
 - `tools/clipcheck.mjs`: how far the rigid tyre shape dips below the ground, split into tyre squash, ground sink and unexplained.
+- `tools/wheel-viewer.html?tyre=dumpTruck&size=2`: one wheel up close, three-quarter and tread-on (serve the folder with `npm start`).
 - Physics constants: `js/physics/tuning.js`. Fence strength: `WIRE.LS` in `js/world/props/fences.js`.
 
 ## Tests
