@@ -23,7 +23,7 @@ export const WIRE = {
   T0: 1470,          // N  recommended tension 150 kgf
   TBREAK: 6080,      // N  minimum break load 620 kgf (2.5 mm HT, AS/NZS 4534)
   EA: 9.8e5,         // N  E (≈200 GPa) × A (4.91 mm²)
-  LS: 8,             // m  effective strain length. Physically ~30 m; tuned down for the game (old farm fences, staples pop) so a car tyre at speed can burst through
+  LS: 5,             // m  effective strain length. Physically ~30 m; tuned down for the game (old farm fences, staples pop) so a car tyre at speed can burst through and a 9 kg tyre sometimes does. Bike wheels are still caught.
   MU: 0.0385,        // kg/m  steel wire
   SLACK_T: 150,      // N  residual tension once a run has broken
   DAMPING: 80,       // N·s/m contact damping reported to physics (~2√(k·m_eff), m_eff ≈ 1 kg)

@@ -12,10 +12,11 @@ import { Session } from '../js/net/session.js';
 
 const terrain = new Terrain();
 
-test('every launch spot has a ski jump and some kickers, on dry land', () => {
+test('every launch spot has a ski jump (and kickers where there is room), on dry land', () => {
   for (const site of terrain.launchSites) {
     const defs = RAMP_DATA[site.id];
-    assert.ok(defs && defs.length >= 2, `${site.id}: ${defs ? defs.length : 0} ramps`);
+    // (a short, steep spot like the gully may have room for the ski jump only)
+    assert.ok(defs && defs.length >= 1, `${site.id}: ${defs ? defs.length : 0} ramps`);
     assert.ok(defs.length <= 10, `${site.id}: only a few ramps`);
     assert.equal(defs.filter((d) => d.kind === 'ski').length, 1, `${site.id} has one ski jump`);
     for (const d of defs) {
