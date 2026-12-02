@@ -6,7 +6,7 @@ hang time, bounces, top speed, and what you hit on the way (fence wires twanged 
 sheep, cattle, letterboxes, the woolshed, the dam, the harbour).
 
 Runs fully offline: plain ES modules + vendored Three.js r170, no build step. The only network use is the optional
-two-player link, straight from one phone to the other.
+two-player link.
 
 ## Play
 
@@ -21,17 +21,32 @@ and shoved at 1.6 m/s. "Button" mode gives a power slider and a Send it! button 
 
 ## Two players
 
-Tap **Two players** on the title screen. One phone hosts and shows its address (for example `192.168.1.23`); the other
-taps Join and types it in. Both phones must be on the same Wi-Fi, or one can turn on its hotspot and the other
-connects to it. There is no server, no account and nothing to set up on the router; the two phones talk directly.
+Tap **Two players** on the title screen. One player hosts: the screen shows an address (normally their public internet
+address, like `203.0.113.7`). The other taps Join and types it in. It works over the internet from anywhere, with no
+accounts and nothing to set up on either router.
+
+How it connects, since a home router will not let a stranger's phone connect in:
+
+1. Both phones connect *out* to a free public message service (MQTT brokers run by HiveMQ, EMQX and Mosquitto; it
+   uses whichever answer) and meet in a room named after a hash of the address.
+2. Through that room they swap what WebRTC needs and try to open a **direct, phone-to-phone** channel. Most home
+   Wi-Fi allows this.
+3. If a direct channel cannot be made (some mobile networks never allow it), the game keeps passing its messages
+   through the message service instead. The status pill says "direct link" or "relayed".
+
+Everything that goes through the message service is encrypted with a key made from the address. If the phone cannot
+find its public address, the host is shown a six-digit game code instead, which works the same way.
+
+On the same Wi-Fi (or a phone hotspot) the host's screen also shows a home-network address (`192.168…`); joining with
+that connects the two phones directly with no internet at all (Android app only).
 
 The host picks the launch spot, then both pick a tyre. Each player sets up and flings; the tyre is held until both have
 thrown, then both are released together. Each phone simulates its own tyre and shows the other as a ghost with a blue
 marker (the tyres do not collide, and your fences and sheep only react to your tyre). When both tyres have stopped,
 both scores are shown and the host chooses a rematch, new tyres or a new spot.
 
-In a desktop browser the same thing works between two tabs of one browser (used for testing); real phone-to-phone play
-needs the Android app.
+It also works between two desktop browsers. `tools/dev-broker.mjs` is a small stand-in message service for testing
+(open the game with `?brokers=ws://localhost:8091`), or for running your own relay.
 
 ## Hoops
 
@@ -65,7 +80,7 @@ lip low enough that tyres arriving at the usual speed make it over. Flying off t
 | Props | `js/world/props*` | NZ post-and-batten No. 8 wire fences (tensioned-string wires that bulge, twang, snap; posts that lean or snap), gates, cattle stop, trees, gorse, 120 sheep, 25 cattle, bales, troughs, woolshed, ute, quad, letterboxes, power poles, trig, lighthouse. |
 | UI, scoring, audio | `js/ui/`, `js/game/`, `js/audio/` | Garage with live 3D preview, site picker, throw controls, HUD, result card with carry distance, landing style and best scores. All sounds synthesised with WebAudio (no files). |
 | Glue | `js/main.js`, `js/render/` | Game loop, sky, particles, cameras. |
-| Two players | `js/net/`, `js/ui/lobby.js`, `tyreroll-android/…/NetBridge.kt` | A line-per-message TCP link between two phones (host listens, joiner connects by IP), the session hand-shakes, and the lobby screens. |
+| Two players | `js/net/`, `js/ui/lobby.js`, `tyreroll-android/…/NetBridge.kt` | The internet link (`internet.js`: room hand-shake over MQTT, encryption, WebRTC direct channel with relay fall-back; `mqtt.js`: a minimal client), the same-Wi-Fi TCP link, the session hand-shakes, and the lobby screens. |
 | Hoops | `js/game/targets.js`, `targetData.js` | Non-solid scoring hoops per launch spot. |
 | Ramps | `js/world/ramps.js`, `rampData.js` | The ski jump and kickers: surface maths (added to the terrain's height and normal), their 3D model, and where they stand for each spot. |
 

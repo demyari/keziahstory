@@ -1,0 +1,329 @@
+// Two players over the internet, with no router set-up.
+//
+// A home router drops incoming connections nobody asked for, so two phones on different networks cannot
+// simply connect to each other's IP address. What this does instead:
+//   1. Both players connect OUT to a public message broker (MQTT over WebSocket; no account) and meet in a
+//      "room" named after the address the host shares (normally the host's public IP address).
+//   2. Through that room they swap the details WebRTC needs and try to open a direct, phone-to-phone data
+//      channel (WebRTC punches through most home routers).
+//   3. If a direct channel opens, the game talks over it. If it cannot (some mobile networks never allow it),
+//      the game simply keeps passing its messages through the broker. Either way it works.
+// Everything sent through the broker is encrypted with a key made from the shared address, and the room name
+// is a hash of it, so the broker's operator and other users see neither the address nor the messages.
+//
+//   const t = new InternetTransport({ brokers? })
+//   t.onOpen / t.onMessage / t.onClose as transport.js;  t.onMode = ('direct' | 'relay') => {}
+//   await t.host(code)   -> { code, brokers: n }       await t.join(code)      t.send(obj)   t.close()
+//   await publicAddress() -> '203.0.113.7' | null      (this device's public IPv4, asked of a STUN server)
+import { MqttClient, randomId } from './mqtt.js';
+
+export const PUBLIC_BROKERS = [
+  'wss://broker.hivemq.com:8884/mqtt',
+  'wss://broker.emqx.io:8084/mqtt',
+  'wss://test.mosquitto.org:8081/mqtt',
+];
+export const STUN_SERVERS = ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478', 'stun:stun1.l.google.com:19302'];
+
+const enc = new TextEncoder(), dec = new TextDecoder();
+const subtle = () => (globalThis.crypto && globalThis.crypto.subtle) || null;
+
+export function normaliseCode(code) { return String(code || '').trim().toLowerCase().replace(/\s+/g, ''); }
+
+/** A code to share when the public IP cannot be found: six digits, easy to read out. */
+export function randomCode() {
+  const r = new Uint32Array(1);
+  (globalThis.crypto || { getRandomValues: (x) => { x[0] = Math.random() * 2 ** 32; return x; } }).getRandomValues(r);
+  return String(100000 + (r[0] % 900000));
+}
+
+async function sha256(text) {
+  const s = subtle();
+  if (!s) throw new Error('no crypto');
+  return new Uint8Array(await s.digest('SHA-256', enc.encode(text)));
+}
+const hex = (bytes, n) => Array.from(bytes.subarray(0, n), (b) => b.toString(16).padStart(2, '0')).join('');
+
+/** Room name (a hash: says nothing about the address) and the AES key for everything sent through the broker. */
+export async function roomFor(code) {
+  const c = normaliseCode(code);
+  const topic = 'r1/' + hex(await sha256('room\n' + c), 14);
+  const key = await subtle().importKey('raw', await sha256('key\n' + c), { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+  return { topic, key };
+}
+
+async function seal(key, obj) {
+  const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await subtle().encrypt({ name: 'AES-GCM', iv }, key, enc.encode(JSON.stringify(obj))));
+  const out = new Uint8Array(12 + ct.length);
+  out.set(iv); out.set(ct, 12);
+  return out;
+}
+async function unseal(key, bytes) {
+  if (bytes.length < 13) return null;
+  try {
+    const pt = await subtle().decrypt({ name: 'AES-GCM', iv: bytes.subarray(0, 12) }, key, bytes.subarray(12));
+    const obj = JSON.parse(dec.decode(pt));
+    return obj && typeof obj === 'object' ? obj : null;
+  } catch (e) { return null; }      // not for this room, or garbage
+}
+
+/** This device's public IPv4 address as the internet sees it (via STUN), or null if it cannot be found. */
+export function publicAddress(timeoutMs = 3500, servers = STUN_SERVERS) {
+  return new Promise((resolve) => {
+    const PC = globalThis.RTCPeerConnection;
+    if (!PC) { resolve(null); return; }
+    let pc, done = false;
+    const finish = (ip) => { if (done) return; done = true; clearTimeout(timer); try { pc && pc.close(); } catch (e) { /* ignore */ } resolve(ip); };
+    const timer = setTimeout(() => finish(null), timeoutMs);
+    try {
+      pc = new PC({ iceServers: [{ urls: servers }] });
+      pc.createDataChannel('x');
+      pc.onicecandidate = (ev) => {
+        if (!ev.candidate) { finish(null); return; }
+        const c = ev.candidate.candidate || '';
+        // "candidate:… 1 udp … 203.0.113.7 54321 typ srflx …": the server-reflexive address is the public one
+        const m = / (\d{1,3}(?:\.\d{1,3}){3}) \d+ typ srflx/.exec(c);
+        if (m) finish(m[1]);
+      };
+      pc.createOffer().then((o) => pc.setLocalDescription(o)).catch(() => finish(null));
+    } catch (e) { finish(null); }
+  });
+}
+
+export class InternetTransport {
+  constructor({ brokers = PUBLIC_BROKERS, stun = STUN_SERVERS, rtc = true } = {}) {
+    this.kind = 'internet';
+    this.brokers = brokers; this.stun = stun; this.useRtc = rtc;
+    this.onOpen = null; this.onMessage = null; this.onClose = null; this.onMode = null;
+    this.open = false; this.mode = 'relay';
+    this.role = null; this.id = randomId(12); this.peer = null;
+    this.clients = [];                 // connected MqttClient, in broker order (null where one failed)
+    this.room = null; this.inbox = ''; this.outbox = '';
+    this.seq = 0; this.seen = new Set(); this.seenOrder = [];
+    this.peerVia = new Set();          // broker indexes the other player's messages have arrived through
+    this.pc = null; this.dc = null;
+    this._knock = null; this._closed = false; this._pendingJoin = null; this._ice = [];
+    // encryption is asynchronous: these chains keep messages in the order they were sent and received
+    this._outChain = Promise.resolve(); this._inChain = Promise.resolve();
+  }
+
+  get relayed() { return this.mode !== 'direct'; }
+
+  // ------------------------------------------------------------------ public
+  async host(code) {
+    this.role = 'host';
+    await this._enter(code);
+    return { code: normaliseCode(code), brokers: this.clients.filter(Boolean).length };
+  }
+
+  async join(code, timeoutMs = 16000) {
+    this.role = 'join';
+    await this._enter(code);
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => { this._pendingJoin = null; clearInterval(this._knock); reject(new Error('nobody is hosting at that address')); this.close(); }, timeoutMs);
+      this._pendingJoin = { resolve: () => { clearTimeout(timer); resolve(); } };
+      const knock = () => { if (!this.open && !this._closed) this._publish({ k: 'syn' }, true); };
+      knock();
+      this._knock = setInterval(knock, 900);
+    });
+  }
+
+  send(obj) {
+    if (!this.open) return;
+    if (this.dc && this.dc.readyState === 'open') {
+      try { this.dc.send(JSON.stringify(obj)); return; } catch (e) { /* fall through to the relay */ }
+    }
+    this._publish({ k: 'g', d: obj }, false);
+  }
+
+  close() {
+    if (this._closed) return;
+    if (this.open) this._publish({ k: 'fin' }, true);
+    this._closed = true; this.open = false;
+    clearInterval(this._knock);
+    this._dropRtc();
+    // give the goodbye a moment to leave before the sockets close
+    const cs = this.clients; this.clients = [];
+    setTimeout(() => { for (const c of cs) if (c) c.close(); }, 150);
+  }
+
+  // ------------------------------------------------------------------ room
+  async _enter(code) {
+    if (!subtle()) throw new Error('this device cannot do encrypted internet play');
+    this.room = await roomFor(code);
+    this.inbox = `${this.room.topic}/${this.role === 'host' ? 'h' : 'j'}`;
+    this.outbox = `${this.room.topic}/${this.role === 'host' ? 'j' : 'h'}`;
+    // connect to every broker that answers; one is enough
+    const results = await Promise.all(this.brokers.map(async (url, i) => {
+      const c = new MqttClient(url);
+      try {
+        await c.connect();
+        c.onMessage = (topic, bytes) => { if (topic === this.inbox) this._inChain = this._inChain.then(() => this._incoming(bytes, i)).catch(() => {}); };
+        c.onClose = () => this._brokerLost(i);
+        await c.subscribe(this.inbox);
+        return c;
+      } catch (e) { c.close(); return null; }
+    }));
+    if (this._closed) { for (const c of results) if (c) c.close(); throw new Error('closed'); }
+    this.clients = results;
+    if (!results.some(Boolean)) throw new Error('could not reach the internet game service (no connection?)');
+  }
+
+  _brokerLost(i) {
+    this.clients[i] = null;
+    this.peerVia.delete(i);
+    if (this._closed) return;
+    if (!this.clients.some(Boolean) && !(this.dc && this.dc.readyState === 'open')) this._fail('lost the connection to the internet game service');
+  }
+
+  /** Send through the broker(s). Hand-shakes go through all of them; game traffic through one the other side is on. */
+  _publish(msg, all) {
+    if (!this.room) return;
+    const full = { f: this.id, t: this.peer, n: ++this.seq, ...msg };
+    const clients = this.clients;      // as they are now: close() empties the list before the goodbye is sealed
+    this._outChain = this._outChain.then(() => seal(this.room.key, full)).then((bytes) => {
+      let via = -1;
+      if (!all) for (let i = 0; i < clients.length; i++) if (clients[i] && this.peerVia.has(i)) { via = i; break; }
+      for (let i = 0; i < clients.length; i++) {
+        const c = clients[i];
+        if (c && (via < 0 || via === i)) c.publish(this.outbox, bytes);
+      }
+    }).catch(() => {});
+  }
+
+  async _incoming(bytes, brokerIndex) {
+    const m = await unseal(this.room.key, bytes);
+    if (!m || this._closed || typeof m.f !== 'string' || m.f === this.id) return;
+    // the same message may arrive through more than one broker
+    const tag = m.f + ':' + m.n;
+    if (this.seen.has(tag)) return;
+    this.seen.add(tag); this.seenOrder.push(tag);
+    if (this.seenOrder.length > 600) this.seen.delete(this.seenOrder.shift());
+
+    if (this.role === 'host') {
+      if (m.k === 'syn') {
+        // answer anyone knocking while free (or the player we already have, whose 'est' may have been lost)
+        if (!this.peer || this.peer === m.f) this._publishTo(m.f, { k: 'ack' });
+        return;
+      }
+      // 'est' completes the hand-shake; a game message addressed to us does too, in case the 'est' itself was lost
+      if ((m.k === 'est' || m.k === 'g') && m.t === this.id && !this.peer) {
+        this.peer = m.f; this.peerVia.add(brokerIndex);
+        this._opened();
+        this._startRtc();
+        if (m.k === 'est') return;
+      }
+    } else if (m.k === 'ack' && m.t === this.id && !this.peer) {
+      this.peer = m.f; this.peerVia.add(brokerIndex);
+      clearInterval(this._knock);
+      this._publish({ k: 'est' }, true);
+      this._opened();
+      if (this._pendingJoin) { this._pendingJoin.resolve(); this._pendingJoin = null; }
+      return;
+    }
+    if (m.f !== this.peer || m.t !== this.id) return;
+    this.peerVia.add(brokerIndex);
+    if (m.k === 'g') this._deliver(m.d);
+    else if (m.k === 'rtc') this._onRtc(m.d);
+    else if (m.k === 'ack' || m.k === 'est') { /* repeats of the hand-shake */ }
+    else if (m.k === 'fin') this._fail('the other player left');
+  }
+
+  _publishTo(target, msg) {
+    const keep = this.peer; this.peer = target;
+    this._publish(msg, true);
+    this.peer = keep;
+  }
+
+  _opened() {
+    if (this.open) return;
+    this.open = true;
+    if (this.onOpen) try { this.onOpen('internet'); } catch (e) { console.error(e); }
+  }
+
+  _deliver(obj) {
+    if (obj && typeof obj === 'object' && this.onMessage) try { this.onMessage(obj); } catch (e) { console.error(e); }
+  }
+
+  _fail(reason) {
+    if (this._closed) return;
+    const was = this.open;
+    this._closed = true; this.open = false;
+    clearInterval(this._knock);
+    this._dropRtc();
+    for (const c of this.clients) if (c) c.close();
+    this.clients = [];
+    if (was && this.onClose) try { this.onClose(reason); } catch (e) { console.error(e); }
+  }
+
+  // ------------------------------------------------------------------ direct channel (WebRTC)
+  _setMode(mode) {
+    if (this.mode === mode) return;
+    this.mode = mode;
+    if (this.onMode) try { this.onMode(mode); } catch (e) { console.error(e); }
+  }
+
+  _makePc() {
+    const PC = globalThis.RTCPeerConnection;
+    if (!PC || !this.useRtc) return null;
+    try {
+      const pc = new PC({ iceServers: [{ urls: this.stun }] });
+      pc.onicecandidate = (ev) => { if (ev.candidate) this._publish({ k: 'rtc', d: { ice: ev.candidate.toJSON ? ev.candidate.toJSON() : ev.candidate } }, false); };
+      pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed' || pc.connectionState === 'closed') this._setMode('relay'); };
+      this.pc = pc;
+      return pc;
+    } catch (e) { return null; }
+  }
+
+  _wire(dc) {
+    this.dc = dc;
+    dc.onopen = () => this._setMode('direct');
+    dc.onclose = () => { if (this.dc === dc) { this.dc = null; this._setMode('relay'); } };
+    dc.onerror = () => {};
+    dc.onmessage = (ev) => {
+      if (typeof ev.data !== 'string') return;
+      let obj = null;
+      try { obj = JSON.parse(ev.data); } catch (e) { return; }
+      this._deliver(obj);
+    };
+  }
+
+  /** Host side: offer a direct channel. The relay keeps working while (and whether or not) this succeeds. */
+  _startRtc() {
+    const pc = this._makePc();
+    if (!pc) return;
+    try {
+      this._wire(pc.createDataChannel('game', { ordered: true }));
+      pc.createOffer().then((o) => pc.setLocalDescription(o)).then(() => {
+        this._publish({ k: 'rtc', d: { sdp: { type: pc.localDescription.type, sdp: pc.localDescription.sdp } } }, false);
+      }).catch(() => {});
+    } catch (e) { /* stay on the relay */ }
+  }
+
+  _onRtc(d) {
+    if (!d || typeof d !== 'object') return;
+    try {
+      if (d.sdp && d.sdp.type === 'offer' && this.role === 'join') {
+        const pc = this._makePc();
+        if (!pc) return;
+        pc.ondatachannel = (ev) => this._wire(ev.channel);
+        pc.setRemoteDescription(d.sdp).then(() => pc.createAnswer()).then((a) => pc.setLocalDescription(a)).then(() => {
+          this._publish({ k: 'rtc', d: { sdp: { type: pc.localDescription.type, sdp: pc.localDescription.sdp } } }, false);
+          for (const c of this._ice.splice(0)) pc.addIceCandidate(c).catch(() => {});
+        }).catch(() => {});
+      } else if (d.sdp && d.sdp.type === 'answer' && this.role === 'host' && this.pc) {
+        this.pc.setRemoteDescription(d.sdp).then(() => { for (const c of this._ice.splice(0)) this.pc.addIceCandidate(c).catch(() => {}); }).catch(() => {});
+      } else if (d.ice) {
+        if (this.pc && this.pc.remoteDescription) this.pc.addIceCandidate(d.ice).catch(() => {});
+        else this._ice.push(d.ice);
+      }
+    } catch (e) { /* stay on the relay */ }
+  }
+
+  _dropRtc() {
+    const dc = this.dc, pc = this.pc;
+    this.dc = null; this.pc = null;
+    try { if (dc) { dc.onclose = null; dc.close(); } } catch (e) { /* ignore */ }
+    try { if (pc) pc.close(); } catch (e) { /* ignore */ }
+  }
+}

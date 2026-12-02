@@ -12,10 +12,11 @@ import { el, ensureUiRoot, storeGet, storeSet } from './dom.js';
 const LAST_IP_KEY = 'tyreroll.mp.lastIp';
 
 export class Lobby {
-  constructor({ root = null, onHost = () => {}, onJoin = () => {}, onLeave = () => {}, native = true } = {}) {
+  constructor({ root = null, onHost = () => {}, onJoin = () => {}, onLeave = () => {}, native = true, tab = false } = {}) {
     this.root = root || ensureUiRoot();
     this.onHost = onHost; this.onJoin = onJoin; this.onLeave = onLeave;
     this.native = native;
+    this.tab = tab;              // two tabs of one browser stand in for two devices (tests)
     this.screen = null;
     this.el = el('div.tr-lobby', { hidden: true });
     this.card = el('div.tr-lobby-card.tr-panel');
@@ -41,21 +42,32 @@ export class Lobby {
     if (screen !== 'choose') return;
     this._set('choose',
       el('h2.tr-lobby-title', { text: 'Two players' }),
-      el('p.tr-lobby-text', { text: this.native
-        ? 'Both phones on the same Wi-Fi (or one phone’s hotspot). One hosts, the other joins with the host’s address. No accounts, no server.'
-        : 'In a browser, open this page in a second tab: one tab hosts, the other joins. Phone-to-phone play needs the Android app.' }),
+      el('p.tr-lobby-text', { text: 'Play someone anywhere over the internet. One of you hosts and reads out their address; the other joins with it. No accounts and nothing to set up on your router.' }),
       this._btn('Host a game', () => this.onHost(), true),
       this._btn('Join a game', () => this.showJoin()),
       this._btn('Back', () => { this.hide(); this.onLeave('back'); }));
   }
 
-  showHosting({ ips = [], port = 0, defaultPort = 0 } = {}) {
-    const list = ips.length ? ips : ['(no network found: connect to Wi-Fi or turn on your hotspot)'];
+  /**
+   * After hosting started. internet: the address to share for internet play (the host's public IP, or a game code when
+   * the IP could not be found), or null with internetError. lan: this device's home-network addresses (same Wi-Fi).
+   */
+  showHosting({ internet = null, internetIsIp = false, internetError = '', lan = [], ips = null } = {}) {
+    if (ips) {                       // two tabs of one browser (tests)
+      this._set('hosting', el('h2.tr-lobby-title', { text: 'Hosting' }),
+        el('p.tr-lobby-text', { text: 'In the other tab, choose “Join a game” and press Join.' }),
+        el('div.tr-lobby-wait', {}, el('span.tr-lobby-spin'), el('span', { text: 'Waiting for the other player…' })),
+        this._btn('Cancel', () => { this.hide(); this.onLeave('cancel'); }));
+      return;
+    }
     this._set('hosting',
       el('h2.tr-lobby-title', { text: 'Hosting' }),
-      el('p.tr-lobby-text', { text: this.native ? 'Tell the other player to tap “Join a game” and type this address:' : 'In the other tab, choose “Join a game” and press Join.' }),
-      el('div.tr-lobby-ips', {}, ...list.slice(0, 3).map((ip, i) => el('div.tr-lobby-ip', { class: i ? 'is-alt' : '' }, port && defaultPort && port !== defaultPort && /^\d/.test(ip) ? `${ip}:${port}` : ip))),
-      list.length > 1 ? el('p.tr-lobby-hint', { text: 'More than one address: try the top one first.' }) : null,
+      internet
+        ? [el('p.tr-lobby-text', { text: 'Tell the other player to tap “Join a game” and type this:' }),
+           el('div.tr-lobby-ips', {}, el('div.tr-lobby-ip', {}, internet)),
+           el('p.tr-lobby-hint', { text: internetIsIp ? 'That is your internet address. It works from anywhere.' : 'Could not find your internet address, so this is a game code instead. It works the same way.' })]
+        : el('p.tr-lobby-error', { role: 'alert', text: `Internet play is not available right now (${internetError || 'no connection'}).` }),
+      lan.length ? el('p.tr-lobby-hint', {}, 'On the same Wi-Fi they can also use ', el('b.tr-lobby-lan', { text: lan[0] }), internet ? ' (works with no internet).' : '.') : null,
       el('div.tr-lobby-wait', {}, el('span.tr-lobby-spin'), el('span', { text: 'Waiting for the other player…' })),
       this._btn('Cancel', () => { this.hide(); this.onLeave('cancel'); }));
   }
@@ -63,10 +75,10 @@ export class Lobby {
   showJoin(error = '') {
     const last = storeGet(LAST_IP_KEY, '') || '';
     const input = el('input.tr-lobby-input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false',
-      placeholder: this.native ? '192.168.1.23' : 'anything (same browser)', value: last, 'aria-label': 'Host address', maxlength: '60' });
+      placeholder: '203.0.113.7', value: last, 'aria-label': 'Host address', maxlength: '60' });
     const go = () => {
       const ip = String(input.value || '').trim();
-      if (!ip && this.native) { input.focus(); return; }
+      if (!ip && !this.tab) { input.focus(); return; }
       storeSet(LAST_IP_KEY, ip);
       this._set('joining', el('h2.tr-lobby-title', { text: 'Joining…' }),
         el('div.tr-lobby-wait', {}, el('span.tr-lobby-spin'), el('span', { text: `Looking for ${ip || 'the host'}` })),
@@ -76,7 +88,7 @@ export class Lobby {
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
     this._set('join',
       el('h2.tr-lobby-title', { text: 'Join a game' }),
-      el('p.tr-lobby-text', { text: this.native ? 'Type the address shown on the host’s phone.' : 'The other tab must be hosting first.' }),
+      el('p.tr-lobby-text', { text: this.tab ? 'The other tab must be hosting first.' : 'Type the address shown on the host’s screen.' }),
       input,
       error ? el('p.tr-lobby-error', { role: 'alert', text: error }) : null,
       this._btn('Join', go, true),

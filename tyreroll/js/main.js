@@ -21,7 +21,7 @@ import { Targets } from './game/targets.js';
 import { RampSet } from './world/ramps.js';
 import { RAMP_DATA } from './world/rampData.js';
 import { Lobby } from './ui/lobby.js';
-import { createTransport, hasNativeLink, DEFAULT_PORT } from './net/transport.js';
+import { makeLink, hasNativeLink, isLanAddress, DEFAULT_PORT } from './net/transport.js';
 import { Session } from './net/session.js';
 
 const bootText = document.getElementById('bootText');
@@ -144,6 +144,9 @@ let mp = null;                 // Session while a two-player game is on
 let mpThrow = null;            // my throw, held until both players have thrown
 let mpResult = null;           // my finished result, waiting for theirs
 let mpGoTimer = 0, mpSendAcc = 0, mpPillAcc = 0, backArmedAt = 0;
+let mpMode = '';               // 'lan' (same Wi-Fi) | 'direct' (internet, phone to phone) | 'relay' (internet, passed along)
+const MODE_LABEL = { lan: 'same Wi-Fi', direct: 'direct link', relay: 'relayed' };
+const mpTag = () => (mpMode && MODE_LABEL[mpMode] ? `2P ${MODE_LABEL[mpMode]}` : '2P');
 const ghost = {
   wheel: null, spec: null, buf: [], has: false, moving: false, distance: 0, score: 0, marker: null,
   position: new THREE.Vector3(), velocity: new THREE.Vector3(), quaternion: new THREE.Quaternion(),
@@ -188,7 +191,7 @@ function setupUi() {
   });
 
   lobby = new Lobby({
-    root, native: hasNativeLink(),
+    root, native: hasNativeLink(), tab: params.get('mp') === 'tab',
     onHost: () => mpHost(),
     onJoin: (ip) => mpJoin(ip),
     onLeave: () => mpLeave(''),
@@ -455,9 +458,11 @@ function sideStep(base, side, radius) {
   return { ...base, position: { x, y: terrain.heightAt(x, z), z } };
 }
 
-function mpSession() {
-  const transport = createTransport();
+async function mpSession() {
+  const transport = await makeLink();
   if (!transport) return null;
+  mpMode = '';
+  transport.onMode = (m) => { mpMode = m || ''; if (m === 'direct') hud.toast('Direct link to the other player', 1800); };
   return new Session(transport, {
     onPeer: () => {
       lobby.hide();
@@ -472,7 +477,7 @@ function mpSession() {
       menu.hide();
       startAim({ ...mine, siteId, ramps });
       setGhost(theirs, siteId);
-      lobby.status('2P · set up your throw, then fling', true);
+      lobby.status(`${mpTag()} · set up your throw, then fling`, true);
     },
     onPeerThrown: () => { if (!mpThrow && state === 'aim') { hud.toast('They’re locked in. Your throw!', 2500); lobby.status('2P · they are waiting for you', true); } },
     onGo: (delay) => {
@@ -490,26 +495,41 @@ function mpSession() {
   });
 }
 
-function mpHost() {
-  mp = mpSession();
-  if (!mp) { lobby.showJoin('Two-player play is not available here'); return; }
-  mp.host(DEFAULT_PORT).then(
-    (info) => lobby.showHosting({ ips: info.ips, port: info.port, defaultPort: DEFAULT_PORT }),
-    (err) => { mp = null; lobby.show('choose'); hud.toast(`Could not host: ${err && err.message || err}`, 3500); });
+async function mpHost() {
+  lobby.showWait('Finding your address…', { leave: false });
+  let session = null;
+  try {
+    session = mp = await mpSession();
+    if (!session) throw new Error('two-player play is not available here');
+    const info = await session.host(DEFAULT_PORT);
+    if (mp !== session || session.active) return;          // cancelled, or someone already joined
+    lobby.showHosting(info);
+  } catch (err) {
+    if (session && mp !== session) return;
+    mp = null;
+    lobby.show('choose');
+    hud.toast(`Could not host: ${err && err.message || err}`, 4000);
+  }
 }
 
-function mpJoin(text) {
-  // "192.168.1.23" or "192.168.1.23:47600"
-  const m = /^(.*?)(?::(\d{2,5}))?$/.exec(String(text || '').trim());
-  const ip = m ? m[1] : String(text || ''), port = m && m[2] ? +m[2] : DEFAULT_PORT;
-  mp = mpSession();
-  if (!mp) { lobby.showJoin('Two-player play is not available here'); return; }
-  const session = mp;
-  session.join(ip, port).catch((err) => {
-    if (mp !== session) return;
+async function mpJoin(text) {
+  let addr = String(text || '').trim(), port = DEFAULT_PORT;
+  // a home-network address may carry a port: "192.168.1.23:47600"
+  const m = /^(.*?):(\d{2,5})$/.exec(addr);
+  if (m && isLanAddress(m[1])) { addr = m[1]; port = +m[2]; }
+  let session = null;
+  try {
+    session = mp = await mpSession();
+    if (!session) throw new Error('two-player play is not available here');
+    await session.join(addr, port);
+  } catch (err) {
+    if (session && mp !== session) return;
     mp = null;
-    lobby.showJoin(`Could not connect (${err && err.message || 'no answer'}). Same Wi-Fi? Is the other phone hosting?`);
-  });
+    const why = String(err && err.message || 'no answer');
+    lobby.showJoin(isLanAddress(addr)
+      ? `Could not connect (${why}). That is a home-network address: it only works on the same Wi-Fi. Over the internet, use the other address the host shows.`
+      : `Could not connect (${why}). Check the address, and that the host is still on the Hosting screen.`);
+  }
 }
 
 /** Garage / launch-spot screens re-routed for two players. The host picks the spot first, then both pick tyres. */
@@ -527,7 +547,7 @@ function mpToSetup(screen) {
     onSitesNext: (siteId) => { mp.setSite(siteId, menu.selection.ramps); menu.show('garage'); },
     onSitesBack: () => mpLeave('You left the game'),
   });
-  lobby.status(host ? '2P · you are hosting' : '2P · joined');
+  lobby.status(`${mpTag()} · ${host ? 'you are hosting' : 'joined'}`);
   menu.show(screen);
 }
 
@@ -560,6 +580,7 @@ function mpLeave(message) {
 /** The other side went away. */
 function mpEnded(reason) {
   if (!mp) return;
+  console.info('two-player game ended:', reason);
   mp = null;
   if (state === 'run' || state === 'mpwait') {
     // carry on alone: the run in progress finishes as a normal single-player run
@@ -615,7 +636,10 @@ function ghostPush(m) {
   if (!ghost.wheel || !Array.isArray(m.p) || !Array.isArray(m.q) || m.p.length < 3 || m.q.length < 4) return;
   if (![...m.p, ...m.q].every(Number.isFinite)) return;
   const b = ghost.buf;
-  b.push({ t: performance.now(), p: m.p, q: m.q });
+  const now = performance.now();
+  // typical gap between updates, to choose how far in the past to draw the ghost
+  if (b.length) { const gap = Math.min(1000, now - b[b.length - 1].t); ghost.gap = ghost.gap ? ghost.gap * 0.9 + gap * 0.1 : gap; }
+  b.push({ t: now, p: m.p, q: m.q });
   if (b.length > 40) b.shift();
   ghost.distance = +m.d || 0; ghost.score = +m.sc || 0; ghost.moving = (+m.v || 0) > 0.3;
   ghost.has = true;
@@ -626,7 +650,7 @@ function ghostUpdate(dt) {
   const b = ghost.buf;
   if (b.length) {
     // draw it a little in the past so there are always two samples to blend between
-    const at = performance.now() - 160;
+    const at = performance.now() - Math.min(600, Math.max(150, (ghost.gap || 90) * 1.9));
     let i = b.length - 1;
     while (i > 0 && b[i - 1].t > at) i--;
     const s1 = b[i], s0 = b[Math.max(0, i - 1)];
@@ -654,7 +678,8 @@ function ghostUpdate(dt) {
 function mpStream(dt) {
   if (!mpOn() || !wheel) return;
   mpSendAcc += dt;
-  const every = state === 'aim' ? 0.2 : 0.08;
+  // a relayed link gets fewer, larger gaps: send a little less often and let the ghost smooth over more time
+  const every = state === 'aim' ? 0.25 : (mpMode === 'relay' ? 0.12 : 0.08);
   if (mpSendAcc < every) return;
   mpSendAcc = 0;
   const p = wheel.position, q = wheel.quaternion;

@@ -15,7 +15,7 @@
 //   next {action}  bye  p (keep-alive)
 
 export const PROTOCOL = 1;
-const PING_MS = 2000, DEAD_MS = 9000, GO_DELAY_MS = 1200;
+const PING_MS = 2000, DEAD_MS = 20000, GO_DELAY_MS = 1200;   // 20 s of silence before giving up (a glance at another app is fine)
 
 export class Session {
   /**
