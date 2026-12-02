@@ -36,6 +36,7 @@ import { TUNING } from './tuning.js';
 
 const G = 9.81;
 const H = TUNING.substep;          // substep (s)
+const H0 = H;
 const MAX_FRAME = TUNING.maxFrame; // s per step() call
 
 // Crown scan: SCAN_MAX samples either side of the filtered-normal "down" direction (see _substep).
@@ -82,7 +83,9 @@ export class TyreBody {
     this.cMax = 0.5 * this.m / H;
     this.contactScale = 2 * Math.sqrt(W * R);    // metres of "contact" for ground.stiffness
     this.sizeRR = clamp(Math.sqrt(T.rrSizeRef / R), T.rrSizeMin, T.rrSizeMax);
-    this.bumpStop = spec.bumpStop ?? Infinity;   // tyre deflection where a mounted tyre bottoms on its rim
+    this.bumpStop = spec.bumpStop ?? Infinity;
+    // smallest effective mass at a rim point (force through the rim, lever R about a diameter)
+    this.mEffMin = 1 / (1 / this.m + R * R / this.Id);   // tyre deflection where a mounted tyre bottoms on its rim
     // broadside (face-on) air drag area: solid fraction of the disc (spoked / bare wheels are mostly hole)
     this.broadArea = Math.PI * R * R * (spec.broadsideSolidity ?? 1);
     // bare tyre: carcass ovalisation mode (null for mounted/solid wheels)
@@ -135,7 +138,7 @@ export class TyreBody {
     }
     this._tmpSticky = { active: false, nx: 0, ny: 0, nz: 0 };
     this._scanP = new Float64Array(2 * SCAN_MAX + 1); this._scanH = new Float64Array(2 * SCAN_MAX + 1);
-    this._scanN = new Float64Array(3 * (2 * SCAN_MAX + 1));
+    this._scanN = new Float64Array(3 * (2 * SCAN_MAX + 1)); this._shP = new Float64Array(2 * SCAN_MAX + 1);
     this._cR = new Float64Array(3 * NSLOT); this._cPen = new Float64Array(NSLOT); this._cW = new Float64Array(NSLOT);
     this._cSlot = new Uint8Array(NSLOT); this._cTread = new Uint8Array(NSLOT); this._cG = new Float64Array(3 * NSLOT);
     this._stS = new Float64Array(3 * NSLOT); this._stOn = new Uint8Array(NSLOT);
@@ -181,7 +184,7 @@ export class TyreBody {
     this.oval = this.flopped ? TUNING.flopOval : 0;
     this.cp = 0; this.cvp = 0; this._cLoaded = false; this._oLx = 1; this._oLy = 0; this._oLz = 0;
     this.zs = 0; this._airT = 1; this._nTf = 0; this._nSf = 0; this.rrSoil = 0; this._v0 = 0; this._rimHit = false;
-    this._sticking = false;
+    this._sticking = false; this._fine = false; this._h = H;
     if (this._stOn) this._stOn.fill(0);
     for (const r of this._recs) { r.col = null; r.active = false; r.last = -1; r.lastImpact = -10; r.reported = true; }
     this.stats = {
@@ -337,9 +340,18 @@ export class TyreBody {
     }
     let steps = 0;
     while (this.acc >= H && steps < 60) {
-      this._substep(terrain);
+      if (this._fine) {
+        // fast hard contact (step edge, riser, rim strike): integrate this millisecond in finer slices so the
+        // penalty spring cannot gain energy from a large depth change within one step (same force law)
+        const n = TUNING.fineSplit;
+        this._h = H / n;
+        for (let k = 0; k < n; k++) { this._substep(terrain); this.simTime += H / n; }
+        this._h = H;
+      } else {
+        this._substep(terrain);
+        this.simTime += H;
+      }
       this.acc -= H;
-      this.simTime += H;
       steps++;
     }
     if (steps >= 60) this.acc = 0;
@@ -348,6 +360,7 @@ export class TyreBody {
   }
 
   _substep(terrain) {
+    const H = this._h;                                   // 1 ms, or a finer slice during fast hard contacts
     const m = this.m;
     this._axis();
     this._omega();
@@ -411,7 +424,7 @@ export class TyreBody {
     const cR = this._cR, cPen = this._cPen, cW = this._cW, cSlot = this._cSlot, cTread = this._cTread, cG = this._cG;
     // force direction = gradient of the penetration w.r.t. the contact point: nbar_y * (-dh/dx, 1, -dh/dz),
     // built from the sampled terrain normal (ns). Using the gradient keeps the contact conservative on steps.
-    const setG = (i, nsx, nsy, nsz) => { const k = nby / (nsy > 0.05 ? nsy : 0.05); cG[i * 3] = nsx * k; cG[i * 3 + 1] = nsy * k; cG[i * 3 + 2] = nsz * k; };
+    const setG = (i, nsx, nsy, nsz) => { const k = nby / (nsy > 0.3 ? nsy : 0.3); cG[i * 3] = nsx * k; cG[i * 3 + 1] = nsy * k; cG[i * 3 + 2] = nsz * k; };
     let ePx = 0, ePy = 0, ePz = 0;                      // e* (contact direction) of the main crown contact
     let crownOK = false;
     // --- crown scan (fixed angles about the filtered-normal "down", deepest point, parabola refine)
@@ -472,7 +485,7 @@ export class TyreBody {
           if (dip < Math.min(pj, scanP[K + jm]) - 0.002) { j2 = j; p2 = pj; }
         }
       }
-      if (p2 > -1) {
+      if (p2 > -1 && !T._noC2) {
         const ph2 = j2 * step, c2 = Math.cos(ph2), s2 = Math.sin(ph2);
         const e2x = c2 * ex + s2 * fx, e2y = c2 * ey + s2 * fy, e2z = c2 * ez + s2 * fz;
         const pen2 = p2 - cpOff;
@@ -483,19 +496,34 @@ export class TyreBody {
           const k3 = (K + j2) * 3; setG(i, scanN[k3], scanN[k3 + 1], scanN[k3 + 2]);
         }
       }
-      // shoulders at the deepest angle, each with its own vertical gap (side slopes)
-      if (fade > 0 && b > 0) {
+      // shoulders: each shoulder circle gets its OWN deepest point over the same scan angles (max of smooth
+      // functions keeps the contact conservative); its height comes from the crown sample at that angle plus the
+      // local terrain slope across the tread (no extra terrain samples).
+      if (fade > 0 && b > 0 && !T._noSh) {
         for (let sgn = -1; sgn <= 1; sgn += 2) {
-          const qx = cx + sgn * b * ux + a * ePx, qy = cy + sgn * b * uy + a * ePy, qz = cz + sgn * b * uz + a * ePz;
-          terrain.sample(qx, qz, s);
-          const hb = s.ground && s.ground.isWater && s.h >= waterLevel ? s.h - pondDepth : s.h;
-          const penS = rs - nby * (qy - hb) - cpOff;
-          if (penS <= zs) { this._stOn[sgn < 0 ? 2 : 3] = 0; continue; }
+          let jb = lo, pb = -Infinity;
+          for (let j = lo; j <= hi; j++) {
+            const k3 = (K + j) * 3, nsy = scanN[k3 + 1] > 0.3 ? scanN[k3 + 1] : 0.3;
+            const lat = uy + (scanN[k3] * ux + scanN[k3 + 2] * uz) / nsy;     // uy - grad(h).u_h
+            const pj = scanP[K + j] - nby * sgn * b * lat;
+            this._shP[K + j] = pj;
+            if (pj > pb) { pb = pj; jb = j; }
+          }
+          let dj2 = 0;
+          if (jb > lo && jb < hi) {
+            const pm = this._shP[K + jb - 1], pp = this._shP[K + jb + 1], den = pm - 2 * pb + pp;
+            if (den < -1e-12) { dj2 = clamp(0.5 * (pm - pp) / den, -0.5, 0.5); pb -= 0.25 * (pm - pp) * dj2; }
+          }
+          const penS = pb - cpOff;
+          const slot = sgn < 0 ? 2 : 3;
+          if (penS <= zs) { this._stOn[slot] = 0; continue; }
+          const phs = (jb + dj2) * step, cs = Math.cos(phs), ss = Math.sin(phs);
+          const esx = cs * ex + ss * fx, esy = cs * ey + ss * fy, esz = cs * ez + ss * fz;
           const i = nC++;
           const bk = rs - penS - cpOff;
-          cR[i * 3] = qx - bk * nx - cx; cR[i * 3 + 1] = qy - bk * ny - cy; cR[i * 3 + 2] = qz - bk * nz - cz;
-          cPen[i] = penS; cW[i] = T.treadWeights[0] * fade; cSlot[i] = sgn < 0 ? 2 : 3; cTread[i] = 1;
-          setG(i, s.nx, s.ny, s.nz);
+          cR[i * 3] = sgn * b * ux + a * esx - bk * nx; cR[i * 3 + 1] = sgn * b * uy + a * esy - bk * ny; cR[i * 3 + 2] = sgn * b * uz + a * esz - bk * nz;
+          cPen[i] = penS; cW[i] = T.treadWeights[0] * fade; cSlot[i] = slot; cTread[i] = 1;
+          const k3 = (K + jb) * 3; setG(i, scanN[k3], scanN[k3 + 1], scanN[k3 + 2]);
         }
       }
     }
@@ -541,7 +569,7 @@ export class TyreBody {
     // --- forces: Hunt-Crossley (Flores) normal law, rim strike, anchor-spring stick-slip friction
     const kS = this.kS, kt = this.kt, mu = this.muG, muS = this.muStatic;
     const bump = this.bumpStop;
-    const iIa = 1 / this.Ia, iId = 1 / this.Id, kCapBase = 0.25 / (H * H);
+    const kCapBase = 0.25 / (H0 * H0);   // caps use the base step: same law
     // impact speed of this contact episode (decays so a new bump sets it again)
     let maxRate = 0;
     for (let i = 0; i < nC; i++) {
@@ -551,6 +579,7 @@ export class TyreBody {
       if (rate > maxRate) maxRate = rate;
     }
     this._v0 = Math.max(maxRate, this._v0 * this._v0Decay);
+    this._fine = maxRate * H0 > T.fineGap;
     const v0 = this._v0 > T.hcMinSpeed ? this._v0 : T.hcMinSpeed;
     const eSpeed = this.eT * Math.max(T.eSpeedFloor, 1 - T.eSpeedSlope * Math.max(0, v0 - T.eSpeedRef));
     const eC = this.hard ? eSpeed : Math.sqrt((this.kG * eSpeed * eSpeed + kt * this.eG * this.eG) / (kt + this.kG));
@@ -564,10 +593,9 @@ export class TyreBody {
       const pen = cPen[i], penE = pen - zs, w = cW[i];
       const gx = cG[i * 3], gy = cG[i * 3 + 1], gz = cG[i * 3 + 2];
       const gl = Math.sqrt(gx * gx + gy * gy + gz * gz), gnx = gx / gl, gny = gy / gl, gnz = gz / gl;
-      // stability: cap this point's stiffness (along the force direction, |g|^2 k) by the effective mass it sees
-      const tx_ = ry * gnz - rz * gny, ty_ = rz * gnx - rx * gnz, tz_ = rx * gny - ry * gnx;
-      const tu = tx_ * ux + ty_ * uy + tz_ * uz, t2 = tx_ * tx_ + ty_ * ty_ + tz_ * tz_;
-      const mEff = 1 / (1 / m + tu * tu * iIa + (t2 - tu * tu) * iId);
+      // stability: cap this point's stiffness (along the force direction, |g|^2 k) by the smallest effective mass a
+      // rim point can present (fixed per wheel: a geometry-dependent cap would change the stored energy)
+      const mEff = this.mEffMin;
       let kPt = kS * w;
       const kCap = kCapBase * mEff / (gl * gl);
       if (kPt > kCap) kPt = kCap;
@@ -582,8 +610,12 @@ export class TyreBody {
       let defl = (kS * penE) / kt;
       if (cTread[i] && defl > bump) {
         rimNow = true;
-        const kb = T.rimStrikeGain * kt * w;
-        F += kb * (defl - bump) + T.rimStrikeDamp * Math.sqrt(kb * m) * (penRate > 0 ? penRate : 0);
+        let kb = T.rimStrikeGain * kt * w;
+        if (kb > kCap - kPt) kb = kCap - kPt > 0 ? kCap - kPt : 0;   // stays within the stability cap
+        let cb = T.rimStrikeDamp * Math.sqrt(kb * mEff) / (gl * gl);
+        const cbCap = 0.5 * mEff / (H * gl * gl);
+        if (cb > cbCap) cb = cbCap;
+        F += kb * (defl - bump) + cb * (penRate > 0 ? penRate : 0);
       }
       if (defl > pen) defl = pen;
       if (pen > mainPen) {
@@ -926,10 +958,10 @@ export class TyreBody {
       }
       Fx += fx; Fy += fy; Fz += fz;
       Tx += ry * fz - rz * fy; Ty += rz * fx - rx * fz; Tz += rx * fy - ry * fx;
-      rec.J += F * H;
+      rec.J += F * this._h;
       if (c.onContact) {
         const info = this._info;
-        info.force = F; info.impulse = F * H; info.dt = H; info.relSpeed = penRate;
+        info.force = F; info.impulse = F * this._h; info.dt = this._h; info.relSpeed = penRate;
         info.point.x = hit.px; info.point.y = hit.py; info.point.z = hit.pz;
         // normal: direction the COLLIDER is pushed (from tyre into collider)
         info.normal.x = -nX; info.normal.y = -nY; info.normal.z = -nZ;

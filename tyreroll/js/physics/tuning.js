@@ -6,7 +6,9 @@ export const TUNING = {
   // ---- integration --------------------------------------------------------------------------------
   substep: 0.001,            // s (1 kHz)
   maxFrame: 0.05,            // s, cap per step() call
-  stiffOmegaH: 0.5,          // max omega*h of any single penalty contact (k <= (stiffOmegaH^2) m / h^2)
+  stiffOmegaH: 0.5,
+  fineGap: 0.002,            // m of penetration change per 1 ms substep above which the next ms is split
+  fineSplit: 4,          // max omega*h of any single penalty contact (k <= (stiffOmegaH^2) m / h^2)
 
   // ---- ground contact (docs/research/dynamics.md 3, 5, 7.4, 7.5; tyre-mechanics.md 2, 12.3) ---------------
   // Rigid grounds (no SOIL entry and sinkage 0: sealed road, gravel, rock): the tyre alone is the spring.
@@ -46,8 +48,9 @@ export const TUNING = {
   rimStrikeDamp: 0.6,
   // Crown scan (dynamics.md 7.4): fixed angles about "down" (filtered normal), deepest sample + parabola refine,
   // extended outward (up to SCAN_MAX in tyreBody) while the deepest sample sits at the edge.
-  scanStep: 0.21,            // rad (12 deg)
-  scanHalf: 2,               // initial half-width in steps
+  scanStep: 0.23,            // rad (13 deg)
+  scanHalf: 4,               // always-scanned half-width in steps (+-53 deg: a partial scan misses risers ahead and then
+                             // finds them already deep = energy injection)
   farGap: 0.25,              // m: crown well clear of the ground -> skip the scan (airborne)
   normalFilterDist: 0.25,    // m of travel, and
   normalFilterTime: 0.03,    // s: low-pass of the contact normal

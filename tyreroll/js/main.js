@@ -25,7 +25,8 @@ const nextFrame = () => new Promise(r => requestAnimationFrame(() => setTimeout(
 // ---------- renderer ----------
 const canvas = document.getElementById('game');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: window.devicePixelRatio < 2, powerPreference: 'high-performance' });
-const maxDpr = params.has('lowres') ? 1 : 1.75;
+const lowSpec = params.has('lowres');
+const maxDpr = lowSpec ? 1 : 1.75;
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.shadowMap.enabled = true;
@@ -63,7 +64,8 @@ let menu, hud, flick, sfx;
 async function boot() {
   bootText.textContent = 'Shaping the hills…';
   await nextFrame();
-  terrain = new Terrain();
+  // the exact-detail patch carries the close-up ground, so the far land can be coarser (keeps the scene near 250k triangles)
+  terrain = new Terrain(undefined, { triangleBudget: lowSpec ? 70000 : 88000 });
   scene.add(terrain.mesh);
   terrain.mesh.traverse(o => { if (o.isMesh) o.receiveShadow = true; });
   bootText.textContent = 'Strainin\' the fences…';
@@ -72,7 +74,7 @@ async function boot() {
   scene.add(props.mesh);
   bootText.textContent = 'Growing the grass…';
   await nextFrame();
-  grass = new Grass(terrain);
+  grass = new Grass(terrain, lowSpec ? { density: 0.55 } : {});
   scene.add(grass.mesh);
   tracks = new Tracks(terrain);
   scene.add(tracks.mesh);
