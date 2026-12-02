@@ -55,6 +55,7 @@ const KINDS = {
   rock: { pts: POINTS.rock, hit: 'Glanced off a rock', line: 'Rocks glanced', group: 'nature' },
   water_tank: { pts: POINTS.water_tank, hit: 'Donged the water tank', line: 'Water tanks donged', group: 'farm' },
   other: { pts: POINTS.other, hit: 'Hit something', line: 'Other whacks', group: 'other' },
+  target: { pts: 300, hit: 'Through the hoop!', line: 'Hoops threaded', group: 'target' },
 };
 
 const DESTRUCTIVE = new Set(['wireBreak', 'postSnap', 'letterbox', 'woolshed', 'ute', 'gate', 'trig', 'water_tank', 'pole']);
@@ -249,6 +250,23 @@ export class Scoring {
     const award = { kind, label, base, combo, heft, points, time: this.time };
     if (this.comboCount > 1) award.comboText = `Combo x${combo.toFixed(2).replace(/\.?0+$/, '')}`;
     this.hits.push(award);
+    return this._award(award);
+  }
+
+  /**
+   * A scoring hoop was threaded: target = { id, name, points, air }. Hoops are not solid; this only scores.
+   * Returns the award, or null if that hoop was already counted.
+   */
+  onTarget(target = {}) {
+    if (!this.running) return null;
+    const key = 'target:' + (target.id ?? target.name ?? 'anon');
+    if (this._colliderSeen.has(key)) return null;
+    this._colliderSeen.set(key, { t: this.time, n: 1 });
+    const points = Math.round(num(target.points, KINDS.target.pts));
+    const label = target.air ? `Sky hoop! ${target.name || ''}`.trim() : `Through the ${String(target.name || 'hoop').toLowerCase()}!`;
+    const award = { kind: 'target', label, base: points, combo: 1, heft: 1, points, time: this.time };
+    this.hits.push(award);
+    this.targetsHit = (this.targetsHit || 0) + 1;
     return this._award(award);
   }
 

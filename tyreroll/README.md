@@ -5,7 +5,8 @@ from the hilltop through binocular-style zoom, a chase cam, or a drone. Score fo
 hang time, bounces, top speed, and what you hit on the way (fence wires twanged or snapped, posts,
 sheep, cattle, letterboxes, the woolshed, the dam, the harbour).
 
-Runs fully offline: plain ES modules + vendored Three.js r170, no build step.
+Runs fully offline: plain ES modules + vendored Three.js r170, no build step. The only network use is the optional
+two-player link, straight from one phone to the other.
 
 ## Play
 
@@ -17,6 +18,27 @@ be shoved), fine-tune tilt and turn with the little pad, set loft and spin with 
 aim, then fling upward from the tyre: a faster fling is a harder throw. What you can do depends on the wheel: a 1 kg
 bike wheel can be flung at about 13 m/s, a bare car tyre lobbed at about 7 m/s, a 250 kg tractor wheel only stood up
 and shoved at 1.6 m/s. "Button" mode gives a power slider and a Send it! button instead.
+
+## Two players
+
+Tap **Two players** on the title screen. One phone hosts and shows its address (for example `192.168.1.23`); the other
+taps Join and types it in. Both phones must be on the same Wi-Fi, or one can turn on its hotspot and the other
+connects to it. There is no server, no account and nothing to set up on the router; the two phones talk directly.
+
+The host picks the launch spot, then both pick a tyre. Each player sets up and flings; the tyre is held until both have
+thrown, then both are released together. Each phone simulates its own tyre and shows the other as a ghost with a blue
+marker (the tyres do not collide, and your fences and sheep only react to your tyre). When both tyres have stopped,
+both scores are shown and the host chooses a rematch, new tyres or a new spot.
+
+In a desktop browser the same thing works between two tabs of one browser (used for testing); real phone-to-phone play
+needs the Android app.
+
+## Hoops
+
+Every launch spot has four big scoring hoops, with light beams so they can be found from the hilltop. They are not
+solid: a tyre goes straight through and only the score changes (200 to 700 points; the Sky hoop needs a bounce).
+They stand where tyres thrown from that spot really go: `tools/plan-targets.mjs` simulates about a hundred throws per
+spot and puts each hoop at the busiest point of a distance ring.
 
 ## What's in it
 
@@ -32,6 +54,8 @@ and shoved at 1.6 m/s. "Button" mode gives a power slider and a Send it! button 
 | Props | `js/world/props*` | NZ post-and-batten No. 8 wire fences (tensioned-string wires that bulge, twang, snap; posts that lean or snap), gates, cattle stop, trees, gorse, 120 sheep, 25 cattle, bales, troughs, woolshed, ute, quad, letterboxes, power poles, trig, lighthouse. |
 | UI, scoring, audio | `js/ui/`, `js/game/`, `js/audio/` | Garage with live 3D preview, site picker, throw controls, HUD, result card with carry distance, landing style and best scores. All sounds synthesised with WebAudio (no files). |
 | Glue | `js/main.js`, `js/render/` | Game loop, sky, particles, cameras. |
+| Two players | `js/net/`, `js/ui/lobby.js`, `tyreroll-android/…/NetBridge.kt` | A line-per-message TCP link between two phones (host listens, joiner connects by IP), the session hand-shakes, and the lobby screens. |
+| Hoops | `js/game/targets.js`, `targetData.js` | Non-solid scoring hoops per launch spot. |
 
 Budget on a phone: ~265k triangles, ~45 draw calls, one small shadow map. `?lowres` lowers resolution, far-terrain detail and grass density.
 
@@ -46,8 +70,9 @@ Budget on a phone: ~265k triangles, ~45 draw calls, one small shadow map. `?lowr
 
 ## Tests
 
-`npm test`: physics, terrain, props, scoring, wheel and vegetation. 92 tests.
+`npm test`: physics, terrain, props, scoring, wheel, vegetation, hoops and the two-player session. 100 tests.
 
 ![Garage](docs/screenshots/game-garage.png)
 ![Throw](docs/screenshots/game-throw.png)
 ![Close-up](docs/screenshots/game-bare-tyre-closeup.png)
+![Two players](docs/screenshots/game-2p-aim.png)

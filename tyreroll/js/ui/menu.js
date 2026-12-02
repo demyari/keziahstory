@@ -40,7 +40,7 @@ export class Menu {
   constructor({
     root = null, tyres = [], rims = [], rimsFor = null, sites = [], buildWheelSpec = null,
     onStart = () => {}, onPreview = () => {}, initial = null,
-    onScreenChange = null, onSitePreview = null, onSound = null, muted = false,
+    onScreenChange = null, onSitePreview = null, onSound = null, muted = false, onMultiplayer = null,
   } = {}) {
     this.root = root || ensureUiRoot();
     this.tyres = tyres || [];
@@ -53,6 +53,8 @@ export class Menu {
     this.onScreenChange = onScreenChange;
     this.onSitePreview = onSitePreview;
     this.onSound = onSound;
+    this.onMultiplayer = onMultiplayer;
+    this.flow = null;          // two-player games re-route the Next/Back buttons (see setFlow)
     this.muted = muted;
     this.screen = null;
     this.spec = null;
@@ -138,6 +140,7 @@ export class Menu {
     }
     if (screen === 'garage') this._renderGarage();
     if (screen === 'sites') this._renderSites();
+    this._applyFlowLabels();
     if (this.onScreenChange) try { this.onScreenChange(screen); } catch (e) { console.error(e); }
     if (screen === 'garage') requestAnimationFrame(() => this._emitPreview());
   }
@@ -159,9 +162,39 @@ export class Menu {
 
   /** Android back button. Returns true if the menu handled it. */
   handleBack() {
-    if (this.screen === 'sites') { this.show('garage'); return true; }
-    if (this.screen === 'garage') { this.show('title'); return true; }
+    if (this.screen === 'sites') { this._sitesBack(); return true; }
+    if (this.screen === 'garage') { this._garageBack(); return true; }
     return false;
+  }
+
+  /**
+   * Re-route the garage and launch-spot screens (two-player games). flow = null for the normal single-player order, or
+   * { garageLabel, onGarageNext(selection), onGarageBack(), sitesLabel, onSitesNext(siteId), onSitesBack() }.
+   */
+  setFlow(flow) {
+    this.flow = flow || null;
+    this._applyFlowLabels();
+  }
+
+  _applyFlowLabels() {
+    const f = this.flow || {};
+    if (this.garageNextBtn) this.garageNextBtn.textContent = f.garageLabel || 'Pick a launch spot';
+    if (this.sitesGoBtn) this.sitesGoBtn.textContent = f.sitesLabel || 'Let’s roll!';
+  }
+
+  _garageNext() {
+    if (this.flow && this.flow.onGarageNext) { this._save(); try { this.flow.onGarageNext(this.selection); } catch (e) { console.error(e); } }
+    else this.show('sites');
+  }
+
+  _garageBack() {
+    if (this.flow && this.flow.onGarageBack) { try { this.flow.onGarageBack(); } catch (e) { console.error(e); } }
+    else this.show('title');
+  }
+
+  _sitesBack() {
+    if (this.flow && this.flow.onSitesBack) { try { this.flow.onSitesBack(); } catch (e) { console.error(e); } }
+    else this.show('garage');
   }
 
   setMuted(m) {
@@ -203,6 +236,7 @@ export class Menu {
         el('h1.tr-title', {}, el('span.tr-title-a', { text: 'Tyre Roll' }), el('span.tr-title-b', { text: 'Awhitu' })),
         el('p.tr-tagline', { text: 'Grab a tyre. Find a hill. Send it.' }),
         el('button.tr-btn.tr-btn-primary.tr-btn-xl', { type: 'button', onclick: () => this.show('garage') }, 'Play'),
+        this.onMultiplayer ? el('button.tr-btn.tr-btn-ghost.tr-btn-2p', { type: 'button', onclick: () => { try { this.onMultiplayer(); } catch (e) { console.error(e); } } }, 'Two players') : null,
         el('div.tr-title-row', {}, this.soundBtn),
         el('p.tr-fineprint', { text: 'No sheep were harmed. A few were mildly inconvenienced.' }),
       ));
@@ -232,10 +266,11 @@ export class Menu {
     }, el('span.tr-toggle-track', {}, el('span.tr-toggle-knob')), el('span.tr-toggle-label'));
     this.rimRow = el('div.tr-chips.tr-rimchips', { role: 'radiogroup', 'aria-label': 'Rim' });
     this.meters = el('div.tr-meters');
-    const next = el('button.tr-btn.tr-btn-primary.tr-btn-wide', { type: 'button', onclick: () => this.show('sites') }, 'Pick a launch spot');
+    const next = el('button.tr-btn.tr-btn-primary.tr-btn-wide', { type: 'button', onclick: () => this._garageNext() }, 'Pick a launch spot');
+    this.garageNextBtn = next;
 
     const panel = el('div.tr-panel.tr-garage-panel', {},
-      this._header('The Garage', () => this.show('title')),
+      this._header('The Garage', () => this._garageBack()),
       el('div.tr-panel-body', {},
         this.chipRow,
         this.cardRow,
@@ -390,9 +425,10 @@ export class Menu {
   _buildSites() {
     this.siteList = el('div.tr-sitelist', { role: 'radiogroup', 'aria-label': 'Launch spot' });
     const go = el('button.tr-btn.tr-btn-primary.tr-btn-wide', { type: 'button', onclick: () => this._start() }, 'Let’s roll!');
+    this.sitesGoBtn = go;
     this.siteWin = el('div.tr-preview-window.tr-site-window', {}, el('div.tr-preview-label', {}, el('span.tr-preview-name'), el('span.tr-preview-size')));
     const panel = el('div.tr-panel.tr-sites-panel', {},
-      this._header('Launch spot', () => this.show('garage')),
+      this._header('Launch spot', () => this._sitesBack()),
       el('div.tr-panel-body', {}, this.siteList),
       el('footer.tr-panel-foot', {}, go));
     const node = el('section.tr-screen.tr-split.tr-sites', {}, this.siteWin, panel);
@@ -433,6 +469,12 @@ export class Menu {
   }
 
   _start() {
+    if (this.flow && this.flow.onSitesNext) {
+      if (!this.sel.siteId) return;
+      this._save();
+      try { this.flow.onSitesNext(this.sel.siteId); } catch (e) { console.error(e); }
+      return;
+    }
     if (!this.sel.tyreId || !this.sel.siteId) return;
     this._save();
     const sel = this.selection;

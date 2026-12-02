@@ -88,15 +88,15 @@ export class Hud {
     this.resLines = el('div.tr-res-lines');
     this.resMedals = el('div.tr-res-medals');
     this.resBest = el('div.tr-res-best');
+    this.resVersus = el('div.tr-res-versus', { hidden: true });
+    this.resBtns = el('div.tr-res-btns');
     this.resultEl = el('div.tr-result', { role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Run result' },
       el('div.tr-res-card.tr-panel', {},
-        el('div.tr-res-top', {}, this.resHeadline, this.resSub),
+        el('div.tr-res-top', {}, this.resHeadline, this.resSub, this.resVersus),
         el('div.tr-res-score', {}, this.resTotal, el('div.tr-res-pts', { text: 'points' }), this.resPB),
         el('div.tr-res-scroll', {}, this.resMedals, this.resLines, this.resBest),
-        el('div.tr-res-btns', {},
-          el('button.tr-btn.tr-btn-primary.tr-res-again', { type: 'button', onclick: () => this._act(this.onReplay) }, 'Again!'),
-          el('button.tr-btn.tr-btn-ghost', { type: 'button', onclick: () => this._act(this.onChangeTyre) }, 'Change tyre'),
-          el('button.tr-btn.tr-btn-ghost', { type: 'button', onclick: () => this._act(this.onChangeSite) }, 'Change spot'))));
+        this.resBtns));
+    this._setResultButtons(null);
 
     this.root.append(this.hudEl, this.toastEl, this.resultEl);
     this.setCamera(this.cameras[this.camIndex].id);
@@ -241,6 +241,21 @@ export class Hud {
     if (overallBest) best.overall = { score: total, tyreName: ctx.tyreName || '', siteName: ctx.siteName || '' };
     storeSet(BEST_KEY, best);
 
+    // two-player result: both scores side by side, and the buttons the caller wants
+    const vs = ctx.versus || null;
+    this.resVersus.hidden = !vs;
+    this.resultEl.classList.toggle('is-versus', !!vs);
+    if (vs) {
+      const mine = total, theirs = Math.round(vs.total || 0);
+      const col = (who, name, score, won) => el('div.tr-vs-col', { class: won ? 'is-win' : '' },
+        el('span.tr-vs-who', { text: who }), el('span.tr-vs-score', { text: String(score) }), el('span.tr-vs-name', { text: name || '' }));
+      this.resVersus.replaceChildren(
+        col('You', ctx.tyreName, mine, mine > theirs),
+        el('div.tr-vs-mid', { text: mine === theirs ? 'Dead heat' : mine > theirs ? 'You win!' : 'They win' }),
+        col(vs.who || 'Them', vs.tyreName, theirs, theirs > mine));
+    }
+    this._setResultButtons(ctx.buttons || null, ctx.note || '');
+
     this.resHeadline.textContent = r.headline || 'Good as gold';
     this.resSub.textContent = r.subline || [ctx.tyreName, ctx.siteName].filter(Boolean).join(' from ');
     this.resPB.textContent = overallBest && prevOverall > 0 ? 'New all-time record!' : 'Personal best!';
@@ -267,8 +282,25 @@ export class Hud {
     void this.resultEl.offsetWidth;
     this.resultEl.classList.add('is-in');
     this._countUp(total);
-    setTimeout(() => { try { this.resultEl.querySelector('.tr-res-again').focus({ preventScroll: true }); } catch (_) {} }, 50);
+    setTimeout(() => { try { const b = this.resultEl.querySelector('.tr-res-again'); if (b) b.focus({ preventScroll: true }); } catch (_) {} }, 50);
     return { personalBest, overallBest, best };
+  }
+
+  /** Result-card buttons: null = the single-player set, or [{ label, primary, onClick }] plus an optional note line. */
+  _setResultButtons(list, note = '') {
+    const kids = [];
+    if (!list) {
+      kids.push(
+        el('button.tr-btn.tr-btn-primary.tr-res-again', { type: 'button', onclick: () => this._act(this.onReplay) }, 'Again!'),
+        el('button.tr-btn.tr-btn-ghost', { type: 'button', onclick: () => this._act(this.onChangeTyre) }, 'Change tyre'),
+        el('button.tr-btn.tr-btn-ghost', { type: 'button', onclick: () => this._act(this.onChangeSite) }, 'Change spot'));
+    } else {
+      if (note) kids.push(el('div.tr-res-note', { text: note }));
+      list.forEach((b, i) => kids.push(el(`button.tr-btn.${b.primary ? 'tr-btn-primary.tr-res-again' : 'tr-btn-ghost'}${b.full || b.primary || list.length === 1 ? '.tr-res-full' : ''}`,
+        { type: 'button', onclick: () => this._act(b.onClick) }, b.label)));
+    }
+    this._customButtons = !!list;
+    this.resBtns.replaceChildren(...kids);
   }
 
   _countUp(total) {
@@ -297,7 +329,7 @@ export class Hud {
 
   /** Android back: result card -> change tyre (garage); during a run -> skip. Returns true if handled. */
   handleBack() {
-    if (this.resultVisible) { this._act(this.onChangeTyre); return true; }
+    if (this.resultVisible) { if (this._customButtons) return false; this._act(this.onChangeTyre); return true; }
     if (this.visible) { try { this.onSkip(); } catch (e) { console.error(e); } return true; }
     return false;
   }

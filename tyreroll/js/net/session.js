@@ -1,0 +1,267 @@
+// Two-player game session: who is host, what each player picked, and the hand-shakes that keep both
+// games in step. Pure logic over a transport (see transport.js); no DOM, no rendering.
+//
+// Flow (as the players see it):
+//   host: host() -> waits -> other player joins -> host picks the launch spot, then a tyre -> Ready
+//   joiner: join(ip) -> picks a tyre -> Ready
+//   both ready -> both go to the hilltop and set up their throw
+//   each throws when they like; the tyre is held until BOTH have thrown, then both are released together
+//   each game simulates its own tyre and streams it to the other, which shows it as a ghost
+//   both tyres stopped -> both see both scores -> the host chooses what's next
+//
+// Messages (JSON objects, field t = type):
+//   hello {v,name}  site {siteId}  ready {sel}  unready  start {siteId, sels:{host,join}, round}
+//   throw  go {delay}  s {p,q,...} (state, ~12 Hz)  hit {id} (a target was hit)  done {result}
+//   next {action}  bye  p (keep-alive)
+
+export const PROTOCOL = 1;
+const PING_MS = 2000, DEAD_MS = 9000, GO_DELAY_MS = 1200;
+
+export class Session {
+  /**
+   * @param transport from createTransport()
+   * @param cb callbacks: onPeer(joined:boolean), onPhase(phase), onSite(siteId), onStartAim({siteId, mine, theirs, round}),
+   *   onPeerReady(sel|null), onPeerThrown(), onGo(delayMs), onPeerState(s), onPeerHit(id), onPeerDone(result),
+   *   onBothDone({mine, theirs}), onNext(action), onClosed(reason)
+   */
+  constructor(transport, cb = {}, opts = {}) {
+    this.t = transport;
+    this.cb = cb;
+    this.name = opts.name || '';
+    this.now = opts.now || (() => Date.now());
+    this.setTimer = opts.setTimeout || ((f, ms) => setTimeout(f, ms));
+    this.setIntervalFn = opts.setInterval || ((f, ms) => setInterval(f, ms));
+    this.clearIntervalFn = opts.clearInterval || ((h) => clearInterval(h));
+    this.role = null;            // 'host' | 'join'
+    this.connected = false;
+    this.phase = 'idle';         // idle | waiting | setup | aim | run | results
+    this.siteId = null;
+    this.round = 0;
+    this.mine = { sel: null, thrown: false, done: null };
+    this.theirs = { sel: null, thrown: false, done: null, name: '' };
+    this._lastRx = 0;
+    this._ping = null;
+    this._goSent = false;
+    transport.onOpen = (addr) => this._onOpen(addr);
+    transport.onMessage = (m) => this._onMessage(m);
+    transport.onClose = (reason) => this._onClose(reason);
+  }
+
+  get isHost() { return this.role === 'host'; }
+  get active() { return this.connected; }
+
+  async host(port) {
+    this.role = 'host';
+    this._setPhase('waiting');
+    return this.t.host(port);
+  }
+
+  async join(ip, port) {
+    this.role = 'join';
+    this._setPhase('waiting');
+    await this.t.join(ip, port);
+  }
+
+  /** Host only: the launch spot for this round. */
+  setSite(siteId) {
+    if (!this.isHost) return;
+    this.siteId = siteId;
+    this._send({ t: 'site', siteId });
+    this._maybeStart();
+  }
+
+  /** I have picked my tyre: sel = { tyreId, sizeIndex, rimId }. */
+  setReady(sel) {
+    this.mine.sel = { tyreId: sel.tyreId, sizeIndex: sel.sizeIndex | 0, rimId: sel.rimId };
+    this._send({ t: 'ready', sel: this.mine.sel });
+    this._maybeStart();
+  }
+
+  /** I went back to change my tyre. */
+  setUnready() {
+    this.mine.sel = null;
+    this._send({ t: 'unready' });
+  }
+
+  /** I have thrown: my tyre is held until the other player throws too. */
+  throwNow() {
+    if (this.phase !== 'aim' || this.mine.thrown) return;
+    this.mine.thrown = true;
+    this._send({ t: 'throw' });
+    this._maybeGo();
+  }
+
+  sendState(s) { if (this.phase === 'aim' || this.phase === 'run' || this.phase === 'results') this._send({ t: 's', ...s }); }
+  sendHit(id) { this._send({ t: 'hit', id }); }
+
+  /** My tyre has stopped. result = { total, headline, distance, ... } (small, plain data). */
+  finish(result) {
+    if (this.mine.done) return;
+    this.mine.done = result || { total: 0 };
+    this._send({ t: 'done', result: this.mine.done });
+    this._maybeResults();
+  }
+
+  /** Host only: what happens after the results: 'again' (same spot and tyres), 'garage' (change tyres), 'sites' (new spot). */
+  next(action) {
+    if (!this.isHost || !this.connected) return;
+    this._send({ t: 'next', action });
+    this._applyNext(action);
+  }
+
+  leave() {
+    this._send({ t: 'bye' });
+    this._stop();
+    try { this.t.close(); } catch (e) { /* ignore */ }
+    this.connected = false;
+    this._setPhase('idle');
+  }
+
+  // ---- internals -------------------------------------------------------------------------------
+  _send(m) { if (this.connected) this.t.send(m); }
+  _call(name, ...args) { const f = this.cb[name]; if (f) try { return f(...args); } catch (e) { console.error(e); } return undefined; }
+  _setPhase(p) { if (this.phase !== p) { this.phase = p; this._call('onPhase', p); } }
+
+  _onOpen() {
+    this.connected = true;
+    this._lastRx = this.now();
+    this._send({ t: 'hello', v: PROTOCOL, name: this.name });
+    this._ping = this.setIntervalFn(() => {
+      if (!this.connected) return;
+      this._send({ t: 'p' });
+      if (this.now() - this._lastRx > DEAD_MS) this._onClose('the other player stopped responding');
+    }, PING_MS);
+    this._resetRound(true);
+    this._setPhase('setup');
+    this._call('onPeer', true);
+    if (this.isHost && this.siteId) this._send({ t: 'site', siteId: this.siteId });
+  }
+
+  _stop() { if (this._ping) { this.clearIntervalFn(this._ping); this._ping = null; } }
+
+  _onClose(reason) {
+    if (!this.connected) return;
+    this.connected = false;
+    this._stop();
+    try { this.t.close(); } catch (e) { /* ignore */ }
+    this._setPhase('idle');
+    this._call('onClosed', reason || 'connection lost');
+  }
+
+  _resetRound(all) {
+    this.mine.thrown = false; this.mine.done = null;
+    this.theirs.thrown = false; this.theirs.done = null;
+    this._goSent = false;
+    if (all) { this.mine.sel = null; this.theirs.sel = null; }
+  }
+
+  _maybeStart() {
+    if (!this.isHost || !this.connected || this.phase !== 'setup') return;
+    if (!this.siteId || !this.mine.sel || !this.theirs.sel) return;
+    this.round += 1;
+    const msg = { t: 'start', siteId: this.siteId, sels: { host: this.mine.sel, join: this.theirs.sel }, round: this.round };
+    this._send(msg);
+    this._startAim(msg);
+  }
+
+  _startAim(msg) {
+    this.siteId = msg.siteId;
+    this.round = msg.round | 0;
+    this._resetRound(false);
+    const mine = this.isHost ? msg.sels.host : msg.sels.join;
+    const theirs = this.isHost ? msg.sels.join : msg.sels.host;
+    this.mine.sel = mine; this.theirs.sel = theirs;
+    this._setPhase('aim');
+    this._call('onStartAim', { siteId: msg.siteId, mine, theirs, round: this.round });
+  }
+
+  _maybeGo() {
+    if (!this.isHost || this._goSent || this.phase !== 'aim') return;
+    if (!this.mine.thrown || !this.theirs.thrown) return;
+    this._goSent = true;
+    this._send({ t: 'go', delay: GO_DELAY_MS });
+    this._go(GO_DELAY_MS);
+  }
+
+  _go(delay) {
+    this._setPhase('run');
+    this._call('onGo', Math.max(0, Math.min(5000, +delay || 0)));
+  }
+
+  _maybeResults() {
+    if (this.phase !== 'run' || !this.mine.done || !this.theirs.done) return;
+    this._setPhase('results');
+    this._call('onBothDone', { mine: this.mine.done, theirs: this.theirs.done });
+  }
+
+  _applyNext(action) {
+    if (action === 'again') {
+      if (!this.mine.sel || !this.theirs.sel || !this.siteId) return;
+      if (this.isHost) {
+        this._setPhase('setup');
+        this._maybeStart();
+      }
+      return;                       // the joiner waits for the host's 'start'
+    }
+    this._resetRound(true);
+    if (action === 'sites' && this.isHost) this.siteId = null;
+    this._setPhase('setup');
+    this._call('onNext', action);
+  }
+
+  _onMessage(m) {
+    this._lastRx = this.now();
+    if (!m || typeof m.t !== 'string') return;
+    switch (m.t) {
+      case 'hello':
+        this.theirs.name = typeof m.name === 'string' ? m.name.slice(0, 24) : '';
+        if ((m.v | 0) !== PROTOCOL) this._call('onVersionMismatch', m.v);
+        break;
+      case 'site':
+        if (!this.isHost && typeof m.siteId === 'string') { this.siteId = m.siteId; this._call('onSite', m.siteId); }
+        break;
+      case 'ready':
+        if (m.sel && typeof m.sel.tyreId === 'string') {
+          this.theirs.sel = { tyreId: m.sel.tyreId, sizeIndex: m.sel.sizeIndex | 0, rimId: String(m.sel.rimId || 'none') };
+          this._call('onPeerReady', this.theirs.sel);
+          this._maybeStart();
+        }
+        break;
+      case 'unready':
+        this.theirs.sel = null;
+        this._call('onPeerReady', null);
+        break;
+      case 'start':
+        if (!this.isHost && m.sels && m.sels.host && m.sels.join && typeof m.siteId === 'string') this._startAim(m);
+        break;
+      case 'throw':
+        if (this.phase === 'aim' && !this.theirs.thrown) { this.theirs.thrown = true; this._call('onPeerThrown'); this._maybeGo(); }
+        break;
+      case 'go':
+        if (!this.isHost && this.phase === 'aim') this._go(m.delay);
+        break;
+      case 's':
+        this._call('onPeerState', m);
+        break;
+      case 'hit':
+        this._call('onPeerHit', m.id);
+        break;
+      case 'done':
+        if (!this.theirs.done) {
+          const r = m.result && typeof m.result === 'object' ? m.result : {};
+          this.theirs.done = { total: Math.round(+r.total || 0), headline: String(r.headline || '').slice(0, 80), distance: +r.distance || 0,
+            topSpeed: +r.topSpeed || 0, targets: r.targets | 0, tyreName: String(r.tyreName || '').slice(0, 60) };
+          this._call('onPeerDone', this.theirs.done);
+          this._maybeResults();
+        }
+        break;
+      case 'next':
+        if (!this.isHost && ['again', 'garage', 'sites'].includes(m.action)) this._applyNext(m.action);
+        break;
+      case 'bye':
+        this._onClose('the other player left');
+        break;
+      default: break;
+    }
+  }
+}

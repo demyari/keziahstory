@@ -17,6 +17,10 @@ import { FlickInput } from './ui/flick.js';
 import { ensureUiRoot } from './ui/dom.js';
 import { Scoring } from './game/scoring.js';
 import { Sfx } from './audio/sfx.js';
+import { Targets } from './game/targets.js';
+import { Lobby } from './ui/lobby.js';
+import { createTransport, hasNativeLink, DEFAULT_PORT } from './net/transport.js';
+import { Session } from './net/session.js';
 
 const bootText = document.getElementById('bootText');
 const params = new URLSearchParams(location.search);
@@ -57,9 +61,9 @@ function resize() {
 }
 
 // ---------- world ----------
-let terrain, props, particles, rig, grass, tracks;
+let terrain, props, particles, rig, grass, tracks, targets;
 let state = 'boot';
-let menu, hud, flick, sfx;
+let menu, hud, flick, sfx, lobby;
 
 async function boot() {
   bootText.textContent = 'Shaping the hills…';
@@ -78,6 +82,8 @@ async function boot() {
   scene.add(grass.mesh);
   tracks = new Tracks(terrain);
   scene.add(tracks.mesh);
+  targets = new Targets(terrain);
+  scene.add(targets.mesh);
   particles = new Particles(scene);
   rig = new CameraRig(camera, terrain);
   sfx = new Sfx();
@@ -109,6 +115,21 @@ const focus = new THREE.Vector3();
 const tyreInfo = { position: null, radius: 0.3, width: 0.2, speed: 0, onGround: false };
 let wasOnGround = false;
 
+// ---------- two players ----------
+// Each phone simulates its own tyre and streams it to the other, which draws it as a ghost. Nothing the other
+// tyre does affects yours (no tyre-to-tyre collisions; your fences and sheep only react to your tyre).
+let mp = null;                 // Session while a two-player game is on
+let mpThrow = null;            // my throw, held until both players have thrown
+let mpResult = null;           // my finished result, waiting for theirs
+let mpGoTimer = 0, mpSendAcc = 0, mpPillAcc = 0, backArmedAt = 0;
+const ghost = {
+  wheel: null, spec: null, buf: [], has: false, moving: false, distance: 0, score: 0, marker: null,
+  position: new THREE.Vector3(), velocity: new THREE.Vector3(), quaternion: new THREE.Quaternion(),
+};
+const ghostDeform = { active: true, px: 0, py: 0, pz: 0, nx: 0, ny: 1, nz: 0, bulge: 1, oval: 0, ovalAxis: null };
+const qA = new THREE.Quaternion(), qB = new THREE.Quaternion();
+const mpOn = () => !!(mp && mp.active);
+
 function siteById(id) { return terrain.launchSites.find(s => s.id === id) || terrain.launchSites[0]; }
 
 function setupUi() {
@@ -138,8 +159,16 @@ function setupUi() {
       else if (s === 'title' || s === 'sites') { state = s; pvRect = null; }
       if (s === 'sites') previewSite = null;
     },
-    onSitePreview: (s) => { previewSite = s; },
+    onSitePreview: (s) => { previewSite = s; if (targets.site !== s) targets.setSite(s); },
     onStart: (sel) => startAim(sel),
+    onMultiplayer: () => { menu.hide(); state = 'lobby'; lobby.show('choose'); },
+  });
+
+  lobby = new Lobby({
+    root, native: hasNativeLink(),
+    onHost: () => mpHost(),
+    onJoin: (ip) => mpJoin(ip),
+    onLeave: () => mpLeave(''),
   });
 
   const cameras = ['hilltop', 'chase', 'drone'].map(id => ({ id, label: CAMERA_LABELS[id] }));
@@ -160,6 +189,16 @@ function setupUi() {
   flick.disable();
 
   window.tyreBack = () => {
+    if (lobby.handleBack()) return true;
+    if (mpOn()) {
+      // in a two-player game the menus have their own back routes; anywhere else, back twice leaves the game
+      if (menu.visible && menu.handleBack()) return true;
+      const now = performance.now();
+      if (now - backArmedAt < 2500) { mpLeave('You left the game'); return true; }
+      backArmedAt = now;
+      hud.toast('Press back again to leave the two-player game', 2200);
+      return true;
+    }
     if (state === 'aim') { flick.disable(); hud.hide(); cleanupRun(); menu.show('sites'); return true; }
     return hud.handleBack() || menu.handleBack();
   };
@@ -182,6 +221,10 @@ function cleanupRun() {
   tracks.clear();
   grass.clearTrail();
   heldOff.set(0, 0, 0); heldTarget.set(0, 0, 0); releaseOff.set(0, 0, 0);
+  targets.reset();
+  mpThrow = null; mpResult = null;
+  clearTimeout(mpGoTimer);
+  ghost.buf.length = 0; ghost.has = false; ghost.moving = false;
 }
 
 function startAim(sel) {
@@ -191,14 +234,19 @@ function startAim(sel) {
   hud.hideResult();
   menu.hide();
   spec = buildWheelSpec(sel.tyreId, sel.rimId, sel.sizeIndex);
-  site = siteById(sel.siteId);
+  const baseSite = siteById(sel.siteId);
+  if (targets.site !== baseSite) targets.setSite(baseSite);
+  targets.reset();
+  // two players stand side by side: host on the left, joiner on the right
+  site = mpOn() ? sideStep(baseSite, mp.isHost ? -1 : 1, spec.outerRadius) : baseSite;
   wheel = buildWheelMesh(spec);
   scene.add(wheel);
   aimYaw = 0;
   limits = throwLimits(spec);
   if (terrain.setAnchor) terrain.setAnchor(site.position.x, site.position.z);
   rig.mode = rig.mode || 'hilltop';
-  rig.setAim(site, site.heading, spec.outerRadius, limits.releaseHeight);
+  // two players: stand further back so the tyre next to yours is in view
+  rig.setAim(site, site.heading, spec.outerRadius, limits.releaseHeight, mpOn() ? 3 : 0);
   state = 'aim';
   hud.hide();
   flick.setLimits(limits, spec);
@@ -261,11 +309,27 @@ function placeAimWheel() {
 }
 
 function launch(f) {
-  if (state !== 'aim') return;
+  if (state !== 'aim' || mpThrow) return;
   flick.disable();
   if (aimArrow) aimArrow.visible = false;
-  body = new TyreBody(spec);
   const params = { ...throwParams, ...f, held: null };
+  if (mpOn()) {
+    // two players: hold the tyre until the other player has thrown too, then both go together
+    mpThrow = params;
+    mp.throwNow();
+    if (state === 'aim' && mpThrow) {
+      hud.toast('Locked in!', 1500);
+      lobby.status('2P · locked in, waiting for their throw', true);
+    }
+    return;
+  }
+  release(params);
+}
+
+function release(params) {
+  if (state !== 'aim') return;
+  mpThrow = null;
+  body = new TyreBody(spec);
   const info = body.applyThrow({ ...params, position: site.position, heading: site.heading, terrain });
   // hand over from where the finger had it to where the physics starts, without a visible pop
   releaseOff.copy(wheel.position).sub(body.position);
@@ -284,6 +348,7 @@ function launch(f) {
   const kmh = (info.speed * 3.6).toFixed(0), deg = Math.round(info.loft * 180 / Math.PI);
   const verb = !limits.canLift ? 'Shoved' : deg >= 20 ? 'Lobbed' : Math.abs(params.tilt || 0) > 1 ? 'Spun' : 'Bowled';
   hud.toast(`${verb} at ${kmh} km/h${deg >= 5 ? `, ${deg}° up` : ''}${limits.canLift ? '' : ` — ${Math.round(spec.mass)} kg, gravity will help`}`, 1800);
+  if (mpOn()) lobby.status('2P · go!');
 }
 
 function award(a) {
@@ -341,8 +406,248 @@ function finishRun() {
   sfx.rolling(0, '', true); sfx.wind(0);
   const result = scoring.finish(body.stats);
   const tyre = TYRES.find(t => t.id === selection.tyreId);
+  if (mpOn()) {
+    // two players: report my score and wait for the other tyre to stop before anyone sees the results
+    mpResult = result;
+    state = 'mpwait';
+    mp.finish({ total: result.total, headline: result.headline, distance: body.stats.distance, topSpeed: body.stats.maxSpeed,
+      targets: scoring.targetsHit || 0, tyreName: spec.name || tyre?.name || '' });
+    if (state === 'mpwait') {
+      hud.toast(`You scored ${Math.round(result.total)}`, 2200);
+      lobby.status(`You: ${Math.round(result.total)} pts · waiting for their tyre to stop`);
+    }
+    return;
+  }
   const res = hud.showResult(result, { tyreId: selection.tyreId, siteId: selection.siteId, tyreName: spec.name || tyre?.name, siteName: site.name });
   if (res && (res.personalBest || res.overallBest)) sfx.cheer(); else sfx.ding();
+}
+
+// ---------- two-player glue ----------
+/** The same launch spot, one step to the side (so two tyres do not start inside each other). */
+function sideStep(base, side, radius) {
+  const off = side * (0.25 + radius);
+  const x = base.position.x + Math.cos(base.heading) * off, z = base.position.z - Math.sin(base.heading) * off;
+  return { ...base, position: { x, y: terrain.heightAt(x, z), z } };
+}
+
+function mpSession() {
+  const transport = createTransport();
+  if (!transport) return null;
+  return new Session(transport, {
+    onPeer: () => {
+      lobby.hide();
+      sfx.ding();
+      hud.toast(mp.isHost ? 'They’re in! Pick the launch spot.' : 'Connected! Pick your tyre.', 2200);
+      mpToSetup(mp.isHost ? 'sites' : 'garage');
+    },
+    onSite: () => { if (lobby.screen === 'wait') lobby.showWait('Waiting for the host to pick a tyre…'); },
+    onPeerReady: (sel) => { if (sel && lobby.screen === 'wait' && mp.isHost) lobby.showWait('Starting…', { leave: false }); },
+    onStartAim: ({ siteId, mine, theirs }) => {
+      lobby.hide(); hud.hideToast && hud.hideToast();
+      menu.hide();
+      startAim({ ...mine, siteId });
+      setGhost(theirs, siteId);
+      lobby.status('2P · set up your throw, then fling', true);
+    },
+    onPeerThrown: () => { if (!mpThrow && state === 'aim') { hud.toast('They’re locked in. Your throw!', 2500); lobby.status('2P · they are waiting for you', true); } },
+    onGo: (delay) => {
+      hud.toast('Both locked in… GO!', Math.max(600, delay));
+      sfx.ding();
+      clearTimeout(mpGoTimer);
+      mpGoTimer = setTimeout(() => { if (mpThrow && state === 'aim') release(mpThrow); }, delay);
+    },
+    onPeerState: (m) => ghostPush(m),
+    onPeerHit: (id) => targets.markTaken(id, true),
+    onPeerDone: (r) => { if (state === 'run') hud.toast(`Their tyre has stopped: ${r.total} points to beat`, 2600); },
+    onBothDone: ({ mine, theirs }) => mpShowResults(mine, theirs),
+    onNext: (action) => { removeGhost(); cleanupRun(); hud.hide(); hud.hideResult(); mpToSetup(mp.isHost && action === 'sites' ? 'sites' : 'garage'); },
+    onClosed: (reason) => mpEnded(reason),
+  });
+}
+
+function mpHost() {
+  mp = mpSession();
+  if (!mp) { lobby.showJoin('Two-player play is not available here'); return; }
+  mp.host(DEFAULT_PORT).then(
+    (info) => lobby.showHosting({ ips: info.ips, port: info.port, defaultPort: DEFAULT_PORT }),
+    (err) => { mp = null; lobby.show('choose'); hud.toast(`Could not host: ${err && err.message || err}`, 3500); });
+}
+
+function mpJoin(text) {
+  // "192.168.1.23" or "192.168.1.23:47600"
+  const m = /^(.*?)(?::(\d{2,5}))?$/.exec(String(text || '').trim());
+  const ip = m ? m[1] : String(text || ''), port = m && m[2] ? +m[2] : DEFAULT_PORT;
+  mp = mpSession();
+  if (!mp) { lobby.showJoin('Two-player play is not available here'); return; }
+  const session = mp;
+  session.join(ip, port).catch((err) => {
+    if (mp !== session) return;
+    mp = null;
+    lobby.showJoin(`Could not connect (${err && err.message || 'no answer'}). Same Wi-Fi? Is the other phone hosting?`);
+  });
+}
+
+/** Garage / launch-spot screens re-routed for two players. The host picks the spot first, then both pick tyres. */
+function mpToSetup(screen) {
+  const host = mp.isHost;
+  menu.setFlow({
+    garageLabel: 'Ready!',
+    onGarageNext: (sel) => {
+      menu.hide(); state = 'lobby';
+      lobby.showWait(host ? 'Waiting for the other player to pick a tyre…' : (mp.siteId ? 'Waiting for the host to pick a tyre…' : 'Waiting for the host to pick a spot…'));
+      mp.setReady(sel);
+    },
+    onGarageBack: () => { if (host) menu.show('sites'); else mpLeave('You left the game'); },
+    sitesLabel: 'Next: pick your tyre',
+    onSitesNext: (siteId) => { mp.setSite(siteId); menu.show('garage'); },
+    onSitesBack: () => mpLeave('You left the game'),
+  });
+  lobby.status(host ? '2P · you are hosting' : '2P · joined');
+  menu.show(screen);
+}
+
+function mpShowResults(mine, theirs) {
+  hud.hideToast && hud.hideToast();
+  lobby.status(null);
+  state = 'result';
+  const result = mpResult || { total: mine.total, lines: [], medals: [], headline: mine.headline };
+  const tyre = TYRES.find(t => t.id === selection.tyreId);
+  const buttons = mp.isHost
+    ? [{ label: 'Again!', primary: true, onClick: () => mp.next('again') },
+       { label: 'Change tyres', onClick: () => mp.next('garage') },
+       { label: 'New spot', onClick: () => mp.next('sites') },
+       { label: 'Leave game', full: true, onClick: () => mpLeave('You left the game') }]
+    : [{ label: 'Leave game', full: true, onClick: () => mpLeave('You left the game') }];
+  hud.showResult(result, { tyreId: selection.tyreId, siteId: selection.siteId, tyreName: spec.name || tyre?.name, siteName: site.name,
+    versus: { total: theirs.total, tyreName: theirs.tyreName, who: 'Them' }, buttons,
+    note: mp.isHost ? '' : 'The host picks what’s next' });
+  if (mine.total >= theirs.total) sfx.cheer(); else sfx.ding();
+}
+
+/** Leave on purpose. */
+function mpLeave(message) {
+  const session = mp;
+  mp = null;
+  if (session) session.leave();
+  mpTidy(message);
+}
+
+/** The other side went away. */
+function mpEnded(reason) {
+  if (!mp) return;
+  mp = null;
+  if (state === 'run' || state === 'mpwait') {
+    // carry on alone: the run in progress finishes as a normal single-player run
+    removeGhost(); lobby.status(null); menu.setFlow(null);
+    hud.toast(`Two-player game ended: ${reason}`, 3000);
+    if (state === 'mpwait' && mpResult) {
+      state = 'result';
+      hud.showResult(mpResult, { tyreId: selection.tyreId, siteId: selection.siteId, tyreName: spec.name, siteName: site.name });
+    }
+    return;
+  }
+  mpTidy(`Two-player game ended: ${reason}`);
+}
+
+function mpTidy(message) {
+  removeGhost();
+  lobby.status(null); lobby.hide();
+  menu.setFlow(null);
+  flick.disable();
+  hud.hide(); hud.hideResult(); hud.hideToast && hud.hideToast();
+  cleanupRun();
+  menu.show('title');
+  if (message) hud.toast(message, 3000);
+}
+
+// ---- the other player's tyre ----
+function removeGhost() {
+  if (ghost.wheel) { scene.remove(ghost.wheel); disposeWheel(ghost.wheel); ghost.wheel = null; }
+  if (ghost.marker) ghost.marker.visible = false;
+  ghost.buf.length = 0; ghost.has = false; ghost.moving = false;
+}
+
+function setGhost(sel, siteId) {
+  removeGhost();
+  ghost.spec = buildWheelSpec(sel.tyreId, sel.rimId, sel.sizeIndex);
+  ghost.wheel = buildWheelMesh(ghost.spec);
+  scene.add(ghost.wheel);
+  if (!ghost.marker) {
+    // a floating marker so you can tell which tyre is theirs
+    ghost.marker = new THREE.Mesh(new THREE.ConeGeometry(0.5, 0.9, 4), new THREE.MeshBasicMaterial({ color: 0x28d7ff, fog: false }));
+    ghost.marker.rotation.x = Math.PI;
+    scene.add(ghost.marker);
+  }
+  ghost.marker.visible = true;
+  // until their first update arrives, stand it where they stand
+  const theirSite = sideStep(siteById(siteId), mp.isHost ? 1 : -1, ghost.spec.outerRadius);
+  throwPose(ghost.spec, { power: 0.7, aimYaw: 0, loft: 0, tilt: 0, yawOffset: 0, spin: 0 }, theirSite, terrain, ghost.wheel);
+  ghost.position.copy(ghost.wheel.position); ghost.quaternion.copy(ghost.wheel.quaternion); ghost.velocity.set(0, 0, 0);
+  ghost.distance = 0; ghost.score = 0;
+}
+
+function ghostPush(m) {
+  if (!ghost.wheel || !Array.isArray(m.p) || !Array.isArray(m.q) || m.p.length < 3 || m.q.length < 4) return;
+  if (![...m.p, ...m.q].every(Number.isFinite)) return;
+  const b = ghost.buf;
+  b.push({ t: performance.now(), p: m.p, q: m.q });
+  if (b.length > 40) b.shift();
+  ghost.distance = +m.d || 0; ghost.score = +m.sc || 0; ghost.moving = (+m.v || 0) > 0.3;
+  ghost.has = true;
+}
+
+function ghostUpdate(dt) {
+  if (!ghost.wheel) return;
+  const b = ghost.buf;
+  if (b.length) {
+    // draw it a little in the past so there are always two samples to blend between
+    const at = performance.now() - 160;
+    let i = b.length - 1;
+    while (i > 0 && b[i - 1].t > at) i--;
+    const s1 = b[i], s0 = b[Math.max(0, i - 1)];
+    const f = s1.t > s0.t ? Math.min(1, Math.max(0, (at - s0.t) / (s1.t - s0.t))) : 1;
+    tmpV.set(s0.p[0] + (s1.p[0] - s0.p[0]) * f, s0.p[1] + (s1.p[1] - s0.p[1]) * f, s0.p[2] + (s1.p[2] - s0.p[2]) * f);
+    if (dt > 0) ghost.velocity.copy(tmpV).sub(ghost.position).multiplyScalar(1 / dt);
+    ghost.position.copy(tmpV);
+    qA.set(s0.q[0], s0.q[1], s0.q[2], s0.q[3]); qB.set(s1.q[0], s1.q[1], s1.q[2], s1.q[3]);
+    ghost.quaternion.copy(qA).slerp(qB, f).normalize();
+    ghost.wheel.position.copy(ghost.position); ghost.wheel.quaternion.copy(ghost.quaternion);
+  }
+  terrain.sample(ghost.position.x, ghost.position.z, tSample);
+  ghostDeform.px = ghost.position.x; ghostDeform.py = tSample.h; ghostDeform.pz = ghost.position.z;
+  ghostDeform.nx = tSample.nx; ghostDeform.ny = tSample.ny; ghostDeform.nz = tSample.nz;
+  updateWheelDeform(ghost.wheel, ghostDeform);
+  const R = ghost.spec.outerRadius;
+  // keep the marker a readable size however far away the camera is
+  const d = camera.position.distanceTo(ghost.position);
+  const k = Math.max(0.5, d * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * 0.032);
+  ghost.marker.scale.setScalar(k);
+  ghost.marker.position.set(ghost.position.x, ghost.position.y + R + 0.5 + k * 0.6, ghost.position.z);
+}
+
+/** Send my tyre to the other player (about 12 times a second; less often while it is just being held). */
+function mpStream(dt) {
+  if (!mpOn() || !wheel) return;
+  mpSendAcc += dt;
+  const every = state === 'aim' ? 0.2 : 0.08;
+  if (mpSendAcc < every) return;
+  mpSendAcc = 0;
+  const p = wheel.position, q = wheel.quaternion;
+  const r = (v) => Math.round(v * 1000) / 1000;
+  mp.sendState({ p: [r(p.x), r(p.y), r(p.z)], q: [r(q.x), r(q.y), r(q.z), r(q.w)],
+    d: body ? Math.round(body.stats.distance) : 0, v: body ? r(body.stats.speed) : 0, sc: scoring ? Math.round(scoring.liveScore) : 0 });
+}
+
+/** Scoring hoops: passing through one scores and nothing else (they are not solid). */
+function hitTargets(dt) {
+  const hits = targets.update(dt, elapsed, body.position, spec.outerRadius);
+  for (let i = 0; i < hits.length; i++) {
+    const t = hits[i];
+    award(scoring.onTarget(t));
+    sfx.cheer();
+    particles.emit(60, t.x, t.y, t.z, body.velocity.x * 0.3, 2, body.velocity.z * 0.3, 6, t.air ? 0xffd21e : 0xff7a14, 1.3, 0.5, 1.2);
+    if (mpOn()) mp.sendHit(t.id);
+  }
 }
 
 // Tyre squash against the ground, the trail it leaves, and what the grass needs to know. Called while a body exists.
@@ -406,6 +711,7 @@ function frame(now) {
     hud.update({ speed: st.speed, distance: st.distance, height: st.heightAboveGround, airTime: st.airborne ? st.airTime : 0, airborne: st.airborne, ground: body.ground, score: scoring.liveScore });
     award(scoring.update(dt, st));
     trackAndDeform(dt);
+    hitTargets(dt);
     const gid = body.ground && body.ground.id || '';
     if (gid !== lastGroundId) { lastGroundId = gid; }
     sfx.rolling(st.speed, gid, st.airborne || body.waterState === 'floating', spec.outerRadius);
@@ -421,13 +727,16 @@ function frame(now) {
     if (body.position.y < -50 || Math.abs(body.position.x) > 1100 || Math.abs(body.position.z) > 1100) if (endTimer < 0) endTimer = 0.5;
     if (endTimer >= 0) { endTimer -= dt; if (endTimer < 0) finishRun(); }
     shadowTarget.copy(body.position);
-  } else if (state === 'result' && body) {
+  } else if ((state === 'result' || state === 'mpwait') && body) {
     // keep simulating so it settles naturally behind the result card
     body.step(dt, terrain, props);
     wheel.position.copy(body.position); wheel.quaternion.copy(body.quaternion);
     trackAndDeform(dt);
-    rig.follow(dt, body, spec.outerRadius);
-    shadowTarget.copy(body.position);
+    // while waiting for the other player's tyre, watch it
+    const watch = state === 'mpwait' && ghost.wheel && ghost.has;
+    rig.follow(dt, watch ? ghost : body, watch ? ghost.spec.outerRadius : spec.outerRadius);
+    shadowTarget.copy(watch ? ghost.position : body.position);
+    if (watch) focus.copy(ghost.position);
   } else if (state === 'aim') {
     rig.apply(dt);
     if (wheel) {
@@ -447,6 +756,14 @@ function frame(now) {
     rig.idle(dt, elapsed, s.position);
     shadowTarget.copy(s.position);
     focus.copy(s.position);
+  }
+
+  if (!(state === 'run' && body)) targets.update(dt, elapsed, null);
+  if (mpOn() || ghost.wheel) {
+    mpStream(dt);
+    ghostUpdate(dt);
+    mpPillAcc += dt;
+    if (mpPillAcc > 0.3 && mpOn() && state === 'run' && ghost.has) { mpPillAcc = 0; lobby.status(`Them: ${Math.round(ghost.distance)} m · ${Math.round(ghost.score)} pts`); }
   }
 
   // exact ground, grass and tracks follow the tyre (or the launch spot)
@@ -504,13 +821,13 @@ function fastForward(seconds) {
   for (let i = 0; i < n && state === 'run' && body; i++) {
     body.step(1 / 60, terrain, props); props.update(1 / 60); runTime += 1 / 60;
     award(scoring.update(1 / 60, body.stats));
-    trackAndDeform(1 / 60); tracks.update(1 / 60);
+    trackAndDeform(1 / 60); tracks.update(1 / 60); hitTargets(1 / 60);
     wheel.position.copy(body.position); wheel.quaternion.copy(body.quaternion);
     rig.follow(1 / 60, body, spec.outerRadius);
   }
 }
 
-window.__tyre = { renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, launch, finishRun };
+window.__tyre = { get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, launch, finishRun };
 
 boot().catch(err => {
   console.error(err);

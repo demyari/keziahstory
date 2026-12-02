@@ -5,6 +5,8 @@ import android.app.Activity
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -16,15 +18,19 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.window.OnBackInvokedDispatcher
+import org.json.JSONObject
 import java.io.IOException
 
 /**
  * Full-screen Tyre Roll. The game is the bundled web app in assets/tyreroll,
- * served from a private https address inside the app so nothing goes to the internet.
+ * served from a private https address inside the app. The only network use is the optional
+ * two-player link straight to another phone (see NetBridge).
  */
 class MainActivity : Activity() {
 
     private lateinit var web: WebView
+    private lateinit var net: NetBridge
+    private val main = Handler(Looper.getMainLooper())
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -63,6 +69,16 @@ class MainActivity : Activity() {
         web.isLongClickable = false
         web.setOnLongClickListener { true }
         web.isHapticFeedbackEnabled = false
+
+        // Two-player games: a direct connection between two phones on the same Wi-Fi or hotspot.
+        net = NetBridge { type, data ->
+            main.post {
+                web.evaluateJavascript(
+                    "window.tyreNetEvent && window.tyreNetEvent(${JSONObject.quote(type)}, ${JSONObject.quote(data)})", null
+                )
+            }
+        }
+        web.addJavascriptInterface(net, "TyreNet")
 
         val frame = FrameLayout(this)
         frame.setBackgroundColor(Color.parseColor("#8EC5E8"))
@@ -120,6 +136,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        net.shutdown()
         web.destroy()
         super.onDestroy()
     }
