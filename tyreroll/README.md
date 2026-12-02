@@ -70,7 +70,7 @@ Budget on a phone: ~265k triangles, ~45 draw calls, one small shadow map. `?lowr
 
 ## Tests
 
-`npm test`: physics, terrain, props, scoring, wheel, vegetation, hoops and the two-player session. 100 tests.
+`npm test`: physics, terrain, props, scoring, wheel, vegetation, hoops and the two-player link and session. 104 tests.
 
 ![Garage](docs/screenshots/game-garage.png)
 ![Throw](docs/screenshots/game-throw.png)
