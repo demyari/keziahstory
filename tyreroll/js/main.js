@@ -463,6 +463,15 @@ async function mpSession() {
   if (!transport) return null;
   mpMode = '';
   transport.onMode = (m) => { mpMode = m || ''; if (m === 'direct') hud.toast('Direct link to the other player', 1800); };
+  let lastService = null;
+  transport.onStatus = (st) => {
+    lastService = st;
+    lobby.setService(st.connected, st.total);
+    // during a relayed game, say so if the service connection drops (it reconnects by itself)
+    if (mpOn() && mpMode === 'relay' && st.connected === 0) hud.toast('Connection to the game service lost: reconnecting…', 2500);
+  };
+  transport.lastService = () => lastService;
+  mpBusy(true);
   return new Session(transport, {
     onPeer: () => {
       lobby.hide();
@@ -504,9 +513,12 @@ async function mpHost() {
     const info = await session.host(DEFAULT_PORT);
     if (mp !== session || session.active) return;          // cancelled, or someone already joined
     lobby.showHosting(info);
+    const st = session.t.lastService && session.t.lastService();
+    if (st) lobby.setService(st.connected, st.total);
   } catch (err) {
     if (session && mp !== session) return;
     mp = null;
+    mpBusy(false);
     lobby.show('choose');
     hud.toast(`Could not host: ${err && err.message || err}`, 4000);
   }
@@ -525,6 +537,7 @@ async function mpJoin(text) {
   } catch (err) {
     if (session && mp !== session) return;
     mp = null;
+    mpBusy(false);
     const why = String(err && err.message || 'no answer');
     lobby.showJoin(isLanAddress(addr)
       ? `Could not connect (${why}). That is a home-network address: it only works on the same Wi-Fi. Over the internet, use the other address the host shows.`
@@ -584,6 +597,7 @@ function mpEnded(reason) {
   mp = null;
   if (state === 'run' || state === 'mpwait') {
     // carry on alone: the run in progress finishes as a normal single-player run
+    mpBusy(false);
     removeGhost(); lobby.status(null); menu.setFlow(null);
     hud.toast(`Two-player game ended: ${reason}`, 3000);
     if (state === 'mpwait' && mpResult) {
@@ -596,6 +610,7 @@ function mpEnded(reason) {
 }
 
 function mpTidy(message) {
+  mpBusy(false);
   removeGhost();
   lobby.status(null); lobby.hide();
   menu.setFlow(null);
@@ -605,6 +620,21 @@ function mpTidy(message) {
   menu.show('title');
   if (message) hud.toast(message, 3000);
 }
+
+/**
+ * Tell the Android app a two-player session is on, so it keeps the game running if the player switches apps for a
+ * moment (to send the address, say). Without this the paused game cannot answer the other player.
+ */
+function mpBusy(on) {
+  try { if (window.TyreNet && window.TyreNet.setBusy) window.TyreNet.setBusy(!!on); } catch (e) { /* older app */ }
+}
+
+/** Back in the foreground: check the connections straight away rather than at the next keep-alive. */
+function mpResume() {
+  if (mp && mp.t && mp.t.poke) mp.t.poke();
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') mpResume(); });
+window.tyreResume = mpResume;
 
 // ---- the other player's tyre ----
 function removeGhost() {

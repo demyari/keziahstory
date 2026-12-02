@@ -58,7 +58,7 @@ test('two players meet through the broker by address and exchange game messages;
   host.onClose = (r) => ev.h.push('close:' + r);
   const info = await host.host('203.0.113.7');
   assert.equal(info.brokers, 1);
-  await assert.rejects(() => other.join('203.0.113.99', 1500), /nobody is hosting/);
+  await assert.rejects(() => other.join('203.0.113.99', 1500), /nobody answered at that address \(game service reached: 1 of 1\)/);
   await join.join('203.0.113.7');
   await until(() => ev.h.includes('open') && ev.j.includes('open'));
   assert.equal(host.mode, 'relay');
@@ -99,6 +99,63 @@ test('works when one of several brokers is down, and messages are not doubled wh
   host.close(); join.close();
   await wait(250);
   await b2.close();
+});
+
+test('a host whose connection to the service died while waiting (app in the background) gets it back and can still be joined', async () => {
+  const b = await startBroker(0);
+  const brokers = [`ws://localhost:${b.port}`];
+  const host = new InternetTransport({ brokers });
+  const status = [];
+  host.onStatus = (st) => status.push(st.connected);
+  await host.host('203.0.113.7');
+  // the host's connection dies under it while it sits on the Hosting screen (what a spell in the background does)
+  host.clients[0].ws.close();
+  await until(() => status.includes(0), 6000);
+  assert.equal(host.open, false);
+  // someone joins straight away, before the host has noticed anything: the join waits, the host reconnects by itself
+  const join = new InternetTransport({ brokers });
+  await join.join('203.0.113.7', 20000);
+  await until(() => host.open && status[status.length - 1] === 1, 8000);
+  const got = [];
+  host.onMessage = (m) => got.push(m);
+  join.send({ hello: 1 });
+  await until(() => got.length === 1);
+  // coming back to the foreground checks every connection at once; a healthy one survives the check
+  host.poke(); join.poke();
+  await wait(600);
+  join.send({ hello: 2 });
+  await until(() => got.length === 2);
+  host.close(); join.close();
+  await wait(250);
+  await b.close();
+});
+
+test('the whole service restarting mid-wait: both sides find it again', async () => {
+  let b = await startBroker(0);
+  const port = b.port, brokers = [`ws://localhost:${port}`];
+  const host = new InternetTransport({ brokers }), join = new InternetTransport({ brokers });
+  await host.host('203.0.113.9');
+  // the joiner is looking for a different, wrong address at first, so both are connected and waiting
+  const wrong = join.join('203.0.113.10', 60000); wrong.catch(() => {});
+  await wait(300);
+  await b.close();
+  await wait(1200);
+  b = await startBroker(port);
+  await until(() => host.clients[0] && join.clients[0], 15000);
+  join.close(); host.close();
+  await wait(250);
+  await b.close();
+});
+
+test('cancelling a join stops it quietly', async () => {
+  const b = await startBroker(0);
+  const t = new InternetTransport({ brokers: [`ws://localhost:${b.port}`] });
+  const p = t.join('198.51.100.1', 30000);
+  await wait(300);
+  t.close();
+  await assert.rejects(() => p, /cancelled/);
+  await wait(250);
+  await b.close();
 });
 
 test('no broker reachable: hosting and joining fail with a clear reason', async () => {

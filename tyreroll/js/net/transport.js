@@ -153,6 +153,7 @@ export class LinkTransport extends Base {
     this.makeInternet = internet;    // () => InternetTransport, or null
     this.publicAddress = publicAddress; this.randomCode = randomCode;
     this.net = null; this.active = null; this.mode = null; this.onMode = null;
+    this.onStatus = null;            // ({ connected, total }) internet game service connections
   }
 
   _adopt(t, mode) {
@@ -171,6 +172,7 @@ export class LinkTransport extends Base {
   _watchNet(net) {
     net.onOpen = (a) => { this._adopt(net, net.mode === 'direct' ? 'direct' : 'relay'); this._open(a); };
     net.onMode = (m) => { if (this.active === net) this._setMode(m === 'direct' ? 'direct' : 'relay'); };
+    net.onStatus = (st) => { if (this.onStatus) try { this.onStatus(st); } catch (e) { console.error(e); } };
   }
 
   async host(port = DEFAULT_PORT) {
@@ -213,6 +215,9 @@ export class LinkTransport extends Base {
   }
 
   send(obj) { if (this.active) this.active.send(obj); }
+
+  /** The app is back in the foreground: check the internet connections now. */
+  poke() { if (this.net && this.net.poke) this.net.poke(); }
 
   close() {
     const a = this.active; this.active = null; this.open = false; this.mode = null;

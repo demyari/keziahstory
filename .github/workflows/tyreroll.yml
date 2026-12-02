@@ -27,6 +27,23 @@ jobs:
       - name: Physics, terrain, props and scoring tests
         run: npm test
 
+  # Two players over the internet rely on free public message brokers. This checks, from GitHub's network, that
+  # the game's link really gets messages through each of them. It does not block the build: a broker having a bad
+  # day should not stop a release.
+  internet-link:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    defaults:
+      run:
+        working-directory: tyreroll
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Host and join through the real public brokers
+        run: node tools/check-internet-link.mjs
+
   apk:
     runs-on: ubuntu-latest
     steps:

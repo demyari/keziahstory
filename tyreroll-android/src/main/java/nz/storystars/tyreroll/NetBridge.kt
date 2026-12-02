@@ -32,6 +32,13 @@ class NetBridge(private val emit: (type: String, data: String) -> Unit) {
     private var socket: Socket? = null
     private var out: BufferedWriter? = null
 
+    /** True while a two-player session is on: the game must keep running if the player switches apps for a moment. */
+    @Volatile var busy: Boolean = false
+        private set
+
+    @JavascriptInterface
+    fun setBusy(on: Boolean) { busy = on }
+
     /** This device's local IPv4 addresses, as a JSON array (Wi-Fi / hotspot first). */
     @JavascriptInterface
     fun localIps(): String = JSONArray(findIps()).toString()

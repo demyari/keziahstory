@@ -95,6 +95,7 @@ export class InternetTransport {
     this.kind = 'internet';
     this.brokers = brokers; this.stun = stun; this.useRtc = rtc;
     this.onOpen = null; this.onMessage = null; this.onClose = null; this.onMode = null;
+    this.onStatus = null;              // ({ connected, total }) how many message brokers are connected right now
     this.open = false; this.mode = 'relay';
     this.role = null; this.id = randomId(12); this.peer = null;
     this.clients = [];                 // connected MqttClient, in broker order (null where one failed)
@@ -105,6 +106,7 @@ export class InternetTransport {
     this._knock = null; this._closed = false; this._pendingJoin = null; this._ice = [];
     // encryption is asynchronous: these chains keep messages in the order they were sent and received
     this._outChain = Promise.resolve(); this._inChain = Promise.resolve();
+    this._retry = []; this._retryDelay = [];
   }
 
   get relayed() { return this.mode !== 'direct'; }
@@ -116,12 +118,17 @@ export class InternetTransport {
     return { code: normaliseCode(code), brokers: this.clients.filter(Boolean).length };
   }
 
-  async join(code, timeoutMs = 16000) {
+  async join(code, timeoutMs = 45000) {
     this.role = 'join';
     await this._enter(code);
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => { this._pendingJoin = null; clearInterval(this._knock); reject(new Error('nobody is hosting at that address')); this.close(); }, timeoutMs);
-      this._pendingJoin = { resolve: () => { clearTimeout(timer); resolve(); } };
+      const timer = setTimeout(() => {
+        this._pendingJoin = null; clearInterval(this._knock);
+        const n = this.clients.filter(Boolean).length;
+        reject(new Error(n ? `nobody answered at that address (game service reached: ${n} of ${this.brokers.length})` : 'lost the connection to the game service'));
+        this.close();
+      }, timeoutMs);
+      this._pendingJoin = { resolve: () => { clearTimeout(timer); resolve(); }, cancel: () => { clearTimeout(timer); reject(new Error('cancelled')); } };
       const knock = () => { if (!this.open && !this._closed) this._publish({ k: 'syn' }, true); };
       knock();
       this._knock = setInterval(knock, 900);
@@ -141,6 +148,8 @@ export class InternetTransport {
     if (this.open) this._publish({ k: 'fin' }, true);
     this._closed = true; this.open = false;
     clearInterval(this._knock);
+    for (const t of this._retry) clearTimeout(t);
+    if (this._pendingJoin && this._pendingJoin.cancel) { this._pendingJoin.cancel(); this._pendingJoin = null; }
     this._dropRtc();
     // give the goodbye a moment to leave before the sockets close
     const cs = this.clients; this.clients = [];
@@ -153,27 +162,66 @@ export class InternetTransport {
     this.room = await roomFor(code);
     this.inbox = `${this.room.topic}/${this.role === 'host' ? 'h' : 'j'}`;
     this.outbox = `${this.room.topic}/${this.role === 'host' ? 'j' : 'h'}`;
-    // connect to every broker that answers; one is enough
-    const results = await Promise.all(this.brokers.map(async (url, i) => {
-      const c = new MqttClient(url);
-      try {
-        await c.connect();
-        c.onMessage = (topic, bytes) => { if (topic === this.inbox) this._inChain = this._inChain.then(() => this._incoming(bytes, i)).catch(() => {}); };
-        c.onClose = () => this._brokerLost(i);
-        await c.subscribe(this.inbox);
-        return c;
-      } catch (e) { c.close(); return null; }
-    }));
-    if (this._closed) { for (const c of results) if (c) c.close(); throw new Error('closed'); }
-    this.clients = results;
-    if (!results.some(Boolean)) throw new Error('could not reach the internet game service (no connection?)');
+    // connect to every broker that answers; one is enough. The rest are retried in the background.
+    this.clients = this.brokers.map(() => null);
+    await Promise.all(this.brokers.map((url, i) => this._connectBroker(i)));
+    if (this._closed) throw new Error('closed');
+    if (!this.clients.some(Boolean)) {
+      for (const t of this._retry) clearTimeout(t);
+      throw new Error('could not reach the internet game service (no connection?)');
+    }
+  }
+
+  /** (Re)connect one broker and listen on our inbox there. On failure, or if it drops later, it is tried again. */
+  async _connectBroker(i) {
+    if (this._closed || this.clients[i]) return;
+    const c = new MqttClient(this.brokers[i]);
+    try {
+      await c.connect();
+      c.onMessage = (topic, bytes) => { if (topic === this.inbox) this._inChain = this._inChain.then(() => this._incoming(bytes, i)).catch(() => {}); };
+      c.onClose = () => this._brokerLost(i);
+      await c.subscribe(this.inbox);
+      if (this._closed || this.clients[i]) { c.onClose = null; c.close(); return; }
+      this.clients[i] = c;
+      this._retryDelay[i] = 0;
+      this._status();
+      // back in touch: a joiner still looking knocks again straight away
+      if (this.role === 'join' && !this.open) this._publish({ k: 'syn' }, true);
+    } catch (e) {
+      c.onClose = null; c.close();
+      this._scheduleRetry(i);
+    }
+  }
+
+  _scheduleRetry(i) {
+    if (this._closed) return;
+    const d = this._retryDelay[i] = Math.min(8000, (this._retryDelay[i] || 800) * 1.6);
+    clearTimeout(this._retry[i]);
+    this._retry[i] = setTimeout(() => this._connectBroker(i), d);
   }
 
   _brokerLost(i) {
-    this.clients[i] = null;
+    if (this.clients[i]) { this.clients[i].onClose = null; this.clients[i] = null; }
     this.peerVia.delete(i);
+    this._status();
+    this._scheduleRetry(i);        // keep trying for as long as the game is on
+  }
+
+  _status() {
+    if (this.onStatus) try { this.onStatus({ connected: this.clients.filter(Boolean).length, total: this.brokers.length }); } catch (e) { console.error(e); }
+  }
+
+  /**
+   * Call when the app comes back to the foreground: connections that died while it was away are found and
+   * replaced straight away instead of at the next keep-alive.
+   */
+  poke() {
     if (this._closed) return;
-    if (!this.clients.some(Boolean) && !(this.dc && this.dc.readyState === 'open')) this._fail('lost the connection to the internet game service');
+    this.clients.forEach((c, i) => {
+      if (c) c.check(3500);
+      else { this._retryDelay[i] = 0; clearTimeout(this._retry[i]); this._connectBroker(i); }
+    });
+    if (this.role === 'join' && !this.open) this._publish({ k: 'syn' }, true);
   }
 
   /** Send through the broker(s). Hand-shakes go through all of them; game traffic through one the other side is on. */

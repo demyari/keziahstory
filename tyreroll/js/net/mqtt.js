@@ -35,7 +35,7 @@ export function randomId(n = 16) {
 }
 
 export class MqttClient {
-  constructor(url, { clientId = 'c' + randomId(18), keepAlive = 30, WebSocketImpl = globalThis.WebSocket } = {}) {
+  constructor(url, { clientId = 'c' + randomId(18), keepAlive = 20, WebSocketImpl = globalThis.WebSocket } = {}) {
     this.url = url; this.clientId = clientId; this.keepAlive = keepAlive; this.WS = WebSocketImpl;
     this.ws = null; this.connected = false;
     this.onMessage = null; this.onClose = null;
@@ -103,8 +103,20 @@ export class MqttClient {
 
   _keepAlive() {
     if (!this.connected) return;
-    if (Date.now() - this._lastRx > this.keepAlive * 2500) { this._drop(); this._closed(); return; }
+    // nothing heard for well over a keep-alive period (the broker answers every ping): the connection is dead
+    if (Date.now() - this._lastRx > this.keepAlive * 1600) { this._closed(); return; }
     this._send(new Uint8Array([0xc0, 0]));
+  }
+
+  /**
+   * Is this connection really alive right now? (After the app was in the background a socket can look open but be
+   * dead.) Sends a ping; if nothing at all arrives within timeoutMs the connection is closed, which fires onClose.
+   */
+  check(timeoutMs = 4000) {
+    if (!this.connected) return;
+    const before = this._lastRx;
+    if (!this._send(new Uint8Array([0xc0, 0]))) { this._closed(); return; }
+    setTimeout(() => { if (this.connected && this._lastRx === before) this._closed(); }, timeoutMs);
   }
 
   /** Split the byte stream into packets (a WebSocket message normally holds exactly one, but need not). */

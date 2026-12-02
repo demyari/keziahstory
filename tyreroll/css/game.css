@@ -676,3 +676,5 @@ html, body { overscroll-behavior: none; }
 .tr-ramp-row .tr-label { margin: 0; }
 
 .tr-lobby-lan { color: #fff; font-weight: 800; user-select: text; -webkit-user-select: text; }
+.tr-lobby-service { font-weight: 700; color: var(--tr-good); }
+.tr-lobby-service.is-bad { color: #ffb4a8; }

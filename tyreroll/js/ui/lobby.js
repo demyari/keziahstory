@@ -67,6 +67,8 @@ export class Lobby {
            el('div.tr-lobby-ips', {}, el('div.tr-lobby-ip', {}, internet)),
            el('p.tr-lobby-hint', { text: internetIsIp ? 'That is your internet address. It works from anywhere.' : 'Could not find your internet address, so this is a game code instead. It works the same way.' })]
         : el('p.tr-lobby-error', { role: 'alert', text: `Internet play is not available right now (${internetError || 'no connection'}).` }),
+      internet ? (this.serviceEl = el('p.tr-lobby-hint.tr-lobby-service', { text: '' })) : null,
+      internet ? el('p.tr-lobby-hint', { text: 'Stay on this screen until they are in. If you switch apps to send the address, come straight back.' }) : null,
       lan.length ? el('p.tr-lobby-hint', {}, 'On the same Wi-Fi they can also use ', el('b.tr-lobby-lan', { text: lan[0] }), internet ? ' (works with no internet).' : '.') : null,
       el('div.tr-lobby-wait', {}, el('span.tr-lobby-spin'), el('span', { text: 'Waiting for the other player…' })),
       this._btn('Cancel', () => { this.hide(); this.onLeave('cancel'); }));
@@ -82,6 +84,8 @@ export class Lobby {
       storeSet(LAST_IP_KEY, ip);
       this._set('joining', el('h2.tr-lobby-title', { text: 'Joining…' }),
         el('div.tr-lobby-wait', {}, el('span.tr-lobby-spin'), el('span', { text: `Looking for ${ip || 'the host'}` })),
+        (this.serviceEl = el('p.tr-lobby-hint.tr-lobby-service', { text: '' })),
+        el('p.tr-lobby-hint', { text: 'This keeps trying for up to 45 seconds. The host’s game must be open on its Hosting screen.' }),
         this._btn('Cancel', () => { this.hide(); this.onLeave('cancel'); }));
       try { this.onJoin(ip); } catch (e) { console.error(e); }
     };
@@ -101,6 +105,13 @@ export class Lobby {
       el('div.tr-lobby-wait', {}, el('span.tr-lobby-spin'), el('span', { text })),
       sub ? el('p.tr-lobby-hint', { text: sub }) : null,
       leave ? this._btn('Leave game', () => { this.hide(); this.onLeave('leave'); }) : null);
+  }
+
+  /** Show how the connection to the internet game service is doing (Hosting and Joining screens). */
+  setService(connected, total) {
+    if (!this.serviceEl || !this.serviceEl.isConnected) return;
+    this.serviceEl.textContent = connected > 0 ? `Game service: connected (${connected} of ${total})` : 'Game service: reconnecting…';
+    this.serviceEl.classList.toggle('is-bad', connected === 0);
   }
 
   /** A small pill during a two-player game, e.g. "2P · waiting for their throw". null hides it. */

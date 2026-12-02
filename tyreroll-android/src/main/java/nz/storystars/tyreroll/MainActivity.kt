@@ -126,13 +126,16 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         web.evaluateJavascript("window.tyrePause && window.tyrePause()", null)
-        web.onPause()
+        // During a two-player session the page must keep running in the background, or it cannot answer the
+        // other player (for example while the host switches apps to send their address).
+        if (!net.busy) web.onPause()
         super.onPause()
     }
 
     override fun onResume() {
         super.onResume()
         web.onResume()
+        web.evaluateJavascript("window.tyreResume && window.tyreResume()", null)
     }
 
     override fun onDestroy() {
