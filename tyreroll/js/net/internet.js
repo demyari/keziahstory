@@ -91,8 +91,9 @@ export function publicAddress(timeoutMs = 3500, servers = STUN_SERVERS) {
 }
 
 export class InternetTransport {
-  constructor({ brokers = PUBLIC_BROKERS, stun = STUN_SERVERS, rtc = true } = {}) {
+  constructor({ brokers = PUBLIC_BROKERS, stun = STUN_SERVERS, rtc = true, debug = null } = {}) {
     this.kind = 'internet';
+    this.debug = debug;                // optional (what, detail) => {} trace, for tools/check-internet-link.mjs
     this.brokers = brokers; this.stun = stun; this.useRtc = rtc;
     this.onOpen = null; this.onMessage = null; this.onClose = null; this.onMode = null;
     this.onStatus = null;              // ({ connected, total }) how many message brokers are connected right now
@@ -214,11 +215,13 @@ export class InternetTransport {
       await c.subscribe(this.inbox);
       if (this._closed || this.clients[i]) { c.onClose = null; c.close(); return; }
       this.clients[i] = c;
+      if (this.debug) this.debug('broker up', String(i));
       this._retryDelay[i] = 0;
       this._status();
       // back in touch: a joiner still looking knocks again straight away
       if (this.role === 'join' && !this.open) this._publish({ k: 'syn' }, true);
     } catch (e) {
+      if (this.debug) this.debug('broker failed', `${i}: ${e && e.message || e}`);
       c.onClose = null; c.close();
       this._scheduleRetry(i);
     }
@@ -233,6 +236,7 @@ export class InternetTransport {
 
   _brokerLost(i) {
     if (this.clients[i]) { this.clients[i].onClose = null; this.clients[i] = null; }
+    if (this.debug) this.debug('broker lost', String(i));
     this.peerVia.delete(i);
     this._status();
     this._scheduleRetry(i);        // keep trying for as long as the game is on
@@ -263,15 +267,18 @@ export class InternetTransport {
     this._outChain = this._outChain.then(() => seal(this.room.key, full)).then((bytes) => {
       let via = -1;
       if (!all) for (let i = 0; i < clients.length; i++) if (clients[i] && this.peerVia.has(i)) { via = i; break; }
+      const sent = [];
       for (let i = 0; i < clients.length; i++) {
         const c = clients[i];
-        if (c && (via < 0 || via === i)) c.publish(this.outbox, bytes);
+        if (c && (via < 0 || via === i)) sent.push(c.publish(this.outbox, bytes) ? i : `${i}!`);
       }
+      if (this.debug) this.debug('tx ' + msg.k, `n=${full.n} via [${sent.join(',')}]`);
     }).catch(() => {});
   }
 
   async _incoming(bytes, brokerIndex) {
     const m = await unseal(this.room.key, bytes);
+    if (this.debug) this.debug('rx ' + (m ? m.k : 'undecodable'), `broker ${brokerIndex}${m ? ` n=${m.n} from ${m.f === this.id ? 'MYSELF' : m.f.slice(0, 4)} to ${m.t ? (m.t === this.id ? 'me' : m.t.slice(0, 4)) : 'anyone'}` : ''}`);
     if (!m || this._closed || typeof m.f !== 'string' || m.f === this.id) return;
     // the same message may arrive through more than one broker
     const tag = m.f + ':' + m.n;
