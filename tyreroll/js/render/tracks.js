@@ -42,31 +42,43 @@ const STYLES = {
 };
 
 const VERTS = 8, IDX = 18;
+
+/** terrain.heightAt at the vertices of a `cell`-metre lattice split along (i,j)-(i+1,j+1): the detail patch's surface. */
+function latticeHeight(t, x, z, cell) {
+  const fx = (x + 1024) / cell, fz = (z + 1024) / cell, i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j;
+  const x0 = i * cell - 1024, z0 = j * cell - 1024;
+  const y00 = t.heightAt(x0, z0), y11 = t.heightAt(x0 + cell, z0 + cell);
+  if (u >= v) { const y10 = t.heightAt(x0 + cell, z0); return y00 + (y10 - y00) * u + (y11 - y10) * v; }
+  const y01 = t.heightAt(x0, z0 + cell);
+  return y00 + (y11 - y01) * u + (y01 - y00) * v;
+}
 const MIN_STEP = 0.12, MAX_SEG = 1.0, MAX_GAP = 4, TAIL = 24;
 
 export class Tracks {
   constructor(terrain, opts = {}) {
     this.terrain = terrain;
     this.max = opts.segments ?? 1024;
+    this.fineHalf = opts.fineHalf ?? 17;
+    this._lattice = opts.lattice ?? (typeof terrain.setFocus === 'function');
     const n = this.max;
     this._pos = new Float32Array(n * VERTS * 3);
     this._col = new Float32Array(n * VERTS * 4);
     this._nor = new Float32Array(n * VERTS * 3);
-    this._age = new Float32Array(n * VERTS * 2);     // birth time, life
+    this._age = new Float32Array(n * VERTS * 3);     // birth time, life, (2 m lattice height - 0.5 m lattice height)
     this._alpha = new Float32Array(n * 2);            // core alpha at each end (before the tail fade)
     const idx = new (n * VERTS > 65535 ? Uint32Array : Uint16Array)(n * IDX);
     for (let s = 0; s < n; s++) {
       const v = s * VERTS, o = s * IDX;
       for (let q = 0; q < 3; q++) {
         const a = v + q, b = v + q + 1, c = v + 4 + q, d = v + 4 + q + 1;
-        idx[o + q * 6] = a; idx[o + q * 6 + 1] = c; idx[o + q * 6 + 2] = b;
-        idx[o + q * 6 + 3] = b; idx[o + q * 6 + 4] = c; idx[o + q * 6 + 5] = d;
+        idx[o + q * 6] = a; idx[o + q * 6 + 1] = b; idx[o + q * 6 + 2] = c;
+        idx[o + q * 6 + 3] = b; idx[o + q * 6 + 4] = d; idx[o + q * 6 + 5] = c;
       }
     }
     for (let k = 1; k < this._nor.length; k += 3) this._nor[k] = 1;
     const g = new THREE.BufferGeometry();
     const dyn = (arr, size) => { const a = new THREE.BufferAttribute(arr, size); a.setUsage(THREE.DynamicDrawUsage); return a; };
-    this._aPos = dyn(this._pos, 3); this._aCol = dyn(this._col, 4); this._aNor = dyn(this._nor, 3); this._aAge = dyn(this._age, 2);
+    this._aPos = dyn(this._pos, 3); this._aCol = dyn(this._col, 4); this._aNor = dyn(this._nor, 3); this._aAge = dyn(this._age, 3);
     g.setAttribute('position', this._aPos);
     g.setAttribute('color', this._aCol);
     g.setAttribute('normal', this._aNor);
@@ -75,16 +87,28 @@ export class Tracks {
     g.setDrawRange(0, 0);
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 4000);
     this._uNow = { value: 0 };
+    // xz = centre of the terrain's fine (0.5 m) detail patch = the tyre, z = its half size, w = blend width
+    this._uFine = { value: new THREE.Vector4(0, 0, this.fineHalf, 3) };
     const mat = new THREE.MeshLambertMaterial({
       vertexColors: true, transparent: true, depthWrite: false,
       polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6,
     });
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uTrackNow = this._uNow;
+      shader.uniforms.uTrackFine = this._uFine;
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute vec2 aAge;\nuniform float uTrackNow;')
+        .replace('#include <common>', '#include <common>\nattribute vec3 aAge;\nuniform float uTrackNow;\nuniform vec4 uTrackFine;')
         .replace('#include <color_vertex>', `#include <color_vertex>
-          if (aAge.y > 0.0) vColor.a *= 1.0 - smoothstep(aAge.y * 0.45, aAge.y, uTrackNow - aAge.x);`);
+          if (aAge.y > 0.0) vColor.a *= 1.0 - smoothstep(aAge.y * 0.45, aAge.y, uTrackNow - aAge.x);`)
+        // sit on whichever lattice the terrain is drawing here (0.5 m near the tyre, 2 m beyond)
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+          vec2 tfd = abs(position.xz - uTrackFine.xy);
+          transformed.y += aAge.z * smoothstep(uTrackFine.z - uTrackFine.w, uTrackFine.z, max(tfd.x, tfd.y));`)
+        // decal bias: slide the vertex a little toward the eye (same pixel, nearer depth) so facets of the ground
+        // that poke a few cm through the ribbon do not cut it up
+        .replace('#include <project_vertex>', `#include <project_vertex>
+          mvPosition.xyz -= normalize(mvPosition.xyz) * min(0.25, 0.07 + 0.002 * length(mvPosition.xyz));
+          gl_Position = projectionMatrix * mvPosition;`);
     };
     mat.customProgramCacheKey = () => 'tyreroll-tracks';
     this.material = mat;
@@ -97,7 +121,7 @@ export class Tracks {
     this.drawCalls = 1;
     this._smp = { h: 0, nx: 0, ny: 1, nz: 0, ground: null, waterY: -Infinity };
     // a cross-section: 4 points (x, y, z) + normal + colour/alpha info
-    this._A = new Float32Array(12); this._B = new Float32Array(12);
+    this._A = new Float32Array(16); this._B = new Float32Array(16);     // 4 x (x, y, z) then 4 x dy
     this._nA = new Float32Array(3); this._nB = new Float32Array(3);
     this.clear();
   }
@@ -122,9 +146,10 @@ export class Tracks {
   }
 
   /** Optional: advance the ageing clock. */
-  update(dt) {
+  update(dt, focus) {
     this._time += dt;
     this._uNow.value = this._time;
+    if (focus) this._uFine.value.set(focus.x, focus.z, this.fineHalf, 3);
   }
 
   breakLine() {
@@ -154,6 +179,7 @@ export class Tracks {
 
   addPoint(x, z, width, ground, strength = 0.4, time) {
     if (time !== undefined) { this._time = time; this._uNow.value = time; }
+    this._uFine.value.set(x, z, this.fineHalf, 3);
     const id = ground && ground.id ? ground.id : ground;
     const st = STYLES[id] === undefined ? STYLES.pasture : STYLES[id];
     const s = strength < 0 ? 0 : strength > 1 ? 1 : strength;
@@ -235,10 +261,12 @@ export class Tracks {
     const t = this.terrain, half = width * 0.5, f = half * st.feather, lift = st.lift;
     const lx = -uz, lz = ux;
     const o0 = -(half + f), o1 = -half * (1 - st.feather * 0.5), o2 = -o1, o3 = -o0;
-    let px = x + lx * o0, pz = z + lz * o0; S[0] = px; S[1] = t.heightAt(px, pz) + lift; S[2] = pz;
-    px = x + lx * o1; pz = z + lz * o1; S[3] = px; S[4] = t.heightAt(px, pz) + lift; S[5] = pz;
-    px = x + lx * o2; pz = z + lz * o2; S[6] = px; S[7] = t.heightAt(px, pz) + lift; S[8] = pz;
-    px = x + lx * o3; pz = z + lz * o3; S[9] = px; S[10] = t.heightAt(px, pz) + lift; S[11] = pz;
+    for (let q = 0; q < 4; q++) {
+      const o = q === 0 ? o0 : q === 1 ? o1 : q === 2 ? o2 : o3, px = x + lx * o, pz = z + lz * o;
+      let y, dy = 0;
+      if (this._lattice) { y = latticeHeight(t, px, pz, 0.5); dy = latticeHeight(t, px, pz, 2) - y; } else y = t.heightAt(px, pz);
+      S[q * 3] = px; S[q * 3 + 1] = y + lift; S[q * 3 + 2] = pz; S[12 + q] = dy;
+    }
     const s = t.sample(x, z, this._smp);
     N[0] = s.nx; N[1] = s.ny; N[2] = s.nz;
   }
@@ -267,14 +295,14 @@ export class Tracks {
   }
 
   _emit(slot, A, nA, aA, B, nB, aB, st, sA, sB) {
-    const p = slot * VERTS * 3, c = slot * VERTS * 4, g = slot * VERTS * 2;
+    const p = slot * VERTS * 3, c = slot * VERTS * 4, g = slot * VERTS * 3;
     const pos = this._pos, nor = this._nor, col = this._col, age = this._age;
     for (let k = 0; k < 12; k++) { pos[p + k] = A[k]; pos[p + 12 + k] = B[k]; }
     for (let v = 0; v < 4; v++) {
       nor[p + v * 3] = nA[0]; nor[p + v * 3 + 1] = nA[1]; nor[p + v * 3 + 2] = nA[2];
       nor[p + 12 + v * 3] = nB[0]; nor[p + 12 + v * 3 + 1] = nB[1]; nor[p + 12 + v * 3 + 2] = nB[2];
-      age[g + v * 2] = this._time; age[g + v * 2 + 1] = st.life;
-      age[g + 8 + v * 2] = this._time; age[g + 8 + v * 2 + 1] = st.life;
+      age[g + v * 3] = this._time; age[g + v * 3 + 1] = st.life; age[g + v * 3 + 2] = A[12 + v];
+      age[g + 12 + v * 3] = this._time; age[g + 12 + v * 3 + 1] = st.life; age[g + 12 + v * 3 + 2] = B[12 + v];
     }
     this._colour(c, st, sA, aA);
     this._colour(c + 16, st, sB, aB);
@@ -286,7 +314,7 @@ export class Tracks {
     const p = slot * VERTS * 3 + 12, c = slot * VERTS * 4 + 16;
     const pos = this._pos, nor = this._nor;
     for (let k = 0; k < 12; k++) pos[p + k] = B[k];
-    for (let v = 0; v < 4; v++) { nor[p + v * 3] = nB[0]; nor[p + v * 3 + 1] = nB[1]; nor[p + v * 3 + 2] = nB[2]; }
+    for (let v = 0; v < 4; v++) { nor[p + v * 3] = nB[0]; nor[p + v * 3 + 1] = nB[1]; nor[p + v * 3 + 2] = nB[2]; this._age[p + v * 3 + 2] = B[12 + v]; }
     this._colour(c, st, sB, aB);
     this._alpha[slot * 2 + 1] = aB;
     this._mark(slot);
@@ -295,6 +323,7 @@ export class Tracks {
   _copyStartToPrevEnd(slot, prev) {
     const a = slot * VERTS * 3, b = prev * VERTS * 3 + 12, pos = this._pos;
     for (let k = 0; k < 12; k++) pos[b + k] = pos[a + k];
+    for (let v = 0; v < 4; v++) this._age[b + v * 3 + 2] = this._age[a + v * 3 + 2];
     this._mark(prev);
   }
 

@@ -49,9 +49,10 @@ const LOCS = {
   gully: { x: -232, z: 392 },
   mud: { x: 220, z: 444 },
   mudflat: { x: -264, z: -720, head: 180 },
-  gravel: { x: 224, z: 312, head: 185 },
+  gravel: { x: 220.9, z: 304.6, head: -75 },
+  dunes: { x: -957, z: -592, head: 180 },
   switchback: { site: 'switchback' },
-  sealed: { x: 140, z: -350.5, head: 262 },
+  sealed: { x: 149.5, z: -351.6, head: -87 },
   sand: { x: -950, z: -572, head: 80 },
   rock: { x: -936, z: -470 },
   shell: { x: -310, z: -658, head: 268 },
@@ -146,7 +147,7 @@ function step(dt) {
     if (strength >= 1) grass.stamp(p.x, p.z, W + 0.3, 1);
   }
   if (terrain.setFocus) terrain.setFocus(p.x, p.z);
-  tracks.update(dt);
+  tracks.update(dt, p);
   placeCamera(false);
   grass.update(dt, time, p, tyre, camera);
 }
@@ -165,7 +166,14 @@ function placeCamera() {
   else if (camMode === 'far') {
     const D = num('far', 200);
     const x = p.x - dx * D, z = p.z - dz * D;
-    camera.position.set(x, Math.max(terrain.heightAt(x, z) + 2, p.y + D * 0.22), z);
+    let cy = Math.max(terrain.heightAt(x, z) + 2, p.y + D * 0.12);
+    // raise the camera until the hill does not hide the tyre
+    for (let it = 0; it < 40; it++) {
+      let ok = true;
+      for (let q = 1; q < 40 && ok; q++) { const f = q / 40; if (terrain.heightAt(x + (p.x - x) * f, z + (p.z - z) * f) + 0.8 > cy + (p.y - cy) * f) ok = false; }
+      if (ok) break; cy += 4;
+    }
+    camera.position.set(x, cy, z);
     look.copy(p); fov = num('fov', 8);
   } else if (camMode === 'top') { camera.position.set(p.x - dx * 0.5, p.y + num('h', 13), p.z - dz * 0.5); look.set(p.x, p.y, p.z); }
   else if (camMode === 'low') { at(2.4, 0.55, 0.5); look.set(p.x + dx * 1.5, p.y - 0.1, p.z + dz * 1.5); fov = num('fov', 50); }

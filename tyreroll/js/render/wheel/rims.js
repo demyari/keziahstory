@@ -82,9 +82,16 @@ function disc(G, o) {
       for (let j = 0; j < J - 1; j++) for (let i = 0; i < m; i++) {
         if (rings[j + 1].r - rings[j].r < 1e-7) continue;      // doubled ring = square window end, wall only
         const a = fBase + j * w + i, b = a + 1, c = a + w + 1, d = a + w;
-        G.quad(a, b, c, d);                      // front (+Y)
         const a2 = bBase + j * w + i, b2 = a2 + 1, c2 = a2 + w + 1, d2 = a2 + w;
-        G.quad(a2, d2, c2, b2);                  // back (-Y)
+        // sheared quads near a window end: pick the diagonal that keeps both triangles facing +Y
+        const P = G.pos, up = (p, q, r) => (P[q * 3 + 2] - P[p * 3 + 2]) * (P[r * 3] - P[p * 3]) - (P[q * 3] - P[p * 3]) * (P[r * 3 + 2] - P[p * 3 + 2]);
+        if (Math.min(up(a, b, c), up(a, c, d)) >= Math.min(up(a, b, d), up(b, c, d))) {
+          G.quad(a, b, c, d);                    // front (+Y)
+          G.quad(a2, d2, c2, b2);                // back (-Y)
+        } else {
+          G.tri(a, b, d); G.tri(b, c, d);
+          G.tri(a2, d2, b2); G.tri(d2, c2, b2);
+        }
       }
     }
     // window walls
@@ -251,8 +258,9 @@ export function buildRim(spec, shape, G) {
     const sw = (rr) => rIn * (lerp(w0, w1, smooth(rA, 0.7, rr)) + 0.3 * smooth(0.76, 0.96, rr) * (n <= 3 ? 1.6 : 1));
     const baseH = (rr) => Math.max(0, Math.PI / n - Math.asin(Math.min(1, sw(rr) / (2 * rr * rIn))));
     // windows end square-ish (doubled ring) and round off over the next two rings
-    const defs = [[0.1, 0], [0.2, 0], [rA, 0], [rA, 0.6], [rA + 0.03, 0.86], [rA + 0.07, 1], [0.46, 1], [0.58, 1], [0.7, 1],
-      [rB - 0.07, 1], [rB - 0.03, 0.86], [rB, 0.6], [rB, 0], [1.0, 0]];
+    const e1 = n <= 3 ? 0.045 : 0.03, e2 = n <= 3 ? 0.11 : 0.07, k0 = n <= 3 ? 0.45 : 0.6, k1 = n <= 3 ? 0.78 : 0.86;
+    const defs = [[0.1, 0], [0.2, 0], [rA, 0], [rA, k0], [rA + e1, k1], [rA + e2, 1], [0.46, 1], [0.58, 1], [0.7, 1],
+      [rB - e2, 1], [rB - e1, k1], [rB, k0], [rB, 0], [1.0, 0]];
     const rings = defs.map(([f, k]) => ({
       r: R1(f) + (f === 1 ? tb * 0.3 : 0), y: pl(yP, f) * hw, t: pl(tP, f) * hw, h: k * baseH(f),
       c: chrome ? col(0xe9eef2, 1, 1) : paint(f < 0.25 ? 0.95 : 1.05, 1),

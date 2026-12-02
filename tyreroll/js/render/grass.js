@@ -78,12 +78,12 @@ function lcg(seed) {
 /**
  * One patch of blades. Each blade has a root offset inside the unit disc (aRoot.xy, scaled per instance by the patch
  * spread: 0 = a tight clump such as a rush or thistle, 0.3 m = a bit of turf) and a shape in "blade space": x,z in
- * units of the instance's blade scale, y = 0..1 of its height. 3 kinked two-triangle blades + 6 single triangles.
+ * units of the instance's blade scale, y = 0..1 of its height. 4 kinked two-triangle blades + 4 single triangles.
  */
 function buildTuftGeometry() {
   const rnd = lcg(11);
   const pos = [], nor = [], uv = [], root = [], idx = [];
-  const NB = 9, kinked = [0, 3, 6];
+  const NB = 8, kinked = [0, 2, 4, 6];
   for (let b = 0; b < NB; b++) {
     const isK = kinked.includes(b);
     // roots: one near the middle, the rest on a jittered ring
@@ -94,7 +94,7 @@ function buildTuftGeometry() {
     const ox = Math.cos(phi), oz = Math.sin(phi);
     const lean = isK ? 0.35 + rnd() * 0.35 : 0.25 + rnd() * 0.75;
     const len = isK ? 1.0 : 0.6 + rnd() * 0.34;
-    const w = isK ? 0.15 : 0.11 + rnd() * 0.05;
+    const w = isK ? 0.12 : 0.1 + rnd() * 0.05;
     const tw = phi + Math.PI / 2 + (rnd() - 0.5) * 1.2;
     const tx = Math.cos(tw), tz = Math.sin(tw);
     const phase = rnd(), shade = 0.84 + rnd() * 0.3;
@@ -107,7 +107,7 @@ function buildTuftGeometry() {
     push(-tx * w, 0, -tz * w);
     push(tx * w, 0, tz * w);
     if (isK) {
-      push(ox * lean * 0.3 - tx * w * 0.8, len * 0.55, oz * lean * 0.3 - tz * w * 0.8);
+      push(ox * lean * 0.28 - tx * w * 0.7, len * 0.55, oz * lean * 0.28 - tz * w * 0.7);
       push(ox * lean, len, oz * lean);
       idx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
     } else {
@@ -158,6 +158,7 @@ const COMMON_PARS = /* glsl */`
   uniform vec4 uGFocus;         // xyz = centre of the vegetation disc, w = time
   uniform vec4 uGTyre;          // xyz = contact point on the ground, w = flatten radius (0 = tyre off the ground)
   uniform vec4 uGWind;          // xy = direction (xz), z = strength
+  uniform vec4 uGLod;           // x, y = fade radii above which an instance belongs to level 1 / level 2; z, w = 1/size of those levels
   uniform vec4 uGFine;          // xy = xz centre of the terrain's fine (0.5 m) patch, z = its half size, w = blend width
   uniform sampler2D uGTrail;    // flattened-trail map, wraps every uGTrailInv^-1 metres
   uniform float uGTrailInv;
@@ -174,7 +175,12 @@ const BLADES_VERTEX = /* glsl */`
   gOff = vec2(gCs * gOff.x - gSn * gOff.y, gSn * gOff.x + gCs * gOff.y);
   vec2 gSlope = (iE.yz - 0.5) * 3.2;
   vec3 gRoot = vec3(iA.x + gOff.x, iA.y + dot(gSlope, gOff) + (iE.w - 0.5) * 0.6 * gCoarse(iA.xz), iA.z + gOff.y);
-  float gVis = clamp((iB.w - distance(iA.xz, uGFocus.xz)) / (iB.w * 0.28 + 0.6), 0.0, 1.0);
+  float gDist = distance(iA.xz, uGFocus.xz);
+  float gVis = clamp((iB.w - gDist) / (iB.w * 0.28 + 0.6), 0.0, 1.0);
+  // far-level patches are drawn bigger; close to the centre bring them back to life size
+  float gL1 = step(uGLod.x, iB.w), gL2 = step(uGLod.y, iB.w);
+  float gNear = gL1 * (1.0 - smoothstep(0.4, 1.0, gDist / mix(uGLod.x, uGLod.y, gL2)));
+  float gShr = 1.0 - gNear * (1.0 - mix(uGLod.z, uGLod.w, gL2));
   float gH = position.y;
   float gTrail = texture2D(uGTrail, gRoot.xz * uGTrailInv).r;
   vec2 gTd = gRoot.xz - uGTyre.xz;
@@ -183,8 +189,8 @@ const BLADES_VERTEX = /* glsl */`
   float gPress = (1.0 - smoothstep(uGTyre.w * 0.6, uGTyre.w * 1.25, gTl)) * gOn;
   float gFlat = clamp(max(gTrail, gPress), 0.0, 1.0) * iC.w;
   vec3 gP = position;
-  gP.xz *= iB.x * (1.0 + 0.6 * gFlat * min(1.0, iB.y / max(iB.x, 0.01) * 0.5));
-  gP.y *= iB.y * (1.0 - 0.85 * gFlat);
+  gP.xz *= iB.x * gShr * (1.0 + 0.5 * gFlat * min(1.0, iB.y / max(iB.x, 0.01) * 0.5));
+  gP.y *= iB.y * mix(1.0, gShr, 0.6) * (1.0 - 0.85 * gFlat);
   gP = vec3(gCs * gP.x - gSn * gP.z, gP.y, gSn * gP.x + gCs * gP.z);
   // wind: a slow gust front travelling down-wind plus each blade's own flutter
   float gPh = uv.x * 6.2832 + iA.x * 1.3 + iA.z * 1.7;
@@ -201,9 +207,9 @@ const BLADES_VERTEX = /* glsl */`
   vec3 gPos = gRoot + gP * gVis;
   vec3 gCol = mix(iC.rgb, iD.rgb, smoothstep(iD.w - 0.3, iD.w + 0.08, gH));
   gCol *= gCol;                                         // ~sRGB -> linear
-  gCol *= uv.y * mix(0.45, 1.0, smoothstep(0.0, 0.6, gH));
+  gCol *= uv.y * mix(mix(0.62, 1.0, smoothstep(0.0, 0.5, gH)), 1.0, gFlat);
   gCol *= 1.0 + 0.22 * gGust * gH * iE.x * (1.0 - gFlat);
-  gCol = mix(gCol, mix(gCol, vec3(dot(gCol, vec3(0.3, 0.6, 0.1))), 0.45) * 1.25, gFlat);
+  gCol = mix(gCol, mix(gCol, vec3(dot(gCol, vec3(0.3, 0.6, 0.1))), 0.2) * 1.12, gFlat);
   vGCol = gCol;
   vec3 objectNormal = normalize(vec3(gCs * normal.x - gSn * normal.z, normal.y + 0.8 * gFlat, gSn * normal.x + gCs * normal.z));
 `;
@@ -230,7 +236,7 @@ const CLUTTER_VERTEX = /* glsl */`
   gCol *= gCol;
   gCol = mix(gCol, gCol * 0.6, gFlat);
   vGCol = gCol;
-  vGLocal = position * iB.xyz * (5.0 / max(0.4, iB.x)) + iA.w;
+  vGLocal = position * iB.xyz * 16.0 + iA.w;
   vGSpeck = vec4(iE.rgb * iE.rgb, iE.w * (1.0 - 0.6 * gFlat));
   vec3 objectNormal = gN;
 `;
@@ -338,6 +344,7 @@ export class Grass {
       uGTyre: { value: new THREE.Vector4(0, 0, 0, 0) },
       uGWind: { value: new THREE.Vector4(0.8, 0.6, 1, 0) },
       uGFine: { value: new THREE.Vector4(0, 0, this.fineHalf, 3) },
+      uGLod: { value: new THREE.Vector4((this.levels[0].fade + this.levels[1].fade * 0.62) / 2, (this.levels[1].fade + this.levels[2].fade * 0.62) / 2, 1 / this.levels[1].w, 1 / this.levels[2].w) },
       uGTrail: { value: this.trailTexture },
       uGTrailInv: { value: 1 / TRAIL_WORLD },
     };
@@ -669,7 +676,7 @@ export class Grass {
             } else {                                      // grazed turf
               const v = 0.94 + 0.14 * r4;
               sx = (0.09 + 0.05 * r2) * W; sy = (0.1 + 0.08 * r3 + 0.05 * (rank > 0 ? rank : 0)) * H; sp = (0.26 + 0.12 * r4) * SP; sway = 0.35; tip = 0.62;
-              cr = pr * 0.78 * v; cg = pg * 0.86 * v; cb = pb * 0.76 * v; tr = pr * 1.16 * v; tg = pg * 1.14 * v; tb = pb * 0.9 * v;
+              cr = pr * 0.86 * v; cg = pg * 0.92 * v; cb = pb * 0.8 * v; tr = pr * 1.2 * v; tg = pg * 1.16 * v; tb = pb * 0.86 * v;
             }
             break;
           }
@@ -682,28 +689,31 @@ export class Grass {
               sx = 0.4 + 0.2 * r2; sy = 1.5 + 0.6 * r3; sp = 0.1; sway = 1; flex = 0.7; tip = 0.66;
               cr = pr * 0.6; cg = pg * 0.72; cb = pb * 0.55; tr = 0.93; tg = 0.89; tb = 0.72;
             } else if (r1 < 0.13) {                       // kikuyu mat: lower, greener
-              sx = (0.12 + 0.05 * r2) * W; sy = (0.24 + 0.16 * r3) * H; sp = (0.26 + 0.1 * r4) * SP; sway = 0.6; tip = 0.6;
+              sx = (0.16 + 0.06 * r2) * W; sy = (0.24 + 0.16 * r3) * H; sp = (0.26 + 0.1 * r4) * SP; sway = 0.6; tip = 0.6;
               cr = pr * 0.5; cg = pg * 0.74; cb = pb * 0.45; tr = pr * 0.8; tg = pg * 1.02; tb = pb * 0.66;
             } else {                                      // rank seed-headed grass
               const v = 0.92 + 0.16 * r4;
-              sx = (0.11 + 0.06 * r2) * W; sy = (0.5 + 0.42 * r3) * H; sp = (0.24 + 0.12 * r4) * SP; sway = 1; tip = 0.6;
-              cr = pr * 0.62 * v; cg = pg * 0.74 * v; cb = pb * 0.55 * v; tr = 0.86 * v; tg = 0.8 * v; tb = 0.52 * v;
+              sx = (0.15 + 0.07 * r2) * W; sy = (0.5 + 0.42 * r3) * H; sp = (0.22 + 0.12 * r4) * SP; sway = 1; tip = 0.5;
+              cr = 0.5 * v; cg = 0.6 * v; cb = 0.27 * v; tr = 0.9 * v; tg = 0.82 * v; tb = 0.46 * v;
             }
             break;
           }
           case K_SCRUB: {
-            if (r1 < 0.2) {                               // bracken
-              sx = 0.45 + 0.25 * r2; sy = 0.45 + 0.3 * r3; sp = 0.12; sway = 0.5; flex = 0.8; tip = 0.5;
+            if (r1 < 0.3) {                               // gorse: a mound of spikes, yellow with flower
+              sx = 0.3 + 0.2 * r2; sy = 0.75 + 0.55 * r3; sp = 0.4 + 0.2 * r4; sway = 0.15; flex = 0.5; tip = 0.84;
+              cr = 0.12; cg = 0.2; cb = 0.08; tr = 0.9; tg = 0.76; tb = 0.1;
+            } else if (r1 < 0.42) {                       // mānuka: tall, wiry, grey-green, a dusting of white flower
+              sx = 0.2 + 0.1 * r2; sy = 1.3 + 0.7 * r3; sp = 0.2; sway = 0.3; flex = 0.4; tip = 0.9;
+              cr = 0.14; cg = 0.2; cb = 0.11; tr = 0.42; tg = 0.5; tb = 0.36;
+            } else if (r1 < 0.58) {                       // bracken
+              sx = 0.4 + 0.2 * r2; sy = 0.45 + 0.3 * r3; sp = 0.15; sway = 0.5; flex = 0.8; tip = 0.5;
               cr = 0.19; cg = 0.31; cb = 0.12;
               if (r3 < 0.3) { tr = 0.52; tg = 0.36; tb = 0.17; } else { tr = 0.42; tg = 0.52; tb = 0.2; }
-            } else if (r1 < 0.27) {                       // harakeke (flax)
-              sx = 0.42 + 0.2 * r2; sy = 1.2 + 0.6 * r3; sp = 0.08; sway = 0.25; flex = 0.35; tip = 0.6;
+            } else if (r1 < 0.64) {                       // harakeke (flax)
+              sx = 0.38 + 0.18 * r2; sy = 1.2 + 0.6 * r3; sp = 0.08; sway = 0.25; flex = 0.35; tip = 0.6;
               cr = 0.15; cg = 0.26; cb = 0.12; tr = 0.34; tg = 0.46; tb = 0.2;
-            } else if (r1 < 0.5) {                        // gorse spikes in flower
-              sx = 0.3 + 0.25 * r2; sy = 0.7 + 0.5 * r3; sp = 0.25; sway = 0.15; flex = 0.5; tip = 0.86;
-              cr = 0.13; cg = 0.21; cb = 0.09; tr = 0.9; tg = 0.76; tb = 0.1;
-            } else if (r1 < 0.9) {                        // rank grass between the bushes
-              sx = (0.12 + 0.05 * r2) * W; sy = (0.35 + 0.35 * r3) * H; sp = 0.28 * SP; sway = 0.8; tip = 0.6;
+            } else {                                      // rank grass between the bushes
+              sx = (0.16 + 0.06 * r2) * W; sy = (0.35 + 0.35 * r3) * H; sp = 0.28 * SP; sway = 0.8; tip = 0.6;
               cr = 0.2; cg = 0.3; cb = 0.13; tr = 0.55; tg = 0.6; tb = 0.3;
             }
             break;
@@ -814,14 +824,10 @@ export class Grass {
           }
           case K_SCRUB: {
             const flower = noise.noise(x / 23, z / 23);   // patchy: some corners of the gully are in full flower
-            if (r1 < 0.5) {                               // gorse dome
-              sx = 0.6 + 0.6 * r2; sz = sx * (0.8 + 0.4 * r3); sy = 0.55 + 0.55 * r3; up = 1; lift = -0.1;
-              cr = 0.1; cg = 0.17; cb = 0.07; tr = 0.25; tg = 0.37; tb = 0.14;
-              er = 0.95; eg = 0.8; eb = 0.1; ea = flower > 0.35 ? 0.34 : 0.07 + 0.1 * r3;
-            } else if (r1 < 0.7) {                        // mānuka
-              sx = 0.45 + 0.35 * r2; sz = sx; sy = 1.3 + 0.9 * r3; up = 1; lift = -0.12;
-              cr = 0.13; cg = 0.18; cb = 0.11; tr = 0.33; tg = 0.4; tb = 0.28;
-              er = 0.96; eg = 0.96; eb = 0.92; ea = 0.05;
+            if (r1 < 0.55) {                              // the dense heart of a gorse bush
+              sx = 0.4 + 0.4 * r2; sz = sx * (0.8 + 0.4 * r3); sy = 0.4 + 0.4 * r3; up = 1; lift = -0.08;
+              cr = 0.09; cg = 0.15; cb = 0.06; tr = 0.22; tg = 0.33; tb = 0.12;
+              er = 0.95; eg = 0.8; eb = 0.1; ea = flower > 0.3 ? 0.3 : 0.06 + 0.1 * r3;
             }
             break;
           }

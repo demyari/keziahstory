@@ -132,13 +132,13 @@ export function sidewallTexture(o) {
   const yMid = (Y(0.3) + Y(0.78)) / 2, bandPx = Y(0.3) - Y(0.78);
   const letterCol = o.style === 'whiteLetter' ? hexCss(o.accentHex) : o.style === 'skinwall' ? 'rgba(24,24,24,0.9)'
     : o.style === 'whitewall' ? 'rgba(30,30,30,0.9)' : light + '0.86)';
-  const text = (str, xc, size, alpha = 1, bold = true) => {
+  const text = (str, xc, size, alpha = 1, bold = true, maxFrac = 0.2) => {
     g.save();
     g.translate(xc * CW, yMid); g.scale(sx, 1);
     g.font = `${bold ? '900' : '600'} ${Math.round(bandPx * size)}px "Arial Black", "Helvetica Neue", Arial, sans-serif`;
     g.textAlign = 'center'; g.textBaseline = 'middle';
     g.globalAlpha = alpha; g.fillStyle = letterCol;
-    g.fillText(str, 0, bandPx * 0.04);
+    g.fillText(str, 0, bandPx * 0.04, maxFrac * CW / sx);
     g.restore();
   };
   if (sx >= 0.3) {

@@ -8,55 +8,65 @@ export const TUNING = {
   maxFrame: 0.05,            // s, cap per step() call
   stiffOmegaH: 0.5,          // max omega*h of any single penalty contact (k <= (stiffOmegaH^2) m / h^2)
 
-  // ---- ground contact -------------------------------------------------------------------------------
-  // Ground spring in series with the tyre: k_g = ground.stiffness * groundKScale * 2*sqrt(W*R).
-  // (grounds.js stiffness is "per metre of contact"; x8 makes firm turf ~5-10x stiffer than a car tyre, so the
-  //  tyre - not the paddock - does most of the squashing, as in reality.)
+  // ---- ground contact (docs/research/dynamics.md 3, 5, 7.4, 7.5; tyre-mechanics.md 2, 12.3) ---------------
+  // Rigid grounds (no SOIL entry and sinkage 0: sealed road, gravel, rock): the tyre alone is the spring.
+  // Soft grounds: elastic soil spring k_g = ground.stiffness * groundKScale * 2 sqrt(W R) in series, plus a
+  // PLASTIC rut whose depth follows Bekker pressure-sinkage for the current load (rate-limited state).
   groundKScale: 8,
-  // Combined restitution = tyre restitution * clamp(restA + restB * ground.restitution, restMin, 1).
-  restA: 0.35, restB: 1.3, restMin: 0.2,
-  // Soft layer ("sinkage"): the ground yields until its bearing pressure matches the tyre's contact pressure.
-  // Effective layer depth = ground.sinkage * clamp((p_contact / sinkRefPressure)^sinkExp, sinkMinFrac, sinkMaxFrac).
-  // Narrow high-pressure tyres knife in; wide soft (or bare) tyres float on top.
-  sinkRefPressure: 1.0e6, sinkExp: 0.5, sinkMinFrac: 0.08, sinkMaxFrac: 1.5,
-  softSupport: 1.1,          // soft layer carries softSupport * m g at full depth (so it sinks ~1/softSupport of it)
-  softRebound: 0.3,          // fraction of the soft-layer force given back while unloading (plastic soil)
-  bareContactPressureMin: 1.0e4,  // Pa, floor for a bare (unpressurised) tyre's contact pressure
-  solidContactPressure: 1.0e6,    // Pa, solid rubber tyre
-  carcassContactPressure: 2.0e4,  // Pa added to inflation pressure for a pumped tyre (carcass/belt stiffness)
-  rimStrikeFrac: 0.72,       // tyre deflection / section height where a rimmed tyre bottoms out
-  bareCollapseFrac: 0.85,    // same for a bare tyre (opposite tread meets)
-  rimStrikeGain: 5,          // extra stiffness multiple beyond the strike point
-
-  // Tread sample points (circle, angle from the lowest point toward the direction of travel, weight).
-  // Extra crown points at +-17/37/63 deg only engage on concave ground (steps, gullies, terrace risers, bumps
-  // between samples) or deep landings (the contact patch growing).
+  // Soil constants (n, kc N/m^(n+1), kphi N/m^(n+2)); plough = speed-squared ploughing term. Wong Table 2.3.
+  SOIL: {
+    pasture: { n: 0.7, kc: 5.27e3, kphi: 1515e3, plough: false },      // sandy loam
+    longGrass: { n: 0.7, kc: 5.27e3, kphi: 1515e3, plough: false },
+    scrub: { n: 0.7, kc: 5.27e3, kphi: 1515e3, plough: false },
+    shell: { n: 1.1, kc: 0.99e3, kphi: 3000e3, plough: true },           // crushed shell: firmer than sand
+    sand: { n: 1.1, kc: 0.99e3, kphi: 1528e3, plough: true },            // dry sand
+    mud: { n: 0.5, kc: 3e3, kphi: 100e3, plough: true },                 // "pugged mud" (estimate)
+    water: { n: 0.5, kc: 3e3, kphi: 100e3, plough: true },               // silty bed
+    gravelRoad: null, sealedRoad: null, rock: null,
+  },
+  // Grass/turf hysteresis on top of Bekker compaction (small; Bekker already gives 0.03-0.08 on loam)
+  SOIL_RR_EXTRA: { pasture: 0.0, longGrass: 0.01, scrub: 0.02 },
+  soilDensity: 1600,         // kg/m^3 for ploughing 1/2 rho b z v^2
+  rutRateUp: 2.0,            // m/s: how fast soil yields under a rising load
+  rutRateDown: 1.0,          // m/s max: climbing out of the rut / onto firmer ground (dynamics.md 7.5)
+  rutClimbLength: 0.3,       // m of travel to climb out of the rut at speed
+  rutMaxFrac: 0.6, rutMax: 0.35,   // cap: 0.6 x section height (static Bekker overestimates millisecond impacts)
+  loadFilterTime: 0.02,      // s, load low-pass for the sinkage
+  // Vegetation drag F = W (eb + 1/2 mA v^2) (dynamics.md 5): mA fresh mass flattened per m^2, eb work per m^2
+  VEG: { longGrass: { mA: 1.5, eb: 10 }, scrub: { mA: 6, eb: 300 } },
+  // Ground's own restitution for a rigid indenter (series energy rule e^2 = (kg et^2 + kt eg^2)/(kt + kg))
+  GROUND_E: { pasture: 0.35, longGrass: 0.25, scrub: 0.2, shell: 0.3, sand: 0.1, mud: 0.05, water: 0.05,
+    gravelRoad: 0.5, sealedRoad: 0.9, rock: 0.9 },
+  // Hunt-Crossley normal law F = k d (1 + chi d'), chi = 8(1-e)/(5 e v0) (Flores): no force step at touch-down
+  hcMinSpeed: 0.5,           // m/s floor on the episode impact speed
+  hcSpeedMemory: 0.05,       // s, impact speed memory (a new bump sets it again)
+  eSpeedSlope: 0.01, eSpeedRef: 4, eSpeedFloor: 0.8,   // e_tyre * max(floor, 1 - slope (v - ref))
+  restZeta: 0.1, restDampSpeed: 0.3,                   // light linear damping near rest only
+  rimStrikeGain: 10,         // rim strike stiffness = gain x k_tyre beyond spec.bumpStop (lossy)
+  rimStrikeDamp: 0.6,
+  // Crown scan (dynamics.md 7.4): fixed angles about "down" (filtered normal), deepest sample + parabola refine,
+  // extended outward (up to SCAN_MAX in tyreBody) while the deepest sample sits at the edge.
+  scanStep: 0.21,            // rad (12 deg)
+  scanHalf: 2,               // initial half-width in steps
+  farGap: 0.25,              // m: crown well clear of the ground -> skip the scan (airborne)
+  normalFilterDist: 0.25,    // m of travel, and
+  normalFilterTime: 0.03,    // s: low-pass of the contact normal
   treadWeights: [0.25, 0.5, 0.25],
-  crownExtraAngles: [0.3, -0.3, 0.65, -0.65, 1.1, -1.1],
-  crownExtraWeight: 1.0,       // relative to the lowest-point weights; the patch is normalised (see tyreBody)
-  concaveGate: 0.005,        // m: sample the next extra angle out only if the ground there rises this much above the plane
-  facetCos: 0.985,           // a tread point's local normal turning more than ~10 deg in one substep = facet switch
-  penRelax: 0.08,            // s, how fast a facet-switch depth jump is eased in (see tyreBody pass 1)
-  ringRadiusFrac: 1.0,       // sidewall ring (lying flat) radius / core radius (its outer shoulder)
-  ringFadeEl: 0.3,           // ring weight = 1 - el/ringFadeEl (el = sin of the axle's angle from the normal = cos tilt)
-  shoulderFadeEl: 0.15,      // shoulder tread points fade out below this el (lying flat)
+  ringFadeEl: 0.3,           // ring weight = 1 - el/ringFadeEl (el = cos of the tyre's tilt from upright)
+  shoulderFadeEl: 0.15,      // shoulder/crown tread points fade out below this el (lying flat)
+  flopOval: 0.4,             // displayed oval of a collapsed (folding road) bare tyre
 
   // ---- friction / rolling --------------------------------------------------------------------------
   vReg: 0.1,                 // m/s friction regularisation
-  tangentMassFrac: 0.4,      // effective tangential mass at a contact (for the implicit friction cap)
+  tangentMassFrac: 0.4,      // effective tangential mass at a contact (friction stability caps)
+  // Stick-slip friction: anchor spring per contact (dynamics.md 4); mu_static = 1.1 mu on hard ground
+  tanStiffFrac: 0.7, tanZeta: 0.7, staticMuHard: 1.1,
   rrSizeRef: 0.35,           // ground rollRes scaled by sqrt(rrSizeRef / R), clamped:
   rrSizeMin: 0.45, rrSizeMax: 1.6,
-  // ground rollRes also scales with how deep this tyre sinks (compaction / bulldozing resistance, Bekker-style):
-  // x clamp((sinkFrac / rrSinkRef)^rrSinkExp, rrSinkMin, rrSinkMax); a car tyre is the reference (factor ~1).
-  rrSinkRef: 0.5, rrSinkExp: 0.5, rrSinkMin: 0.4, rrSinkMax: 1.6,
-  // Vegetation drag (ground.drag, documented as 1/s) is applied as a FORCE that scales with the tyre's frontal
-  // contact, not its mass: F = drag * vegRefMass * (W / vegRefWidth) * sqrt(vegRefRadius / R) * share * v.
-  // A 20 kg, 0.2 m wide, 0.3 m radius wheel feels exactly ground.drag; a truck wheel ploughs through, a bike stops.
-  vegRefMass: 20, vegRefWidth: 0.2, vegRefRadius: 0.3,
   pivotScrub: 0.12,          // pivot (yaw) scrub torque = mu N W * pivotScrub at low speed
   ringRollRes: 6,            // multiple of rolling resistance for a sidewall ring rolling on its edge (wobble decay)
-  spinDampAxial: 0.02,       // air spin damping, * Ia (1/s)
-  spinDampDiam: 0.002,
+  spinDampAxial: 0.001,      // air spin damping, * Ia (1/s) (was 0.02: 20x too lossy, tyre-mechanics P1-3)
+  spinDampDiam: 0.001,
 
   // ---- air / water ---------------------------------------------------------------------------------
   rhoAir: 1.225,
@@ -65,12 +75,8 @@ export const TUNING = {
   waterChop: 0.03,           // rocking torque (fraction of m g rMid) that tips a floating tyre flat
   pondDepth: 1.2,            // m, farm dam depth below its surface when terrain does not say
 
-  // ---- carcass ovalisation mode (renderer only, for now) ------------------------------------------------
-  // q'' = w^2 (gain * floppy * Fn/(k R) - q) - 2 zeta w q',  w = sqrt(k_tyre / (ovalMassFrac * tyreMass))
-  ovalMassFrac: 0.5, ovalZeta: 0.06, ovalGain: 1.0, ovalMax: 0.35, ovalFreqMin: 2 * Math.PI * 4, ovalFreqMax: 2 * Math.PI * 40,
-
   // ---- launch (applyLaunch, tests / simulator) ----------------------------------------------------------
-  launchEnergy: 700, launchMaxSpeed: 14, launchMinSpeed: 1.5,
+  launchEnergy: 350, launchMaxSpeed: 14, launchMinSpeed: 1.5,
 };
 
 // Human throwing model (throw.js). One ordinary adult.
@@ -83,7 +89,7 @@ export const THROW = {
   // Liftability L in 0..1 = 1 / (1 + (m* / mLift)^liftExp): 25 kg ~0.8, 35 kg 0.5, 60 kg ~0.1.
   mLift: 35, liftExp: 4,
   // Shove (wheel stood up and pushed): energy-limited, v = sqrt(2 E / (m + Ia/R^2)).
-  shoveEnergy: 600, shoveMaxSpeed: 7,
+  shoveEnergy: 500, shoveMaxSpeed: 4,       // ~4 m/s for an un-liftable wheel (dynamics.md 8, P1-6)
   maxLoftLight: 0.95,        // rad (~55 deg) for a light wheel, scaled by L^2
   releaseHeightHands: 1.1,   // m, wheel centre at release when carried (chest/waist)
   releaseForward: 0.6,       // m in front of the thrower
