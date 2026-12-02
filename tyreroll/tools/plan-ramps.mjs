@@ -45,7 +45,7 @@ function simulate(site) {
 }
 
 /** Is the ground under a ramp of this size clear and sensible? */
-function clear(def, others) {
+function clear(def, others, allowRoad = false) {
   const dl = Math.hypot(def.dx, def.dz), dx = def.dx / dl, dz = def.dz / dl, hw = def.W / 2;
   const cols = [];
   let lo = Infinity, hi = -Infinity;
@@ -54,7 +54,7 @@ function clear(def, others) {
     if (Math.abs(x) > 980 || Math.abs(z) > 980) return 'edge of the world';
     const gr = terrain.groundAt(x, z);
     if (gr.isWater) return 'water';
-    if (/Road/.test(gr.id) && Math.abs(u) <= hw + 1) return 'road';
+    if (!allowRoad && /Road/.test(gr.id) && Math.abs(u) <= hw + 1) return 'road';
     if (gr.id === 'scrub' && Math.abs(u) <= hw && s >= 0 && s <= def.L) return 'scrub';
     if (props.queryColliders(x, z, 1.6, cols) > 0) return 'something in the way: ' + (cols[0].kind || '?');
     if (Math.abs(s) < 0.1) { const h = terrain.groundHeightAt(x, z); if (Math.abs(u) <= hw) { lo = Math.min(lo, h); hi = Math.max(hi, h); } }
@@ -81,6 +81,20 @@ function lipFor(def, speed, maxLip) {
     if (climb <= 0.3 * head + Math.max(0, -net) * 0.6) break;
   }
   return r3(Math.max(0.05, m1));
+}
+
+/** Keep a ramp from towering on steep ground: shorten it until its lip stands no more than maxLipHeight above the hill. */
+export function capLength(def, maxLipHeight, minL) {
+  const dl = Math.hypot(def.dx, def.dz), dx = def.dx / dl, dz = def.dz / dl;
+  const G = (s) => terrain.groundHeightAt(def.x + dx * s, def.z + dz * s);
+  const y0 = G(0), m0 = (G(6) - G(-6)) / 12;
+  let L = def.L;
+  for (; L > minL; L -= 1) {
+    const lipY = y0 + m0 * L + (def.lip - m0) * L / 2;
+    if (lipY - G(L) <= maxLipHeight) break;
+  }
+  def.L = L;
+  return def;
 }
 
 /** Busiest point where the simulated tyres cross a ring of radius D around the launch spot, on the ground. */
@@ -110,6 +124,14 @@ const stats = (runs) => {
   return `median run ${med(runs.map((r) => r.dist)).toFixed(0)} m, longest air ${med(runs.map((r) => r.air)).toFixed(1)} s, highest ${med(runs.map((r) => r.maxH)).toFixed(1)} m`;
 };
 
+if (process.argv.includes('--cap')) {
+  // apply the height cap to the existing data without planning again
+  const { RAMP_DATA } = await import('../js/world/rampData.js');
+  const head = readFileSync(new URL('../js/world/rampData.js', import.meta.url), 'utf8').split('export const')[0];
+  for (const list of Object.values(RAMP_DATA)) for (const d of list) { const L0 = d.L; capLength(d, d.kind === 'ski' ? 9 : 3.2, d.kind === 'ski' ? 14 : 7); if (d.L !== L0) console.log(d.kind, 'at', d.x, d.z, 'shortened', L0, '->', d.L); }
+  writeFileSync(new URL('../js/world/rampData.js', import.meta.url), head + 'export const RAMP_DATA = ' + JSON.stringify(RAMP_DATA, null, 1) + ';\n');
+  process.exit(0);
+}
 const onlySite = (process.argv.find((a) => a.startsWith('--site=')) || '').slice(7);
 const outFile = (process.argv.find((a) => a.startsWith('--out=')) || '').slice(6);
 if (!onlySite) {
@@ -137,17 +159,19 @@ for (const site of terrain.launchSites.filter((s) => s.id === onlySite)) {
   const reach0 = [...runs.map((r) => r.dist)].sort((a, b) => a - b)[Math.floor(runs.length * 0.6)];
   // ---- the ski jump: starts 24-40 m down the line, as long as the clear ground allows
   let ski = null;
-  search: for (const D of [26, 32, 22, 38, 44]) {
+  // (a spot that starts on a farm track may have nowhere off the road: then the jump is built on the track)
+  search: for (const allowRoad of [false, true]) for (const D of [26, 32, 22, 38, 44]) {
     const { scored } = busiest(runs, site, D, 4);
     const use = scored.map((s) => s.c);
     for (const item of scored.slice(0, 6)) for (const L of [34, 28, 22, 17]) {
       const c = candidate(item, use, 4, L, 9, 'ski');
-      const why = clear(c, placed);
+      const why = clear(c, placed, allowRoad);
       if (!why) { ski = c; break search; }
     }
   }
   if (ski) {
     ski.lip = lipFor(ski, Math.max(6, ski.speed), 0.33);
+    capLength(ski, 9, 14);
     placed.push(ski);
   }
   // ---- kickers further down: one at a time, re-simulating with what is already built
@@ -164,7 +188,7 @@ for (const site of terrain.launchSites.filter((s) => s.id === onlySite)) {
       for (const item of scored.slice(0, 14)) {
         if (item.n < 2 || made >= 2) break;
         const c = candidate(item, use, 6, 12, 10, 'kicker');
-        if (!clear(c, placed)) { c.lip = lipFor(c, Math.max(6, c.speed), 0.3); placed.push(c); made++; }
+        if (!clear(c, placed)) { c.lip = lipFor(c, Math.max(6, c.speed), 0.3); capLength(c, 3.2, 7); placed.push(c); made++; }
       }
       if (made >= 2) break;
     }

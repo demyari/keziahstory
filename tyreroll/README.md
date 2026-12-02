@@ -88,3 +88,5 @@ Budget on a phone: ~265k triangles, ~45 draw calls, one small shadow map. `?lowr
 ![Throw](docs/screenshots/game-throw.png)
 ![Close-up](docs/screenshots/game-bare-tyre-closeup.png)
 ![Two players](docs/screenshots/game-2p-aim.png)
+![Ski jump](docs/screenshots/game-ski-jump.png)
+![Kicker](docs/screenshots/game-kicker.png)

@@ -191,7 +191,8 @@ export class DetailPatch {
   _computeVert(g, gi, gj, c, k) {
     const T = this.terrain;
     const x = -1024 + gi * g.cell, z = -1024 + gj * g.cell;
-    c.y[k] = T.heightAt(x, z);
+    // the hill itself: ramps (Terrain.setRamps) are drawn by their own model, not by the ground
+    c.y[k] = T.groundHeightAt ? T.groundHeightAt(x, z) : T.heightAt(x, z);
     if (g.cell === 2) {
       const nrm = T.baseNormalAt(x, z, this._nrm, 2);
       c.nrm[k * 3] = nrm.x; c.nrm[k * 3 + 1] = nrm.y; c.nrm[k * 3 + 2] = nrm.z;

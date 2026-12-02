@@ -14,12 +14,12 @@
 //               m0 = the hill's own slope at the entry (so the tyre rolls on without a bump),
 //               m1 = the slope at the lip (positive = kicking upward)
 //   entry     the deck's near edge follows the real ground across its width and flattens out over the first few metres
-//   sides     fall away from the deck's edges at 50°;  back: falls away behind the lip at 68°
+//   sides     fall away from the deck's edges at 66°;  back: falls away behind the lip at 68°
 //   surface   = max(ground, that)
 import * as THREE from '../../vendor/three.module.min.js';
 import { GROUNDS } from './grounds.js';
 
-const K_SIDE = 1.2, K_BACK = 2.5, BLEND = 6, E_STEP = 0.5;
+const K_SIDE = 2.2, K_BACK = 2.5, BLEND = 6, E_STEP = 0.5;
 
 /** What the tyre feels on a ramp: a hard, grippy, fast surface. One object per ramp so it can be told apart. */
 function rampGround(index, kind) {
@@ -167,7 +167,7 @@ const SNOW = C(0xf1f5f8), SNOW_SHADE = C(0xd9e4ec), TRACK = C(0x2f7fd0), LIP = C
 function buildMesh(set) {
   const pos = [], col = [], idx = [];
   const T = set.terrain;
-  const LIFT = 0.07;      // the drawn ramp sits just above the surface the physics uses, so the ground never shows through
+  const LIFT = 0.02;      // (the terrain's close-up patch draws the plain hill, so the ramp is drawn only here)
   const vert = (x, y, z, c) => { pos.push(x, y, z); col.push(c[0], c[1], c[2]); return pos.length / 3 - 1; };
   const quad = (a, b, c, d) => { idx.push(a, b, c, a, c, d); };
   for (const r of set.ramps) {

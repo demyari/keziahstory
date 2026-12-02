@@ -22,7 +22,7 @@ test('every launch spot has a ski jump and some kickers, on dry land', () => {
       assert.ok(!terrain.groundAt(d.x, d.z).isWater);
       assert.ok(Math.abs(Math.hypot(d.dx, d.dz) - 1) < 0.02);
       assert.ok(d.lip > 0 && d.lip < 0.4, 'a sensible lip angle');
-      assert.ok(d.L >= 8 && d.W >= 5);
+      assert.ok(d.L >= 7 && d.L <= 36 && d.W >= 5);
     }
     const ski = defs.find((d) => d.kind === 'ski');
     const far = Math.hypot(ski.x - site.position.x, ski.z - site.position.z);
@@ -60,14 +60,17 @@ test('the ramp surface has no steps, and its normals match its slope', () => {
         const extra = Math.abs(terrain.heightAt(x, z + 0.1) - terrain.heightAt(x, z)) - Math.abs(terrain.groundHeightAt(x, z + 0.1) - terrain.groundHeightAt(x, z));
         if (extra > worst) worst = extra;
       }
-      // the steepest part is the 68° bank behind the lip: 25 cm of height per 10 cm
-      assert.ok(worst < 0.3, `${site.id} ramp ${r.index}: jump of ${(worst * 100).toFixed(0)} cm over 10 cm`);
+      // the steepest part is the corner where the 68° back bank meets a 66° side bank: 33 cm of height per 10 cm
+      assert.ok(worst < 0.37, `${site.id} ramp ${r.index}: jump of ${(worst * 100).toFixed(0)} cm over 10 cm`);
       for (let s = 1.5; s < r.L - 0.5; s += 1.3) {
-        const x = r.x + r.dx * s, z = r.z + r.dz * s;
+        // a little off the centre line: the entry edge is stored every 0.5 m across, and a difference taken exactly
+        // on one of those joins would straddle it
+        const x = r.x + r.dx * s - r.dz * 0.2, z = r.z + r.dz * s + r.dx * 0.2;
         terrain.sample(x, z, o);
         assert.ok(Math.abs(Math.hypot(o.nx, o.ny, o.nz) - 1) < 1e-6);
         assert.equal(o.h, terrain.heightAt(x, z));
-        if (o.ground.id !== 'ramp') continue;
+        // only where the deck is clearly above the hill (at the entry the two cross, and a difference straddles the join)
+        if (o.ground.id !== 'ramp' || o.h - terrain.groundHeightAt(x, z) < 0.25) continue;
         const e = 0.02, gx = (terrain.heightAt(x + e, z) - terrain.heightAt(x - e, z)) / (2 * e), gz = (terrain.heightAt(x, z + e) - terrain.heightAt(x, z - e)) / (2 * e);
         const inv = 1 / Math.hypot(gx, gz, 1);
         assert.ok(Math.hypot(o.nx + gx * inv, o.ny - inv, o.nz + gz * inv) < 0.05, 'normal matches the slope');
