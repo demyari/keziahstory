@@ -121,15 +121,15 @@ function dropTest(spec, ground) {
   return { apex, bounceEvt, body };
 }
 
-test('drop from 1 m: car wheel rebounds 0.15-0.7 m on rigid ground, much less in mud', () => {
+test('drop from 1 m: car wheel rebounds ~0.7 of the drop on rock (whole-wheel CoR ~0.85), much less in mud', () => {
   const rigid = dropTest(carSpec(), G.rock);
-  assert.ok(rigid.apex > 0.15 && rigid.apex < 0.7, `rigid rebound ${rigid.apex.toFixed(3)} m`);
+  assert.ok(rigid.apex > 0.62 && rigid.apex < 0.8, `rigid rebound ${rigid.apex.toFixed(3)} m (tyre-mechanics P0-1: 0.72 +- 0.06)`);
   const mud = dropTest(carSpec(), G.mud);
   assert.ok(mud.apex < rigid.apex * 0.4, `mud rebound ${mud.apex.toFixed(3)} vs ${rigid.apex.toFixed(3)}`);
   const bare = dropTest(buildWheelSpec('car', 'none', 1), G.rock);
   assert.ok(bare.apex < rigid.apex, `bare tyre rebound ${bare.apex.toFixed(3)}`);
   const truck = dropTest(buildWheelSpec('truck', 'truckSteel', 1), G.rock);
-  assert.ok(truck.apex > 0.05 && truck.apex < 0.8, `truck rebound ${truck.apex.toFixed(3)}`);
+  assert.ok(truck.apex > 0.4 && truck.apex < 0.85, `truck rebound ${truck.apex.toFixed(3)}`);
 });
 
 test('leaning roller curves toward its lean, then wobbles down to lying and stopped', () => {
@@ -372,7 +372,7 @@ test('contact outputs: deflection/sink at rest and on landing; bare tyre ovalise
   const car = new TyreBody(carSpec());
   car.reset({ x: 0, y: car.R + 0.5, z: 0 });
   let maxDef = 0;
-  run(car, terr, 2, null, (b) => { if (b.contact.active) maxDef = Math.max(maxDef, b.contact.deflection + b.contact.sink); });
+  run(car, terr, 8, null, (b) => { if (b.contact.active) maxDef = Math.max(maxDef, b.contact.deflection + b.contact.sink); });
   const c = car.contact;
   assert.ok(c.active && c.ny > 0.99 && Math.abs(c.py) < 1e-6 && c.force > 0.9 * car.m * 9.81);
   const pen = car.R - car.position.y;
@@ -388,7 +388,7 @@ test('contact outputs: deflection/sink at rest and on landing; bare tyre ovalise
   let maxOval = 0;
   run(bare, terr, 0.6, null, (b) => { maxOval = Math.max(maxOval, Math.abs(b.oval)); });
   assert.ok(maxOval > 0.02 && maxOval < 0.36, `oval peak ${maxOval}`);
-  assert.ok(bare.ovalAxis.y > 0.9);
+  assert.ok(Math.abs(bare.ovalAxis.y) > 0.9);
   run(bare, terr, 3);
   assert.ok(Math.abs(bare.oval) < 0.02, 'oval rings down to the static squash');
 });
@@ -448,4 +448,153 @@ test('steps and terracette risers: no tunnelling, no energy gain', () => {
       assert.ok(finite(b));
     }
   }
+});
+
+// ---------------------------------------------------------------------------------------------------
+// Research-doc numeric targets (docs/research/dynamics.md section 10, tyre-mechanics.md section 11)
+// ---------------------------------------------------------------------------------------------------
+import { GROUNDS as REAL_GROUNDS } from '../js/world/grounds.js';
+
+const plane = (deg, g) => {
+  const t = Math.tan(deg * Math.PI / 180), l = Math.hypot(1, t);
+  return { waterLevel: -1e9, heightAt: (x, z) => z * t, sample(x, z, o) { o.h = z * t; o.nx = 0; o.ny = 1 / l; o.nz = -t / l; o.ground = g; o.waterY = -Infinity; return o; } };
+};
+
+function dropRatio(spec, g, h0) {
+  const b = new TyreBody(spec);
+  b.reset({ x: 0, y: b.R + h0, z: 0 });
+  let touched = false, apex = 0, rims = 0;
+  b.onEvent = (t) => { if (t === 'rimStrike') rims++; };
+  run(b, flat(g), 6, null, (bb) => {
+    if (bb.contact.active) touched = true;
+    if (touched && !bb.contact.active) apex = Math.max(apex, bb.position.y - bb.R);
+    if (touched && bb.contact.active && apex > 0.001 && bb.velocity.y <= 0) return false;
+  }, 1 / 500);
+  return { ratio: apex / h0, rims, body: b };
+}
+
+test('T6/P0-1: restitution of whole wheels; bare tyre bounces dead; quad keeps more bounce than truck on pasture', () => {
+  assert.ok(Math.abs(dropRatio(carSpec(), G.rigid, 1).ratio - 0.72) < 0.07);
+  const tr = dropRatio(buildWheelSpec('tractorRear', 'tractorSteel', 0), G.rigid, 1).ratio;
+  assert.ok(Math.abs(tr - 0.56) < 0.09, `tractor ${tr}`);
+  const bare = dropRatio(buildWheelSpec('car', 'none', 1), G.rigid, 1).ratio;
+  assert.ok(Math.abs(bare - 0.27) < 0.09, `bare car tyre ${bare}`);
+  assert.ok(dropRatio(carSpec(), REAL_GROUNDS.mud, 1).ratio < 0.1 ** 2 * 1.01 + 0.01, 'mud: e <= 0.1');
+  const quad = dropRatio(buildWheelSpec('atv', 'steel', 2), REAL_GROUNDS.pasture, 1).ratio;
+  const truck = dropRatio(buildWheelSpec('truck', 'truckSteel', 1), REAL_GROUNDS.pasture, 1).ratio;
+  assert.ok(quad > 1.3 * truck, `quad ${quad} vs truck ${truck}`);
+  // rim strike: none from 2 m, one from 9 m (car); bike wheel from 4 m
+  assert.equal(dropRatio(carSpec(), G.rigid, 2).rims, 0);
+  assert.ok(dropRatio(carSpec(), G.rigid, 9).rims >= 1);
+  assert.ok(dropRatio(buildWheelSpec('roadBike', 'bikeSpoked', 0), G.rigid, 4).rims >= 1);
+});
+
+test('T7/T8: rolling across concave kinks: hop near rigid-impact theory, energy never rises', () => {
+  const dDeg = 20, d = dDeg * Math.PI / 180, t = Math.tan(d), l = Math.hypot(1, t);
+  // flat for z > 0, then rising at 20 deg toward -Z
+  const hf = (x, z) => (z < 0 ? -z * t : 0);
+  const terr = { waterLevel: -1e9, heightAt: hf, sample(x, z, o) { o.h = hf(x, z); o.nx = 0; o.ny = z < 0 ? 1 / l : 1; o.nz = z < 0 ? t / l : 0; o.ground = G.rigid; o.waterY = -Infinity; return o; } };
+  for (const spec of [buildWheelSpec('roadBike', 'bikeSpoked', 0), carSpec(), buildWheelSpec('truck', 'truckSteel', 1)]) {
+    for (const v of [3, 10, 20]) {
+      const b = new TyreBody(spec), R = spec.outerRadius;
+      b.reset({ x: 0, y: R - 0.0005, z: 2 }, null, { x: 0, y: 0, z: -v }, { x: -v / R, y: 0, z: 0 });
+      const E0 = b.energy(), KE0 = 0.5 * b.m * v * v;
+      let Emax = -Infinity, hop = 0;
+      run(b, terr, 1.2, null, (bb) => {
+        Emax = Math.max(Emax, bb.energy());
+        if (bb.position.z < 0) {
+          // height of the tyre bottom above the 20 deg face, measured along its normal
+          const gap = (bb.position.y - hf(0, bb.position.z)) * Math.cos(d) - bb.R;
+          hop = Math.max(hop, gap);
+        }
+      }, 1 / 500);
+      const e = spec.restitution;
+      const theory = (e * v * Math.sin(d)) ** 2 / (2 * 9.81 * Math.cos(d));
+      assert.ok(Emax <= E0 + Math.max(0.5, 0.005 * KE0), `${spec.name} ${v} m/s: energy ${E0.toFixed(1)} -> ${Emax.toFixed(1)}`);
+      assert.ok(hop <= 1.3 * theory + 0.06, `${spec.name} ${v} m/s: hop ${hop.toFixed(3)} vs theory ${theory.toFixed(3)}`);
+    }
+  }
+});
+
+test('T10/T11: static friction: a lying tyre stays put on a 25 deg paddock (stopped fires), slides on 33 deg', () => {
+  for (const [deg, holds] of [[25, true], [33, false]]) {
+    const terr = plane(deg, REAL_GROUNDS.pasture);
+    const b = new TyreBody(carSpec());
+    const ang = deg * Math.PI / 180;
+    b.reset({ x: 0, y: b.W / 2 + 0.003, z: 0 }, { x: -Math.sin(ang / 2), y: 0, z: 0, w: Math.cos(ang / 2) });
+    let stoppedAt = null;
+    b.onEvent = (e) => { if (e === 'stopped' && stoppedAt === null) stoppedAt = b.simTime; };
+    run(b, terr, 1);
+    const p1 = b.position.clone(), v1 = b.velocity.length();
+    run(b, terr, 4);
+    const moved = b.position.distanceTo(p1);
+    if (holds) {
+      assert.ok(moved < 0.005, `creeps ${moved} m`);
+      assert.ok(stoppedAt !== null && stoppedAt < 2.5, `stopped at ${stoppedAt}`);
+    } else {
+      const mu = REAL_GROUNDS.pasture.mu * b.spec.mu, acc = 9.81 * (Math.sin(ang) - mu * Math.cos(ang));
+      const sim = (b.velocity.length() - v1) / 4;
+      assert.ok(Math.abs(sim - acc) / acc < 0.2, `slide accel ${sim.toFixed(2)} vs ${acc.toFixed(2)}`);
+    }
+  }
+});
+
+test('T12: rest sink is Bekker-sized: millimetres for light wheels, reported as contact.sink', () => {
+  for (const [w, lim] of [[['roadBike', 'bikeSpoked', 0], { pasture: 0.004, mud: 0.008, sand: 0.012, longGrass: 0.004 }],
+    [['car', 'steel', 1], { pasture: 0.006, mud: 0.025, sand: 0.03 }],
+    [['truck', 'truckSteel', 1], { pasture: 0.012, mud: 0.07 }]]) {
+    for (const [gid, max] of Object.entries(lim)) {
+      const spec = buildWheelSpec(...w);
+      const b = new TyreBody(spec);
+      b.applyLaunch({ speed: 0, position: { x: 0, y: 0, z: 0 }, heading: 0, terrain: flat(REAL_GROUNDS[gid]) });
+      run(b, flat(REAL_GROUNDS[gid]), 1.2);
+      const pen = (b.R - b.position.y);     // still upright within 1.2 s
+      const rep = b.contact.deflection + b.contact.sink;
+      assert.ok(pen < max, `${spec.name} on ${gid}: ${(pen * 1000).toFixed(1)} mm`);
+      assert.ok(Math.abs(pen - rep) < 0.0015, `${spec.name} on ${gid}: reported ${(rep * 1000).toFixed(1)} vs ${(pen * 1000).toFixed(1)} mm`);
+    }
+  }
+});
+
+test('T14: long grass slows small wheels far more than big ones', () => {
+  const terr = plane(20, REAL_GROUNDS.longGrass);
+  const vEnd = (w) => {
+    const b = new TyreBody(buildWheelSpec(...w));
+    b.applyLaunch({ speed: 3, position: { x: 0, y: 0, z: 0 }, heading: 0, terrain: terr });
+    run(b, terr, 25);
+    return b.stats.speed;
+  };
+  const bike = vEnd(['roadBike', 'bikeSpoked', 0]), truck = vEnd(['truck', 'truckSteel', 1]);
+  assert.ok(truck >= 2.5 * bike, `truck ${(truck * 3.6).toFixed(0)} km/h vs bike ${(bike * 3.6).toFixed(0)} km/h`);
+  assert.ok(truck * 3.6 >= 60, `truck ${(truck * 3.6).toFixed(0)} km/h`);
+});
+
+test('T16: rolling across ground-type boundaries: no force spike, no energy jump', () => {
+  const ids = ['sealedRoad', 'pasture', 'longGrass', 'mud', 'sand', 'gravelRoad', 'rock'];
+  for (const a of ['mud', 'sand', 'longGrass']) {
+    for (const bId of ids) {
+      if (a === bId) continue;
+      const terr = { waterLevel: -1e9, heightAt: () => 0, sample(x, z, o) { o.h = 0; o.nx = 0; o.ny = 1; o.nz = 0; o.ground = z > 0 ? REAL_GROUNDS[a] : REAL_GROUNDS[bId]; o.waterY = -Infinity; return o; } };
+      for (const spec of [carSpec(), buildWheelSpec('truck', 'truckSteel', 1)]) {
+        const v = 3, b = new TyreBody(spec), R = spec.outerRadius;
+        b.reset({ x: 0, y: R - spec.mass * 9.81 / spec.radialStiffness, z: 1.5 }, null, { x: 0, y: 0, z: -v }, { x: -v / R, y: 0, z: 0 });
+        run(b, terr, 0.4, null, () => {}, 1 / 500);      // settle into the first ground
+        const E0 = b.energy(), KE0 = 0.5 * b.m * b.velocity.lengthSq();
+        let Emax = -Infinity, Fmax = 0;
+        run(b, terr, 1.2, null, (bb) => { Emax = Math.max(Emax, bb.energy()); Fmax = Math.max(Fmax, bb.contactForce); }, 1 / 500);
+        assert.ok(Emax <= E0 + Math.max(0.5, 0.005 * KE0), `${spec.name} ${a}->${bId}: energy ${E0.toFixed(1)} -> ${Emax.toFixed(1)}`);
+        assert.ok(Fmax < 3 * b.m * 9.81, `${spec.name} ${a}->${bId}: peak force ${(Fmax / (b.m * 9.81)).toFixed(1)} mg`);
+      }
+    }
+  }
+});
+
+test('T19: throw limits in the expected bands', () => {
+  const cases = [[['roadBike', 'bikeSpoked', 0], 12, 1.5], [['car', 'none', 1], 7.2, 1], [['car', 'steel', 1], 5.2, 0.8]];
+  for (const [w, v, tol] of cases) {
+    const l = throwLimits(buildWheelSpec(...w));
+    assert.ok(Math.abs(l.maxSpeed - v) <= tol, `${w} ${l.maxSpeed.toFixed(2)} m/s`);
+  }
+  assert.ok(throwLimits(buildWheelSpec('truck', 'truckSteel', 1)).maxSpeed <= 2.6);
+  assert.ok(throwLimits(buildWheelSpec('tractorRear', 'tractorSteel', 1)).maxSpeed <= 1.4);
 });

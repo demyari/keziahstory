@@ -45,6 +45,9 @@ const SCAN_K = SCAN_MAX;
 const RING_C = [], RING_S = [];
 for (let k = 0; k < 8; k++) { RING_C.push(Math.cos(k * Math.PI / 4)); RING_S.push(Math.sin(k * Math.PI / 4)); }
 const NSLOT = 4 + 16;   // friction anchor slots: crown, crown2, shoulder-, shoulder+, 2 x 8 ring points
+const SCAN_C = [], SCAN_S = [];
+for (let j = -SCAN_MAX; j <= SCAN_MAX; j++) { SCAN_C.push(Math.cos(j * TUNING.scanStep)); SCAN_S.push(Math.sin(j * TUNING.scanStep)); }
+const NCACHE = 2 * SCAN_MAX + 1 + 16;   // terrain sample cache slots: scan angles, then ring points
 
 /** Bekker sinkage of a rigid wheel (load W N, width b m, diameter D m) in soil {n, kc, kphi} (N/m^(n+1), N/m^(n+2)). */
 function bekkerZ(soil, W, b, D) {
@@ -84,6 +87,8 @@ export class TyreBody {
     this.contactScale = 2 * Math.sqrt(W * R);    // metres of "contact" for ground.stiffness
     this.sizeRR = clamp(Math.sqrt(T.rrSizeRef / R), T.rrSizeMin, T.rrSizeMax);
     this.bumpStop = spec.bumpStop ?? Infinity;
+    // ground contact pressure (caps the sinkage of a soft tyre: it flattens rather than ploughs)
+    this.pContact = spec.solid ? 1e6 : spec.airtight ? spec.airPressureKPa * 1000 + 25e3 : spec.hasRim ? 1e5 : 15e3;
     // smallest effective mass at a rim point (force through the rim, lever R about a diameter)
     this.mEffMin = 1 / (1 / this.m + R * R / this.Id);   // tyre deflection where a mounted tyre bottoms on its rim
     // broadside (face-on) air drag area: solid fraction of the disc (spoked / bare wheels are mostly hole)
@@ -138,7 +143,10 @@ export class TyreBody {
     }
     this._tmpSticky = { active: false, nx: 0, ny: 0, nz: 0 };
     this._scanP = new Float64Array(2 * SCAN_MAX + 1); this._scanH = new Float64Array(2 * SCAN_MAX + 1);
-    this._scanN = new Float64Array(3 * (2 * SCAN_MAX + 1)); this._shP = new Float64Array(2 * SCAN_MAX + 1);
+    this._scanN = new Float64Array(3 * (2 * SCAN_MAX + 1));
+    this._sc = new Float64Array(6 * NCACHE); this._scnz = new Float64Array(NCACHE);
+    this._cacheD2 = TUNING.sampleCacheDist * TUNING.sampleCacheDist;
+    this._hb = 0; this._nsx = 0; this._nsy = 1; this._nsz = 0; this._shP = new Float64Array(2 * SCAN_MAX + 1);
     this._cR = new Float64Array(3 * NSLOT); this._cPen = new Float64Array(NSLOT); this._cW = new Float64Array(NSLOT);
     this._cSlot = new Uint8Array(NSLOT); this._cTread = new Uint8Array(NSLOT); this._cG = new Float64Array(3 * NSLOT);
     this._stS = new Float64Array(3 * NSLOT); this._stOn = new Uint8Array(NSLOT);
@@ -186,6 +194,7 @@ export class TyreBody {
     this.zs = 0; this._airT = 1; this._nTf = 0; this._nSf = 0; this.rrSoil = 0; this._v0 = 0; this._rimHit = false;
     this._sticking = false; this._fine = false; this._h = H;
     if (this._stOn) this._stOn.fill(0);
+    if (this._sc) this._sc.fill(0);
     for (const r of this._recs) { r.col = null; r.active = false; r.last = -1; r.lastImpact = -10; r.reported = true; }
     this.stats = {
       distance: 0, maxSpeed: 0, maxHeightAboveGround: 0, airTime: 0, longestAir: 0, bounces: 0,
@@ -294,8 +303,11 @@ export class TyreBody {
     const soil = T.SOIL[g.id] !== undefined ? T.SOIL[g.id] : (g.sinkage > 0 ? T.SOIL.pasture : null);
     this.soil = soil;
     this.hard = !soil;
-    this.kG = this.hard ? Infinity : Math.max(1e3, (g.stiffness ?? 1e6) * T.groundKScale * this.contactScale);
-    let k = this.hard ? this.kt : (this.kt * this.kG) / (this.kt + this.kG);
+    this.kG = this.hard ? Infinity : Math.max(1e3, (g.stiffness ?? 1e6) * (soil.kScale ?? T.groundKScale) * this.contactScale);
+    // The tyre is the only spring in the contact; the ground's give (elastic + plastic) is the rut state zs, which
+    // follows its load-dependent target at a limited rate (dynamics.md 7.5) - so a wheel rolling from mud onto a
+    // road climbs out of its rut instead of meeting a stiff spring at full depth.
+    let k = this.kt;
     if (k > this.kMax) k = this.kMax;
     this.kS = k;
     // ground's own restitution for the series energy rule
@@ -308,19 +320,40 @@ export class TyreBody {
     this.rrTotal = this.crr + this.rrGround;
   }
 
+  /**
+   * Terrain bed height and normal at (x, z) for sample slot `slot`, cached: within TUNING.sampleCacheDist of the last
+   * real sample the height is extrapolated along the cached gradient (continuous, sub-mm error on the micro-relief),
+   * so a wheel at rest or creeping does not re-evaluate the terrain every millisecond. Writes this._hb, this._ns*.
+   */
+  _bed(terrain, slot, x, z) {
+    const c = this._sc, o = slot * 6;
+    const dx = x - c[o], dz = z - c[o + 1];
+    if (c[o + 5] !== 0 && dx * dx + dz * dz < this._cacheD2) {
+      const nsy = c[o + 4] > 0.05 ? c[o + 4] : 0.05;
+      const nz = this._scnz[slot];
+      this._hb = c[o + 2] - (c[o + 3] * dx + nz * dz) / nsy;
+      this._nsx = c[o + 3]; this._nsy = c[o + 4]; this._nsz = nz;
+      return;
+    }
+    const s = this._sample;
+    terrain.sample(x, z, s);
+    const hb = s.ground && s.ground.isWater && s.h >= this._swl ? s.h - TUNING.pondDepth : s.h;
+    c[o] = x; c[o + 1] = z; c[o + 2] = hb; c[o + 3] = s.nx; c[o + 4] = s.ny; c[o + 5] = 1;
+    this._scnz[slot] = s.nz;
+    this._hb = hb; this._nsx = s.nx; this._nsy = s.ny; this._nsz = s.nz;
+  }
+
   /** Crown-circle sample at scan index j (uses the per-substep frame stored in this._s*). */
   _scanAt(terrain, j) {
-    const ph = j * TUNING.scanStep, co = Math.cos(ph), si = Math.sin(ph), a = this.a;
+    const co = SCAN_C[SCAN_K + j], si = SCAN_S[SCAN_K + j], a = this.a;
     const qx = this._scx + a * (co * this._sex + si * this._sfx);
     const qy = this._scy + a * (co * this._sey + si * this._sfy);
     const qz = this._scz + a * (co * this._sez + si * this._sfz);
-    const s = this._sample;
-    terrain.sample(qx, qz, s);
-    const hb = s.ground && s.ground.isWater && s.h >= this._swl ? s.h - TUNING.pondDepth : s.h;
     const k = SCAN_K + j;
-    this._scanP[k] = this.rs - this._snby * (qy - hb); this._scanH[k] = hb;
+    this._bed(terrain, k, qx, qz);
+    this._scanP[k] = this.rs - this._snby * (qy - this._hb); this._scanH[k] = this._hb;
     const k3 = k * 3;
-    this._scanN[k3] = s.nx; this._scanN[k3 + 1] = s.ny; this._scanN[k3 + 2] = s.nz;
+    this._scanN[k3] = this._nsx; this._scanN[k3 + 1] = this._nsy; this._scanN[k3 + 2] = this._nsz;
   }
 
   // ------------------------------------------------------------------------------------------------
@@ -424,13 +457,13 @@ export class TyreBody {
     const cR = this._cR, cPen = this._cPen, cW = this._cW, cSlot = this._cSlot, cTread = this._cTread, cG = this._cG;
     // force direction = gradient of the penetration w.r.t. the contact point: nbar_y * (-dh/dx, 1, -dh/dz),
     // built from the sampled terrain normal (ns). Using the gradient keeps the contact conservative on steps.
-    const setG = (i, nsx, nsy, nsz) => { const k = nby / (nsy > 0.3 ? nsy : 0.3); cG[i * 3] = nsx * k; cG[i * 3 + 1] = nsy * k; cG[i * 3 + 2] = nsz * k; };
+
     let ePx = 0, ePy = 0, ePz = 0;                      // e* (contact direction) of the main crown contact
     let crownOK = false;
     // --- crown scan (fixed angles about the filtered-normal "down", deepest point, parabola refine)
     this._scx = cx; this._scy = cy; this._scz = cz; this._sex = ex; this._sey = ey; this._sez = ez;
     this._sfx = fx; this._sfy = fy; this._sfz = fz; this._snby = nby; this._swl = waterLevel;
-    if (scanP[K] > -T.farGap && fade + (1 - ringW) > 0) {
+    if (scanP[K] > -T.farGap && fade > 0) {
       let lo = 0, hi = 0;
       for (let j = 1; j <= T.scanHalf; j++) { this._scanAt(terrain, j); this._scanAt(terrain, -j); }
       lo = -T.scanHalf; hi = T.scanHalf;
@@ -444,8 +477,10 @@ export class TyreBody {
       }
       let jm = lo;
       for (let j = lo + 1; j <= hi; j++) if (scanP[K + j] > scanP[K + jm]) jm = j;
+      // depth = the deepest SAMPLE (max of continuous functions: continuous and conservative with the gradient at
+      // that sample). The parabola refine is used only when T.scanRefine (it is not energy-consistent at kinks).
       let pen = scanP[K + jm], dj = 0;
-      if (jm > lo && jm < hi) {
+      if (T.scanRefine && jm > lo && jm < hi) {
         const pm = scanP[K + jm - 1], pp = scanP[K + jm + 1], den = pm - 2 * pen + pp;
         if (den < -1e-12) {
           dj = clamp(0.5 * (pm - pp) / den, -0.5, 0.5);
@@ -469,7 +504,7 @@ export class TyreBody {
         const i = nC++;
         cR[i * 3] = a * ePx - (rs - pen - cpOff) * nx; cR[i * 3 + 1] = a * ePy - (rs - pen - cpOff) * ny; cR[i * 3 + 2] = a * ePz - (rs - pen - cpOff) * nz;
         cPen[i] = pen; cW[i] = wCrown; cSlot[i] = 0; cTread[i] = 1;
-        const k3 = (K + jm) * 3; setG(i, scanN[k3], scanN[k3 + 1], scanN[k3 + 2]);
+        const k3 = (K + jm) * 3; { const nsy_ = scanN[k3 + 1], kg_ = nby / (nsy_ > 0.3 ? nsy_ : 0.3); cG[i * 3] = (scanN[k3]) * kg_; cG[i * 3 + 1] = nsy_ * kg_; cG[i * 3 + 2] = (scanN[k3 + 2]) * kg_; }
       }
       crownOK = true;
       // second contact in a concave corner: another local maximum separated by a dip
@@ -485,7 +520,7 @@ export class TyreBody {
           if (dip < Math.min(pj, scanP[K + jm]) - 0.002) { j2 = j; p2 = pj; }
         }
       }
-      if (p2 > -1 && !T._noC2) {
+      if (p2 > -1) {
         const ph2 = j2 * step, c2 = Math.cos(ph2), s2 = Math.sin(ph2);
         const e2x = c2 * ex + s2 * fx, e2y = c2 * ey + s2 * fy, e2z = c2 * ez + s2 * fz;
         const pen2 = p2 - cpOff;
@@ -493,13 +528,13 @@ export class TyreBody {
           const i = nC++;
           cR[i * 3] = a * e2x - (rs - pen2 - cpOff) * nx; cR[i * 3 + 1] = a * e2y - (rs - pen2 - cpOff) * ny; cR[i * 3 + 2] = a * e2z - (rs - pen2 - cpOff) * nz;
           cPen[i] = pen2; cW[i] = wCrown; cSlot[i] = 1; cTread[i] = 1;
-          const k3 = (K + j2) * 3; setG(i, scanN[k3], scanN[k3 + 1], scanN[k3 + 2]);
+          const k3 = (K + j2) * 3; { const nsy_ = scanN[k3 + 1], kg_ = nby / (nsy_ > 0.3 ? nsy_ : 0.3); cG[i * 3] = (scanN[k3]) * kg_; cG[i * 3 + 1] = nsy_ * kg_; cG[i * 3 + 2] = (scanN[k3 + 2]) * kg_; }
         }
       }
       // shoulders: each shoulder circle gets its OWN deepest point over the same scan angles (max of smooth
       // functions keeps the contact conservative); its height comes from the crown sample at that angle plus the
       // local terrain slope across the tread (no extra terrain samples).
-      if (fade > 0 && b > 0 && !T._noSh) {
+      if (fade > 0 && b > 0) {
         for (let sgn = -1; sgn <= 1; sgn += 2) {
           let jb = lo, pb = -Infinity;
           for (let j = lo; j <= hi; j++) {
@@ -510,7 +545,7 @@ export class TyreBody {
             if (pj > pb) { pb = pj; jb = j; }
           }
           let dj2 = 0;
-          if (jb > lo && jb < hi) {
+          if (T.scanRefine && jb > lo && jb < hi) {
             const pm = this._shP[K + jb - 1], pp = this._shP[K + jb + 1], den = pm - 2 * pb + pp;
             if (den < -1e-12) { dj2 = clamp(0.5 * (pm - pp) / den, -0.5, 0.5); pb -= 0.25 * (pm - pp) * dj2; }
           }
@@ -523,7 +558,7 @@ export class TyreBody {
           const bk = rs - penS - cpOff;
           cR[i * 3] = sgn * b * ux + a * esx - bk * nx; cR[i * 3 + 1] = sgn * b * uy + a * esy - bk * ny; cR[i * 3 + 2] = sgn * b * uz + a * esz - bk * nz;
           cPen[i] = penS; cW[i] = T.treadWeights[0] * fade; cSlot[i] = slot; cTread[i] = 1;
-          const k3 = (K + jb) * 3; setG(i, scanN[k3], scanN[k3 + 1], scanN[k3 + 2]);
+          const k3 = (K + jb) * 3; { const nsy_ = scanN[k3 + 1], kg_ = nby / (nsy_ > 0.3 ? nsy_ : 0.3); cG[i * 3] = (scanN[k3]) * kg_; cG[i * 3 + 1] = nsy_ * kg_; cG[i * 3 + 2] = (scanN[k3 + 2]) * kg_; }
         }
       }
     }
@@ -544,8 +579,8 @@ export class TyreBody {
         for (let k = 0; k < 8; k++) {
           const co = RING_C[k], si = RING_S[k];
           const qx = rcx + a * (co * Xx + si * Zx), qy = rcy + a * (co * Xy + si * Zy), qz = rcz + a * (co * Xz + si * Zz);
-          terrain.sample(qx, qz, s);
-          const hb = s.ground && s.ground.isWater && s.h >= waterLevel ? s.h - pondDepth : s.h;
+          this._bed(terrain, 2 * SCAN_MAX + 1 + r * 8 + k, qx, qz);
+          const hb = this._hb;
           const penR = rs - nby * (qy - hb);
           const slot = 4 + r * 8 + k;
           if (penR <= zs) { this._stOn[slot] = 0; continue; }
@@ -553,7 +588,7 @@ export class TyreBody {
           const bk = rs - penR;
           cR[i * 3] = qx - bk * nx - cx; cR[i * 3 + 1] = qy - bk * ny - cy; cR[i * 3 + 2] = qz - bk * nz - cz;
           cPen[i] = penR; cW[i] = ringW / 8; cSlot[i] = slot; cTread[i] = 0;
-          setG(i, s.nx, s.ny, s.nz);
+          { const nsy_ = this._nsy, kg_ = nby / (nsy_ > 0.3 ? nsy_ : 0.3); cG[i * 3] = (this._nsx) * kg_; cG[i * 3 + 1] = nsy_ * kg_; cG[i * 3 + 2] = (this._nsz) * kg_; }
         }
       }
     }
@@ -578,7 +613,9 @@ export class TyreBody {
       const rate = -(pvx * cG[i * 3] + pvy * cG[i * 3 + 1] + pvz * cG[i * 3 + 2]);
       if (rate > maxRate) maxRate = rate;
     }
-    this._v0 = Math.max(maxRate, this._v0 * this._v0Decay);
+    // impact speed of the contact episode: held through a bounce (so the Flores damping gives the target e),
+    // forgotten slowly while rolling so the next bump sets it again, reset when contact is lost
+    this._v0 = nC > 0 ? (maxRate > this._v0 ? maxRate : maxRate + (this._v0 - maxRate) * this._v0Decay) : 0;
     this._fine = maxRate * H0 > T.fineGap;
     const v0 = this._v0 > T.hcMinSpeed ? this._v0 : T.hcMinSpeed;
     const eSpeed = this.eT * Math.max(T.eSpeedFloor, 1 - T.eSpeedSlope * Math.max(0, v0 - T.eSpeedRef));
@@ -597,7 +634,7 @@ export class TyreBody {
       // rim point can present (fixed per wheel: a geometry-dependent cap would change the stored energy)
       const mEff = this.mEffMin;
       let kPt = kS * w;
-      const kCap = kCapBase * mEff / (gl * gl);
+      const kCap = kCapBase * mEff;             // (not / gl^2: a geometry-dependent stiffness is not conservative)
       if (kPt > kCap) kPt = kCap;
       const pvx = vx + wy * rz - wz * ry, pvy = vy + wz * rx - wx * rz, pvz = vz + wx * ry - wy * rx;
       const penRate = -(pvx * gx + pvy * gy + pvz * gz);        // exact d(pen)/dt
@@ -694,22 +731,35 @@ export class TyreBody {
       let zt = 0;
       const soil = this.soil;
       if (soil && nTot > 0) {
-        const zT = bekkerZ(soil, this._nTf, this.W, 2 * this.R);
+        // rigid-wheel Bekker sinkage, limited by the tyre's own contact pressure (a soft tyre flattens instead)
+        let zT = bekkerZ(soil, this._nTf, this.W, 2 * this.R);
+        const zP = Math.pow(this.pContact / (soil.kc / this.W + soil.kphi), 1 / soil.n);
+        if (zT > zP) zT = zP;
         const zR = bekkerZ(soil, this._nSf, 2 * a, 2 * a);
-        zt = zT > zR ? zT : zR;
+        zt = (zT > zR ? zT : zR) + (this._nTf + this._nSf) / this.kG;   // plastic (Bekker) + elastic soil give
         if (zt > this.zsCap) zt = this.zsCap;
       }
       if (nTot <= 0) {
+        // airborne: the rut is left behind as the wheel moves on (no contact, so no energy effect)
         this._airT += H;
-        if (this._airT > 0.02) this.zs = 0;            // landing somewhere new: fresh ground
+        const vh = Math.sqrt(vx * vx + vz * vz);
+        this.zs -= Math.min(this.zs, (vh * this.zs / T.rutClimbLength + 0.05) * H);
       } else {
         this._airT = 0;
-        if (zt > this.zs) this.zs = Math.min(zt, this.zs + T.rutRateUp * H);
+        if (zt > this.zs) this.zs = Math.min(zt, this.zs + (soil && soil.rateUp ? soil.rateUp : T.rutRateUp) * H);
         else {
           // climbing out of the rut as the wheel moves on (or onto firmer ground): rate-limited
           const vh = Math.sqrt(vx * vx + vz * vz);
-          const dz = Math.min(T.rutRateDown, vh * this.zs / T.rutClimbLength) * H;
-          this.zs = Math.max(zt, this.zs - dz);
+          let dz = Math.min(T.rutRateDown, vh * this.zs / T.rutClimbLength) * H;
+          if (this.zs - dz < zt) dz = this.zs - zt;
+          this.zs -= dz;
+          // the rut's exit is a ramp: lifting the wheel out of it costs kinetic energy (horizontal resistance
+          // N * dz/dx), so climbing out of mud onto a road cannot gain energy
+          if (dz > 0 && vh > 1e-3) {
+            let kc = (nTot * dz / H) / (vh * vh);
+            if (kc * H > 0.5 * m) kc = 0.5 * m / H;
+            Fx -= kc * vx; Fz -= kc * vz;
+          }
         }
       }
       // compaction resistance (Bekker) as a rolling-resistance coefficient

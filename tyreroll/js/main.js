@@ -443,8 +443,13 @@ function frame(now) {
     tyreInfo.position = body.position; tyreInfo.radius = spec.outerRadius; tyreInfo.width = spec.width;
     tyreInfo.speed = body.stats.speed; tyreInfo.onGround = body.contact ? body.contact.active : !body.stats.airborne;
   }
-  grass.update(dt, elapsed, focus, live ? tyreInfo : null, camera);
-  tracks.update(dt);
+  else if (state === 'aim' && wheel) {
+    // the grass parts around the held tyre when it is low enough to touch
+    tyreInfo.position = wheel.position; tyreInfo.radius = spec.outerRadius; tyreInfo.width = spec.width; tyreInfo.speed = 0;
+    tyreInfo.onGround = wheel.position.y - spec.outerRadius < terrain.heightAt(wheel.position.x, wheel.position.z) + 0.15;
+  }
+  grass.update(dt, elapsed, focus, live || (state === 'aim' && wheel) ? tyreInfo : null, camera);
+  tracks.update(dt, focus);
 
   props.update(dt);
   particles.update(dt);
@@ -486,6 +491,8 @@ function fastForward(seconds) {
     body.step(1 / 60, terrain, props); props.update(1 / 60); runTime += 1 / 60;
     award(scoring.update(1 / 60, body.stats));
     trackAndDeform(1 / 60); tracks.update(1 / 60);
+    wheel.position.copy(body.position); wheel.quaternion.copy(body.quaternion);
+    rig.follow(1 / 60, body, spec.outerRadius);
   }
 }
 

@@ -11,28 +11,37 @@
 //   grass.clearTrail()                         // forget the flattened trail (new run)
 //   grass.stamp(x, z, radius, strength = 1)    // flatten the vegetation in a disc (landing craters, lying tyre ...)
 //   grass.setWind(dirX, dirZ, strength = 1)
-//   grass.triangles, grass.drawCalls, grass.instances
+//   grass.triangles, grass.drawCalls, grass.instances, grass.lastFill (instances re-seeded by the last update)
+//   grass.fineHalf = 17                        // half size of the terrain's 0.5 m patch around the focus (see below)
 //
 // How it works
 //   * Three nested toroidal grids of cells centred on the focus (cells 4 / 8 / 14 m, 7 x 7 each, so 12 / 24 / 42 m
 //     reach). A cell owns a fixed block of instance slots; only cells that scroll in are re-seeded (deterministic per
-//     world cell, a capped number of instances per frame, nearest first), so update() costs almost nothing while the
-//     tyre sits still and ~0.1 ms while it rolls. Nothing is allocated per frame.
-//   * Every slot is placed on terrain.sample() (the exact physics surface) and styled by the ground there:
-//     pasture = short tufts + thistles, dock, rank clumps, dung pats, daisies, rushes near water; longGrass = tall
-//     straw-tipped seed heads, toetoe; scrub = gorse domes with yellow flower, mānuka, bracken, flax; mud = puddles and
-//     hoof pocks; gravel = pebbles; sealed = a few chips; sand = marram, pīngao, driftwood, shells; rock = lichen and
-//     loose stones; shell bank = shell fragments; dam edge = raupō reeds.
-//   * Two instanced meshes: "blades" (an 11-triangle tuft: non-uniform scale turns it into turf, seed heads, rushes,
-//     flax or spikes) and "clutter" (a 10-triangle faceted dome: pebbles, shells, dung, puddles, lichen, bushes).
-//     Instances scale to nothing toward each grid's rim (each with its own radius, so they thin out instead of
-//     ending at a line); beyond ~40 m the terrain's own colours carry the distance.
-//   * Materials are MeshLambertMaterial with onBeforeCompile, so scene fog, the hemisphere + sun lights and the
-//     tyre's shadow map all apply automatically; no uniforms need feeding besides update().
+//     world cell, at most ~190 instances per frame, nearest first), so update() costs ~1 µs while the tyre sits still
+//     and < 0.1 ms while it rolls. Nothing is allocated per frame; GPU uploads are per-cell sub-ranges.
+//   * Every slot is styled by terrain.sample() there: pasture = short turf + rank clumps, the odd thistle and dock,
+//     dung pats, daisies, rushes near water; longGrass = tall straw-tipped seed heads, kikuyu, toetoe; scrub = gorse
+//     mounds in yellow flower, mānuka, bracken, flax; mud = puddles and hoof pocks; gravel = pebbles; sealed = a few
+//     chips; sand = marram, pīngao, driftwood, shells; rock = lichen and loose stones; shell bank = shell fragments;
+//     dam edge = raupō.
+//   * Height: the terrain draws heightAt only at the vertices of its detail patch (0.5 m lattice within ~17 m of the
+//     focus, 2 m beyond; terrain/patch.js), and heightAt's micro-relief makes the drawn facets differ from heightAt
+//     by up to ~12 cm in between. So every instance stores its height on BOTH lattices (heightAt at the three
+//     corners of its lattice triangle, interpolated) and the shader picks by distance from the focus: roots sit on
+//     the ground you see, never under or over it. opts.lattice = false plants on plain heightAt instead.
+//   * Two instanced meshes (plain Mesh + InstancedBufferGeometry, two interleaved instance buffers each):
+//     "blades" = a patch of 8 blades, 12 triangles; per instance blade scale, height and patch spread turn it into
+//     turf, seed heads, a rush clump, flax or gorse spikes; the patch follows the slope of its lattice triangle.
+//     "clutter" = a 10-triangle faceted dome: pebbles, shells, dung, puddles, lichen, bush hearts (with a
+//     per-fragment flower speckle). Instances shrink to nothing toward their grid's rim, each at its own radius, so
+//     the vegetation thins out instead of ending at a line; far-level patches are drawn larger and come back to life
+//     size near the centre. Beyond ~40 m the terrain's own shading carries the distance.
+//   * Materials are MeshLambertMaterial + onBeforeCompile: scene fog, the hemisphere and sun lights and the tyre's
+//     shadow map all apply automatically. Nothing needs feeding besides update().
 //   * Wind: tips sway by height^2 with gusts travelling across as a slow wave (and a light band on the tips).
-//   * Tyre: blades inside the contact patch flatten, blades beside it lean away; a 256 x 256 "trail map" (0.4 m
-//     texels, wrapping in world space, R8) remembers where the tyre has been so the lane stays pressed down and
-//     paler, recovering over ~80 s.
+//   * Tyre: blades inside the contact patch flatten, blades beside it lean away; a 256 x 256 R8 "trail map" (0.4 m
+//     texels, wrapping in world space, sampled per blade in the vertex shader) remembers where the tyre has been so
+//     the lane stays pressed down and paler, standing back up over ~80 s.
 import * as THREE from '../../vendor/three.module.min.js';
 import { GROUNDS, GROUND_LIST } from '../world/grounds.js';
 import { Noise2, hashSeed } from '../world/terrain/noise.js';
@@ -694,7 +703,7 @@ export class Grass {
             } else {                                      // rank seed-headed grass
               const v = 0.92 + 0.16 * r4;
               sx = (0.15 + 0.07 * r2) * W; sy = (0.5 + 0.42 * r3) * H; sp = (0.22 + 0.12 * r4) * SP; sway = 1; tip = 0.5;
-              cr = 0.5 * v; cg = 0.6 * v; cb = 0.27 * v; tr = 0.9 * v; tg = 0.82 * v; tb = 0.46 * v;
+              cr = pr * 0.82 * v; cg = pg * 0.9 * v; cb = pb * 0.62 * v; tr = 0.95 * v; tg = 0.88 * v; tb = 0.52 * v;
             }
             break;
           }

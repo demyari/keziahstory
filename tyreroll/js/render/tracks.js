@@ -9,9 +9,11 @@
 //        hard the tyre is pressing / sliding (0.3-0.5 for plain rolling, 1 for a landing or a locked slide).
 //   tracks.breakLine()                         // the tyre left the ground: finish the current ribbon with a soft end
 //   tracks.clear()                             // new run
-//   tracks.update(dt)                          // optional: ages the marks (pressed grass springs back in ~1.5 min,
-//                                              // ruts in mud and sand stay); without it marks only fade as the ring
-//                                              // buffer wraps (oldest 24 segments)
+//   tracks.update(dt, focus?)                 // optional, per frame: ages the marks (pressed grass springs back in
+//                                              // ~1.5 min, ruts in mud and sand stay) and, with focus {x,z} = what
+//                                              // terrain.setFocus gets, keeps the ribbon on the drawn ground while
+//                                              // the tyre is in the air. Without it marks only fade as the ring
+//                                              // buffer wraps (oldest 24 segments) and the last point is the focus.
 //   tracks.triangles, tracks.drawCalls, tracks.length (metres laid since clear())
 //
 // Look per ground: pasture / long grass = a paler, desaturated sheen of flattened grass; scrub = a dark crushed lane;
@@ -20,7 +22,10 @@
 // water = nothing. A landing (strength near 1 at the start of a line) widens and darkens into a divot.
 //
 // Geometry: a ring buffer of independent segments (8 vertices, 6 triangles each: feathered edge - core - feathered
-// edge), each vertex on terrain.heightAt + lift. Unused segments are degenerate. Nothing is allocated per point.
+// edge). Unused segments are degenerate. Nothing is allocated per point; uploads are one sub-range per attribute.
+// Height: like grass.js, each vertex stores its height on the terrain detail patch's 0.5 m lattice plus the offset to
+// the 2 m lattice (heightAt at lattice vertices, interpolated) and the shader picks by distance from the focus, so the
+// ribbon lies on the facets that are actually drawn (+ lift, + a small toward-the-eye depth bias, + polygonOffset).
 import * as THREE from '../../vendor/three.module.min.js';
 
 const srgb = (c) => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
@@ -34,8 +39,8 @@ const STYLES = {
   scrub: { core: lin(0x2a331b), edge: lin(0x3c4a26), a0: 0.5, a1: 0.75, w: 1.5, feather: 0.6, life: 0, lift: 0.04, min: 0, divot: lin(0x2e2618) },
   mud: { core: lin(0x241c12), edge: lin(0x7a6a4d), a0: 0.8, a1: 0.95, w: 1.1, feather: 0.4, life: 0, lift: 0.03, min: 0, divot: lin(0x1b150e) },
   sand: { core: lin(0x100f0f), edge: lin(0x5b5753), a0: 0.75, a1: 0.92, w: 1.2, feather: 0.5, life: 0, lift: 0.03, min: 0, divot: lin(0x0b0a0a) },
-  gravelRoad: { core: lin(0xd6cfbd), edge: lin(0xc2bba9), a0: 0.3, a1: 0.6, w: 1.0, feather: 0.6, life: 240, lift: 0.1, min: 0, divot: lin(0x6a6459) },
-  sealedRoad: { core: lin(0x070707), edge: lin(0x101010), a0: 0, a1: 0.8, w: 0.9, feather: 0.3, life: 0, lift: 0.105, min: 0.45, divot: lin(0x050505) },
+  gravelRoad: { core: lin(0xd6cfbd), edge: lin(0xc2bba9), a0: 0.3, a1: 0.6, w: 1.0, feather: 0.6, life: 240, lift: 0.03, min: 0, divot: lin(0x6a6459) },
+  sealedRoad: { core: lin(0x070707), edge: lin(0x101010), a0: 0, a1: 0.8, w: 0.9, feather: 0.3, life: 0, lift: 0.025, min: 0.45, divot: lin(0x050505) },
   rock: { core: lin(0x2b2a28), edge: lin(0x3a3835), a0: 0, a1: 0.5, w: 0.9, feather: 0.4, life: 0, lift: 0.03, min: 0.4, divot: lin(0x2b2a28) },
   shell: { core: lin(0xa39c8c), edge: lin(0xc9c2b2), a0: 0.5, a1: 0.8, w: 1.1, feather: 0.5, life: 0, lift: 0.03, min: 0, divot: lin(0x8a8374) },
   water: null,
