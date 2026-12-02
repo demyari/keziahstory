@@ -57,8 +57,8 @@ export class CameraRig {
       this.posSmooth.copy(this.hilltopEye);
       this.look.copy(p);
       const dist = this.hilltopEye.distanceTo(p);
-      // binocular zoom: keep the tyre about 5% of the view height once it's away from the top
-      const frac = 0.05;
+      // binocular zoom: keep the tyre about 6–7% of the view height once it's away from the top
+      const frac = 0.065;
       const want = THREE.MathUtils.radToDeg(2 * Math.atan(radius / (frac * Math.max(dist, 1))));
       const target = THREE.MathUtils.clamp(want, 6, this.baseFov);
       this.fov += (target - this.fov) * Math.min(1, dt * 1.5);
@@ -66,16 +66,20 @@ export class CameraRig {
     } else if (this.mode === 'chase') {
       const sp = Math.hypot(v.x, v.z);
       if (sp > 0.5) this._d.set(v.x / sp, 0, v.z / sp); else if (this._d.lengthSq() < 0.5) this._d.set(0, 0, -1);
-      const back = 4 + radius * 6;
+      const back = 2.6 + radius * 5;
       this._v.set(p.x - this._d.x * back, 0, p.z - this._d.z * back);
       const gh = t.heightAt(this._v.x, this._v.z);
-      this._v.y = Math.max(gh + 1.2, p.y + 1.2 + radius * 2);
-      this.posSmooth.lerp(this._v, Math.min(1, dt * 3));
+      this._v.y = Math.max(gh + 0.9, p.y + 0.7 + radius * 1.6);
+      this.posSmooth.lerp(this._v, Math.min(1, dt * 5));
+      // never let a fast tyre run away from the camera
+      const dx = this.posSmooth.x - p.x, dz = this.posSmooth.z - p.z, dh = Math.hypot(dx, dz), maxD = back * 1.5;
+      if (dh > maxD) { this.posSmooth.x = p.x + dx / dh * maxD; this.posSmooth.z = p.z + dz / dh * maxD; }
+      if (this.posSmooth.y > p.y + 3 + radius * 3) this.posSmooth.y = p.y + 3 + radius * 3;
       const gNow = t.heightAt(this.posSmooth.x, this.posSmooth.z);
       if (this.posSmooth.y < gNow + 0.8) this.posSmooth.y = gNow + 0.8;
       this.look.set(p.x + this._d.x * 4, p.y + radius * 0.5, p.z + this._d.z * 4);
       this.lookSmooth.lerp(this.look, Math.min(1, dt * 6));
-      this.fov += (this.baseFov + Math.min(20, sp * 0.6) - this.fov) * Math.min(1, dt * 2);
+      this.fov += (48 + Math.min(18, sp * 0.5) - this.fov) * Math.min(1, dt * 2);
     } else {
       // drone: high, off to the side of the direction of travel
       const sp = Math.hypot(v.x, v.z);

@@ -6,7 +6,7 @@ export const TUNING = {
   // ---- integration --------------------------------------------------------------------------------
   substep: 0.001,            // s (1 kHz)
   maxFrame: 0.05,            // s, cap per step() call
-  stiffOmegaH: 0.5,
+  stiffOmegaH: 0.35,
   fineGap: 0.002,            // m of penetration change per 1 ms substep above which the next ms is split
   fineSplit: 4,          // max omega*h of any single penalty contact (k <= (stiffOmegaH^2) m / h^2)
 
@@ -22,7 +22,7 @@ export const TUNING = {
     scrub: { n: 0.7, kc: 5.27e3, kphi: 1515e3, plough: false },
     shell: { n: 1.1, kc: 0.99e3, kphi: 3000e3, plough: true },           // crushed shell: firmer than sand
     sand: { n: 1.1, kc: 0.99e3, kphi: 1528e3, plough: true, kScale: 3, rateUp: 2 }, // dry sand
-    mud: { n: 0.5, kc: 3e3, kphi: 100e3, plough: true, kScale: 3, rateUp: 4 }, // "pugged mud" (estimate); soft, dead
+    mud: { n: 0.5, kc: 3e3, kphi: 100e3, plough: true, kScale: 3, rateUp: 2 }, // "pugged mud" (estimate); soft, dead
     water: { n: 0.5, kc: 3e3, kphi: 100e3, plough: true, kScale: 3, rateUp: 4 }, // silty bed
     gravelRoad: null, sealedRoad: null, rock: null,
   },
@@ -50,12 +50,16 @@ export const TUNING = {
   // extended outward (up to SCAN_MAX in tyreBody) while the deepest sample sits at the edge.
   scanStep: 0.23,            // rad (13 deg); depth error between samples <= a (1 - cos 6.5 deg) = 0.6 % of a
   scanRefine: false,
-  scanHalf: 4,               // always-scanned half-width in steps (+-53 deg: a partial scan misses risers ahead and then
+  scanArc: 0.1,              // m of tread per scan step at most (big tyres scan finer)
+  scanSpan: 0.92,            // rad (53 deg) always scanned either side of 'down'
+  // (the whole +-scanSpan is always scanned: a partial scan misses risers ahead and then
                              // finds them already deep = energy injection)
   sampleCacheDist: 0.01,     // m: terrain samples are reused (extrapolated along the gradient) within this distance
   farGap: 0.25,              // m: crown well clear of the ground -> skip the scan (airborne)
-  normalFilterDist: 0.4,     // m of travel, and
-  normalFilterTime: 0.1,     // s: low-pass of the contact normal (faster = more energy error at kinks)
+  normalFilterDist: 0.25,    // m of travel, and
+  normalFilterTime: 0.03,    // s: low-pass of the contact normal
+  nyRefFreePen: 0.002,       // m: the depth metric's reference normal may move only while the tyre is this lightly loaded
+  nyRefRelax: 0.03,          // s
   treadWeights: [0.25, 0.5, 0.25],
   ringFadeEl: 0.3,           // ring weight = 1 - el/ringFadeEl (el = cos of the tyre's tilt from upright)
   shoulderFadeEl: 0.15,      // shoulder/crown tread points fade out below this el (lying flat)

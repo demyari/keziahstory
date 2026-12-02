@@ -12,32 +12,42 @@ Runs fully offline: plain ES modules + vendored Three.js r170, no build step.
 - Android: install `TyreRoll.apk` from the **"Tyre Roll: Awhitu (latest build)"** pre-release on the Releases page.
 - Browser: `cd tyreroll && npm start`, then open http://localhost:8090 (on a phone, use your computer's LAN IP).
 
-Controls: drag sideways to aim, swipe **up** on the tyre to send it (faster swipe = more power, curved swipe = lean,
-which makes it curve). "Slider mode" gives a power slider and a button instead.
+Controls: you hold the tyre in front of you. Pick a grip (Bowl it, Lob, Frisbee, Tumble, Wobbler; heavy wheels can only
+be shoved), fine-tune tilt and turn with the little pad, set loft and spin with the sliders, drag the sky sideways to
+aim, then fling upward from the tyre: a faster fling is a harder throw. What you can do depends on the wheel: a 1 kg
+bike wheel can be flung at about 13 m/s, a bare car tyre lobbed at about 7 m/s, a 250 kg tractor wheel only stood up
+and shoved at 1.6 m/s. "Button" mode gives a power slider and a Send it! button instead.
 
 ## What's in it
 
 | Part | Where | Notes |
 |---|---|---|
-| Tyres and rims | `js/data/tyres.js` | 16 tyre types (kids' bike → 40.00R57 haul truck, solid forklift), 2–4 real sizes each, 9 rims. Real masses, pressures, size parsing (ISO metric, ETRTO, flotation, inch). |
-| Tyre physics | `js/physics/` | Full 3D rigid body at 1 kHz: axisymmetric inertia (so gyroscopic precession, wobble and Euler's-disk settling emerge), tyre carcass spring in series with ground compliance, regularised Coulomb friction, rolling resistance by tyre and ground, sinkage, air drag, buoyancy (unmounted tyres float, then slowly lose their trapped air). ~1 µs per substep. |
-| Terrain | `js/world/terrain*.js`, `grounds.js` | 2 km² hill on a 2 m grid: summit ~193 m, benches, sheep-track terracing, a gorse gully, farm dam, gravel switchbacks, Awhitu Road, mudflats, mangroves, black-sand Tasman coast. 10 ground types with real rubber friction values. 8 launch sites. |
-| Props | `js/world/props*` | NZ post-and-batten No. 8 wire fences (tensioned-string wires that bulge, twang, snap; posts that lean or snap), gates, cattle stop, macrocarpa/pine/pōhutukawa/cabbage trees, gorse, 120 sheep, 25 cattle, bales, troughs, woolshed, ute, quad, letterboxes, power poles, trig, lighthouse. |
-| UI, scoring, audio | `js/ui/`, `js/game/`, `js/audio/` | Garage with live 3D preview, site picker, flick input, HUD, result card with best scores. All sounds synthesised with WebAudio (no files). |
-| Glue | `js/main.js`, `js/render/` | Game loop, wheel mesh builder, sky, particles, cameras. |
+| Tyres and rims | `js/data/tyres.js` | 16 tyre types (kids' bike → 40.00R57 haul truck, solid forklift), 2–4 real sizes each, 9 rims. Real masses, pressures, size parsing; stiffness split into air and structure per construction. |
+| Tyre physics | `js/physics/` | Full 3D rigid body at 1 kHz. Contact follows the terrain's height gradient (energy-consistent over kinks, steps and bumps), Hunt–Crossley damping, bounce from the air share of the tyre's stiffness, rim strikes, stick–slip friction, Bekker pressure–sinkage in soft ground, vegetation drag by tyre width, a ringing carcass mode on bare tyres, air drag by real broadside area, buoyancy. Constants live in `tuning.js`. |
+| Throwing | `js/physics/throw.js` | What one adult can do with a wheel of that mass and size: speed, loft, release height, spin and tilt limits, all continuous in mass. |
+| Research | `docs/research/` | `dynamics.md` (rolling, impact, friction, soft ground, aerodynamics, throwing, with a gap analysis of the code) and `tyre-mechanics.md` (stiffness, damping, drop-test restitution, bare-tyre carcass, ring modes). |
+| Terrain | `js/world/terrain*.js`, `grounds.js` | 2 km² hill on a 2 m grid plus procedural micro-relief (tussocks, rabbit holes, hoof pocks, terracettes on steep faces, washboard gravel). An exact-detail patch (0.5 m cells near the tyre) keeps the drawn ground on the physics ground. One ground shader draws pasture, long grass, mud, gravel ruts, chip-seal, black sand, papa rock, shell bank and water. 8 launch sites. |
+| Grass and tracks | `js/render/grass.js`, `tracks.js` | Instanced vegetation and clutter around the tyre, styled per ground type, swaying in the wind and flattened where the tyre has been; a ribbon of tyre tracks, ruts and skid marks. |
+| Wheel | `js/render/wheelMesh.js`, `wheel/` | Tread patterns, sidewall lettering, nine rim styles, hollow bare tyres. A vertex shader flattens the tyre against the ground with sidewall bulge and ovalises bare tyres. |
+| Props | `js/world/props*` | NZ post-and-batten No. 8 wire fences (tensioned-string wires that bulge, twang, snap; posts that lean or snap), gates, cattle stop, trees, gorse, 120 sheep, 25 cattle, bales, troughs, woolshed, ute, quad, letterboxes, power poles, trig, lighthouse. |
+| UI, scoring, audio | `js/ui/`, `js/game/`, `js/audio/` | Garage with live 3D preview, site picker, throw controls, HUD, result card with carry distance, landing style and best scores. All sounds synthesised with WebAudio (no files). |
+| Glue | `js/main.js`, `js/render/` | Game loop, sky, particles, cameras. |
 
-Budget on a phone: ~216k triangles, ~50 draw calls, one small shadow map.
+Budget on a phone: ~265k triangles, ~45 draw calls, one small shadow map. `?lowres` lowers resolution, far-terrain detail and grass density.
 
-## Tuning
+## Tuning and checking
 
+- `tools/validate.mjs --throws`: simulated throws and rolls compared with closed-form physics (projectile flight, angular
+  momentum, rolling acceleration, spin-to-speed on landing, lean-turn rate, critical upright speed, sliding distance,
+  carry of lobs on the real hill).
 - `tools/simulate.mjs [tyreIds]`: runs every tyre from every launch site headlessly and prints distance, top speed, air and hits.
-- Fence strength: `WIRE.LS` in `js/world/props/fences.js` (physically ~30 m; set to 8 so fast car tyres can burst through).
-- Launch strength: `applyLaunch` in `js/physics/tyreBody.js`.
+- `tools/clipcheck.mjs`: how far the rigid tyre shape dips below the ground, split into tyre squash, ground sink and unexplained.
+- Physics constants: `js/physics/tuning.js`. Fence strength: `WIRE.LS` in `js/world/props/fences.js`.
 
 ## Tests
 
-`npm test` — physics (rolling acceleration vs theory, bounce heights, lean-and-curve, stability, buoyancy, collisions, speed),
-terrain, props and scoring. 53 tests.
+`npm test`: physics, terrain, props, scoring, wheel and vegetation. 92 tests.
 
 ![Garage](docs/screenshots/game-garage.png)
-![Aim](docs/screenshots/game-aim-landscape.png)
+![Throw](docs/screenshots/game-throw.png)
+![Close-up](docs/screenshots/game-bare-tyre-closeup.png)

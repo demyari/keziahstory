@@ -545,7 +545,7 @@ export function buildWheelSpec(tyreId, rimId = 'none', sizeIndex = 0) {
     ratedPressureKPa: size.pressureKPa,
     volume: { sealed: sealedVolume, trappedAir: trappedAirVolume, envelope: envelopeVolume, rubber: rubberVolume, rim: rimVolume },
     trappedAirLeakTime: 90,      // s, e-folding time for air to bubble out of a bare floating tyre
-    dragCd: 0.9,
+    dragCd: 0.6,               // isolated wheel, edge-on (dynamics.md 6: 0.5-0.65)
     broadsideSolidity,
     visual: {
       treadPattern: pattern,

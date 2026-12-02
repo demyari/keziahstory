@@ -306,6 +306,11 @@ function onBodyEvent(type, data) {
     const p = body.position;
     particles.emit(80, p.x, terrain.waterLevel + 0.1, p.z, body.velocity.x * 0.2, 3 + (data.speed || 3) * 0.5, body.velocity.z * 0.2, 4, 0xe6f4ff, 1.4, 1, 0.8);
     hud.toast('Splash!', 1200);
+  } else if (type === 'rimStrike') {
+    // the tyre bottomed out on its rim: a hard metallic hit
+    sfx.clang(Math.min(1, 0.4 + (data.speed || 3) / 12));
+    rig.addShake(0.5);
+    hud.toast('Rim strike!', 900);
   } else if (type === 'toppled') {
     hud.toast('Down she goes…', 1200);
   }
@@ -383,7 +388,15 @@ function frame(now) {
   dt = Math.min(dt, 0.05);
   elapsed += dt;
 
-  if (state === 'run' && body) {
+  if (freezeCam && body) {
+    // test hook: hold the simulation and look at the tyre from close by
+    const a0 = freezeCam.angle, d0 = freezeCam.dist;
+    camera.position.set(body.position.x + Math.sin(a0) * d0, body.position.y + freezeCam.height, body.position.z + Math.cos(a0) * d0);
+    camera.position.y = Math.max(camera.position.y, terrain.heightAt(camera.position.x, camera.position.z) + 0.35);
+    camera.lookAt(body.position);
+    if (camera.fov !== 45) { camera.fov = 45; camera.updateProjectionMatrix(); }
+    shadowTarget.copy(body.position); focus.copy(body.position);
+  } else if (state === 'run' && body) {
     body.step(dt, terrain, props);
     runTime += dt;
     releaseOff.multiplyScalar(Math.exp(-dt * 14));
@@ -484,6 +497,7 @@ function frame(now) {
   }
 }
 
+let freezeCam = null;
 // test hook: advance the run without rendering (software GL in CI is far slower than real time)
 function fastForward(seconds) {
   const n = Math.round(seconds * 60);
@@ -496,7 +510,7 @@ function fastForward(seconds) {
   }
 }
 
-window.__tyre = { renderer, fastForward, get rig() { return rig; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, launch, finishRun };
+window.__tyre = { renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, launch, finishRun };
 
 boot().catch(err => {
   console.error(err);
