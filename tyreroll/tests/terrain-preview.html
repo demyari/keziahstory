@@ -1,0 +1,104 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Terrain preview</title>
+<style>html,body{margin:0;background:#000;overflow:hidden}canvas{display:block}#info{position:fixed;left:8px;top:8px;color:#fff;font:12px monospace;text-shadow:0 0 3px #000;white-space:pre}</style>
+</head><body><div id="info"></div>
+<script type="module">
+// Terrain-only preview (no game). URL params:
+//   view=aim|chase|zoom|free   site=<launch site id>   d=<metres downhill of the site for the focus / chase point>
+//   speed=<m/s> frames=<n>     simulate the focus moving downhill at speed for n frames (60 fps) before rendering
+//   debug=spheres              0.3 m spheres resting on heightAt around the focus (+ along roads in view)
+//   cam=x,y,z look=x,y,z fov=deg   (view=free)    anchor=0 to disable the launch-site anchor patch
+//   w,h canvas size
+import * as THREE from '../vendor/three.module.min.js';
+import { Terrain } from '../js/world/terrain.js';
+import { buildSky } from '../js/render/sky.js';
+
+const q = new URLSearchParams(location.search);
+const W = +(q.get('w') || innerWidth || 1280), H = +(q.get('h') || innerHeight || 720);
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(1);
+renderer.setSize(W, H);
+renderer.shadowMap.enabled = true;
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const sky = buildSky(scene);
+const t0 = performance.now();
+const terrain = new Terrain();
+scene.add(terrain.mesh);
+terrain.mesh.traverse((o) => { if (o.isMesh) o.receiveShadow = q.get('shadow') !== '0'; });
+for (const name of (q.get('hide') || '').split(',')) { const o = terrain.mesh.getObjectByName(name); if (o) o.visible = false; }
+const buildMs = performance.now() - t0;
+
+const site = terrain.getSite(q.get('site') || 'trig');
+const fx = -Math.sin(site.heading), fz = -Math.cos(site.heading);
+const view = q.get('view') || 'aim';
+const d = +(q.get('d') || (view === 'zoom' ? 300 : view === 'chase' ? 60 : 0));
+const speed = +(q.get('speed') || 30), frames = +(q.get('frames') || 0);
+if (q.get('anchor') !== '0') terrain.setAnchor(site.position.x, site.position.z);
+// simulate a focus moving downhill (re-centring at speed), ending at distance d
+let px = site.position.x, pz = site.position.z;
+const startD = Math.max(0, d - (frames * speed) / 60);
+let maxMs = 0, sumMs = 0;
+for (let k = 0; k <= frames; k++) {
+  const dd = startD + (k * speed) / 60;
+  px = site.position.x + fx * Math.min(dd, d); pz = site.position.z + fz * Math.min(dd, d);
+  const a = performance.now(); terrain.setFocus(px, pz); const e = performance.now() - a; sumMs += e; maxMs = Math.max(maxMs, e);
+}
+if (!frames) { px = site.position.x + fx * d; pz = site.position.z + fz * d; terrain.setFocus(px, pz); }
+const py = terrain.heightAt(px, pz);
+
+const cam = new THREE.PerspectiveCamera(+(q.get('fov') || 60), W / H, 0.1, 6500);
+if (view === 'aim') {
+  const ex = site.position.x - fx * 4, ez = site.position.z - fz * 4;
+  cam.position.set(ex, Math.max(terrain.heightAt(ex, ez), site.position.y) + 2.4, ez);
+  cam.lookAt(site.position.x + fx * 60, site.position.y - 14, site.position.z + fz * 60);
+} else if (view === 'chase') {
+  const ex = px - fx * 6, ez = pz - fz * 6;
+  cam.position.set(ex, Math.max(terrain.heightAt(ex, ez), py) + 2, ez);
+  cam.lookAt(px + fx * 4, py + 0.3, pz + fz * 4);
+} else if (view === 'zoom') {
+  cam.fov = +(q.get('fov') || 8); cam.updateProjectionMatrix();
+  const ex = site.position.x - fx * 4, ez = site.position.z - fz * 4;
+  cam.position.set(ex, site.position.y + 1.8, ez);
+  cam.lookAt(px, py, pz);
+} else {
+  const v = (q.get('cam') || '0,600,1600').split(',').map(Number), l = (q.get('look') || '0,0,0').split(',').map(Number);
+  cam.position.set(...v); cam.lookAt(...l);
+}
+
+// the "tyre" marker at the focus and optional resting spheres
+const markGeo = new THREE.SphereGeometry(0.3, 20, 14);
+if (q.get('debug') === 'spheres') {
+  const pts = [];
+  for (let gz = -40; gz <= 40; gz += 2.5) for (let gx = -40; gx <= 40; gx += 2.5) pts.push([px + gx + 0.37 * Math.sin(gz), pz + gz + 0.29 * Math.cos(gx)]);
+  for (const f of terrain.features) if (f.type === 'road') for (const p of f.points) if (Math.hypot(p.x - px, p.z - pz) < 60) pts.push([p.x, p.z]);
+  const inst = new THREE.InstancedMesh(markGeo, new THREE.MeshLambertMaterial({ color: 0xff3a2a }), pts.length);
+  const m = new THREE.Matrix4(), s = {};
+  pts.forEach(([x, z], i) => {
+    terrain.sample(x, z, s);
+    // sphere of radius 0.3 resting on the surface: centre 0.3 along the normal from the contact point
+    m.makeTranslation(x + s.nx * 0.3, s.h + s.ny * 0.3, z + s.nz * 0.3);
+    inst.setMatrixAt(i, m);
+  });
+  scene.add(inst);
+} else {
+  const s = terrain.sample(px, pz, {});
+  const mk = new THREE.Mesh(markGeo, new THREE.MeshLambertMaterial({ color: 0x222222 }));
+  mk.position.set(px + s.nx * 0.3, s.h + s.ny * 0.3, pz + s.nz * 0.3);
+  scene.add(mk);
+}
+
+let frame = 0;
+function render() {
+  terrain.update(performance.now() / 1000);
+  renderer.render(scene, cam);
+  if (++frame === 2) {
+    const tris = renderer.info.render.triangles, calls = renderer.info.render.calls;
+    document.getElementById('info').textContent = q.get('label') ?? `${view} ${site.id} d=${d} | build ${buildMs.toFixed(0)} ms | tris ${tris} calls ${calls} | setFocus avg ${(sumMs / Math.max(1, frames)).toFixed(3)} max ${maxMs.toFixed(2)} ms`;
+    window.__done = { buildMs, tris, calls, avg: sumMs / Math.max(1, frames), maxMs };
+  }
+  if (frame < 3) requestAnimationFrame(render);
+}
+render();
+</script></body></html>

@@ -112,9 +112,9 @@ export function microEval(A, T, B, x, z, hb, gbx, gbz, out) {
         const bx = ci * BUMP_CELL + br + span * HT[hk + 1], bz = cj * BUMP_CELL + br + span * HT[hk + 2];
         const ddx = x - bx, ddz = z - bz, d2 = ddx * ddx + ddz * ddz, rr = br * br;
         if (d2 < rr) {
-          const t = 1 - d2 / rr, aS = ba;
-          m += aS * t * t;
-          const g = (-4 * aS * t) / rr;
+          const t = 1 - d2 / rr, aS = ba; // (1 - d²/r²)³: C2 at the rim
+          m += aS * t * t * t;
+          const g = (-6 * aS * t * t) / rr;
           dx += g * ddx; dz += g * ddz;
         }
       }
@@ -157,7 +157,8 @@ export function buildMicroFields(h, ground, phaseField, sites, ponds) {
           const st = sl < 0.25 ? 0 : sl > 0.5 ? 1 : (sl - 0.25) / 0.25;
           const ph = phaseField(i, j);
           const patch = ph < -0.35 ? 0 : ph > 0.05 ? 1 : (ph + 0.35) / 0.4;
-          T[k] = Math.round(TERRACE_MAX * 1000 * tf * st * st * (3 - 2 * st) * (0.35 + 0.65 * patch));
+          const tooSteep = sl < 0.8 ? 1 : sl > 1.1 ? 0 : (1.1 - sl) / 0.3; // no terracettes on near-cliffs
+          T[k] = Math.round(TERRACE_MAX * 1000 * tf * st * st * (3 - 2 * st) * (0.35 + 0.65 * patch) * tooSteep);
         }
       }
     }

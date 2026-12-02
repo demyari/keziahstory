@@ -247,18 +247,20 @@ export function buildTerrainData(seed) {
   const gravel = resampleSpline(gravelCtrl, 4);
   applyRoad(h, grid, gravel, 2.4, 6.5, 0.05, 10, 0, flags, F_GRAVEL);
   applyRoad(h, grid, sealed, 3.6, 7.5, 0.08, 14, 1.6, flags, F_SEALED);
-  // Render distance fields (decimetres, Int8 +-127 = 12.7 m): signed distance to each road centreline, arc length
-  // along the sealed road (for centre-line dashes) and distance to open water edges (stream channel / dam shore).
-  const gravelSD = new Int8Array(NN).fill(127), sealedSD = new Int8Array(NN).fill(127), waterD = new Int8Array(NN).fill(127);
+  // Render distance fields (Int16, centimetres, within FIELD_R = 20 m; FAR beyond): signed distance to each road
+  // centreline, arc length along the sealed road (dm, for line dashes) and distance to open water edges (stream
+  // channel / dam shore, <= 0 inside). The ground shader rejects triangles that mix in FAR values (|grad d| >> 1).
+  const FIELD_R = 20, FAR = 32000;
+  const gravelSD = new Int16Array(NN).fill(FAR), sealedSD = new Int16Array(NN).fill(FAR), waterD = new Int16Array(NN).fill(FAR);
   const sealedArc = new Uint16Array(NN);
-  const sdStamp = (pl, arr, arcArr) => stampPolyline(grid, pl, 12.6, (idx, d, t, side) => {
-    const q = Math.round(d * 10 * side);
+  const sdStamp = (pl, arr, arcArr) => stampPolyline(grid, pl, FIELD_R, (idx, d, t, side) => {
+    const q = Math.round(d * 100 * side);
     if (Math.abs(q) < Math.abs(arr[idx])) { arr[idx] = q; if (arcArr) arcArr[idx] = Math.min(65535, Math.round(t * 10)); }
   });
   sdStamp(gravel, gravelSD);
   sdStamp(sealed, sealedSD, sealedArc);
-  stampPolyline(grid, streamFull, 14, (idx, d) => { const q = Math.round((d - 1.4) * 10); if (q < waterD[idx]) waterD[idx] = Math.max(-127, q); });
-  for (const p of ponds) stampDisc(grid, p.x, p.z, p.r + 12.6, (idx, d) => { const q = Math.max(-127, Math.round((d - p.r) * 10)); if (q < waterD[idx]) waterD[idx] = q; });
+  stampPolyline(grid, streamFull, FIELD_R, (idx, d) => { const q = Math.round((d - 1.4) * 100); if (q < waterD[idx]) waterD[idx] = q; });
+  for (const p of ponds) stampDisc(grid, p.x, p.z, p.r + FIELD_R, (idx, d) => { const q = Math.round((d - p.r) * 100); if (q < waterD[idx]) waterD[idx] = q; });
   features.push({ type: 'road', name: 'Awhitu Road', surface: 'sealed', points: polyToPoints(sealed, 2), width: 7.2, shoulder: 1.2 });
   features.push({ type: 'road', name: 'Woolshed track', surface: 'gravel', points: polyToPoints(gravel, 2), width: 4.8 });
   const roadZ = (x) => {

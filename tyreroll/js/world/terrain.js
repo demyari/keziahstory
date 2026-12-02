@@ -19,7 +19,7 @@
 //   terrain.mesh -> THREE.Group (built lazily on first access; no WebGL needed): land, roads, pond+stream water,
 //                   sea, outer ring, fog-free distant skyline. terrain.update(t) scrolls the sea ripples.
 //   terrain.buildMs, terrain.meshBuildMs, terrain.triangles (land mesh triangle count, after mesh access)
-//   new Terrain(seed, { triangleBudget }) — land mesh triangle budget (default 125k)
+//   new Terrain(seed, { triangleBudget }) — land mesh triangle budget (default 115k)
 //
 // Outside [-1024, 1024] queries clamp to the edge (the -X and -Z edges are sea, +Z/+X edges are farmland that the
 // outer render ring continues).
@@ -146,6 +146,22 @@ export class Terrain {
     return out;
   }
 
+  /** Base height and micro-relief at (x, z): out.h (base), out.m, out.dx, out.dz (micro gradient), out.gx/gz (base). */
+  microAt(x, z, out = {}) {
+    let fx = (x - X0) * 0.5, fz = (z - X0) * 0.5;
+    fx = fx > 0 ? (fx < 1023.99999 ? fx : 1023.99999) : 0;
+    fz = fz > 0 ? (fz < 1023.99999 ? fz : 1023.99999) : 0;
+    const i = fx | 0, j = fz | 0, u = fx - i, v = fz - j, h = this._h, k = j * 1025 + i;
+    const h00 = h[k], h11 = h[k + 1026];
+    let gx, gz;
+    if (u >= v) { const h10 = h[k + 1]; gx = h10 - h00; gz = h11 - h10; }
+    else { const h01 = h[k + 1025]; gx = h11 - h01; gz = h01 - h00; }
+    out.h = h00 + gx * u + gz * v; out.gx = gx * 0.5; out.gz = gz * 0.5;
+    const mi = this._mi;
+    microEval(mi.A, mi.T, mi.B, x, z, out.h, out.gx, out.gz, out);
+    return out;
+  }
+
   /** Micro-relief amplitude (m) at (x, z): noise + terracette amplitude (bumps/holes come on top, sparsely). */
   microAmplitudeAt(x, z) {
     const i = Math.max(0, Math.min(1024, Math.round((x - X0) * 0.5))), j = Math.max(0, Math.min(1024, Math.round((z - X0) * 0.5)));
@@ -218,6 +234,29 @@ export class Terrain {
       this.triangles = this._mesh.userData.triangles;
     }
     return this._mesh;
+  }
+
+  /**
+   * Keep the physics-exact detail patch centred near (x, z). Call every frame with the tyre position (or the launch
+   * spot while aiming / in menus). Cheap when it does not need to move (~µs); a re-centre computes only new strips.
+   */
+  setFocus(x, z) {
+    this.mesh.userData.patch.setFocus(x, z);
+  }
+
+  /** Pin a second (2 m) exact patch at the active launch spot, e.g. for the hilltop camera's foreground; null = off. */
+  setAnchor(x, z) {
+    this.mesh.userData.patch.setAnchor(x, z);
+  }
+
+  /** Height of the rendered ground at (x, z): equals heightAt at patch vertices, the coarse mesh elsewhere. */
+  renderHeightAt(x, z) {
+    return this._mesh ? this._mesh.userData.patch.renderHeightAt(x, z) : this.heightAt(x, z);
+  }
+
+  /** Sun direction for the ground shader's wet sheen (defaults to (-0.7, 0.45, -0.5)). */
+  setSunDirection(v) {
+    this.mesh.userData.materials.uniforms.uSunDir.value.set(v.x, v.y, v.z).normalize();
   }
 
   /** Optional per-frame update (t = seconds): gently drifts the sea ripple texture. */

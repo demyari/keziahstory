@@ -42,6 +42,22 @@ export const GROUNDS = {
   water: { id: 'water', name: 'Water', mu: 0.3, rollRes: 0.25, restitution: 0.02, stiffness: 5e4, damping: 1.5e4, sinkage: 0.15, drag: 1.5, isWater: true, color: 0x2f6f78, density: 1025 },
 };
 
+// Display-only extras (do not affect physics): HUD label, a short player hint, the colour a tyre track leaves,
+// and the micro-relief character (see terrain/micro.js) for anyone placing tufts/stones.
+const DISPLAY = {
+  pasture: { label: 'Pasture', hint: 'short grazed grass, a bit bumpy', trackColor: 0x4f7a2e, rough: 'tussock humps, the odd rabbit hole' },
+  longGrass: { label: 'Long grass', hint: 'grabby rank grass, slows you down', trackColor: 0x6e7f3a, rough: 'hidden clumps' },
+  mud: { label: 'Mud', hint: "boggy, it'll bog down", trackColor: 0x2e261c, rough: 'hoof-pocked, pugged' },
+  gravelRoad: { label: 'Gravel track', hint: 'loose gravel, fast but skittish', trackColor: 0x6f685c, rough: 'washboard, potholes' },
+  sealedRoad: { label: 'Sealed road', hint: 'smooth and fast', trackColor: 0x232426, rough: 'smooth' },
+  sand: { label: 'Black sand', hint: 'soft ironsand, digs in', trackColor: 0x1a1918, rough: 'ripples, hummocks' },
+  rock: { label: 'Papa rock', hint: 'hard and bouncy', trackColor: 0x8a8f8f, rough: 'ledges' },
+  scrub: { label: 'Gorse', hint: 'prickly scrub, stops you dead', trackColor: 0x3a4424, rough: 'roots and hummocks' },
+  shell: { label: 'Shell bank', hint: 'crunchy cockle shell', trackColor: 0xbdb6a5, rough: 'gentle' },
+  water: { label: 'Water', hint: 'splash!', trackColor: 0x2f5c60, rough: 'flat' },
+};
+for (const [k, d] of Object.entries(DISPLAY)) Object.assign(GROUNDS[k], d);
+
 export const GROUND_LIST = Object.values(GROUNDS);
 GROUND_LIST.forEach((g, i) => { g.index = i; });
 

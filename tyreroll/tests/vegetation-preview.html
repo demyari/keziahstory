@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vegetation + tracks preview</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #c6dfe9; overflow: hidden; font: 12px/1.4 system-ui, sans-serif; }
+  canvas { display: block; width: 100%; height: 100%; }
+  #info { position: fixed; left: 8px; top: 8px; padding: 4px 8px; background: rgba(0,0,0,.55); color: #fff; border-radius: 4px; white-space: pre; pointer-events: none; }
+  #nav { position: fixed; left: 8px; bottom: 8px; display: flex; flex-wrap: wrap; gap: 4px; max-width: 96vw; }
+  #nav a { padding: 3px 7px; background: rgba(0,0,0,.55); color: #fff; border-radius: 4px; text-decoration: none; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="info"></div>
+<div id="nav"></div>
+<!--
+  Standalone look-dev page for js/render/grass.js and js/render/tracks.js on the real Terrain.
+  A dark torus stands in for the tyre and is run downhill from the chosen spot, laying tracks.
+
+  URL parameters
+    loc    pasture | longGrass | scrub | gully | mud | mudflat | gravel | sealed | sand | rock | shell | pond | mixed
+           or loc=x,z (world metres); or site=<launch site id>
+    cam    chase (default) | aim | far (200 m back, 8 deg FOV, like the hilltop binoculars) | top | low | side | back
+    dist   metres the stand-in tyre has travelled when the picture is taken (default 30)
+    head   heading in degrees (0 = -Z) instead of steepest descent
+    anim   1 = keep rolling (live), otherwise a still at time t
+    t      wind time in seconds for stills (default 3)
+    r, w   tyre radius / width (default 0.33 / 0.22)
+    nograss, notracks, noinfo   hide things for comparison
+    hop    0 = no bounce in the path (default: one hop two thirds along, landing with strength 1)
+-->
+<script type="module">
+import * as THREE from '../vendor/three.module.min.js';
+import { Terrain } from '../js/world/terrain.js';
+import { Grass } from '../js/render/grass.js';
+import { Tracks } from '../js/render/tracks.js';
+
+const P = new URLSearchParams(location.search);
+const num = (k, d) => (P.has(k) && isFinite(parseFloat(P.get(k))) ? parseFloat(P.get(k)) : d);
+
+const LOCS = {
+  pasture: { site: 'trig' },
+  longGrass: { x: -468, z: 348 },
+  lighthouse: { site: 'lighthouse' },
+  scrub: { x: -592, z: 172 },
+  gully: { x: -232, z: 392 },
+  mud: { x: 220, z: 444 },
+  mudflat: { x: -264, z: -720, head: 180 },
+  gravel: { x: 224, z: 312, head: 185 },
+  switchback: { site: 'switchback' },
+  sealed: { x: 140, z: -350.5, head: 262 },
+  sand: { x: -950, z: -572, head: 80 },
+  rock: { x: -936, z: -470 },
+  shell: { x: -310, z: -658, head: 268 },
+  pond: { x: 141, z: 222, head: 95 },
+  mixed: { x: 236, z: 322, head: 150 },
+};
+
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(1);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xc6dfe9);
+scene.fog = new THREE.Fog(0xc6dfe9, 350, 2600);
+const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 6500);
+scene.add(new THREE.HemisphereLight(0xdcefff, 0x5d6b3a, 1.15));
+const sunDir = new THREE.Vector3(-0.7, 0.45, -0.5).normalize();
+const sun = new THREE.DirectionalLight(0xfff2dc, 2.1);
+sun.castShadow = true;
+sun.shadow.mapSize.set(512, 512);
+Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: 1, far: 700 });
+sun.shadow.bias = -0.0015;
+scene.add(sun, sun.target);
+
+const terrain = new Terrain();
+scene.add(terrain.mesh);
+terrain.mesh.traverse((o) => { if (o.isMesh) o.receiveShadow = true; });
+
+const grass = new Grass(terrain, { radius: num('radius', 40), density: num('density', 1) });
+const tracks = new Tracks(terrain);
+if (!P.has('nograss')) scene.add(grass.mesh);
+if (!P.has('notracks')) scene.add(tracks.mesh);
+
+// stand-in tyre
+const R = num('r', 0.33), W = num('w', 0.22);
+const tyreMesh = new THREE.Mesh(new THREE.TorusGeometry(R - W * 0.5, W * 0.5, 10, 28), new THREE.MeshLambertMaterial({ color: 0x17181a }));
+tyreMesh.castShadow = true;
+scene.add(tyreMesh);
+
+// ---- start point
+let loc = LOCS[P.get('loc') || 'pasture'] || LOCS.pasture;
+if (P.has('site')) loc = { site: P.get('site') };
+if (P.has('loc') && /,/.test(P.get('loc'))) { const [x, z] = P.get('loc').split(',').map(Number); loc = { x, z }; }
+let sx, sz, head = null;
+if (loc.site) { const s = terrain.getSite(loc.site); sx = s.position.x; sz = s.position.z; head = s.heading; } else { sx = loc.x; sz = loc.z; if (loc.head !== undefined) head = (loc.head * Math.PI) / 180; }
+if (P.has('head')) head = (num('head', 0) * Math.PI) / 180;
+
+// ---- the roll: steepest descent (or a fixed heading), one hop on the way
+const STEP = 0.3;
+const tyre = { position: new THREE.Vector3(sx, 0, sz), radius: R, width: W, speed: 8, onGround: true };
+const dir = new THREE.Vector2(0, -1);
+let travelled = 0, time = num('t', 3), spin = 0, air = 0;
+const hopAt = P.get('hop') === '0' ? Infinity : num('dist', 30) * 0.62;
+let hopState = 0, landing = 0;
+function gradient(x, z, out) {
+  const e = 2.5;
+  out.set(terrain.heightAt(x - e, z) - terrain.heightAt(x + e, z), terrain.heightAt(x, z - e) - terrain.heightAt(x, z + e));
+  return out;
+}
+const g2 = new THREE.Vector2();
+if (head !== null) dir.set(-Math.sin(head), -Math.cos(head));
+else { gradient(sx, sz, g2); if (g2.length() > 1e-3) dir.copy(g2).normalize(); }
+function step(dt) {
+  const p = tyre.position;
+  if (head === null) {
+    gradient(p.x, p.z, g2);
+    if (g2.length() > 0.02) { g2.normalize(); dir.lerp(g2, 0.06).normalize(); }
+  } else if (P.has('wiggle')) {
+    const a = head + Math.sin(travelled * 0.12) * 0.5; dir.set(-Math.sin(a), -Math.cos(a));
+  }
+  p.x += dir.x * STEP; p.z += dir.y * STEP;
+  travelled += STEP; spin += STEP / R;
+  const gy = terrain.heightAt(p.x, p.z);
+  if (hopState === 0 && travelled >= hopAt) { hopState = 1; air = 0; tracks.breakLine(); }
+  if (hopState === 1) {
+    air += STEP;
+    const L = 3.2;
+    tyre.onGround = false;
+    p.y = gy + R + 0.7 * Math.sin((Math.PI * air) / L);
+    if (air >= L) { hopState = 2; landing = 4; }
+  }
+  if (hopState !== 1) {
+    tyre.onGround = true;
+    p.y = gy + R - 0.01;
+    const ground = terrain.groundAt(p.x, p.z);
+    let strength = 0.4;
+    if (landing > 0) { strength = landing >= 3 ? 1 : 0.4 + 0.2 * landing; landing--; }
+    if (P.has('skid')) strength = 0.9;
+    tracks.addPoint(p.x, p.z, W, ground, strength);
+    if (strength >= 1) grass.stamp(p.x, p.z, W + 0.3, 1);
+  }
+  if (terrain.setFocus) terrain.setFocus(p.x, p.z);
+  tracks.update(dt);
+  placeCamera(false);
+  grass.update(dt, time, p, tyre, camera);
+}
+
+// ---- cameras
+const camMode = P.get('cam') || 'chase';
+const look = new THREE.Vector3();
+function placeCamera() {
+  const p = tyre.position, dx = dir.x, dz = dir.y;
+  const at = (back, up, side = 0) => {
+    const x = p.x - dx * back - dz * side, z = p.z - dz * back + dx * side;
+    camera.position.set(x, Math.max(terrain.heightAt(x, z) + 0.35, p.y - R + up), z);
+  };
+  let fov = num('fov', 60);
+  if (camMode === 'aim') { at(3.2 + R * 3, 1.9 + R * 1.2); look.set(p.x + dx * 60, p.y - 14, p.z + dz * 60); }
+  else if (camMode === 'far') {
+    const D = num('far', 200);
+    const x = p.x - dx * D, z = p.z - dz * D;
+    camera.position.set(x, Math.max(terrain.heightAt(x, z) + 2, p.y + D * 0.22), z);
+    look.copy(p); fov = num('fov', 8);
+  } else if (camMode === 'top') { camera.position.set(p.x - dx * 0.5, p.y + num('h', 13), p.z - dz * 0.5); look.set(p.x, p.y, p.z); }
+  else if (camMode === 'low') { at(2.4, 0.55, 0.5); look.set(p.x + dx * 1.5, p.y - 0.1, p.z + dz * 1.5); fov = num('fov', 50); }
+  else if (camMode === 'side') { at(-1.5, 1.3, 5.5); look.set(p.x - dx * 2.5, p.y - 0.2, p.z - dz * 2.5); }
+  else if (camMode === 'back') { at(-7, 2.2, 1.2); look.set(p.x - dx * 4, p.y - 0.4, p.z - dz * 4); }
+  else { at(4 + R * 6, 1.2 + R * 2); look.set(p.x + dx * 4, p.y + R * 0.5, p.z + dz * 4); }
+  camera.lookAt(look);
+  if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
+}
+
+function resize() {
+  const w = window.innerWidth, h = window.innerHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize);
+resize();
+
+// ---- run to the requested distance, then render
+const target = num('dist', 30);
+tyre.position.y = terrain.heightAt(sx, sz) + R;
+placeCamera();
+grass.update(0, time, tyre.position, tyre, camera);
+tracks.addPoint(sx, sz, W, terrain.groundAt(sx, sz), 0.4);
+while (travelled < target) step(STEP / 8);
+
+const info = document.getElementById('info');
+const nav = document.getElementById('nav');
+if (P.has('noinfo')) { info.style.display = 'none'; nav.style.display = 'none'; }
+for (const k of Object.keys(LOCS)) for (const c of ['chase', 'far']) {
+  const a = document.createElement('a'); a.textContent = `${k}/${c}`; a.href = `?loc=${k}&cam=${c}`; nav.appendChild(a);
+}
+const anim = P.has('anim');
+let frames = 0, last = performance.now(), upMs = 0;
+const axle = new THREE.Vector3(), mQ = new THREE.Matrix4(), fwd = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (anim) {
+    time += dt;
+    const t0 = performance.now();
+    let n = Math.max(1, Math.round((num('speed', 8) * dt) / STEP));
+    while (n-- > 0) step(dt);
+    upMs += (performance.now() - t0 - upMs) * 0.05;
+  } else {
+    placeCamera();
+    grass.update(0, time, tyre.position, tyre, camera);
+  }
+  const p = tyre.position;
+  // torus: its hole axis is local Z -> make that the axle (horizontal, across the direction of travel)
+  fwd.set(dir.x, 0, dir.y); axle.crossVectors(fwd, up).normalize();
+  mQ.makeBasis(fwd, up, axle);
+  tyreMesh.quaternion.setFromRotationMatrix(mQ);
+  tyreMesh.rotateZ(-spin);
+  tyreMesh.position.copy(p);
+  sun.position.copy(p).addScaledVector(sunDir, 300);
+  sun.target.position.copy(p);
+  if (terrain.update) terrain.update(time);
+  renderer.render(scene, camera);
+  frames++;
+  if (frames % 10 === 3) {
+    const g = terrain.groundAt(p.x, p.z);
+    info.textContent = `${g.name} @ ${p.x.toFixed(0)}, ${p.z.toFixed(0)}  y ${p.y.toFixed(1)}   cam ${camMode}\n` +
+      `scene: ${renderer.info.render.triangles} tris, ${renderer.info.render.calls} calls   veg: ${grass.triangles} tris / ${grass.drawCalls} calls   tracks: ${tracks.triangles} tris\n` +
+      (anim ? `step+update ${upMs.toFixed(3)} ms/frame` : `still (add &anim=1 to roll)`);
+  }
+  if (frames === 4) {
+    window.info = { ground: terrain.groundAt(p.x, p.z).id, x: p.x, z: p.z, tris: renderer.info.render.triangles, calls: renderer.info.render.calls };
+    window.ready = true;
+  }
+}
+window.__veg = { terrain, grass, tracks, tyre, scene, camera, renderer };
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

@@ -265,3 +265,187 @@ test('performance: 60 s of a car wheel on bumpy terrain under 1.5 s wall time', 
   assert.ok(finite(body));
   assert.ok(ms < 1500, `took ${ms.toFixed(0)} ms`);
 });
+
+// ---------------------------------------------------------------------------------------------------
+// Pass 2: throwing, contact outputs, ovalisation
+// ---------------------------------------------------------------------------------------------------
+import { throwLimits, throwPose } from '../js/physics/throw.js';
+
+test('throwLimits: continuous and monotonic in mass; heavy wheels can only be shoved', () => {
+  const base = carSpec();
+  let prev = null;
+  for (let m = 0.5; m <= 1200; m *= 1.15) {
+    const k = m / base.mass;
+    const sp = { ...base, mass: m, inertia: { axial: base.inertia.axial * k, diametral: base.inertia.diametral * k } };
+    const l = throwLimits(sp);
+    for (const key of ['maxSpeed', 'maxLoft', 'releaseHeight', 'maxTilt', 'maxSpin']) {
+      assert.ok(Number.isFinite(l[key]) && l[key] >= 0, key);
+      if (prev) assert.ok(l[key] <= prev[key] + 1e-9, `${key} not monotonic at ${m.toFixed(1)} kg: ${prev[key]} -> ${l[key]}`);
+      if (prev && key !== 'maxSpin') assert.ok(prev[key] - l[key] < 0.25 * Math.max(prev[key], 0.2) + 0.15, `${key} jumps at ${m.toFixed(1)} kg`);
+    }
+    prev = l;
+  }
+  // bigger wheel of the same mass is more awkward
+  const big = { ...base, outerRadius: 0.9 };
+  assert.ok(throwLimits(big).maxSpeed < throwLimits(base).maxSpeed);
+  const bike = throwLimits(buildWheelSpec('roadBike', 'bikeSpoked', 0));
+  assert.ok(bike.maxSpeed > 10 && bike.canLift && bike.maxLoft > 0.7);
+  const car = throwLimits(carSpec());
+  assert.ok(car.maxSpeed > 4 && car.maxSpeed < 6.5 && car.canLift && car.releaseHeight > 0.9, JSON.stringify(car));
+  const tr = buildWheelSpec('tractorRear', 'tractorSteel', 0);
+  const tl = throwLimits(tr);
+  assert.ok(tl.maxSpeed <= 2.0 && tl.maxLoft < 0.01 && !tl.canLift, JSON.stringify(tl));
+  assert.ok(Math.abs(tl.releaseHeight - tr.outerRadius) < 0.02);
+  assert.ok(tl.maxTilt < 0.3 && /shove/.test(tl.note));
+});
+
+const flatRigid = () => flat(G.rigid);
+
+test('throw: bare car tyre lobbed at 40 deg lands where projectile theory says', () => {
+  const spec = buildWheelSpec('car', 'none', 1);
+  const terr = flatRigid();
+  const b = new TyreBody(spec);
+  const site = { position: { x: 0, y: 0, z: 0 }, heading: 0 };
+  const params = { power: 1, aimYaw: 0, loft: 40 * Math.PI / 180, tilt: 0, yawOffset: 0, spin: 0.3, style: 'lob' };
+  const pose = throwPose(spec, params, site, terr, { position: { x: 0, y: 0, z: 0 }, quaternion: { x: 0, y: 0, z: 0, w: 1 } });
+  const r = b.applyThrow({ ...params, ...site, terrain: terr });
+  // throwPose is exactly the start state
+  assert.ok(Math.abs(b.position.x - pose.position.x) + Math.abs(b.position.y - pose.position.y) + Math.abs(b.position.z - pose.position.z) < 1e-9);
+  assert.ok(Math.abs(b.quaternion.w - pose.quaternion.w) + Math.abs(b.quaternion.z - pose.quaternion.z) < 1e-9);
+  assert.ok(r.speed > 6 && r.speed < 8.5 && r.releaseHeight > 0.9, JSON.stringify(r));
+  const x0 = b.position.z, y0 = b.position.y, ext = spec.outerRadius;
+  const v = r.speed, th = r.loft;
+  const t = (v * Math.sin(th) + Math.sqrt((v * Math.sin(th)) ** 2 + 2 * 9.81 * (y0 - ext))) / 9.81;
+  const theory = v * Math.cos(th) * t;
+  let land = null;
+  run(b, terr, 3, null, (bb) => { if (bb.contact.active && land === null) { land = x0 - bb.position.z; return false; } }, 1 / 240);
+  assert.ok(land !== null);
+  assert.ok(Math.abs(land - theory) / theory < 0.06, `carry ${land.toFixed(2)} m vs theory ${theory.toFixed(2)} m`);
+});
+
+test('throw: flat frisbee throw of a bike wheel stays flat, spins, lands flat and skids', () => {
+  const spec = buildWheelSpec('roadBike', 'bikeSpoked', 0);
+  const terr = flat(G.pasture);
+  const b = new TyreBody(spec);
+  b.applyThrow({ power: 1, loft: 0.15, tilt: Math.PI / 2, yawOffset: 0, spin: 1, position: { x: 0, y: 0, z: 0 }, heading: 0, terrain: terr });
+  const w0 = Math.abs(b.angularVelocity.dot(b.axis));
+  assert.ok(w0 > 15 && w0 < 40, `frisbee spin ${w0.toFixed(1)} rad/s (${(w0 / 6.283).toFixed(1)} rev/s)`);
+  let minFlat = 1, firstTouchZ = null;
+  run(b, terr, 20, null, (bb) => {
+    if (firstTouchZ === null) {
+      if (bb.contact.active) firstTouchZ = bb.position.z; else minFlat = Math.min(minFlat, Math.abs(bb.axis.y));
+    }
+    if (bb.state === 'stopped') return false;
+  });
+  assert.ok(minFlat > 0.9, `stays flat in flight (|axis.y| >= ${minFlat.toFixed(2)})`);
+  assert.ok(firstTouchZ !== null && firstTouchZ < -5, 'flies a decent distance');
+  assert.ok(Math.abs(b.axis.y) > 0.8, 'ends lying flat');
+  assert.ok(b.position.z < firstTouchZ - 0.3, 'skids on after landing');
+});
+
+test('throw: upright bowl with topspin rolls away cleanly', () => {
+  const spec = carSpec();
+  const terr = flat(G.pasture);
+  const b = new TyreBody(spec);
+  b.applyThrow({ power: 1, loft: 0, tilt: 0, yawOffset: 0, spin: 0.85, position: { x: 0, y: 0, z: 0 }, heading: 0, terrain: terr });
+  run(b, terr, 1.5);
+  assert.equal(b.state, 'rolling');
+  assert.ok(Math.abs(b.axis.y) < 0.15 && b.slipSpeed < 0.3);
+  assert.ok(b.position.z < -4 && Math.abs(b.position.x) < 0.5, `z=${b.position.z.toFixed(2)} x=${b.position.x.toFixed(2)}`);
+});
+
+test('throw: a 250 kg tractor wheel can only be shoved (<= ~2 m/s, no loft, on the ground)', () => {
+  const spec = buildWheelSpec('tractorRear', 'tractorSteel', 0);
+  const terr = flat(G.pasture);
+  const b = new TyreBody(spec);
+  const r = b.applyThrow({ power: 1, loft: 0.8, tilt: 1.4, yawOffset: 0, spin: 1, position: { x: 0, y: 0, z: 0 }, heading: 0, terrain: terr });
+  assert.ok(r.speed <= 2.0 && r.loft < 0.01, JSON.stringify(r));
+  assert.ok(Math.abs(b.velocity.y) < 0.05);
+  assert.ok(Math.abs(b.position.y - spec.outerRadius) < 0.03, 'standing on the ground');
+  assert.ok(b.lean < 0.3, 'tilt limited to what a person can hold');
+  run(b, terr, 1);
+  assert.ok(!b.stats.airborne && b.state !== 'flying');
+});
+
+test('contact outputs: deflection/sink at rest and on landing; bare tyre ovalises, rimmed wheel does not', () => {
+  const terr = flat(G.rigid);
+  const car = new TyreBody(carSpec());
+  car.reset({ x: 0, y: car.R + 0.5, z: 0 });
+  let maxDef = 0;
+  run(car, terr, 2, null, (b) => { if (b.contact.active) maxDef = Math.max(maxDef, b.contact.deflection + b.contact.sink); });
+  const c = car.contact;
+  assert.ok(c.active && c.ny > 0.99 && Math.abs(c.py) < 1e-6 && c.force > 0.9 * car.m * 9.81);
+  const pen = car.R - car.position.y;
+  assert.ok(Math.abs(c.deflection + c.sink - pen) < 0.002, `reported ${(c.deflection + c.sink).toFixed(4)} vs ${pen.toFixed(4)}`);
+  assert.ok(maxDef > 3 * pen, 'landing squash larger than static');
+  assert.equal(car.oval, 0);
+  const mud = new TyreBody(carSpec());
+  mud.reset({ x: 0, y: mud.R + 0.02, z: 0 });
+  run(mud, flat(G.mud), 2);
+  assert.ok(mud.contact.sink > 0.01 && mud.contact.sink > 5 * mud.contact.deflection, `mud sink ${mud.contact.sink}`);
+  const bare = new TyreBody(buildWheelSpec('car', 'none', 1));
+  bare.reset({ x: 0, y: bare.R + 0.5, z: 0 });
+  let maxOval = 0;
+  run(bare, terr, 0.6, null, (b) => { maxOval = Math.max(maxOval, Math.abs(b.oval)); });
+  assert.ok(maxOval > 0.02 && maxOval < 0.36, `oval peak ${maxOval}`);
+  assert.ok(bare.ovalAxis.y > 0.9);
+  run(bare, terr, 3);
+  assert.ok(Math.abs(bare.oval) < 0.02, 'oval rings down to the static squash');
+});
+
+test('concave kink: 15 m/s into a 15 deg upslope loses about the impulsive-collision share, never gains energy', () => {
+  const deg = 15, t = Math.tan(deg * Math.PI / 180), l = Math.hypot(1, t);
+  const hf = (x, z) => (z < 0 ? -z * t : 0);
+  const terr = {
+    waterLevel: -1e9, heightAt: hf,
+    sample(x, z, o) { o.h = hf(x, z); o.nx = 0; o.ny = z < 0 ? 1 / l : 1; o.nz = z < 0 ? t / l : 0; o.ground = G.rigid; o.waterY = -Infinity; return o; },
+  };
+  const spec = carSpec(), R = spec.outerRadius, k = spec.inertia.axial / (spec.mass * R * R), v = 15;
+  const b = new TyreBody(spec);
+  b.reset({ x: 0, y: R - 0.001, z: 3 }, null, { x: 0, y: 0, z: -v }, { x: -v / R, y: 0, z: 0 });
+  const E0 = b.energy();
+  let Emax = -Infinity, tCross = null, vAfter = null;
+  run(b, terr, 1.5, null, (bb) => {
+    Emax = Math.max(Emax, bb.energy());
+    if (tCross === null && bb.position.z < -R) tCross = bb.simTime;
+    if (tCross !== null && vAfter === null && bb.simTime > tCross + 0.15) vAfter = bb.velocity.length();
+  }, 1 / 480);
+  const s = Math.sin(deg * Math.PI / 180), c = Math.cos(deg * Math.PI / 180);
+  // the normal component v sin(theta) is (mostly) lost; the spin surplus is shared through grip: (v cos + k v)/(1+k)
+  const est = (v * c + k * v) / (1 + k) - 9.81 * s / (1 + k) * 0.15;
+  assert.ok(Emax <= E0 * 1.001, `energy grew ${E0.toFixed(1)} -> ${Emax.toFixed(1)}`);
+  assert.ok(vAfter > est * 0.88 && vAfter < est * 1.03, `speed after ${vAfter.toFixed(2)} vs impulsive estimate ${est.toFixed(2)}`);
+});
+
+test('steps and terracette risers: no tunnelling, no energy gain', () => {
+  // 6 cm steps every 1.5 m and 12 cm risers every 4 m, each riser rising over 3 cm (~63-76 deg faces), with
+  // consistent normals (the real terrain is continuous: terracette risers are steep but never vertical)
+  for (const [h, spacing] of [[0.06, 1.5], [0.12, 4]]) {
+    const wR = 0.03;
+    const prof = (z) => {
+      if (z >= 0) return [0, 0];
+      const d = -z, n = Math.floor(d / spacing), f = d - n * spacing;
+      if (f >= wR) return [(n + 1) * h, 0];
+      const x = f / wR, sm = x * x * (3 - 2 * x);
+      return [n * h + h * sm, -(h / wR) * 6 * x * (1 - x)];  // dh/dz (h rises toward -z)
+    };
+    const hf = (x, z) => prof(z)[0];
+    const terr = {
+      waterLevel: -1e9, heightAt: hf,
+      sample(x, z, o) { const [hh, dz] = prof(z); const l = Math.hypot(1, dz); o.h = hh; o.nx = 0; o.ny = 1 / l; o.nz = -dz / l; o.ground = G.rigid; o.waterY = -Infinity; return o; },
+    };
+    for (const spec of [carSpec(), buildWheelSpec('roadBike', 'bikeSpoked', 0), buildWheelSpec('truck', 'truckSteel', 1)]) {
+      const b = new TyreBody(spec), R = spec.outerRadius, v = 12;
+      b.reset({ x: 0, y: R, z: 1 }, null, { x: 0, y: 0, z: -v }, { x: -v / R, y: 0, z: 0 });
+      const E0 = b.energy();
+      let Emax = -Infinity, minClear = Infinity;
+      run(b, terr, 2, null, (bb) => {
+        Emax = Math.max(Emax, bb.energy());
+        minClear = Math.min(minClear, bb.position.y - hf(bb.position.x, bb.position.z));
+      }, 1 / 240);
+      assert.ok(Emax <= E0 * 1.002 + 0.5, `${spec.name} step ${h}: energy ${E0.toFixed(1)} -> ${Emax.toFixed(1)}`);
+      assert.ok(minClear > R * 0.6, `${spec.name} step ${h}: centre came within ${minClear.toFixed(3)} m of the step top`);
+      assert.ok(finite(b));
+    }
+  }
+});

@@ -1,15 +1,18 @@
-// Render meshes for the terrain: one LOD'd vertex-coloured terrain mesh (error-driven 64 m blocks, crack-free),
-// road ribbons, pond/stream water, the sea, an outer land ring to the horizon and a fog-free distant skyline
-// (Waitākere Ranges across the harbour, inland hills). Built from Terrain's height/ground data; no WebGL needed.
+// Render meshes for the terrain: one LOD'd land mesh (error-driven 64 m blocks, crack-free) shaded by the ground
+// material (groundMaterial.js: per-layer procedural detail, crisp roads/creeks from distance attributes), the
+// detail patch (patch.js: physics-exact surface around the focus), the sea (depth-tinted, pale shallows), an outer
+// land ring to the horizon and a fog-free distant skyline. Built from Terrain's data; no WebGL needed.
 import * as THREE from '../../../vendor/three.module.min.js';
 import { Noise2, smoothstep, lerp, clamp, mulberry32, hashSeed } from './noise.js';
-import { GROUND_LIST, GROUNDS } from '../grounds.js';
+import { createGroundMaterials } from './groundMaterial.js';
+import { vertexTint, layerWeights, roadAttrs } from './surface.js';
+import { DetailPatch } from './patch.js';
 
 const BLOCK = 64;          // metres per LOD block
 const NB = 2048 / BLOCK;   // 32 blocks per side
 const LEVELS = [4, 8, 16, 32, 64];
 const EDGE_WELD = 32;      // world-edge vertices of the land mesh are welded to the outer ring at this spacing
-export const TERRAIN_TRI_BUDGET = 125000;
+export const TERRAIN_TRI_BUDGET = 115000; // land only; the detail patch adds <= 26.4k
 
 // sRGB (0..1) -> linear lookup, since THREE treats vertex colours as linear.
 const srgbToLin = (c) => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
@@ -18,13 +21,9 @@ for (let k = 0; k <= 1024; k++) LIN_LUT[k] = srgbToLin(k / 1024);
 const toLin = (c) => LIN_LUT[(c <= 0 ? 0 : c >= 1 ? 1 : c) * 1024 + 0.5 | 0];
 const hex = (h) => [((h >> 16) & 255) / 255, ((h >> 8) & 255) / 255, (h & 255) / 255];
 const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+function mixIn(c, m, t) { c[0] += (m[0] - c[0]) * t; c[1] += (m[1] - c[1]) * t; c[2] += (m[2] - c[2]) * t; }
 
-const C = {
-  dry: hex(0xa3a04e), highGrass: hex(0x86a24a), lushFlat: hex(0x4c8434), gorse: hex(0xc2b032),
-  mudflat: hex(0x6e6350), seabedDeep: hex(0x1f4a50), pondBed: hex(0x33402f), wetSand: hex(0x1f1e1d),
-  haze: hex(0xb9d2de), distantGreen: hex(0x4f6e4c), farHills: hex(0x6d8a5c),
-};
-const GROUND_RGB = GROUND_LIST.map((g) => hex(g.color));
+const C = { highGrass: hex(0x86a24a), haze: hex(0xb9d2de), distantGreen: hex(0x4f6e4c), farHills: hex(0x6d8a5c) };
 
 export function buildTerrainMesh(terrain, opts = {}) {
   const seed = terrain.seed;
@@ -35,20 +34,20 @@ export function buildTerrainMesh(terrain, opts = {}) {
   const timings = {};
   let tm = now();
   const mark = (k) => { const t = now(); timings[k] = Math.round((t - tm) * 10) / 10; tm = t; };
-  const { mesh: land, triangles, levels } = buildLandMesh(terrain, n2, opts.triangleBudget ?? TERRAIN_TRI_BUDGET, mark);
+  const mats = createGroundMaterials();
+  mark('materials');
+  const { mesh: land, triangles, levels, coarse } = buildLandMesh(terrain, n2, opts.triangleBudget ?? TERRAIN_TRI_BUDGET, mark, mats.land);
   group.add(land);
-  const roads = buildRoads(terrain, n2);
-  group.add(roads);
-  const water = buildInlandWater(terrain);
-  if (water) group.add(water);
-  mark('roadsWater');
-  const { sea, seaTex } = buildSea();
+  const patch = new DetailPatch(terrain, coarse, mats, n2);
+  group.add(patch.mesh);
+  mark('patch');
+  const { sea, seaTex } = buildSea(terrain, n2);
   group.add(sea);
   group.add(buildOuterRing(terrain, n2, levels));
   group.add(buildDistantSkyline(seed));
   mark('seaOuterSky');
 
-  group.userData = { triangles, levels, seaTex, timings };
+  group.userData = { triangles, levels, seaTex, timings, coarse, patch, materials: mats };
   return group;
 }
 
@@ -56,7 +55,7 @@ export function buildTerrainMesh(terrain, opts = {}) {
 
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
-function buildLandMesh(terrain, n2, budget, mark) {
+function buildLandMesh(terrain, n2, budget, mark, material) {
   const H = terrain.heightAt.bind(terrain);
   const sites = terrain.launchSites;
   // 1) error of each level per block (max |physics - bilinear of the level grid|)
@@ -80,13 +79,22 @@ function buildLandMesh(terrain, n2, budget, mark) {
       thr[b] = t;
     }
   }
+  // blocks near roads / water must stay <= 8 m so the distance attributes (valid within 20 m) can draw them
+  const nearFeat = new Uint8Array(NB * NB);
+  const fl = terrain._fields;
+  for (let j = 0; j < 1025; j += 2) for (let i = 0; i < 1025; i += 2) {
+    const k = j * 1025 + i;
+    if (fl.gravelSD[k] < 2000 && fl.gravelSD[k] > -2000 || fl.sealedSD[k] < 2000 && fl.sealedSD[k] > -2000 || fl.waterD[k] < 2000) {
+      nearFeat[Math.min(NB - 1, j >> 5) * NB + Math.min(NB - 1, i >> 5)] = 1;
+    }
+  }
   const lvl = new Uint8Array(NB * NB);
   const tris = (L) => 2 * (BLOCK / LEVELS[L]) ** 2;
   // pick the coarsest level within threshold * lambda; binary-search lambda >= 1 so the total fits the budget
   const pick = (lambda) => {
     let total = 0;
     for (let b = 0; b < NB * NB; b++) {
-      let L = LEVELS.length - 1;
+      let L = nearFeat[b] ? 1 : LEVELS.length - 1;
       while (L > 0 && err[L][b] > thr[b] * lambda) L--;
       lvl[b] = L;
       total += tris(L);
@@ -103,12 +111,15 @@ function buildLandMesh(terrain, n2, budget, mark) {
   const levelOf = (bi, bj) => (bi < 0 || bj < 0 || bi >= NB || bj >= NB ? -1 : LEVELS[lvl[bj * NB + bi]]);
 
   // 4) geometry
+  const HB = terrain.baseHeightAt.bind(terrain);
   let vcount = 0, icount = 0;
-  for (let b = 0; b < NB * NB; b++) { const q = BLOCK / LEVELS[lvl[b]]; vcount += (q + 1) * (q + 1); icount += q * q * 6; }
+  const blockBase = new Int32Array(NB * NB);
+  for (let b = 0; b < NB * NB; b++) { const q = BLOCK / LEVELS[lvl[b]]; blockBase[b] = vcount; vcount += (q + 1) * (q + 1); icount += q * q * 6; }
   const pos = new Float32Array(vcount * 3), nor = new Float32Array(vcount * 3), col = new Float32Array(vcount * 3);
+  const w0 = new Uint8Array(vcount * 4), w1 = new Uint8Array(vcount * 4), road = new Float32Array(vcount * 4);
+  const w8 = new Uint8Array(8);
   const idx = new Uint32Array(icount);
   let vp = 0, ip = 0;
-  const tmp = [0, 0, 0];
   const nrm = { x: 0, y: 1, z: 0 };
   for (let bj = 0; bj < NB; bj++) {
     for (let bi = 0; bi < NB; bi++) {
@@ -120,24 +131,20 @@ function buildLandMesh(terrain, n2, budget, mark) {
           let y, e = s;
           const onWX = x === -1024 || x === 1024, onWZ = z === -1024 || z === 1024;
           if (onWX || onWZ) {
-            // welded to the outer ring's 128 m spacing
-            if (onWX) y = edgeInterp(H, x, z, false, Math.max(s, EDGE_WELD));
-            else y = edgeInterp(H, x, z, true, Math.max(s, EDGE_WELD));
+            if (onWX) y = edgeInterp(HB, x, z, false, Math.max(s, EDGE_WELD));
+            else y = edgeInterp(HB, x, z, true, Math.max(s, EDGE_WELD));
             e = Math.max(s, EDGE_WELD);
           } else if ((a === 0 || a === q) && b !== 0 && b !== q) {
             const nb = levelOf(bi + (a === 0 ? -1 : 1), bj);
-            const se = Math.max(s, nb);
-            y = edgeInterp(H, x, z, false, se);
+            y = edgeInterp(HB, x, z, false, Math.max(s, nb));
             e = Math.min(s, nb);
           } else if ((b === 0 || b === q) && a !== 0 && a !== q) {
             const nb = levelOf(bi, bj + (b === 0 ? -1 : 1));
-            const se = Math.max(s, nb);
-            y = edgeInterp(H, x, z, true, se);
+            y = edgeInterp(HB, x, z, true, Math.max(s, nb));
             e = Math.min(s, nb);
           } else {
-            y = H(x, z);
+            y = HB(x, z);
             if (a === 0 || a === q || b === 0 || b === q) {
-              // block corner: shared by four blocks, use the finest touching level for shading
               const ci = Math.round((x + 1024) / BLOCK), cj = Math.round((z + 1024) / BLOCK);
               e = Math.min(levelOf(ci - 1, cj - 1), levelOf(ci, cj - 1), levelOf(ci - 1, cj), levelOf(ci, cj)) || s;
               if (e < 0) e = s;
@@ -145,15 +152,13 @@ function buildLandMesh(terrain, n2, budget, mark) {
           }
           const o = vp * 3;
           pos[o] = x; pos[o + 1] = y; pos[o + 2] = z;
-          terrain.normalAt(x, z, nrm, Math.max(2, Math.min(e, 16)));
+          terrain.baseNormalAt(x, z, nrm, Math.max(2, Math.min(e, 16)));
           nor[o] = nrm.x; nor[o + 1] = nrm.y; nor[o + 2] = nrm.z;
-          // curvature (Laplacian over >= 6 m): hollows darker and lusher, ridges and lips paler — reads the landform
-          const ce = Math.max(6, e);
-          const lap = (H(x + ce, z) + H(x - ce, z) + H(x, z + ce) + H(x, z - ce) - 4 * H(x, z)) / (ce * ce);
-          groundColour(terrain, n2, x, z, y, nrm.y, e, tmp);
-          const ao = 1 - clamp(lap * 7, -0.12, 0.16);
-          tmp[0] *= ao; tmp[1] *= ao * (lap > 0 ? 1.02 : 1); tmp[2] *= ao;
-          col[o] = toLin(tmp[0] * 1.1); col[o + 1] = toLin(tmp[1] * 1.1); col[o + 2] = toLin(tmp[2] * 1.1);
+          vertexTint(terrain, n2, x, z, y, nrm.y, e, col, o);
+          const gi = (x + 1024) >> 1, gj = (z + 1024) >> 1;
+          layerWeights(terrain, gi, gj, Math.max(1, e >> 2), w8, 0);
+          w0.set(w8.subarray(0, 4), vp * 4); w1.set(w8.subarray(4, 8), vp * 4);
+          roadAttrs(terrain, gi, gj, road, vp * 4);
           vp++;
         }
       }
@@ -161,8 +166,7 @@ function buildLandMesh(terrain, n2, budget, mark) {
         for (let a = 0; a < q; a++) {
           const v00 = base + b * (q + 1) + a, v10 = v00 + 1, v01 = v00 + q + 1, v11 = v01 + 1;
           // diagonal choice: follow the smaller height difference (keeps ridges/valleys crisp)
-          const d1 = Math.abs(pos[v00 * 3 + 1] - pos[v11 * 3 + 1]), d2 = Math.abs(pos[v10 * 3 + 1] - pos[v01 * 3 + 1]);
-          if (d1 <= d2) { idx[ip++] = v00; idx[ip++] = v01; idx[ip++] = v11; idx[ip++] = v00; idx[ip++] = v11; idx[ip++] = v10; }
+          if (coarseDiag(pos, v00, v10, v01, v11)) { idx[ip++] = v00; idx[ip++] = v01; idx[ip++] = v11; idx[ip++] = v00; idx[ip++] = v11; idx[ip++] = v10; }
           else { idx[ip++] = v00; idx[ip++] = v01; idx[ip++] = v10; idx[ip++] = v10; idx[ip++] = v01; idx[ip++] = v11; }
         }
       }
@@ -173,17 +177,48 @@ function buildLandMesh(terrain, n2, budget, mark) {
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  geo.setAttribute('aW0', new THREE.BufferAttribute(w0, 4, true));
+  geo.setAttribute('aW1', new THREE.BufferAttribute(w1, 4, true));
+  geo.setAttribute('aRoad', new THREE.BufferAttribute(road, 4));
   geo.setIndex(new THREE.BufferAttribute(idx, 1));
   geo.boundingBox = new THREE.Box3(new THREE.Vector3(-1024, -15, -1024), new THREE.Vector3(1024, 260, 1024));
   geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 80, 0), 1460);
-  const uv = new Float32Array(vcount * 2);
-  for (let k = 0; k < vcount; k++) { uv[k * 2] = pos[k * 3] / DETAIL_M; uv[k * 2 + 1] = pos[k * 3 + 2] / DETAIL_M; }
-  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, map: makeDetailTexture() });
-  const mesh = new THREE.Mesh(geo, mat);
+  const mesh = new THREE.Mesh(geo, material);
   mesh.name = 'terrainLand';
   mesh.receiveShadow = true;
-  return { mesh, triangles: icount / 3, levels: lvl };
+  const coarse = { lvl, blockBase, pos, nor, col, w0, w1, road };
+  return { mesh, triangles: icount / 3, levels: lvl, coarse };
+}
+
+/** true -> quad split along v00-v11 */
+function coarseDiag(pos, v00, v10, v01, v11) {
+  return Math.abs(pos[v00 * 3 + 1] - pos[v11 * 3 + 1]) <= Math.abs(pos[v10 * 3 + 1] - pos[v01 * 3 + 1]);
+}
+
+/**
+ * Locate (x, z) on the coarse land mesh: out.a/b/c vertex indices and out.wa/wb/wc barycentric weights.
+ * Any coarse attribute can then be interpolated exactly as the GPU does.
+ */
+export function coarseLocate(coarse, x, z, out) {
+  const { lvl, blockBase, pos } = coarse;
+  const fx = clamp(x + 1024, 0, 2047.999), fz = clamp(z + 1024, 0, 2047.999);
+  const bi = (fx / BLOCK) | 0, bj = (fz / BLOCK) | 0, b = bj * NB + bi;
+  const s = LEVELS[lvl[b]], q = BLOCK / s;
+  const lx = (fx - bi * BLOCK) / s, lz = (fz - bj * BLOCK) / s;
+  const a = Math.min(q - 1, lx | 0), c = Math.min(q - 1, lz | 0), u = lx - a, v = lz - c;
+  const v00 = blockBase[b] + c * (q + 1) + a, v10 = v00 + 1, v01 = v00 + q + 1, v11 = v01 + 1;
+  if (coarseDiag(pos, v00, v10, v01, v11)) {
+    if (u >= v) { out.a = v00; out.b = v10; out.c = v11; out.wa = 1 - u; out.wb = u - v; out.wc = v; }
+    else { out.a = v00; out.b = v01; out.c = v11; out.wa = 1 - v; out.wb = v - u; out.wc = u; }
+  } else if (u + v <= 1) { out.a = v00; out.b = v10; out.c = v01; out.wa = 1 - u - v; out.wb = u; out.wc = v; }
+  else { out.a = v11; out.b = v01; out.c = v10; out.wa = u + v - 1; out.wb = 1 - u; out.wc = 1 - v; }
+  return out;
+}
+
+export function coarseHeight(coarse, x, z, tmp = {}) {
+  coarseLocate(coarse, x, z, tmp);
+  const p = coarse.pos;
+  return p[tmp.a * 3 + 1] * tmp.wa + p[tmp.b * 3 + 1] * tmp.wb + p[tmp.c * 3 + 1] * tmp.wc;
 }
 
 function blockError(raw, N, b, err, maxH) {
@@ -208,40 +243,6 @@ function blockError(raw, N, b, err, maxH) {
   }
 }
 
-const DETAIL_M = 9; // metres per repeat of the ground detail texture
-/** Tiny tileable ground-detail texture (grass tufts, blotches). Values ~0.8..1.0; vertex colours are pre-brightened. */
-function makeDetailTexture() {
-  const S = 128, data = new Uint8Array(S * S * 4);
-  const rnd = mulberry32(4242);
-  const L = 16, g = new Float32Array(L * L);
-  for (let k = 0; k < L * L; k++) g[k] = rnd();
-  const val = (x, y) => { // smooth tileable value noise at L x L
-    const fx = (x / S) * L, fy = (y / S) * L, i = Math.floor(fx), j = Math.floor(fy), u = fx - i, v = fy - j;
-    const a = g[(j % L) * L + (i % L)], b = g[(j % L) * L + ((i + 1) % L)], c = g[((j + 1) % L) * L + (i % L)], d = g[((j + 1) % L) * L + ((i + 1) % L)];
-    const su = u * u * (3 - 2 * u), sv = v * v * (3 - 2 * v);
-    return lerp(lerp(a, b, su), lerp(c, d, su), sv);
-  };
-  for (let y = 0; y < S; y++) {
-    for (let x = 0; x < S; x++) {
-      const blot = val(x, y);
-      const tuft = rnd();
-      const streak = 0.5 + 0.5 * Math.sin((x * 0.9 + y * 0.35) + tuft * 3);
-      let v = 0.8 + 0.12 * blot + 0.06 * tuft + 0.02 * streak;
-      v = clamp(v, 0, 1);
-      const o = (y * S + x) * 4;
-      data[o] = v * 255; data[o + 1] = Math.min(255, v * 258); data[o + 2] = v * 250; data[o + 3] = 255;
-    }
-  }
-  const tex = new THREE.DataTexture(data, S, S, THREE.RGBAFormat);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.magFilter = THREE.LinearFilter;
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
-  tex.generateMipmaps = true;
-  tex.anisotropy = 4;
-  tex.needsUpdate = true;
-  return tex;
-}
-
 /** Height on a block/world edge line, linearly interpolated between samples `step` metres apart. */
 function edgeInterp(H, x, z, alongX, step) {
   const t = alongX ? x : z;
@@ -251,146 +252,9 @@ function edgeInterp(H, x, z, alongX, step) {
   return alongX ? lerp(H(t0, z), H(t1, z), u) : lerp(H(x, t0), H(x, t1), u);
 }
 
-/** sRGB ground colour at (x,z): ground type + paddock patchwork + slope/altitude + noise. Averaged over footprint e. */
-const OFFS1 = [0, 0], OFFS5 = [0, 0, -1, -1, 1, -1, -1, 1, 1, 1];
-const cc = [0, 0, 0];
-function mixIn(c, m, t) { c[0] += (m[0] - c[0]) * t; c[1] += (m[1] - c[1]) * t; c[2] += (m[2] - c[2]) * t; }
-function groundColour(terrain, n2, x, z, y, ny, e, out) {
-  let r = 0, g = 0, b = 0, cnt = 0;
-  let offs = OFFS1;
-  const f = e / 3;
-  if (e >= 8) {
-    const g0 = terrain.groundIndexAt(x, z);
-    if (terrain.groundIndexAt(x - f, z - f) !== g0 || terrain.groundIndexAt(x + f, z - f) !== g0 ||
-        terrain.groundIndexAt(x - f, z + f) !== g0 || terrain.groundIndexAt(x + f, z + f) !== g0) offs = OFFS5;
-  }
-  for (let q = 0; q < offs.length; q += 2) {
-    const sx = x + offs[q] * f, sz = z + offs[q + 1] * f;
-    const gi = terrain.groundIndexAt(sx, sz);
-    const base = GROUND_RGB[gi];
-    cc[0] = base[0]; cc[1] = base[1]; cc[2] = base[2];
-    const ground = GROUND_LIST[gi];
-    if (ground === GROUNDS.pasture || ground === GROUNDS.longGrass) {
-      const pk = terrain.paddockAt(sx, sz);
-      if (pk >= 0) {
-        const t = (((pk * 2654435761) >>> 0) % 1000) / 500 - 1;
-        const t2 = (((pk * 40503 + 17) >>> 0) % 1000) / 500 - 1;
-        const k = 1 + 0.07 * t;
-        cc[0] *= k * (1 + 0.04 * t2); cc[1] *= k; cc[2] *= k * (1 - 0.05 * t2);
-      }
-      const steep = 1 - ny; // 0 flat .. ~0.3 at 45 deg
-      if (steep > 0.05) mixIn(cc, C.dry, smoothstep(0.05, 0.25, steep) * 0.35);
-      if (y > 120) mixIn(cc, C.highGrass, smoothstep(120, 190, y) * 0.3);
-      if (y < 6) mixIn(cc, C.lushFlat, 0.3 * smoothstep(6, 2, y));
-    } else if (ground === GROUNDS.scrub) {
-      if (n2.noise(sx / 23, sz / 23) > 0.35) mixIn(cc, C.gorse, 0.35);
-    } else if (ground === GROUNDS.water) {
-      const level = terrain.waterLevelAt(sx, sz);
-      if (level > 0.5) { cc[0] = C.pondBed[0]; cc[1] = C.pondBed[1]; cc[2] = C.pondBed[2]; }
-      else { cc[0] = C.mudflat[0]; cc[1] = C.mudflat[1]; cc[2] = C.mudflat[2]; mixIn(cc, C.seabedDeep, smoothstep(0, 6, level - y)); }
-    } else if (ground === GROUNDS.mud && y < 1.5) {
-      cc[0] = C.mudflat[0]; cc[1] = C.mudflat[1]; cc[2] = C.mudflat[2];
-    } else if (ground === GROUNDS.sand && y < 1.4) {
-      cc[0] = C.wetSand[0]; cc[1] = C.wetSand[1]; cc[2] = C.wetSand[2];
-    }
-    r += cc[0]; g += cc[1]; b += cc[2]; cnt++;
-  }
-  const v = 1 + 0.1 * n2.noise(x / 70, z / 70) + 0.08 * n2.noise(x / 26, z / 26) + 0.04 * n2.noise(x / 9, z / 9);
-  out[0] = clamp((r / cnt) * v, 0, 1); out[1] = clamp((g / cnt) * v, 0, 1); out[2] = clamp((b / cnt) * v, 0, 1);
-}
-
-// ---------------------------------------------------------------- roads
-
-function buildRoads(terrain, n2) {
-  const P = [], Cc = [], I = [];
-  const push = (x, y, z, c) => { P.push(x, y, z); Cc.push(toLin(c[0]), toLin(c[1]), toLin(c[2])); return P.length / 3 - 1; };
-  const strip = (pl, offsets, colourAt, lift, from = 0, to = pl.n - 1) => {
-    // offsets: lateral positions across the strip; colourAt(k, lateralIndex) -> rgb
-    let prev = null;
-    for (let k = from; k <= to; k++) {
-      const k0 = Math.max(0, k - 1), k1 = Math.min(pl.n - 1, k + 1);
-      let tx = pl.x[k1] - pl.x[k0], tz = pl.z[k1] - pl.z[k0];
-      const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
-      const nx = -tz, nz = tx;
-      const row = offsets.map((o, li) => {
-        const x = pl.x[k] + nx * o, z = pl.z[k] + nz * o;
-        return push(x, terrain.heightAt(x, z) + lift, z, colourAt(k, li));
-      });
-      if (prev) for (let li = 0; li < offsets.length - 1; li++) I.push(prev[li], row[li], prev[li + 1], prev[li + 1], row[li], row[li + 1]);
-      prev = row;
-    }
-  };
-  const { gravel, sealed } = terrain._roads;
-  const gcol = hex(GROUNDS.gravelRoad.color), rut = mix(gcol, hex(0x6f6a60), 0.45), grassMid = mix(gcol, hex(0x6f8a44), 0.35);
-  strip(gravel, [-2.5, -1.4, 0, 1.4, 2.5], (k, li) => {
-    const v = 1 + 0.06 * n2.noise(k * 0.37, li);
-    const c = li === 1 || li === 3 ? rut : li === 2 ? grassMid : gcol;
-    return [c[0] * v, c[1] * v, c[2] * v];
-  }, 0.06);
-  const scol = hex(GROUNDS.sealedRoad.color), shoulder = hex(0x8a857a), white = hex(0xe8e8e0);
-  strip(sealed, [-4.3, -3.6, -3.45, 3.45, 3.6, 4.3], (k, li) => {
-    if (li === 0 || li === 5) return shoulder;
-    if (li === 1 || li === 4) return white;
-    const v = 1 + 0.04 * n2.noise(k * 0.21, 3.3);
-    return [scol[0] * v, scol[1] * v, scol[2] * v];
-  }, 0.07);
-  // dashed white centre line: 3 m dash every 10 m (resampled at 4 m -> use pairs of points)
-  for (let k = 0; k < sealed.n - 1; k += 3) strip(sealed, [-0.06, 0.06], () => white, 0.09, k, k + 1);
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(Cc, 3));
-  geo.setIndex(I);
-  geo.computeVertexNormals();
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.name = 'terrainRoads';
-  mesh.receiveShadow = true;
-  return mesh;
-}
-
-// ---------------------------------------------------------------- pond + stream water
-
-function buildInlandWater(terrain) {
-  const P = [], I = [];
-  for (const p of terrain._ponds) {
-    const segs = 40, c = P.length / 3;
-    const wy = p.level + 0.03;
-    P.push(p.x, wy, p.z);
-    for (let k = 0; k <= segs; k++) {
-      const a = (k / segs) * Math.PI * 2;
-      P.push(p.x + Math.cos(a) * (p.r + 1.2), wy, p.z + Math.sin(a) * (p.r + 1.2));
-      if (k > 0) I.push(c, c + k + 1, c + k);
-    }
-  }
-  // stream ribbon, sitting a little below the bank tops
-  const st = terrain._stream, bed = terrain._streamBed;
-  let prev = null;
-  for (let k = 0; k < st.n; k++) {
-    const k0 = Math.max(0, k - 1), k1 = Math.min(st.n - 1, k + 1);
-    let tx = st.x[k1] - st.x[k0], tz = st.z[k1] - st.z[k0];
-    const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
-    const y = Math.max(0.05, bed[k] + 0.85);
-    const a = P.length / 3;
-    P.push(st.x[k] + tz * 2.2, y, st.z[k] - tx * 2.2, st.x[k] - tz * 2.2, y, st.z[k] + tx * 2.2);
-    if (prev !== null) I.push(prev, prev + 1, a, a, prev + 1, a + 1);
-    prev = a;
-  }
-  if (!P.length) return null;
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
-  geo.setIndex(I);
-  geo.computeVertexNormals();
-  const n = geo.attributes.normal;
-  for (let k = 0; k < n.count; k++) n.setXYZ(k, 0, 1, 0);
-  const mat = new THREE.MeshLambertMaterial({ color: 0x3e6e68, transparent: true, opacity: 0.9, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2, side: THREE.DoubleSide });
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.name = 'terrainInlandWater';
-  return mesh;
-}
-
 // ---------------------------------------------------------------- sea
 
-function buildSea() {
+function buildSea(terrain, n2) {
   // tiny procedural ripple texture (64x64, tileable), scrolled by Terrain.update(t)
   const S = 64, data = new Uint8Array(S * S * 4);
   const rnd = mulberry32(77);
@@ -399,9 +263,9 @@ function buildSea() {
     for (let i = 0; i < S; i++) {
       let v = 0;
       for (const w of waves) v += Math.sin(((i * w.kx + j * w.kz) / S) * Math.PI * 2 + w.p);
-      const c = 222 + v * 9;
+      const c = 226 + v * 4; // |v| <= 6: stays within 0..255 (Uint8 would wrap)
       const o = (j * S + i) * 4;
-      data[o] = c; data[o + 1] = c + 4; data[o + 2] = c + 6; data[o + 3] = 255;
+      data[o] = Math.min(255, c - 4); data[o + 1] = Math.min(255, c); data[o + 2] = Math.min(255, c + 3); data[o + 3] = 255;
     }
   }
   const tex = new THREE.DataTexture(data, S, S, THREE.RGBAFormat);
@@ -409,23 +273,59 @@ function buildSea() {
   tex.magFilter = THREE.LinearFilter;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.generateMipmaps = true;
-  tex.repeat.set(160, 160);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
-  const geo = new THREE.CircleGeometry(3900, 64);
-  geo.rotateX(-Math.PI / 2);
-  const mat = new THREE.MeshLambertMaterial({ color: 0x2f7480, map: tex, transparent: true, opacity: 0.84, depthWrite: true });
+  // tensor grid: 32 m over the play world's water, coarser outside; only cells with water. RGBA vertex colours by
+  // depth: pale turquoise see-through shallows, blue-green deeper water.
+  const co = [];
+  for (let v = -3584; v < -2048; v += 256) co.push(v);
+  for (let v = -2048; v < -1024; v += 128) co.push(v);
+  for (let v = -1024; v < 1024; v += 32) co.push(v);
+  for (let v = 1024; v < 2048; v += 128) co.push(v);
+  for (let v = 2048; v <= 3584; v += 256) co.push(v);
+  const n = co.length;
+  const depth = new Float32Array(n * n);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const x = co[i], z = co[j];
+    depth[j * n + i] = -(Math.abs(x) <= 1024 && Math.abs(z) <= 1024 ? terrain.baseHeightAt(x, z) : outerHeight(terrain, n2, x, z));
+  }
+  const shallow = linRGBA(0x86bcb0), mid = linRGBA(0x3f8f8c), deep = linRGBA(0x276a77);
+  const P = [], Cc = [], U = [], I = [], vmap = new Int32Array(n * n).fill(-1);
+  const vert = (i, j) => {
+    const k = j * n + i;
+    if (vmap[k] >= 0) return vmap[k];
+    const d = depth[k];
+    const c = d < 1.5 ? mixA(shallow, mid, smoothstep(0, 1.5, d)) : mixA(mid, deep, smoothstep(1.5, 6, d));
+    const alpha = d < 0 ? 0.3 : lerp(0.35, 0.9, smoothstep(0, 5, d));
+    P.push(co[i], 0, co[j]); Cc.push(c[0], c[1], c[2], alpha); U.push(co[i] / 28, co[j] / 28);
+    return (vmap[k] = P.length / 3 - 1);
+  };
+  for (let j = 0; j < n - 1; j++) for (let i = 0; i < n - 1; i++) {
+    const k = j * n + i;
+    if (Math.max(depth[k], depth[k + 1], depth[k + n], depth[k + n + 1]) < -1.5) continue; // all land
+    const a = vert(i, j), b = vert(i + 1, j), c = vert(i, j + 1), d = vert(i + 1, j + 1);
+    I.push(a, c, d, a, d, b);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(Cc, 4));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(P.length).map((_, q) => (q % 3 === 1 ? 1 : 0)), 3));
+  geo.setIndex(I);
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, map: tex, transparent: true, depthWrite: true });
   const sea = new THREE.Mesh(geo, mat);
   sea.name = 'sea';
   sea.renderOrder = 1;
   return { sea, seaTex: tex };
 }
+const linRGBA = (h) => { const c = hex(h); return [srgbToLin(c[0]), srgbToLin(c[1]), srgbToLin(c[2])]; };
+const mixA = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 
 // ---------------------------------------------------------------- outer ring to the horizon
 
 function outerHeight(terrain, n2, x, z) {
   const qx = clamp(x, -1024, 1024), qz = clamp(z, -1024, 1024);
-  const edge = terrain.heightAt(qx, qz);
+  const edge = terrain.baseHeightAt(qx, qz);
   const dist = Math.hypot(x - qx, z - qz);
   if (dist === 0) return edge;
   const nz = n2.fbm(x / 600, z / 600, 3);
@@ -447,7 +347,7 @@ function outerHeight(terrain, n2, x, z) {
 }
 
 function buildOuterRing(terrain, n2, levels) {
-  const H = terrain.heightAt.bind(terrain);
+  const H = terrain.baseHeightAt.bind(terrain);
   // land-block spacing touching a world-boundary point (so the weld matches the land mesh exactly)
   const edgeStep = (x, z) => {
     const bi = clamp(Math.floor((x + 1024) / BLOCK), 0, NB - 1), bj = clamp(Math.floor((z + 1024) / BLOCK), 0, NB - 1);

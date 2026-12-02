@@ -33,8 +33,10 @@ export const TUNING = {
   // between samples) or deep landings (the contact patch growing).
   treadWeights: [0.25, 0.5, 0.25],
   crownExtraAngles: [0.3, -0.3, 0.65, -0.65, 1.1, -1.1],
-  crownExtraWeight: 0.35,
+  crownExtraWeight: 1.0,       // relative to the lowest-point weights; the patch is normalised (see tyreBody)
   concaveGate: 0.005,        // m: sample the next extra angle out only if the ground there rises this much above the plane
+  facetCos: 0.985,           // a tread point's local normal turning more than ~10 deg in one substep = facet switch
+  penRelax: 0.08,            // s, how fast a facet-switch depth jump is eased in (see tyreBody pass 1)
   ringRadiusFrac: 1.0,       // sidewall ring (lying flat) radius / core radius (its outer shoulder)
   ringFadeEl: 0.3,           // ring weight = 1 - el/ringFadeEl (el = sin of the axle's angle from the normal = cos tilt)
   shoulderFadeEl: 0.15,      // shoulder tread points fade out below this el (lying flat)
@@ -44,6 +46,13 @@ export const TUNING = {
   tangentMassFrac: 0.4,      // effective tangential mass at a contact (for the implicit friction cap)
   rrSizeRef: 0.35,           // ground rollRes scaled by sqrt(rrSizeRef / R), clamped:
   rrSizeMin: 0.45, rrSizeMax: 1.6,
+  // ground rollRes also scales with how deep this tyre sinks (compaction / bulldozing resistance, Bekker-style):
+  // x clamp((sinkFrac / rrSinkRef)^rrSinkExp, rrSinkMin, rrSinkMax); a car tyre is the reference (factor ~1).
+  rrSinkRef: 0.5, rrSinkExp: 0.5, rrSinkMin: 0.4, rrSinkMax: 1.6,
+  // Vegetation drag (ground.drag, documented as 1/s) is applied as a FORCE that scales with the tyre's frontal
+  // contact, not its mass: F = drag * vegRefMass * (W / vegRefWidth) * sqrt(vegRefRadius / R) * share * v.
+  // A 20 kg, 0.2 m wide, 0.3 m radius wheel feels exactly ground.drag; a truck wheel ploughs through, a bike stops.
+  vegRefMass: 20, vegRefWidth: 0.2, vegRefRadius: 0.3,
   pivotScrub: 0.12,          // pivot (yaw) scrub torque = mu N W * pivotScrub at low speed
   ringRollRes: 6,            // multiple of rolling resistance for a sidewall ring rolling on its edge (wobble decay)
   spinDampAxial: 0.02,       // air spin damping, * Ia (1/s)

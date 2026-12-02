@@ -1,235 +1,148 @@
-// Builds a low-poly but convincing wheel (tyre + optional rim) from a wheel spec.
-// The mesh's axle is local +Y (LatheGeometry revolves around Y), centred at the origin.
+// Wheel renderer: tyre (tread + sidewalls, optional inner liner) and rim built from a wheel spec (js/data/tyres.js).
+//
+//   buildWheelMesh(spec)      -> THREE.Group. Axle = local +Y, centred at the origin (same convention as TyreBody).
+//   updateWheelDeform(group, d)  d = { active, px, py, pz, nx, ny, nz, bulge?, oval?, ovalAxis? } | null
+//   disposeWheel(group)
+//
+// At most 4 draw calls: tread, sidewall (+ liner), rim (everything metal/wood, one vertex-coloured material) and,
+// for wire-spoked wheels, a faint shimmer disc that fades in when the spokes become thinner than a pixel.
+// The rubber meshes share one set of deformation uniforms (see wheel/deform.js); the rim never deforms.
 import * as THREE from '../../vendor/three.module.min.js';
+import { Geo } from './wheel/geo.js';
+import { tyreLook, tyreShape, buildTyre, sidewallScheme } from './wheel/tyre.js';
+import { buildRim } from './wheel/rims.js';
+import { treadTexture, sidewallTexture, envCube, spokeStreakTexture } from './wheel/textures.js';
+import { makeDeformUniforms, applyDeform, updateWheelDeform, deformPoint } from './wheel/deform.js';
 
-const matCache = new Map();
-function mat(color, opts = {}) {
-  const key = color + JSON.stringify(opts);
-  if (!matCache.has(key)) matCache.set(key, new THREE.MeshLambertMaterial({ color, ...opts }));
-  return matCache.get(key);
-}
-function phong(color, shininess = 60) {
-  const key = 'p' + color + ':' + shininess;
-  if (!matCache.has(key)) matCache.set(key, new THREE.MeshPhongMaterial({ color, shininess, specular: 0x666666 }));
-  return matCache.get(key);
-}
+export { updateWheelDeform, deformPoint };
 
-function num(v, d) { return Number.isFinite(v) ? v : d; }
-
-/** Tyre cross-section as a lathe profile (x = radius, y = axial). */
-function tyreProfile(R, rIn, W, pattern) {
-  const pts = [];
-  const sh = Math.min((R - rIn) * 0.45, W * 0.35);  // shoulder radius
-  const half = W / 2;
-  const bead = half * 0.82;
-  // inner bead (rim side) at -y up to outer tread and back down at +y
-  pts.push(new THREE.Vector2(rIn, -bead));
-  // sidewall bulge
-  const sideBulge = half * 1.0;
-  const midR = (rIn + R - sh) / 2;
-  pts.push(new THREE.Vector2(rIn + (midR - rIn) * 0.35, -bead * 1.06));
-  pts.push(new THREE.Vector2(midR, -sideBulge));
-  pts.push(new THREE.Vector2(R - sh, -half * 0.97));
-  // shoulder arc
-  for (let i = 1; i <= 4; i++) {
-    const a = (i / 4) * Math.PI / 2;
-    pts.push(new THREE.Vector2(R - sh + Math.sin(a) * sh, -(half - sh) - Math.cos(a) * sh * 0.97));
-  }
-  // tread (with grooves for road tyres)
-  const grooves = pattern === 'road' || pattern === 'block' ? 3 : 0;
-  const tw = (half - sh) * 2;
-  if (grooves) {
-    for (let g = 1; g <= grooves; g++) {
-      const y = -(half - sh) + (tw * g) / (grooves + 1);
-      const gw = tw * 0.04;
-      pts.push(new THREE.Vector2(R, y - gw), new THREE.Vector2(R - 0.012 * R, y - gw * 0.6),
-        new THREE.Vector2(R - 0.012 * R, y + gw * 0.6), new THREE.Vector2(R, y + gw));
-    }
-  }
-  for (let i = 0; i <= 4; i++) {
-    const a = (i / 4) * Math.PI / 2;
-    pts.push(new THREE.Vector2(R - sh + Math.cos(a) * sh, (half - sh) + Math.sin(a) * sh * 0.97));
-  }
-  pts.push(new THREE.Vector2(R - sh, half * 0.97));
-  pts.push(new THREE.Vector2(midR, sideBulge));
-  pts.push(new THREE.Vector2(rIn + (midR - rIn) * 0.35, bead * 1.06));
-  pts.push(new THREE.Vector2(rIn, bead));
-  // close the inside so an unmounted tyre doesn't look hollow-paper-thin
-  pts.push(new THREE.Vector2(rIn * 0.995, 0));
-  pts.push(new THREE.Vector2(rIn, -bead));
-  return pts;
+const _c = new THREE.Color();
+/** Rubber in daylight is charcoal, not black: lift an sRGB hex and return { hex, lin:[r,g,b] }. */
+function lift(hex, gain, add) {
+  const ch = (s) => Math.max(0, Math.min(255, Math.round((s / 255 * gain + add) * 255)));
+  const out = (ch(hex >> 16 & 255) << 16) | (ch(hex >> 8 & 255) << 8) | ch(hex & 255);
+  _c.setHex(out);
+  return { hex: out, lin: [_c.r, _c.g, _c.b] };
 }
 
-/** Tread lugs/knobs as one merged geometry. */
-function lugGeometry(R, W, pattern, sizeScale) {
-  const geos = [];
-  let count, lw, lh, ld, rows;
-  if (pattern === 'knobby') { count = Math.round(36 * Math.min(1.4, Math.max(0.7, R / 0.35))); rows = 3; lw = W * 0.22; lh = R * 0.035; ld = (2 * Math.PI * R) / count * 0.45; }
-  else if (pattern === 'lug') { count = Math.max(16, Math.round(24 * Math.min(1.5, R / 0.8))); rows = 2; lw = W * 0.46; lh = R * 0.06; ld = (2 * Math.PI * R) / count * 0.35; }
-  else if (pattern === 'block' || pattern === 'mud') { count = Math.round(40 * Math.min(1.3, Math.max(0.8, R / 0.38))); rows = 2; lw = W * 0.38; lh = R * 0.022; ld = (2 * Math.PI * R) / count * 0.5; }
-  else return null;
-  for (let i = 0; i < count; i++) {
-    const a = (i / count) * Math.PI * 2;
-    for (let r = 0; r < rows; r++) {
-      const stagger = (i % 2) * 0.5;
-      let y;
-      if (pattern === 'lug') {
-        // chevron: two angled bars per pitch
-        y = (r === 0 ? -1 : 1) * W * 0.22;
-      } else {
-        y = ((r + 0.5 + (rows > 2 ? stagger - 0.25 : 0)) / rows - 0.5) * W * 0.9;
-      }
-      const g = new THREE.BoxGeometry(ld, lw / (rows > 2 ? 1.2 : 1), lh * 2);
-      const m = new THREE.Matrix4();
-      const rot = new THREE.Matrix4().makeRotationY(-a);
-      const tilt = new THREE.Matrix4().makeRotationZ(pattern === 'lug' ? (r === 0 ? 0.5 : -0.5) : 0);
-      m.makeTranslation(R, y, 0);
-      // build lug in a frame where x is radial: we want box depth (z) radial => rotate
-      const toRadial = new THREE.Matrix4().makeRotationY(Math.PI / 2);
-      g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(tilt, toRadial));
-      g.applyMatrix4(m);
-      g.applyMatrix4(rot);
-      geos.push(g);
-    }
-  }
-  return mergeGeometries(geos);
-}
+// vertex colour alpha = specular / reflection strength
+const specPatch = (shader) => {
+  shader.fragmentShader = shader.fragmentShader.replace('#include <specularmap_fragment>',
+    '#include <specularmap_fragment>\n#ifdef USE_COLOR_ALPHA\n\tspecularStrength *= vColor.a;\n#endif');
+};
 
-function mergeGeometries(geos) {
-  let n = 0, idx = 0;
-  for (const g of geos) { n += g.attributes.position.count; idx += g.index ? g.index.count : g.attributes.position.count; }
-  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3);
-  const index = new (n > 65535 ? Uint32Array : Uint16Array)(idx);
-  let vo = 0, io = 0;
-  for (const g of geos) {
-    pos.set(g.attributes.position.array, vo * 3);
-    nor.set(g.attributes.normal.array, vo * 3);
-    if (g.index) { for (let i = 0; i < g.index.count; i++) index[io++] = g.index.array[i] + vo; }
-    else { for (let i = 0; i < g.attributes.position.count; i++) index[io++] = i + vo; }
-    vo += g.attributes.position.count;
-    g.dispose();
+function shimmerDisc(sh) {
+  const G = new Geo();
+  const segs = 40, c = [1, 1, 1, 1];
+  for (let j = 0; j <= segs; j++) {
+    const th = (j / segs) * Math.PI * 2, u = (j / segs) * sh.n;
+    G.pvert(sh.r0, th, 0, 0, 0, 1, c, u, 0);
+    G.pvert(sh.r1, th, 0, 0, 0, 1, c, u, 1);
   }
-  const out = new THREE.BufferGeometry();
-  out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
-  out.setIndex(new THREE.BufferAttribute(index, 1));
-  return out;
-}
-
-function rimGroup(rIn, W, style, spokes, color) {
-  const g = new THREE.Group();
-  const barrelW = W * 0.78;
-  const metal = style === 'chrome' ? phong(color ?? 0xe8eef2, 120)
-    : style === 'alloy5' || style === 'alloy' || style === 'cast' ? phong(color ?? 0xc0c6cc, 70)
-    : style === 'wood' ? mat(color ?? 0x8a5a2b)
-    : mat(color ?? 0x55585c);
-  // barrel
-  const barrel = new THREE.CylinderGeometry(rIn * 0.985, rIn * 0.985, barrelW, 28, 1, true);
-  g.add(new THREE.Mesh(barrel, new THREE.MeshLambertMaterial({ color: metal.color, side: THREE.DoubleSide })));
-  // flanges
-  for (const s of [-1, 1]) {
-    const fl = new THREE.Mesh(new THREE.TorusGeometry(rIn * 1.0, Math.max(0.004, rIn * 0.03), 6, 28), metal);
-    fl.rotation.x = Math.PI / 2; fl.position.y = s * barrelW / 2;
-    g.add(fl);
-  }
-  const hubR = Math.max(0.02, rIn * (style === 'spoked' || style === 'wire' ? 0.12 : 0.28));
-  const hub = new THREE.Mesh(new THREE.CylinderGeometry(hubR, hubR, barrelW * (style === 'spoked' || style === 'wire' ? 1.1 : 0.5), 16), metal);
-  g.add(hub);
-  if (style === 'spoked' || style === 'wire') {
-    const n = spokes || (style === 'wire' ? 36 : 32);
-    const geos = [];
-    for (let i = 0; i < n; i++) {
-      const a = (i / n) * Math.PI * 2;
-      const side = i % 2 ? 1 : -1;
-      const from = new THREE.Vector3(Math.cos(a + 0.25 * side) * hubR, side * barrelW * 0.45, Math.sin(a + 0.25 * side) * hubR);
-      const to = new THREE.Vector3(Math.cos(a) * rIn * 0.97, 0, Math.sin(a) * rIn * 0.97);
-      const len = from.distanceTo(to);
-      const c = new THREE.CylinderGeometry(rIn * 0.006 + 0.0008, rIn * 0.006 + 0.0008, len, 3);
-      const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.clone().sub(from).normalize());
-      c.applyMatrix4(new THREE.Matrix4().compose(from.clone().add(to).multiplyScalar(0.5), q, new THREE.Vector3(1, 1, 1)));
-      geos.push(c);
-    }
-    g.add(new THREE.Mesh(mergeGeometries(geos), mat(0xb8bcc0)));
-  } else {
-    // face disc + spokes/holes
-    const disc = new THREE.Mesh(new THREE.CylinderGeometry(rIn * 0.97, rIn * 0.97, barrelW * 0.08, 28), metal);
-    disc.position.y = barrelW * 0.12;
-    if (style === 'alloy5' || style === 'alloy' || style === 'cast' || style === 'chrome') {
-      // five (or n) chunky spokes with dark gaps: dark disc behind, spokes in front
-      disc.material = mat(0x1d1f22);
-      g.add(disc);
-      const n = spokes || 5;
-      for (let i = 0; i < n; i++) {
-        const a = (i / n) * Math.PI * 2;
-        const sp = new THREE.Mesh(new THREE.BoxGeometry(rIn * 0.95, barrelW * 0.1, rIn * 0.22), metal);
-        sp.position.set(Math.cos(a) * rIn * 0.5, barrelW * 0.2, Math.sin(a) * rIn * 0.5);
-        sp.rotation.y = -a;
-        g.add(sp);
-      }
-    } else {
-      g.add(disc);
-      // steel / truck / tractor: ring of holes painted dark + nuts
-      const holes = style === 'truck' ? 10 : style === 'tractor' ? 8 : 6;
-      for (let i = 0; i < holes; i++) {
-        const a = (i / holes) * Math.PI * 2;
-        const h = new THREE.Mesh(new THREE.CylinderGeometry(rIn * 0.1, rIn * 0.1, barrelW * 0.1, 10), mat(0x18191b));
-        h.position.set(Math.cos(a) * rIn * 0.62, barrelW * 0.13, Math.sin(a) * rIn * 0.62);
-        g.add(h);
-      }
-      if (style === 'wood') {
-        for (let i = 0; i < 12; i++) {
-          const a = (i / 12) * Math.PI * 2;
-          const sp = new THREE.Mesh(new THREE.BoxGeometry(rIn * 0.95, barrelW * 0.35, rIn * 0.08), mat(0x7a4a22));
-          sp.position.set(Math.cos(a) * rIn * 0.5, 0, Math.sin(a) * rIn * 0.5);
-          sp.rotation.y = -a;
-          g.add(sp);
-        }
-      }
-    }
-  }
-  return g;
-}
-
-/** Sidewall marking stripe so you can see it spin. */
-function sidewallMark(R, rIn, W, color) {
-  const g = new THREE.Group();
-  const m = mat(color);
-  for (const s of [-1, 1]) {
-    const ring = new THREE.Mesh(new THREE.RingGeometry(rIn + (R - rIn) * 0.42, rIn + (R - rIn) * 0.5, 24, 1, 0, Math.PI * 0.7), m);
-    ring.rotation.x = s * Math.PI / 2;
-    ring.position.y = s * W * 0.505;
-    g.add(ring);
-  }
-  return g;
+  for (let j = 0; j < segs; j++) { const a = j * 2; G.quad(a, a + 1, a + 3, a + 2); }
+  const mat = new THREE.MeshLambertMaterial({
+    color: sh.hex, map: spokeStreakTexture(), transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide,
+  });
+  const w = sh.width;
+  mat.onBeforeCompile = (shader) => {
+    // fade in as a pixel grows past the spoke thickness (so it reads at distance and vanishes close up)
+    shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>',
+      `#include <map_fragment>\n\tdiffuseColor.a *= smoothstep(${(w * 0.45).toFixed(5)}, ${(w * 2.6).toFixed(5)}, length(fwidth(vViewPosition)));`);
+  };
+  mat.customProgramCacheKey = () => 'wheelShimmer' + w.toFixed(5);
+  const mesh = new THREE.Mesh(G.build(), mat);
+  mesh.name = 'spokeShimmer';
+  mesh.renderOrder = 2;
+  return mesh;
 }
 
 export function buildWheelMesh(spec) {
   const v = spec.visual || {};
-  const R = num(spec.outerRadius, 0.3);
-  const W = num(spec.width, 0.2);
-  const rIn = Math.min(R * 0.95, num(spec.innerRadius, R * 0.6));
-  const pattern = v.treadPattern || 'road';
+  const look = tyreLook(spec);
+  const shape = tyreShape(spec, look);
   const group = new THREE.Group();
   group.name = 'wheel';
 
-  const tyreColor = v.tyreColor ?? (spec.solid ? 0x2a2a2a : 0x1c1c1e);
-  const prof = tyreProfile(R, rIn, W, pattern);
-  const segs = R > 0.6 ? 48 : 36;
-  const tyre = new THREE.Mesh(new THREE.LatheGeometry(prof, segs), mat(tyreColor));
-  group.add(tyre);
+  // ---- colours ----
+  const tread = lift(v.tyreColor ?? 0x1c1c1e, 1.25, 0.085);
+  const scheme = sidewallScheme(spec, look);
+  const sideBase = scheme.style === 'plain' ? lift(v.sidewallColor ?? 0x2c2c2e, 1.0, 0.06) : lift(v.tyreColor ?? 0x1c1c1e, 1.2, 0.07);
+  let sideDom = sideBase.lin;
+  if (scheme.style === 'skinwall') { _c.setHex(scheme.accentHex); sideDom = [_c.r, _c.g, _c.b]; }
 
-  const lugs = lugGeometry(R * 0.985, W, pattern);
-  if (lugs) group.add(new THREE.Mesh(lugs, mat(tyreColor)));
+  // ---- geometry ----
+  const gTread = new Geo({ def: true }), gSide = new Geo({ def: true });
+  buildTyre(spec, look, shape, gTread, gSide, { treadColor: tread.lin, sideColor: sideDom });
+  let gRim = null, rimInfo = null;
+  if (spec.hasRim && v.rimStyle !== 'none') { gRim = new Geo(); rimInfo = buildRim(spec, shape, gRim); }
 
-  group.add(sidewallMark(R, rIn, W, v.sidewallColor ?? 0xd8d2c0));
+  // ---- materials ----
+  const uniforms = makeDeformUniforms(spec, shape);
+  const treadMap = treadTexture(look.texKind);
+  const sideMap = sidewallTexture({
+    text: v.sidewallText || spec.sizeLabel || '', brand: v.brand || 'AWHITU', style: scheme.style,
+    baseHex: sideBase.hex, accentHex: scheme.accentHex, circ: Math.PI * 2 * shape.rSideMid, height: shape.sideLen,
+    ridge: look.ridge, seed: (spec.name || '').length * 31 + 7,
+  });
+  const matTread = applyDeform(new THREE.MeshPhongMaterial({
+    color: 0xffffff, vertexColors: true, map: treadMap, shininess: 12, specular: 0x3a3a3a,
+  }), uniforms, 'p', specPatch);
+  const matSide = applyDeform(new THREE.MeshPhongMaterial({
+    color: sideMap ? 0xffffff : sideBase.hex, vertexColors: true, map: sideMap, shininess: spec.solid ? 18 : 38, specular: spec.solid ? 0x2a2a2a : 0x4c4c4c,
+  }), uniforms, 'p', specPatch);
+  const matDepth = applyDeform(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }), uniforms, 'd');
 
-  if (spec.hasRim && v.rimStyle !== 'none') {
-    group.add(rimGroup(rIn, W, v.rimStyle || 'steel', v.spokeCount, v.rimColor));
+  const own = { textures: sideMap ? [sideMap] : [], materials: [matTread, matSide, matDepth] };
+  let tris = 0, draws = 0;
+  const addRubber = (G, mat, name) => {
+    const geo = G.build();
+    geo.boundingSphere.radius *= 1.5;            // ovalisation / bulge can move vertices outside the rest shape
+    const m = new THREE.Mesh(geo, mat);
+    m.name = name; m.castShadow = true; m.customDepthMaterial = matDepth;
+    group.add(m); tris += G.triangles; draws++;
+    return m;
+  };
+  addRubber(gTread, matTread, 'tread');
+  addRubber(gSide, matSide, 'sidewall');
+
+  if (gRim) {
+    const env = envCube();
+    const matRim = new THREE.MeshPhongMaterial({
+      color: 0xffffff, vertexColors: true, shininess: rimInfo.shininess, specular: rimInfo.specular,
+      envMap: env, combine: THREE.MixOperation, reflectivity: env ? rimInfo.reflectivity : 0,
+    });
+    matRim.onBeforeCompile = specPatch;
+    matRim.customProgramCacheKey = () => 'wheelRim1';
+    own.materials.push(matRim);
+    const m = new THREE.Mesh(gRim.build(), matRim);
+    m.name = 'rim'; m.castShadow = true;
+    group.add(m); tris += gRim.triangles; draws++;
+    if (rimInfo.shimmer) {
+      const s = shimmerDisc(rimInfo.shimmer);
+      own.materials.push(s.material);
+      group.add(s); tris += s.geometry.index.count / 3; draws++;
+    }
   }
-  group.traverse(o => { if (o.isMesh) { o.castShadow = true; } });
+
+  group.userData.deform = { uniforms, ovalEnabled: !spec.hasRim };
+  group.userData.own = own;
+  group.userData.wheel = {
+    triangles: tris, drawCalls: draws,
+    outerRadius: shape.R, width: shape.W,
+    maxDeflection: uniforms.uWdDims.value.z,
+    hubHalfWidth: rimInfo ? rimInfo.hubHalfWidth : 0,       // > width / 2 on spoked bike wheels: the hub sticks out
+    treadLayout: look.layout || look.texKind,
+  };
   return group;
 }
 
 export function disposeWheel(group) {
-  group.traverse(o => { if (o.isMesh) o.geometry.dispose(); });
+  if (!group) return;
+  group.traverse(o => { if (o.isMesh && o.geometry) o.geometry.dispose(); });
+  const own = group.userData && group.userData.own;
+  if (own) {
+    for (const m of own.materials) m.dispose();
+    for (const t of own.textures) t.dispose();
+    own.materials.length = 0; own.textures.length = 0;
+  }
 }

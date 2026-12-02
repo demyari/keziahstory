@@ -2,7 +2,8 @@
 //   color  (vec3, linear) : a tint multiplier around 1 — paddock patchwork, dry steep faces, lush flats, depth, AO
 //   aW0/aW1 (2 x vec4 u8) : blend weights of the 8 ground "layers" (see LAYERS), soft-blurred over the footprint
 //   aRoad  (vec4)         : gravel-track signed distance (m), sealed-road signed distance (m), arc length along the
-//                           sealed road (m, for line dashes), distance to open water (m, <= 0 inside the dam/stream)
+//                           sealed road (m, for line dashes), distance to open water (m, <= 0 inside the dam/stream);
+//                           320 = far (> 20 m). Meshes keep triangles <= 8 m near roads/water so these stay valid.
 // The fragment shader (groundMaterial.js) turns these into the actual ground look, so road edges stay crisp at any
 // mesh resolution (distances interpolate linearly) while natural transitions stay soft.
 import { smoothstep, clamp } from './noise.js';
@@ -17,7 +18,7 @@ export const PALETTE = [
   0x4b3e2d, // 2 mud: dark wet brown
   0x2b2927, // 3 black ironsand
   0xa3abad, // 4 papa mudstone: pale grey-blue
-  0x3a4727, // 5 scrub ground: dark litter under gorse
+  0x4b5a2f, // 5 scrub ground: dark litter under gorse
   0xe9e5da, // 6 shell bank: white
   0x6e6455, // 7 harbour mudflat: grey-brown
   0x938b7c, // 8 gravel
@@ -70,10 +71,10 @@ export function layerWeights(terrain, i, j, r, outU8, o) {
 /** Road/water distance attributes at grid point (i, j) into out[o..o+3]. */
 export function roadAttrs(terrain, i, j, out, o) {
   const f = terrain._fields, k = clamp(j, 0, 1024) * 1025 + clamp(i, 0, 1024);
-  out[o] = f.gravelSD[k] * 0.1;
-  out[o + 1] = f.sealedSD[k] * 0.1;
+  out[o] = f.gravelSD[k] * 0.01;
+  out[o + 1] = f.sealedSD[k] * 0.01;
   out[o + 2] = f.sealedArc[k] * 0.1;
-  out[o + 3] = f.waterD[k] * 0.1;
+  out[o + 3] = f.waterD[k] * 0.01;
 }
 
 /** Linear-space tint multiplier at (x, z) (y = height, ny = normal.y, e = footprint metres) into out[o..o+2]. */

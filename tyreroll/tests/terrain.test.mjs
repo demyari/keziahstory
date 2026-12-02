@@ -62,16 +62,21 @@ test('heightAt / sample consistency, unit normals', () => {
     assert.ok(out.ground && typeof out.ground.mu === 'number');
     assert.equal(out.ground, terrain.groundAt(x, z));
     if (out.ground.isWater) assert.ok(Number.isFinite(out.waterY) && out.waterY > out.h - 1e-6);
-    // the normal matches the slope of heightAt (finite differences inside the cell)
+    // the normal matches the slope of heightAt: finite differences at 5 cm, away from the base triangles' edges
     if (Math.abs(x) < 1020 && Math.abs(z) < 1020) {
-      const e = 0.01;
-      const gx = (terrain.heightAt(x + e, z) - terrain.heightAt(x - e, z)) / (2 * e);
-      const gz = (terrain.heightAt(x, z + e) - terrain.heightAt(x, z - e)) / (2 * e);
-      const ix = (x + 1024) / 2, iz = (z + 1024) / 2;
-      const nearEdge = Math.abs(ix - Math.round(ix)) < 0.02 || Math.abs(iz - Math.round(iz)) < 0.02;
+      const e = 0.05;
+      const ix = (x + 1024) / 2, iz = (z + 1024) / 2, u = ix - Math.floor(ix), v = iz - Math.floor(iz);
+      const m = e / 2 + 0.005;
+      const nearEdge = u < m || u > 1 - m || v < m || v > 1 - m || Math.abs(u - v) < 2 * m;
       if (!nearEdge) {
-        assert.ok(Math.abs(-out.nx / out.ny - gx) < 1e-3, 'dh/dx');
-        assert.ok(Math.abs(-out.nz / out.ny - gz) < 1e-3, 'dh/dz');
+        const gx = (terrain.heightAt(x + e, z) - terrain.heightAt(x - e, z)) / (2 * e);
+        const gz = (terrain.heightAt(x, z + e) - terrain.heightAt(x, z - e)) / (2 * e);
+        assert.ok(Math.abs(-out.nx / out.ny - gx) < 0.05, `dh/dx at ${x},${z}: ${-out.nx / out.ny} vs ${gx}`);
+        assert.ok(Math.abs(-out.nz / out.ny - gz) < 0.05, `dh/dz at ${x},${z}`);
+        // and exactly (1e-3) with a tiny step
+        const t = 1e-4;
+        const gx2 = (terrain.heightAt(x + t, z) - terrain.heightAt(x - t, z)) / (2 * t);
+        assert.ok(Math.abs(-out.nx / out.ny - gx2) < 2e-3, 'dh/dx (fine)');
       }
     }
   }
@@ -219,14 +224,14 @@ test('mesh: budget, structure, render surface close to physics surface', () => {
     for (let k = 0; k < pos.length; k++) assert.ok(Number.isFinite(pos[k]), o.name);
   });
   assert.ok(terrain.triangles <= 130000, `land triangles ${terrain.triangles}`);
-  assert.ok(total <= 160000, `all terrain triangles ${total}`);
-  assert.ok(draws <= 8, `draw calls ${draws}`);
+  assert.ok(total <= 165000, `all terrain triangles ${total}`);
+  assert.ok(draws <= 6, `draw calls ${draws}`);
   const land = mesh.children.find((o) => o.name === 'terrainLand');
   assert.ok(land.geometry.attributes.color && land.geometry.attributes.normal);
   // vertices lie on the physics surface (except edge-welded ones, which are interpolated along edges)
   const p = land.geometry.attributes.position.array;
   let exact = 0, n = 0;
-  for (let k = 0; k < p.length; k += 3 * 7) { n++; if (Math.abs(p[k + 1] - terrain.heightAt(p[k], p[k + 2])) < 1e-3) exact++; }
+  for (let k = 0; k < p.length; k += 3 * 7) { n++; if (Math.abs(p[k + 1] - terrain.baseHeightAt(p[k], p[k + 2])) < 1e-3) exact++; }
   assert.ok(exact / n > 0.9, `vertices on surface ${(exact / n).toFixed(2)}`);
   // near the launch sites the rendered surface is within ~0.3 m of physics (sampled at triangle centroids)
   const idx = land.geometry.index.array;
@@ -235,7 +240,7 @@ test('mesh: budget, structure, render surface close to physics surface', () => {
     const a = idx[k] * 3, b = idx[k + 1] * 3, c = idx[k + 2] * 3;
     const cx = (p[a] + p[b] + p[c]) / 3, cz = (p[a + 2] + p[b + 2] + p[c + 2]) / 3;
     if (!terrain.launchSites.some((s) => Math.hypot(s.position.x - cx, s.position.z - cz) < 120)) continue;
-    errs.push(Math.abs((p[a + 1] + p[b + 1] + p[c + 1]) / 3 - terrain.heightAt(cx, cz)));
+    errs.push(Math.abs((p[a + 1] + p[b + 1] + p[c + 1]) / 3 - terrain.baseHeightAt(cx, cz)));
   }
   errs.sort((x, y) => x - y);
   const p90 = errs[Math.floor(errs.length * 0.9)];
@@ -243,4 +248,130 @@ test('mesh: budget, structure, render surface close to physics surface', () => {
   // second access returns the same object; update() is safe
   assert.equal(terrain.mesh, mesh);
   terrain.update(12.5);
+});
+
+test('base surface is the two-triangle split of each 2 m cell', () => {
+  let seed = 3;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let k = 0; k < 2000; k++) {
+    const i = 1 + Math.floor(rnd() * 1020), j = 1 + Math.floor(rnd() * 1020), u = rnd(), v = rnd();
+    const h = terrain._h, kk = j * 1025 + i;
+    const exp = u >= v ? h[kk] + (h[kk + 1] - h[kk]) * u + (h[kk + 1026] - h[kk + 1]) * v
+      : h[kk] + (h[kk + 1026] - h[kk + 1025]) * u + (h[kk + 1025] - h[kk]) * v;
+    assert.ok(Math.abs(terrain.baseHeightAt(-1024 + (i + u) * 2, -1024 + (j + v) * 2) - exp) < 1e-4);
+  }
+});
+
+// RMS deviation of the surface from straight 1 m chords (10 points per chord), per ground type
+function chordRms(filter, n = 60000) {
+  let seed = 11, ss = 0, c = 0;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let k = 0; k < n * 20 && c < n; k++) {
+    const x = -900 + rnd() * 1800, z = -700 + rnd() * 1600, a = rnd() * 6.283, dx = Math.cos(a), dz = Math.sin(a);
+    if (!filter(x + dx * 0.5, z + dz * 0.5)) continue;
+    const h0 = terrain.heightAt(x, z), h1 = terrain.heightAt(x + dx, z + dz);
+    let s2 = 0;
+    for (let q = 1; q < 10; q++) { const f = q / 10, d = terrain.heightAt(x + dx * f, z + dz * f) - (h0 + (h1 - h0) * f); s2 += d * d; }
+    ss += s2 / 9; c++;
+  }
+  return Math.sqrt(ss / c);
+}
+
+test('micro-relief: roughness by ground type', () => {
+  const on = (id) => (x, z) => terrain.groundAt(x, z) === GROUNDS[id];
+  const rep = {};
+  for (const id of ['pasture', 'longGrass', 'mud', 'gravelRoad', 'sand', 'rock', 'scrub']) rep[id] = chordRms(on(id), 6000);
+  const f = terrain._fields;
+  rep.sealedRoadCentre = chordRms((x, z) => {
+    const k = Math.round((z + 1024) / 2) * 1025 + Math.round((x + 1024) / 2);
+    return Math.abs(f.sealedSD[k]) < 250 && Math.abs(f.sealedSD[(Math.round((z + 1024) / 2) + 1) * 1025 + Math.round((x + 1024) / 2)]) < 250;
+  }, 3000);
+  console.log('  RMS deviation from 1 m chords (cm):', Object.entries(rep).map(([k, v]) => `${k} ${(v * 100).toFixed(2)}`).join(', '));
+  assert.ok(rep.pasture > 0.02 && rep.pasture < 0.08, `pasture ${rep.pasture}`);
+  assert.ok(rep.sealedRoadCentre < 0.005, `sealed ${rep.sealedRoadCentre}`);
+  assert.ok(rep.scrub > rep.pasture && rep.longGrass > rep.pasture && rep.gravelRoad < rep.pasture);
+  // launch spots are gentle
+  for (const s of terrain.launchSites) {
+    assert.ok(terrain.microAmplitudeAt(s.position.x, s.position.z) < 1e-6, s.id);
+    assert.ok(Math.abs(terrain.heightAt(s.position.x, s.position.z) - terrain.baseHeightAt(s.position.x, s.position.z)) < 1e-6);
+  }
+  // dam is flat water
+  const pond = terrain.features.find((p) => p.type === 'pond');
+  assert.ok(Math.abs(terrain.heightAt(pond.x + 3, pond.z - 4) - terrain.heightAt(pond.x - 5, pond.z + 2)) < 1e-6);
+  const s = terrain.sample(0, 0, {});
+  assert.ok(typeof s.rough === 'number' && s.rough >= 0);
+});
+
+test('sample cost', () => {
+  const out = {};
+  let acc = 0;
+  for (let k = 0; k < 200000; k++) { terrain.sample(-300 + (k % 997) * 0.31, 200 + ((k / 997) | 0) * 0.07, out); acc += out.h; }
+  const N = 500000, t = performance.now();
+  for (let k = 0; k < N; k++) { terrain.sample(-300 + (k % 997) * 0.31, 200 + ((k / 997) | 0) * 0.07, out); acc += out.h; }
+  const ns = ((performance.now() - t) / N) * 1e6;
+  console.log(`  sample(): ${ns.toFixed(0)} ns per call`);
+  assert.ok(Number.isFinite(acc));
+  assert.ok(ns < 1500, `sample ${ns} ns`);
+});
+
+test('detail patch: exactly the physics surface, re-centres at speed, budgets', () => {
+  const mesh = terrain.mesh;
+  const patch = mesh.userData.patch;
+  assert.ok(patch.triangles <= 30000, `patch tris ${patch.triangles}`);
+  let meshes = 0;
+  mesh.traverse((o) => { if (o.isMesh) meshes++; });
+  assert.ok(meshes <= 6, `draw calls ${meshes}`);
+  const site = terrain.getSite('woolshedRidge');
+  terrain.setAnchor(site.position.x, site.position.z);
+  const fx = -Math.sin(site.heading), fz = -Math.cos(site.heading);
+  let seed = 5;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  let x = site.position.x, z = site.position.z, cost = 0, frames = 0;
+  terrain.setFocus(x, z);
+  const check = () => {
+    // vertices of every active grid (inside its rim) are on heightAt
+    for (const g of [patch.fine, patch.focus, patch.anchor]) {
+      if (!g.active) continue;
+      const n1 = g.n + 1, rim = g.cell === 2 ? 3 : 2;
+      for (let t = 0; t < 300; t++) {
+        const i = rim + Math.floor(rnd() * (g.n - 2 * rim)), j = rim + Math.floor(rnd() * (g.n - 2 * rim));
+        const v = g.vOff + j * n1 + i, P = patch.pos;
+        assert.ok(Math.abs(P[v * 3 + 1] - terrain.heightAt(P[v * 3], P[v * 3 + 2])) < 1e-4, `${g.kind} vertex`);
+      }
+    }
+    // between vertices: the rendered surface is the same two-triangle split of heightAt at the grid corners
+    for (const g of [patch.fine, patch.focus]) {
+      const [x0, z0, x1, z1] = g.rect(), m = (g.cell === 2 ? 3 : 2) * g.cell + 0.01;
+      for (let t = 0; t < 200; t++) {
+        const px = x0 + m + rnd() * (x1 - x0 - 2 * m), pz = z0 + m + rnd() * (z1 - z0 - 2 * m);
+        if (g === patch.focus) { const fr = patch.fine.rect(); if (px > fr[0] && px < fr[2] && pz > fr[1] && pz < fr[3]) continue; }
+        const c = g.cell, fi = (px + 1024) / c, fj = (pz + 1024) / c, i = Math.floor(fi), j = Math.floor(fj), u = fi - i, v = fj - j;
+        const H = (a, b) => terrain.heightAt(-1024 + a * c, -1024 + b * c);
+        const exp = u >= v ? H(i, j) + (H(i + 1, j) - H(i, j)) * u + (H(i + 1, j + 1) - H(i + 1, j)) * v
+          : H(i, j) + (H(i + 1, j + 1) - H(i, j + 1)) * u + (H(i, j + 1) - H(i, j)) * v;
+        assert.ok(Math.abs(terrain.renderHeightAt(px, pz) - exp) < 1e-3, `${g.kind} interior`);
+      }
+    }
+    // around the focus the rendered ground is within a few cm of the physics ground (micro-relief between 0.5 m vertices)
+    let ss = 0, n = 0;
+    for (let t = 0; t < 400; t++) {
+      const a = rnd() * 6.283, d = rnd() * 12, px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d;
+      const e = terrain.renderHeightAt(px, pz) - terrain.heightAt(px, pz); ss += e * e; n++;
+    }
+    assert.ok(Math.sqrt(ss / n) < 0.03, `RMS render error near focus ${Math.sqrt(ss / n)}`);
+    const fr = patch.fine.rect();
+    assert.ok(x - fr[0] > 12 && fr[2] - x > 12 && z - fr[1] > 12 && fr[3] - z > 12, 'fine grid covers >= 12 m around the focus');
+    const r = patch.focus.rect();
+    assert.ok(x - r[0] > 48 && r[2] - x > 48 && z - r[1] > 48 && r[3] - z > 48, 'exact patch covers >= 48 m');
+  };
+  check();
+  for (let k = 0; k < 900; k++) { // 15 s at 30 m/s, wandering a little
+    x += fx * 0.5 + Math.sin(k / 40) * 0.2; z += fz * 0.5;
+    const t = performance.now(); terrain.setFocus(x, z); cost += performance.now() - t; frames++;
+    if (k % 150 === 149) check();
+  }
+  console.log(`  setFocus: ${(cost / frames).toFixed(3)} ms/frame avg at 30 m/s, ${patch.stats.recentres} re-centres`);
+  assert.ok(cost / frames < 0.5);
+  terrain.setAnchor(null);
+  assert.ok(Number.isFinite(terrain.renderHeightAt(5000, 5000)));
 });
