@@ -183,6 +183,38 @@ test('a lossy service: game events still arrive, once each and in order; a whole
   await b.close();
 });
 
+test('brokers that connect at different speeds: joining still completes (the host can answer through the fast one before the slow ones are up)', async () => {
+  // This is how the real public brokers behave, and it once made every such join fail with "nobody answered".
+  const fast = await startBroker(0), slow = await startBroker(0, { connackDelay: 900 }), slower = await startBroker(0, { connackDelay: 1800 });
+  const brokers = [`ws://localhost:${slower.port}`, `ws://localhost:${fast.port}`, `ws://localhost:${slow.port}`];
+  for (let round = 0; round < 3; round++) {
+    const host = new InternetTransport({ brokers }), join = new InternetTransport({ brokers });
+    await host.host('203.0.113.60');
+    const t0 = Date.now();
+    await join.join('203.0.113.60', 8000);
+    assert.ok(Date.now() - t0 < 5000, 'joined promptly');
+    await until(() => host.open && join.open, 4000);
+    const got = [];
+    host.onMessage = (m) => got.push(m.i);
+    for (let i = 0; i < 6; i++) join.send({ t: 'ev', i });
+    await until(() => got.length === 6, 6000);
+    assert.deepEqual(got, [0, 1, 2, 3, 4, 5]);
+    host.close(); join.close();
+    await wait(300);
+  }
+  // and the other way round: the host is still connecting to its slow brokers when the joiner arrives
+  const host = new InternetTransport({ brokers });
+  const hosting = host.host('203.0.113.61');
+  await wait(300);
+  const join = new InternetTransport({ brokers: [`ws://localhost:${fast.port}`] });
+  await join.join('203.0.113.61', 8000);
+  await hosting;
+  await until(() => host.open && join.open, 4000);
+  host.close(); join.close();
+  await wait(300);
+  await fast.close(); await slow.close(); await slower.close();
+});
+
 test('cancelling a join stops it quietly', async () => {
   const b = await startBroker(0);
   const t = new InternetTransport({ brokers: [`ws://localhost:${b.port}`] });

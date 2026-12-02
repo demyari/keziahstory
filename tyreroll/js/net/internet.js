@@ -126,6 +126,9 @@ export class InternetTransport {
   async join(code, timeoutMs = 45000) {
     this.role = 'join';
     await this._enter(code);
+    // The first broker to connect is knocked on at once, so the host may already have answered while the other
+    // brokers were still connecting: then we are in.
+    if (this.open) return undefined;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this._pendingJoin = null; clearInterval(this._knock);

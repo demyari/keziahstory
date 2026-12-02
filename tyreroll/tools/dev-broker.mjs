@@ -4,9 +4,10 @@
 import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
 
-/** opts.drop: fraction of published messages to lose (0..1), to test how the game copes with a lossy service. */
+/** opts.drop: fraction of published messages to lose (0..1); opts.connackDelay: ms before accepting a client. For tests. */
 export function startBroker(port = 8091, opts = {}) {
   const drop = opts.drop || 0;
+  const connackDelay = opts.connackDelay || 0;      // ms to wait before accepting a client (a slow, far-away broker)
   const clients = new Set();
   const stats = { connects: 0, publishes: 0, bytes: 0 };
   const server = createServer((req, res) => { res.writeHead(426); res.end('WebSocket only'); });
@@ -26,7 +27,7 @@ export function startBroker(port = 8091, opts = {}) {
     };
     c.send = sendFrame;
     const onMqtt = (type, flagsByte, body, raw) => {
-      if (type === 1) { stats.connects++; sendFrame(Buffer.from([0x20, 2, 0, 0])); }
+      if (type === 1) { stats.connects++; if (connackDelay) setTimeout(() => sendFrame(Buffer.from([0x20, 2, 0, 0])), connackDelay); else sendFrame(Buffer.from([0x20, 2, 0, 0])); }
       else if (type === 8) {                                   // SUBSCRIBE
         const id = body.subarray(0, 2); let o = 2; const codes = [];
         while (o < body.length) { const l = (body[o] << 8) | body[o + 1]; c.subs.add(body.subarray(o + 2, o + 2 + l).toString('utf8')); o += 2 + l + 1; codes.push(0); }
