@@ -7,7 +7,7 @@ const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const lerp = (a, b, t) => a + (b - a) * t;
 
-export const DUST_HEX = 0x8a7653;
+export const DUST_HEX = 0x7d7059;
 
 /** Dirt asymmetry around the wheel (0..1), so spin is visible: one big smear, one small. */
 export function dirtAt(th) {
@@ -224,7 +224,7 @@ export function buildTyre(spec, look, shape, gTread, gSide, opt) {
   lathe(gTread, tpts, segs, {
     uRep: treadTiles,
     colorFn: (p, th, out) => {
-      const d = clamp((hasLugs ? 0.22 : 0.1) + dirtAt(th) * (hasLugs ? 0.5 : 0.3) * (0.6 + 0.4 * Math.abs(p.tu)), 0, 0.8);
+      const d = clamp((hasLugs ? 0.1 : 0.06) + dirtAt(th) * (hasLugs ? 0.4 : 0.26) * (0.6 + 0.4 * Math.abs(p.tu)), 0, 0.8);
       out[0] = lerp(treadC[0], dust[0], d) * carc; out[1] = lerp(treadC[1], dust[1], d) * carc; out[2] = lerp(treadC[2], dust[2], d) * carc;
       out[3] = 0.35 * (1 - d);
       return out;
@@ -345,7 +345,7 @@ function buildTread(spec, look, shape, G, treadC, dust) {
   const { R, W, lugH } = shape;
   const circ = TAU * R;
   const cTopOf = (th, k = 1) => {
-    const d = clamp(0.16 + dirtAt(th) * 0.45, 0, 0.8);
+    const d = clamp(0.05 + dirtAt(th) * 0.3, 0, 0.8);
     return [lerp(treadC[0], dust[0], d) * 1.25 * k, lerp(treadC[1], dust[1], d) * 1.25 * k, lerp(treadC[2], dust[2], d) * 1.25 * k, 0.5 * (1 - d)];
   };
   const mk = (th0, len, u0, u1, h, extra) => {
