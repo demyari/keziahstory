@@ -12,7 +12,7 @@ const terrain = new Terrain();
 test('every launch spot has a few hoops, above ground, on dry land, the same every time', () => {
   for (const site of terrain.launchSites) {
     const a = planTargets(terrain, site), b = planTargets(terrain, site);
-    assert.ok(a.length >= 3 && a.length <= 4, `${site.id}: ${a.length} hoops`);
+    assert.ok(a.length >= 3 && a.length <= 5, `${site.id}: ${a.length} hoops`);
     assert.deepEqual(a, b);
     for (const t of a) {
       const gy = terrain.heightAt(t.x, t.z);

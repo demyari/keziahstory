@@ -23,22 +23,37 @@ export class CameraRig {
 
   /** Stand behind the launch point, looking down the hill along heading (0 = toward -Z). */
   setAim(site, heading, wheelRadius, holdHeight = wheelRadius, extraBack = 0) {
+    this.turnAim(site, heading, wheelRadius, holdHeight, extraBack);
+    this.hilltopEye = this.eye.clone();
+    this.posSmooth.copy(this.eye);
+    this.lookSmooth.copy(this.look);
+    this.fov = this.baseFov;
+    this.apply(0, true);
+  }
+
+  /** Where the aim camera should be for a heading (the camera eases there in aim()). */
+  turnAim(site, heading, wheelRadius, holdHeight = wheelRadius, extraBack = 0) {
     // Over-the-shoulder: behind and above the thrower, so the held tyre and the hill below are both in view.
     const fx = -Math.sin(heading), fz = -Math.cos(heading);
     const p = site.position;
     const back = 2.6 + wheelRadius * 3.2 + extraBack;
     const ex = p.x - fx * back, ez = p.z - fz * back;
     const ground = this.terrain.heightAt(ex, ez);
-    this.eye.set(ex, Math.max(ground + 1.2, p.y + Math.max(1.75, holdHeight + 0.75 + wheelRadius * 0.9)), ez);
+    // (high enough to see over the front of the launch platform to the hill below)
+    this.eye.set(ex, Math.max(ground + 1.2, p.y + Math.max(1.75, holdHeight + 0.75 + wheelRadius * 0.9) + 1.3), ez);
     // look past the tyre, down the hill
     const ahead = 14 + wheelRadius * 8;
     const ay = this.terrain.heightAt(p.x + fx * ahead, p.z + fz * ahead);
-    this.look.set(p.x + fx * ahead, Math.min(ay, p.y) + holdHeight * 0.4, p.z + fz * ahead);
-    this.hilltopEye = this.eye.clone();
-    this.posSmooth.copy(this.eye);
-    this.lookSmooth.copy(this.look);
-    this.fov = this.baseFov;
-    this.apply(0, true);
+    // (not all the way down the launch ramp: the held tyre should sit in the lower half of the screen, under the hints)
+    this.look.set(p.x + fx * ahead, p.y - (p.y - Math.min(ay, p.y)) * 0.5 + holdHeight * 0.4, p.z + fz * ahead);
+  }
+
+  /** Aim state, each frame: ease toward the pose set by turnAim. */
+  aim(dt) {
+    const k = Math.min(1, dt * 9);
+    this.posSmooth.lerp(this.eye, k);
+    this.lookSmooth.lerp(this.look, k);
+    this.apply(dt);
   }
 
   cycle() {
@@ -54,7 +69,7 @@ export class CameraRig {
     const t = this.terrain;
     if (this.mode === 'hilltop') {
       // Stay at the top (step back up the slope a little as it gets far away so the hill doesn't hide it).
-      this.posSmooth.copy(this.hilltopEye);
+      this.posSmooth.lerp(this.hilltopEye, Math.min(1, dt * 3));      // (walks to the front of the platform after the throw)
       this.look.copy(p);
       const dist = this.hilltopEye.distanceTo(p);
       // binocular zoom: keep the tyre about 6–7% of the view height once it's away from the top

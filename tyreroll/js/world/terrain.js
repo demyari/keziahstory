@@ -82,7 +82,13 @@ export class Terrain {
     this._mo = { m: 0, dx: 0, dz: 0 };
     this.features = d.features;
     this.paddocks = d.features.filter((f) => f.type === 'paddock');
-    this.launchSites = d.launchSites;
+    this.launchSites = d.launchSites.slice();
+    // The ski-jump stage: the steepest clear face on the eastern escarpment (77 m of drop in the first 150 m). It has a
+    // taller start ramp than the other spots, and its giant jump and mid-air hoops are always there.
+    this.launchSites.push({ id: 'bigAir', name: 'Big Air', difficulty: 5,
+      description: 'Nothing but a giant ski jump and hoops hung in the sky. Pump it up, point it straight and send it.',
+      position: { x: 260, y: 0, z: 780 }, heading: -1.832, bigAir: true, alwaysRamps: true,
+      launch: { H: 11, L: 30, W: 8 } });
     this.buildMs = d.buildMs;
     this.buildTimings = d.timings;
     this.waterLevel = 0;
@@ -93,6 +99,13 @@ export class Terrain {
     this._ramps = null;            // optional built ramps (see world/ramps.js); null = the plain hill
     this.meshBuildMs = 0;
     this.triangles = 0;
+    for (const st of this.launchSites) if (!st.position.y) st.position.y = Math.round(this.heightAt(st.position.x, st.position.z) * 1000) / 1000;
+    for (const st of this.launchSites) if (st.bigAir) {
+      // keep fences, stock and trees off its start (the same promises the built-in spots get from the terrain build)
+      const fx = -Math.sin(st.heading), fz = -Math.cos(st.heading);
+      this.features.push({ type: 'clearZone', siteId: st.id, x: st.position.x, z: st.position.z, r: 26 });
+      this.features.push({ type: 'launchLane', siteId: st.id, x0: st.position.x, z0: st.position.z, x1: st.position.x + fx * 90, z1: st.position.z + fz * 90, width: 18 });
+    }
   }
 
   // Surface = base + micro-relief.
@@ -117,12 +130,6 @@ export class Terrain {
    */
   setRamps(rampSet) {
     this._ramps = rampSet && rampSet.count ? rampSet : null;
-    // the exact-detail patch has cached heights: make it recompute everything on its next update
-    const patch = this._mesh && this._mesh.userData.patch;
-    if (patch) {
-      patch.focus.active = false; patch.fine.active = false;
-      if (patch.anchor.active) { const [ax0, az0, ax1, az1] = patch.anchor.rect(); patch.anchor.active = false; patch.setAnchor((ax0 + ax1) / 2, (az0 + az1) / 2); }
-    }
   }
 
   get ramps() { return this._ramps; }

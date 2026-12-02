@@ -1,5 +1,5 @@
 // Works out where the ramps go for each launch spot and writes js/world/rampData.js.
-// Method: one giant ski jump a short way down each spot's line, then smaller kickers further down. After each
+// Method: one giant ski jump a short way down each spot's line (past the foot of the launch ramp), then smaller kickers further down. After each
 // ramp is placed the throws are simulated again WITH the ramps so far, so each next ramp stands where tyres
 // really go once they have come off the previous ones. A ramp is only placed on clear ground (no fence, tree,
 // building, water or road in its footprint) and its lip is kept low enough that tyres arriving at the usual
@@ -10,39 +10,22 @@ import { spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildWheelSpec } from '../js/data/tyres.js';
-import { TyreBody } from '../js/physics/tyreBody.js';
-import { throwLimits } from '../js/physics/throw.js';
 import { Terrain } from '../js/world/terrain.js';
 import { Props } from '../js/world/props.js';
-import { RampSet } from '../js/world/ramps.js';
+import { RampSet, launchReach } from '../js/world/ramps.js';
+import { simulateThrows, bigAirJump, WHEELS } from './lib/throws.mjs';
 
 const terrain = new Terrain();
 const props = new Props(terrain);
-const WHEELS = [['car', 'steel', 1], ['car', 'none', 1], ['roadBike', 'bikeSpoked', 0], ['truck', 'truckSteel', 1], ['motoDirt', 'motoWire', 0], ['tractorRear', 'tractorSteel', 0]];
 const AIMS = [-0.3, -0.15, 0, 0.15, 0.3];
 const POWERS = [0.65, 1];
 const g = 9.81;
 const r1 = (v) => Math.round(v * 10) / 10, r3 = (v) => Math.round(v * 1000) / 1000;
 const out = [];
 
-function simulate(site) {
-  const runs = [];
-  for (const [tid, rid, si] of WHEELS) for (const aim of AIMS) for (const power of POWERS) {
-    const spec = buildWheelSpec(tid, rid, si), lim = throwLimits(spec);
-    props.reset();
-    const b = new TyreBody(spec);
-    b.applyThrow({ power, aimYaw: aim, loft: lim.canLift ? 0.08 : 0, tilt: 0, yawOffset: 0, spin: 0.8, position: site.position, heading: site.heading, terrain });
-    let stopped = false; b.onEvent = (t) => { if (t === 'stopped') stopped = true; };
-    const path = [];
-    for (let i = 0; i < 60 * 100 && !stopped; i++) {
-      b.step(1 / 60, terrain, props); props.update(1 / 60);
-      path.push([b.position.x, b.position.y, b.position.z, b.velocity.x, b.velocity.z, b.stats.airborne ? 1 : 0, b.stats.speed]);
-    }
-    runs.push({ path, dist: b.stats.distance, air: b.stats.longestAir || 0, maxH: b.stats.maxHeightAboveGround || 0 });
-  }
-  return runs;
-}
+// every throw starts from the launch ramp, pointing where it is aimed; `placed` = the stage ramps built so far
+const SIM_WHEELS = WHEELS.filter((w) => w[0] !== 'mtb' && w[0] !== 'aircraft');
+const simulate = (site, placed = []) => simulateThrows(terrain, props, site, { wheels: SIM_WHEELS, aims: AIMS, powers: POWERS, stage: placed, seconds: 80 });
 
 /** Is the ground under a ramp of this size clear and sensible? */
 function clear(def, others, allowRoad = false) {
@@ -61,7 +44,7 @@ function clear(def, others, allowRoad = false) {
   }
   if (hi - lo > def.W * 0.22) return 'too much side slope';
   for (const o of others) if (Math.hypot(o.x - def.x, o.z - def.z) < o.L + def.L + 14) return 'too close to another ramp';
-  for (const s of terrain.launchSites) if (Math.hypot(s.position.x - def.x, s.position.z - def.z) < 14) return 'on a launch spot';
+  for (const s of terrain.launchSites) if (Math.hypot(s.position.x - def.x, s.position.z - def.z) < launchReach(s) + 4) return 'on a launch ramp';
   return null;
 }
 
@@ -103,7 +86,7 @@ function busiest(runs, site, D, rad) {
   for (const r of runs) for (const p of r.path) {
     if (Math.hypot(p[0] - site.position.x, p[2] - site.position.z) >= D) { cross.push(p); break; }
   }
-  const grounded = cross.filter((p) => p[1] - terrain.heightAt(p[0], p[2]) < 1.6);
+  const grounded = cross.filter((p) => !p[5]);
   const use = grounded.length >= 6 ? grounded : cross;
   const scored = use.map((c) => ({ c, n: use.filter((o) => Math.hypot(c[0] - o[0], c[2] - o[2]) <= rad).length })).sort((a, b) => b.n - a.n);
   return { scored, total: runs.length };
@@ -152,7 +135,12 @@ if (!onlySite) {
 
 const data = {};
 for (const site of terrain.launchSites.filter((s) => s.id === onlySite)) {
-  terrain.setRamps(null);
+  if (site.bigAir) {
+    // the ski-jump stage: one giant jump straight down the line, nothing else
+    data[site.id] = [bigAirJump(site)];
+    console.log(site.id.padEnd(14), 'the giant jump:', stats(simulate(site, data[site.id])));
+    continue;
+  }
   let runs = simulate(site);
   const before = stats(runs);
   const placed = [];
@@ -160,8 +148,9 @@ for (const site of terrain.launchSites.filter((s) => s.id === onlySite)) {
   // ---- the ski jump: starts 24-40 m down the line, as long as the clear ground allows
   let ski = null;
   // (a spot that starts on a farm track may have nowhere off the road: then the jump is built on the track)
-  search: for (const allowRoad of [false, true]) for (const D of [26, 32, 22, 38, 44]) {
-    const { scored } = busiest(runs, site, D, 4);
+  search: for (const allowRoad of [false, true]) for (const D of [32, 38, 28, 44, 50]) {
+    // (the launch ramp points wherever the throw is aimed, so the jump goes where a throw aimed dead ahead arrives)
+    const { scored } = busiest(runs.filter((r) => r.aim === 0), site, D, 4);
     const use = scored.map((s) => s.c);
     for (const item of scored.slice(0, 6)) for (const L of [34, 28, 22, 17]) {
       const c = candidate(item, use, 4, L, 9, 'ski');
@@ -176,8 +165,7 @@ for (const site of terrain.launchSites.filter((s) => s.id === onlySite)) {
   }
   // ---- kickers further down: one at a time, re-simulating with what is already built
   for (const frac of [0.34, 0.52, 0.7, 0.86]) {
-    terrain.setRamps(new RampSet(terrain, placed));
-    runs = simulate(site);
+    runs = simulate(site, placed);
     const reach = Math.max(reach0, [...runs.map((r) => r.dist)].sort((a, b) => a - b)[Math.floor(runs.length * 0.6)]);
     const D = Math.max(90, reach * frac);
     // up to two kickers on each ring: the busiest clear spot, and the next busiest well away from it
@@ -193,9 +181,7 @@ for (const site of terrain.launchSites.filter((s) => s.id === onlySite)) {
       if (made >= 2) break;
     }
   }
-  terrain.setRamps(new RampSet(terrain, placed));
-  const after = stats(simulate(site));
-  terrain.setRamps(null);
+  const after = stats(simulate(site, placed));
   data[site.id] = placed.map((p) => ({ kind: p.kind, x: r1(p.x), z: r1(p.z), dx: r3(p.dx), dz: r3(p.dz), L: p.L, W: p.W, lip: p.lip }));
   console.log(site.id.padEnd(14), `${placed.length} ramps:`, placed.map((p) => `${p.kind} L${p.L} lip ${(Math.atan(p.lip) * 180 / Math.PI).toFixed(0)}° @${Math.hypot(p.x - site.position.x, p.z - site.position.z).toFixed(0)} m (${p.share} of ${runs.length} throws, ${(p.speed * 3.6).toFixed(0)} km/h)`).join(' | '));
   console.log(' '.repeat(15) + `plain: ${before}`);

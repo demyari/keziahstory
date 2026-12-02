@@ -20,46 +20,83 @@ import * as THREE from '../../vendor/three.module.min.js';
 import { GROUNDS } from './grounds.js';
 
 const K_SIDE = 2.2, K_BACK = 2.5, BLEND = 6, E_STEP = 0.5;
+// the launch platform tips forward a little (about 6°), so even a wheel too heavy to push rolls off it by itself
+const PLATFORM_SLOPE = -0.1;
 
 /** What the tyre feels on a ramp: a hard, grippy, fast surface. One object per ramp so it can be told apart. */
 function rampGround(index, kind) {
-  return { id: 'ramp', name: kind === 'ski' ? 'Ski ramp' : 'Ramp', label: kind === 'ski' ? 'Ski ramp' : 'Ramp',
+  const nm = kind === 'ski' ? 'Ski ramp' : kind === 'launch' ? 'Launch ramp' : 'Ramp';
+  return { id: 'ramp', name: nm, label: nm,
     mu: 0.8, rollRes: 0.012, restitution: 0.85, stiffness: 3e6, damping: 1e4, sinkage: 0, drag: 0, isWater: false,
     color: 0xe8eef2, rampIndex: index, rampKind: kind, hint: 'fast and grippy: hold on',
     index: GROUNDS.sealedRoad.index };   // tables indexed by ground (grass, tints) treat it as bare hard surface
 }
 
+/** Where the launch ramp stands for a spot and an aim: the thrower stands on its platform, at site.position. */
+export function launchRampDef(site, aimYaw = 0, opts = site.launch || {}) {
+  const h = site.heading + aimYaw;
+  return { kind: 'launch', x: site.position.x, z: site.position.z, dx: -Math.sin(h), dz: -Math.cos(h),
+    H: opts.H ?? LAUNCH.H, L: opts.L ?? LAUNCH.L, W: opts.W ?? LAUNCH.W, B: opts.B ?? LAUNCH.B, P: opts.P ?? LAUNCH.P };
+}
+/** The usual start ramp: platform H above the hill, B behind the thrower and P in front, then a slope L long. */
+export const LAUNCH = { H: 6, L: 20, W: 6.5, B: 2.5, P: 2 };
+/** How far in front of the thrower the launch ramp reaches (platform + slope), for keeping other ramps clear of it. */
+export const LAUNCH_REACH = LAUNCH.P + LAUNCH.L;
+export function launchReach(site) { const o = (site && site.launch) || {}; return (o.P ?? LAUNCH.P) + (o.L ?? LAUNCH.L); }
+
 function buildRamp(terrain, def, index) {
-  const L = def.L, W = def.W, hw = W / 2;
+  const W = def.W, hw = W / 2;
   const dl = Math.hypot(def.dx, def.dz) || 1;
   const dx = def.dx / dl, dz = def.dz / dl;
   const G = (s, u) => terrain.groundHeightAt(def.x + dx * s - dz * u, def.z + dz * s + dx * u);
-  const y0 = G(0, 0);
-  // the hill's slope along the ramp at the entry (averaged, so one bump does not tilt the whole ramp)
-  const m0 = (G(6, 0) - G(-6, 0)) / 12;
-  const m1 = def.lip;
-  // the real ground across the entry edge, relative to the centre
-  const ne = Math.round(W / E_STEP) + 1;
-  const e = new Float32Array(ne);
-  for (let i = 0; i < ne; i++) e[i] = G(0, -hw + i * E_STEP) - y0;
-  const deck = (s) => y0 + m0 * s + (m1 - m0) * s * s / (2 * L);
-  // how high it stands above the hill, to size the footprint of the banks
-  // (measured against the hill all around it, which keeps falling away behind the lip and may slope sideways,
-  //  so the banks always run out into the ground and never end in a step)
+  const kind = def.kind || 'kicker';
+  const launch = kind === 'launch';
+  const r = { index, kind, launch, x: def.x, z: def.z, dx, dz, W, hw, ground: rampGround(index, kind),
+    s0: 0, s1: 0, L: def.L, y0: 0, m0: 0, m1: 0, P: 0, yTop: 0, yP: 0, yEnd: 0, mEnd: 0,
+    e: null, ne: 0, hMax: 0, sideRun: 0, backRun: 0, lipY: 0, lipHeight: 0, minX: 0, maxX: 0, minZ: 0, maxZ: 0 };
+  let deck;
+  if (launch) {
+    // a flat platform H above the hill (from B behind the thrower to P in front), then a slope down to the ground
+    r.P = def.P; r.s0 = -def.B; r.s1 = def.P + def.L;
+    r.yTop = G(0, 0) + def.H;
+    r.yEnd = G(r.s1, 0);
+    r.mEnd = (G(r.s1 + 3, 0) - G(r.s1 - 3, 0)) / 6;
+    r.yP = r.yTop + PLATFORM_SLOPE * r.P;               // height where the platform ends and the slope begins
+    deck = (s) => {
+      if (s <= r.P) return r.yTop + PLATFORM_SLOPE * s;
+      const t = (s - r.P) / r.L, t2 = t * t, t3 = t2 * t;
+      return (2 * t3 - 3 * t2 + 1) * r.yP + (t3 - 2 * t2 + t) * r.L * PLATFORM_SLOPE + (-2 * t3 + 3 * t2) * r.yEnd + (t3 - t2) * r.L * r.mEnd;
+    };
+  } else {
+    r.s0 = 0; r.s1 = def.L;
+    r.y0 = G(0, 0);
+    // the hill's slope along the ramp at the entry (averaged, so one bump does not tilt the whole ramp)
+    r.m0 = (G(6, 0) - G(-6, 0)) / 12;
+    r.m1 = def.lip;
+    deck = (s) => r.y0 + r.m0 * s + (r.m1 - r.m0) * s * s / (2 * r.L);
+  }
+  // the real ground across the edge where the deck meets the hill (the entry of a kicker, the foot of the launch
+  // ramp), relative to the centre: the deck follows it there and flattens out over a few metres
+  const sJoin = launch ? r.s1 : 0, yJoin = launch ? r.yEnd : r.y0;
+  r.ne = Math.round(W / E_STEP) + 1;
+  r.e = new Float32Array(r.ne);
+  for (let i = 0; i < r.ne; i++) r.e[i] = G(sJoin, -hw + i * E_STEP) - yJoin;
+  // how high it stands above the hill all around it (which may slope sideways and keeps falling away), to size the
+  // banks so they always run out into the ground and never end in a step
   let hMax = 0.5;
   for (let pass = 0; pass < 3; pass++) {
     const sr = hMax / K_SIDE, br = hMax / K_BACK;
-    for (let s = 0; s <= L + br + 1; s += 1) for (const u of [-hw - sr - 1, -hw, 0, hw, hw + sr + 1]) {
-      hMax = Math.max(hMax, deck(Math.min(s, L)) - G(s, u) + 1.5);
+    const a = launch ? r.s0 - br - 1 : r.s0, b = launch ? r.s1 : r.s1 + br + 1;
+    for (let s = a; s <= b; s += 1) for (const u of [-hw - sr - 1, -hw, 0, hw, hw + sr + 1]) {
+      hMax = Math.max(hMax, deck(Math.max(r.s0, Math.min(r.s1, s))) - G(s, u) + 1.5);
     }
   }
-  const sideRun = hMax / K_SIDE, backRun = hMax / K_BACK;
-  const r = { index, kind: def.kind || 'kicker', x: def.x, z: def.z, dx, dz, L, W, hw, y0, m0, m1, e, ne, hMax, sideRun, backRun,
-    lipY: deck(L), lipHeight: deck(L) - G(L, 0), ground: rampGround(index, def.kind || 'kicker'),
-    // world-space bounding box of everything the ramp can affect
-    minX: 0, maxX: 0, minZ: 0, maxZ: 0 };
+  r.hMax = hMax; r.sideRun = hMax / K_SIDE; r.backRun = hMax / K_BACK;
+  r.lipY = launch ? r.yTop : deck(r.L);
+  r.lipHeight = launch ? def.H : deck(r.L) - G(r.L, 0);
   let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
-  for (const s of [-0.5, L + backRun + 0.5]) for (const u of [-hw - sideRun - 0.5, hw + sideRun + 0.5]) {
+  const sA = launch ? r.s0 - r.backRun - 0.5 : -0.5, sB = launch ? r.s1 + 0.5 : r.s1 + r.backRun + 0.5;
+  for (const s of [sA, sB]) for (const u of [-hw - r.sideRun - 0.5, hw + r.sideRun + 0.5]) {
     const x = def.x + dx * s - dz * u, z = def.z + dz * s + dx * u;
     minX = Math.min(minX, x); maxX = Math.max(maxX, x); minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z);
   }
@@ -72,34 +109,59 @@ const EV = { y: 0, ds: 0, du: 0, deck: false };
 
 /** The ramp's own surface at ramp coordinates (s, u): EV.y, its slopes EV.ds / EV.du, and whether that is the deck. */
 function evalRamp(r, s, u) {
-  if (s < 0 || s > r.L + r.backRun || u < -r.hw - r.sideRun || u > r.hw + r.sideRun) { EV.y = -Infinity; return EV; }
-  const sc = s < r.L ? s : r.L;
+  const launch = r.launch;
+  if (u < -r.hw - r.sideRun || u > r.hw + r.sideRun || (launch ? (s > r.s1 || s < r.s0 - r.backRun) : (s < 0 || s > r.s1 + r.backRun))) { EV.y = -Infinity; return EV; }
+  const sc = s < r.s0 ? r.s0 : s > r.s1 ? r.s1 : s;
   const uc = u < -r.hw ? -r.hw : u > r.hw ? r.hw : u;
-  // deck curve
-  let y = r.y0 + r.m0 * sc + (r.m1 - r.m0) * sc * sc / (2 * r.L);
-  let ds = s < r.L ? r.m0 + (r.m1 - r.m0) * sc / r.L : 0;
-  let du = 0;
-  // entry: follow the real ground across the width, flattening out over the first BLEND metres
-  if (sc < BLEND) {
-    const t = sc / BLEND, f = 1 - t * t * (3 - 2 * t), fp = -6 * t * (1 - t) / BLEND;
+  let y, ds = 0, du = 0;
+  if (launch) {
+    if (sc <= r.P) { y = r.yTop + PLATFORM_SLOPE * sc; if (s >= r.s0) ds = PLATFORM_SLOPE; }
+    else {
+      const t = (sc - r.P) / r.L, t2 = t * t, t3 = t2 * t;
+      y = (2 * t3 - 3 * t2 + 1) * r.yP + (t3 - 2 * t2 + t) * r.L * PLATFORM_SLOPE + (-2 * t3 + 3 * t2) * r.yEnd + (t3 - t2) * r.L * r.mEnd;
+      ds = ((6 * t2 - 6 * t) * (r.yP - r.yEnd)) / r.L + (3 * t2 - 4 * t + 1) * PLATFORM_SLOPE + (3 * t2 - 2 * t) * r.mEnd;
+    }
+  } else {
+    y = r.y0 + r.m0 * sc + (r.m1 - r.m0) * sc * sc / (2 * r.L);
+    if (s <= r.s1) ds = r.m0 + (r.m1 - r.m0) * sc / r.L;
+  }
+  // where the deck meets the hill it follows the real ground across its width, flattening out over BLEND metres
+  const d = launch ? r.s1 - sc : sc;                      // distance along the deck from that edge
+  if (d < BLEND) {
+    const t = d / BLEND, f = 1 - t * t * (3 - 2 * t), fp = (launch ? 6 : -6) * t * (1 - t) / BLEND;
     const q = (uc + r.hw) / E_STEP, i = Math.min(r.ne - 2, q | 0), a = q - i;
     const ev = r.e[i] + (r.e[i + 1] - r.e[i]) * a;
     y += ev * f;
-    if (s < r.L) ds += ev * fp;
+    if (s >= r.s0 && s <= r.s1) ds += ev * fp;
     if (u === uc) du = (r.e[i + 1] - r.e[i]) / E_STEP * f;
   }
-  if (s > r.L) { y -= (s - r.L) * K_BACK; ds = -K_BACK; }
+  if (launch) { if (s < r.s0) { y -= (r.s0 - s) * K_BACK; ds = K_BACK; } }
+  else if (s > r.s1) { y -= (s - r.s1) * K_BACK; ds = -K_BACK; }
   if (u !== uc) { const over = u < 0 ? -r.hw - u : u - r.hw; y -= over * K_SIDE; du = u < 0 ? K_SIDE : -K_SIDE; }
-  EV.y = y; EV.ds = ds; EV.du = du; EV.deck = s <= r.L && u === uc;
+  EV.y = y; EV.ds = ds; EV.du = du; EV.deck = s >= r.s0 && s <= r.s1 && u === uc;
   return EV;
 }
 
 export class RampSet {
   constructor(terrain, defs = []) {
     this.terrain = terrain;
+    this.defs = defs.slice();
     this.ramps = defs.map((d, i) => buildRamp(terrain, d, i));
     this.count = this.ramps.length;
     this._mesh = null;
+  }
+
+  /** Replace one ramp (the launch ramp swivelling with the aim): rebuilds just that ramp's surface and model. */
+  update(index, def) {
+    if (index < 0 || index >= this.count) return;
+    this.defs[index] = def;
+    this.ramps[index] = buildRamp(this.terrain, def, index);
+    if (this._mesh) {
+      const old = this._mesh.children[index];
+      const fresh = buildRampMesh(this, this.ramps[index]);
+      this._mesh.children[index] = fresh; fresh.parent = this._mesh;
+      if (old) { old.parent = null; old.geometry.dispose(); }
+    }
   }
 
   /** Surface height given the ground height g at (x, z). */
@@ -148,12 +210,19 @@ export class RampSet {
   }
 
   get mesh() {
-    if (!this._mesh) this._mesh = buildMesh(this);
+    if (!this._mesh) {
+      this._mesh = new THREE.Group();
+      this._mesh.name = 'ramps';
+      for (const r of this.ramps) this._mesh.add(buildRampMesh(this, r));
+    }
     return this._mesh;
   }
 
+  get triangles() { let n = 0; for (const c of this.mesh.children) n += c.userData.triangles || 0; return n; }
+
   dispose() {
-    if (this._mesh) this._mesh.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
+    if (this._mesh) for (const c of this._mesh.children) c.geometry.dispose();
+    if (_mat) { /* shared material: kept */ }
     this._mesh = null;
   }
 }
@@ -162,18 +231,26 @@ export class RampSet {
 
 const C = (hex) => { const c = new THREE.Color(hex); return [c.r, c.g, c.b]; };
 const SNOW = C(0xf1f5f8), SNOW_SHADE = C(0xd9e4ec), TRACK = C(0x2f7fd0), LIP = C(0xe2341d), PLY = C(0xc9a26a), PLY_DARK = C(0xa8834f),
-  CHEVRON = C(0xff7a14), TIMBER = C(0x5b4632), TIMBER_LIGHT = C(0x7a6248), STEEL = C(0x5f6b74), STEEL_LIGHT = C(0x8794a0);
+  CHEVRON = C(0xff7a14), TIMBER = C(0x5b4632), TIMBER_LIGHT = C(0x7a6248), STEEL = C(0x5f6b74), STEEL_LIGHT = C(0x8794a0),
+  DECK = C(0x4d565e), DECK_LIGHT = C(0x69747d);
 
-function buildMesh(set) {
+let _mat = null;
+function rampMaterial() {
+  if (!_mat) _mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  return _mat;
+}
+
+function buildRampMesh(set, r) {
   const pos = [], col = [], idx = [];
   const T = set.terrain;
   const LIFT = 0.02;      // (the terrain's close-up patch draws the plain hill, so the ramp is drawn only here)
   const vert = (x, y, z, c) => { pos.push(x, y, z); col.push(c[0], c[1], c[2]); return pos.length / 3 - 1; };
   const quad = (a, b, c, d) => { idx.push(a, b, c, a, c, d); };
-  for (const r of set.ramps) {
-    const ski = r.kind === 'ski';
+  {
+    const ski = r.kind === 'ski', launch = r.launch;
     const world = (s, u, y, c) => vert(r.x + r.dx * s - r.dz * u, y, r.z + r.dz * s + r.dx * u, c);
-    const ns = Math.max(8, Math.round(r.L / (ski ? 1 : 0.75)));
+    const len = r.s1 - r.s0;
+    const ns = Math.max(8, Math.round(len / (ski || launch ? 1 : 0.75)));
     const nu = 8;
     // ---- deck
     const deckColour = (s, u) => {
@@ -184,6 +261,13 @@ function buildMesh(set) {
         if (Math.abs(fu - 0.33) < 0.05) return SNOW_SHADE;           // the two ski tracks
         return SNOW;
       }
+      if (launch) {
+        // steel start deck: a platform to stand on, yellow edges, arrows pointing down the slope
+        if (fu > 0.88) return CHEVRON;
+        if (s < r.P) return (Math.floor(s + 10) + Math.floor((u + 10) * 1.2)) % 2 ? DECK : DECK_LIGHT;
+        const band = ((s - r.P - fu * 1.6) % 3 + 3) % 3;
+        return band < 0.8 ? CHEVRON : DECK_LIGHT;
+      }
       // kickers: plywood with orange chevrons pointing up the ramp
       const band = ((s + (1 - fu) * 1.4) % 2.4 + 2.4) % 2.4;
       if (s > r.L - 0.7) return LIP;
@@ -191,7 +275,7 @@ function buildMesh(set) {
     };
     const rows = [];
     for (let i = 0; i <= ns; i++) {
-      const s = (i / ns) * r.L, row = [];
+      const s = r.s0 + (i / ns) * len, row = [];
       for (let j = 0; j <= nu; j++) {
         const u = -r.hw + (j / nu) * r.W;
         const ev = evalRamp(r, s, u);
@@ -206,9 +290,9 @@ function buildMesh(set) {
       const cc = deckColour((a[0] + d[0]) / 2, (a[1] + b[1]) / 2);
       quad(world(a[0], a[1], a[2], cc), world(d[0], d[1], d[2], cc), world(c[0], c[1], c[2], cc), world(b[0], b[1], b[2], cc));
     }
+    const dark = ski || launch ? STEEL : TIMBER, light = ski || launch ? STEEL_LIGHT : TIMBER_LIGHT;
     // ---- sides: from each deck edge down the bank to where it meets the hill (drawn as a framed wall)
     const foot = (s, sign) => {
-      // walk outward until the bank reaches the ground
       let o = 0;
       for (; o < r.sideRun + 0.5; o += 0.25) {
         const u = sign * (r.hw + o), y = evalRamp(r, s, u).y;
@@ -221,48 +305,46 @@ function buildMesh(set) {
     for (const sign of [-1, 1]) {
       let prevTop = null, prevFoot = null;
       for (let i = 0; i <= ns; i++) {
-        const s = (i / ns) * r.L, top = rows[i][sign < 0 ? 0 : nu], ft = foot(s, sign);
+        const s = r.s0 + (i / ns) * len, top = rows[i][sign < 0 ? 0 : nu], ft = foot(s, sign);
         if (prevTop) {
-          const stripe = (i % 3 === 0);
-          const cTop = ski ? (stripe ? STEEL_LIGHT : STEEL) : (stripe ? TIMBER_LIGHT : TIMBER);
-          const cBot = ski ? STEEL : TIMBER;
+          const cTop = i % 3 === 0 ? light : dark;
           const a = world(prevTop[0], prevTop[1], prevTop[2], cTop), b = world(top[0], top[1], top[2], cTop);
-          const c = world(s, ft[0], ft[1], cBot), d = world(prevFoot.s, prevFoot.u, prevFoot.y, cBot);
+          const c = world(s, ft[0], ft[1], dark), d = world(prevFoot.s, prevFoot.u, prevFoot.y, dark);
           if (sign < 0) quad(a, b, c, d); else quad(a, d, c, b);
         }
         prevTop = top; prevFoot = { s, u: ft[0], y: ft[1] };
       }
     }
-    // ---- back: from the lip down behind it
+    // ---- back: the steep bank behind the lip of a kicker, or behind the platform of the launch ramp
     {
+      const sEdge = launch ? r.s0 : r.s1, dir = launch ? -1 : 1, row = rows[launch ? 0 : ns];
       let prev = null;
       for (let j = 0; j <= nu; j++) {
-        const u = -r.hw + (j / nu) * r.W, top = rows[ns][j];
+        const u = -r.hw + (j / nu) * r.W, top = row[j];
         let o = 0, fy = top[2];
         for (; o < r.backRun + 0.5; o += 0.25) {
-          const y = evalRamp(r, r.L + o, u).y;
-          const g = T.groundHeightAt(r.x + r.dx * (r.L + o) - r.dz * u, r.z + r.dz * (r.L + o) + r.dx * u);
+          const sx = sEdge + dir * o, y = evalRamp(r, sx, u).y;
+          const g = T.groundHeightAt(r.x + r.dx * sx - r.dz * u, r.z + r.dz * sx + r.dx * u);
           if (!(y > g)) { fy = g - 0.15; break; }
           fy = y;
         }
-        const cur = { u, top: top[2], fs: r.L + o, fy };
+        const cur = { u, top: top[2], fs: sEdge + dir * o, fy };
         if (prev) {
-          const cTop = j % 2 ? (ski ? STEEL_LIGHT : TIMBER_LIGHT) : (ski ? STEEL : TIMBER), cBot = ski ? STEEL : TIMBER;
-          quad(world(r.L, prev.u, prev.top, cTop), world(prev.fs, prev.u, prev.fy, cBot), world(cur.fs, cur.u, cur.fy, cBot), world(r.L, cur.u, cur.top, cTop));
+          const cTop = j % 2 ? light : dark;
+          quad(world(sEdge, prev.u, prev.top, cTop), world(prev.fs, prev.u, prev.fy, dark), world(cur.fs, cur.u, cur.fy, dark), world(sEdge, cur.u, cur.top, cTop));
         }
         prev = cur;
       }
     }
-    // ---- flags at the lip corners so it can be found from the hilltop
+    // ---- flags so it can be found from a distance: at the lip of a kicker, at the front of the launch platform
     for (const sign of [-1, 1]) {
-      const top = rows[ns][sign < 0 ? 0 : nu];
-      const h = ski ? 7 : 3.2, w = ski ? 0.14 : 0.08;
-      const baseY = top[2];
-      const p = (ds, du, y, c) => world(r.L - 0.3 + ds, sign * (r.hw + 0.2) + du, y, c);
-      // pole (a thin box, two faces are enough)
+      const fi = launch ? Math.round(((r.P - r.s0) / len) * ns) : ns;
+      const top = rows[fi][sign < 0 ? 0 : nu];
+      const h = ski ? 7 : launch ? 4.5 : 3.2, w = ski ? 0.14 : 0.08;
+      const baseY = top[2], sAt = top[0] - 0.3;
+      const p = (ds, du, y, c) => world(sAt + ds, sign * (r.hw + 0.2) + du, y, c);
       quad(p(-w, 0, baseY, STEEL_LIGHT), p(w, 0, baseY, STEEL_LIGHT), p(w, 0, baseY + h, STEEL_LIGHT), p(-w, 0, baseY + h, STEEL_LIGHT));
       quad(p(0, -w, baseY, STEEL), p(0, w, baseY, STEEL), p(0, w, baseY + h, STEEL), p(0, -w, baseY + h, STEEL));
-      // flag
       const fc = ski ? LIP : CHEVRON, fl = ski ? 2.6 : 1.3, fh = ski ? 1.5 : 0.8;
       quad(p(0, 0, baseY + h - fh, fc), p(-fl, 0, baseY + h - fh * 0.5, fc), p(0, 0, baseY + h, fc), p(0, 0, baseY + h, fc));
     }
@@ -272,9 +354,8 @@ function buildMesh(set) {
   geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   geo.setIndex(idx);
   geo.computeVertexNormals();
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.name = 'ramps';
+  const mesh = new THREE.Mesh(geo, rampMaterial());
+  mesh.name = 'ramp-' + r.kind;
   mesh.castShadow = false;
   mesh.receiveShadow = true;
   mesh.userData.triangles = idx.length / 3;

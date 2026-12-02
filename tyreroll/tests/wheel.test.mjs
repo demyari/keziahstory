@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
 import { TYRES, rimsFor, buildWheelSpec } from '../js/data/tyres.js';
 import { buildWheelMesh, updateWheelDeform, disposeWheel, deformPoint } from '../js/render/wheelMesh.js';
+import { MAX_DEFLECTION } from '../js/render/wheel/deform.js';
 
 const combos = [];
 for (const t of TYRES) for (let si = 0; si < t.sizes.length; si++) for (const rim of ['none', ...rimsFor(t.id).map(r => r.id)]) combos.push([t.id, rim, si]);
@@ -116,7 +117,7 @@ test('updateWheelDeform accepts every kind of input and writes the uniforms', ()
     assert.equal(u.uWdCfg.value.x, 0);
     assert.equal(u.uWdOval.value.w, 0);
     const maxD = g.userData.wheel.maxDeflection;
-    assert.ok(Math.abs(maxD / spec.sectionHeight - (spec.solid ? 0.05 : 0.35)) < 1e-6, 'max deflection');
+    assert.ok(Math.abs(maxD / spec.sectionHeight - (spec.solid ? 0.05 : MAX_DEFLECTION)) < 1e-6, 'max deflection');
     disposeWheel(g);
     assert.doesNotThrow(() => disposeWheel(g));
   }
@@ -146,7 +147,7 @@ function deformed(spec, depth, extra = {}) {
 test('ground flattening: nothing below the ground, flat patch, sidewall bulge, bead untouched', () => {
   for (const [tyre, rim] of [['car', 'alloy'], ['car', 'none'], ['mtb', 'bikeSpoked'], ['tractorRear', 'tractorSteel'], ['motoDirt', 'none'], ['truck', 'truckSteel'], ['atv', 'steel'], ['earthmover', 'none']]) {
     const spec = buildWheelSpec(tyre, rim, 0);
-    const depth = spec.sectionHeight * 0.2;
+    const depth = spec.sectionHeight * 0.15;
     const { pts } = deformed(spec, depth);
     let minY = Infinity, onPlane = 0, moved = 0, bulged = 0, beadMove = 0;
     for (const q of pts) {
@@ -174,7 +175,7 @@ test('deflection is clamped: a rim strike clips instead of crushing the tyre; so
   const { pts } = deformed(spec, over);
   let minY = Infinity;
   for (const q of pts) minY = Math.min(minY, q.w[1]);
-  const expectClip = over - spec.sectionHeight * 0.35;
+  const expectClip = over - spec.sectionHeight * MAX_DEFLECTION;
   assert.ok(Math.abs(minY + expectClip) < 0.012, `clips by the excess: ${minY} vs ${-expectClip}`);
   const solid = buildWheelSpec('forklift', 'steel', 1);
   const r = deformed(solid, solid.sectionHeight * 0.2);
@@ -207,7 +208,7 @@ test('airborne: no flattening; ovalisation squashes along the axis and stretches
   const { pts } = deformed(spec2, 0.0, { oval: -0.08, ovalAxis: { x: 0, y: 1, z: 0 } });
   let minY = Infinity, low = 0;
   for (const q of pts) { minY = Math.min(minY, q.w[1]); if (q.w[1] < 0.008) low++; }
-  assert.ok(spec2.outerRadius * 0.08 < spec2.sectionHeight * 0.35, 'test stays under the deflection limit');
+  assert.ok(spec2.outerRadius * 0.08 < spec2.sectionHeight * MAX_DEFLECTION, 'test stays under the deflection limit');
   assert.ok(minY > 0.003, `oval + plane keeps the tyre on the ground (${minY})`);
   assert.ok(low >= 8, 'and it still has a flat patch');
 });

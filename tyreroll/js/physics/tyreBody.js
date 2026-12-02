@@ -130,6 +130,7 @@ export class TyreBody {
     //  deflection = tyre radial compression, sink = how far the ground itself yielded (soft layer + ground spring),
     //  so the squashed tread sits on the plane through p - n * sink.
     this._matPen = 0;          // how far the tyre is riding down in the sward right now (m)
+    this.imb = spec.imbalance && (spec.imbalance.mr > 0 || spec.imbalance.couple > 0) ? spec.imbalance : null;
     this.contact = { active: false, deflection: 0, sink: 0, nx: 0, ny: 1, nz: 0, px: 0, py: 0, pz: 0, force: 0 };
     this.oval = 0;            // carcass first ovalisation mode, + = squashed along ovalAxis (0 for rigid wheels)
     this.ovalAxis = new THREE.Vector3(0, 1, 0);
@@ -959,6 +960,34 @@ export class TyreBody {
     }
     this._wasWet = wet > 0;
     this.submerged = wet;
+
+    // ---- wheel weights: a lopsided or wobbly wheel shakes itself as it spins --------------------------------
+    // (spec.imbalance, from buildWheelSpec opts.weights.) A lump of lead at radius r makes the wheel's centre swing
+    // round the true centre of mass once a turn: seen from the centre, a force m r w^2 toward the lump, plus the
+    // lump's weight acting off-centre. Two lumps on opposite sides and faces cancel that force but leave a twisting
+    // couple. Both are capped so a silly amount of lead at speed gallops rather than exploding.
+    if (this.imb) {
+      const im = this.imb;
+      const { qx, qy, qz, qw } = this;
+      // a direction fixed in the wheel, at right angles to the axle (body +X in the world)
+      const ex = 1 - 2 * (qy * qy + qz * qz), ey = 2 * (qx * qy + qw * qz), ez = 2 * (qx * qz - qw * qy);
+      const ws = wx * ux + wy * uy + wz * uz, w2 = ws * ws;
+      if (im.mr > 0) {
+        let f = im.mr * w2;
+        const fMax = TUNING.imbMaxG * m * G;
+        if (f > fMax) f = fMax;
+        Fx += f * ex; Fy += f * ey; Fz += f * ez;
+        const tg = im.mr * G;
+        Tx += tg * ez; Tz -= tg * ex;
+      }
+      if (im.couple > 0) {
+        let t = im.couple * w2;
+        const tMax = TUNING.imbMaxG * m * G * this.W;
+        if (t > tMax) t = tMax;
+        // u x e
+        Tx += t * (uy * ez - uz * ey); Ty += t * (uz * ex - ux * ez); Tz += t * (ux * ey - uy * ex);
+      }
+    }
 
     // ---- props -------------------------------------------------------------------------------------------
     if (this._nCol > 0) {

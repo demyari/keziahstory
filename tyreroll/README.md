@@ -19,6 +19,23 @@ aim, then fling upward from the tyre: a faster fling is a harder throw. What you
 bike wheel can be flung at about 13 m/s, a bare car tyre lobbed at about 7 m/s, a 250 kg tractor wheel only stood up
 and shoved at 1.6 m/s. "Button" mode gives a power slider and a Send it! button instead.
 
+Every throw starts on top of a **launch ramp**: a platform a few metres above the hill with a steep run down to the
+ground. It swivels with your aim (and the camera with it), so it points where the tyre will first go, and it tips
+forward a little, so even a 2.4 tonne dump-truck tyre that nobody could push gets going by itself. A lob or a frisbee
+can clear the ramp and land on the hill beyond it; a shove rides it all the way down.
+
+## The garage
+
+- **Tyres**: bike, motorbike, car, drag slicks, van, truck, tractor (up to a 710/70R42), loader and dump-truck
+  earthmover tyres, aircraft tyres (light plane to airliner main gear), plus a wheelbarrow, a quad and a solid forklift tyre.
+- **Rim**: none, or the rims that fit. A tyre with no rim holds no air: it is a floppy hoop of rubber.
+- **Pressure**: a slider from a third of the usual pressure up to 1.6 times it. Pumped up, the tyre is stiffer:
+  it bounces higher and rolls further. Let down, it squashes more, grips more and loses more at every landing, so it
+  holds a line and is easier to put through a hoop.
+- **Wheel weights**: lead on the rim, from a bit (5 % of the wheel's mass) to ridiculous (50 %). *Balanced* is a
+  heavier flywheel that is harder to stop. *Lopsided* is one lump: the wheel gallops, worse the faster it goes.
+  *Wobbly* is two lumps on opposite sides and opposite faces: it shimmies.
+
 ## Two players
 
 Tap **Two players** on the title screen. One player hosts: the screen shows an address (normally their public internet
@@ -52,13 +69,21 @@ It also works between two desktop browsers. `tools/dev-broker.mjs` is a small st
 
 Every launch spot has four big scoring hoops, with light beams so they can be found from the hilltop. They are not
 solid: a tyre goes straight through and only the score changes (200 to 700 points; the Sky hoop needs a bounce).
-They stand where tyres thrown from that spot really go: `tools/plan-targets.mjs` simulates about a hundred throws per
-spot and puts each hoop at the busiest point of a distance ring.
+They stand where tyres thrown from that spot's launch ramp really go: `tools/plan-targets.mjs` simulates about a
+hundred throws per spot and puts each hoop at the busiest point of a distance ring.
+
+## Big Air
+
+The last launch spot is nothing but a ski jump: a taller start tower on the steepest clear face of the eastern
+escarpment, one giant jump straight down the line, and five hoops hung in the sky along the flight (one just past the
+lip, one either side, and two further out that only the longer flights reach). Tyres leave the lip at 60 to 70 km/h and
+fly for about three and a half seconds. Which hoops you can reach depends on the tyre, its pressure and the aim.
 
 ## Ramps
 
 The launch-spot screen has a **Ramps** switch. Switched on, the spot you pick gets a giant ski jump a short way down
-its line and up to eight kickers further down the hill; switched off, it is the plain hill as before. In a two-player
+its line (dead ahead of the launch ramp) and up to eight kickers further down the hill; switched off, it is the plain hill
+with only the launch ramp. In a two-player
 game the host's switch applies to both players.
 
 Ramps are part of the ground the tyre rolls on (curved deck, banked sides), not obstacles, so the tyre physics treats

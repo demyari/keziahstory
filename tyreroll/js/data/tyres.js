@@ -202,6 +202,7 @@ export const TYRES = [
     sizes: [
       { code: '18.4R38', label: '18.4R38', mass: 140, pressureKPa: 110, aspect: 0.84 },
       { code: '520/85R42', label: '520/85R42', mass: 230, pressureKPa: 110 },
+      { code: '710/70R42', label: '710/70R42 (big tractor)', mass: 395, pressureKPa: 120 },
       { code: '650/65R38', label: '650/65R38', mass: 255, pressureKPa: 100 },
     ],
   },
@@ -225,6 +226,43 @@ export const TYRES = [
       { code: '23.5R25', label: '23.5R25 loader', mass: 410, pressureKPa: 450, aspect: 0.83 },
       { code: '29.5R25', label: '29.5R25 loader', mass: 624, pressureKPa: 450, aspect: 0.83 },
       { code: '40.00R57', label: '40.00R57 haul truck', mass: 3900, pressureKPa: 700, aspect: 1.04 },
+    ],
+  },
+  {
+    // Rigid dump truck (quarry / mine haul) tyres: Michelin/Bridgestone data-book masses, 6-7 bar.
+    id: 'dumpTruck', preferredRim: 'tractorSteel', name: 'Dump truck tyre', category: 'earthmover', family: 'otr',
+    description: 'Off a rigid dump truck at the quarry. Rock tread a hand deep, and it takes a crane to stand it up.',
+    blurb: 'Quarry giant', crr: 0.02, mu: 0.9, restitution: 0.42, rimWidthFactor: 0.8, shoulder: 0.3, rimDuty: 3.0,
+    pattern: 'block', tyreColor: 0x222224, sidewallColor: 0x303030,
+    sizes: [
+      { code: '18.00R33', label: '18.00R33 (35 t truck)', mass: 520, pressureKPa: 650, aspect: 0.98 },
+      { code: '24.00R35', label: '24.00R35 (60 t truck)', mass: 900, pressureKPa: 700, aspect: 0.98 },
+      { code: '27.00R49', label: '27.00R49 (100 t truck)', mass: 1750, pressureKPa: 700, aspect: 0.98 },
+    ],
+  },
+  {
+    // Aircraft tyres: small, immensely strong, very high pressure (bias ply, ribbed). Sizes are diameter x width - rim (in).
+    id: 'aircraft', preferredRim: 'aircraftAlloy', name: 'Aircraft tyre', category: 'aircraft', family: 'aircraft',
+    description: 'Ribbed, rock hard and built to hit a runway at 250 km/h. Pumped to pressures a car tyre would burst at.',
+    blurb: 'Rock hard, bounces like mad', crr: 0.012, mu: 0.95, restitution: 0.6, rimWidthFactor: 0.7, shoulder: 0.45,
+    pattern: 'road', tyreColor: 0x1c1c1e, sidewallColor: 0x2c2c2e,
+    sizes: [
+      { code: '17.5x6.3-6', label: '6.00-6 (Cessna)', mass: 3.4, pressureKPa: 290 },
+      { code: '22x5.75-12', label: '22x5.75-12 (business jet)', mass: 9.5, pressureKPa: 1100 },
+      { code: '44.5x16.5-21', label: 'H44.5x16.5-21 (airliner main)', mass: 95, pressureKPa: 1400 },
+    ],
+  },
+  {
+    // Drag racing tyres: wrinkle-wall slicks run at 0.4-0.8 bar, and the skinny "front runners" that go with them.
+    id: 'dragSlick', preferredRim: 'alloy', name: 'Drag slick', category: 'car', family: 'car',
+    description: 'Soft, sticky wrinkle-wall slick off a drag car, run nearly flat. Grips like glue and bounces like a beanbag.',
+    blurb: 'Sticky and dead soft', crr: 0.02, mu: 1.2, restitution: 0.5, rimWidthFactor: 0.8, shoulder: 0.35,
+    pattern: 'slick', tyreColor: 0x19191b, sidewallColor: 0xe8e2d0,
+    sizes: [
+      { code: '26x4.5-15', label: '26x4.5-15 front runner', mass: 4.6, pressureKPa: 240, crr: 0.01, mu: 1.0 },
+      { code: '28x10.5-15', label: '28x10.5-15 slick', mass: 9.8, pressureKPa: 80 },
+      { code: '33x16-15', label: '33x16-15 big slick', mass: 17, pressureKPa: 55 },
+      { code: '36x17.5-16', label: '36x17.5-16 top fuel', mass: 23, pressureKPa: 48 },
     ],
   },
   {
@@ -288,6 +326,11 @@ export const RIMS = [
     ref: { D: 22.5 * IN, W: 8.25 * IN, mass: 36 }, split: { barrel: 0.6, disc: 0.4 }, color: 0xd9d9d6,
   },
   {
+    id: 'aircraftAlloy', name: 'Forged aircraft wheel', style: 'truck', families: ['aircraft'], density: RHO_ALU,
+    description: 'Two forged alloy halves bolted together around the tyre. Light for its size and brutally strong.',
+    ref: { D: 21 * IN, W: 12 * IN, mass: 34 }, split: { barrel: 0.55, disc: 0.45 }, color: 0xc9ced3,
+  },
+  {
     id: 'tractorSteel', name: 'Tractor / OTR steel rim', style: 'tractor', families: ['ag', 'otr'], density: RHO_STEEL,
     description: 'Heavy farm or quarry steel rim with a bolted centre. Seriously heavy.',
     ref: { D: 38 * IN, W: 15 * IN, mass: 110 }, split: { barrel: 0.65, disc: 0.35 }, color: 0xc8a62a,
@@ -305,6 +348,7 @@ const CONSTRUCTION = {
   kidsBike: 'round', roadBike: 'round', mtb: 'round', bmx: 'round', wheelbarrow: 'bias', atv: 'bias',
   motoRoad: 'round', motoDirt: 'bias', car: 'radial', van: 'radial', truck: 'radialHD', tractorRear: 'ag',
   tractorFront: 'ag', earthmover: 'radialHD', forklift: 'solid',
+  dumpTruck: 'radialHD', aircraft: 'bias', dragSlick: 'bias',
 };
 
 const TYRE_BY_ID = Object.fromEntries(TYRES.map(t => [t.id, t]));
@@ -375,8 +419,25 @@ export function dampingRatioForRestitution(e) {
  * @param {string|null} rimId  one of RIMS[].id, or 'none'/null for a bare tyre. An incompatible rim falls
  *                             back to the first compatible one.
  * @param {number} sizeIndex index into the tyre's sizes (clamped)
+ * @param {object} [opts]
+ * @param {number} [opts.pressureKPa] inflation pressure, if not the usual one (rimmed, airtight wheels only; clamped to
+ *        the tyre's pressureRange). More air: stiffer, bouncier, rolls more freely, less grip, digs into soft ground.
+ *        Less air: softer, deader, more grip, more rolling resistance, and it bottoms on the rim sooner.
+ * @param {{kind:'none'|'balanced'|'lopsided'|'wobble', amount:number}} [opts.weights] lead on the wheel; amount = added
+ *        mass as a fraction of the wheel's own (0..0.6). balanced: spread round the rim (a heavier flywheel);
+ *        lopsided: all in one lump (it hops); wobble: two lumps on opposite sides and opposite faces (it shimmies).
  */
-export function buildWheelSpec(tyreId, rimId = 'none', sizeIndex = 0) {
+export const WEIGHT_KINDS = ['none', 'balanced', 'lopsided', 'wobble'];
+
+/** Lowest and highest pressure (kPa) this tyre size can be set to: a third of the usual up to 1.6 times it. */
+export function pressureRange(tyreId, sizeIndex = 0) {
+  const t = TYRE_BY_ID[tyreId] || TYRES[0];
+  const size = t.sizes[Math.max(0, Math.min(t.sizes.length - 1, sizeIndex | 0))];
+  const rated = size.pressureKPa;
+  return { min: Math.max(15, Math.round(rated * 0.33)), max: Math.round(rated * 1.6), rated };
+}
+
+export function buildWheelSpec(tyreId, rimId = 'none', sizeIndex = 0, opts = {}) {
   const t = TYRE_BY_ID[tyreId] || TYRES[0];
   const si = Math.max(0, Math.min(t.sizes.length - 1, sizeIndex | 0));
   const size = t.sizes[si];
@@ -431,20 +492,27 @@ export function buildWheelSpec(tyreId, rimId = 'none', sizeIndex = 0) {
   // pneumatic share of the stiffness: air is a nearly lossless spring, rubber is not:
   //   e = exp(-(pi/2) (0.35 (1 - phi) + 0.05 phi)),  phi = k_air / k  (whole wheels on rigid ground: 0.85-0.94).
   const airtight = hasRim && rim.airtight !== false && !solid;
-  const p = airtight ? size.pressureKPa * 1000 : 0;
+  const pr = pressureRange(t.id, si);
+  const pKPa = airtight ? Math.max(pr.min, Math.min(pr.max, Number.isFinite(opts && opts.pressureKPa) ? opts.pressureKPa : size.pressureKPa)) : 0;
+  const pRatio = airtight ? pKPa / size.pressureKPa : 1;          // 1 = the usual pressure
+  const p = pKPa * 1000;
   const construction = CONSTRUCTION[t.id] || 'radial';
   const D = 2 * R, AR = 100 * sh / W;
+  // (the carcass's own stiffness does not change with pressure: it is worked out at the usual pressure, and the air
+  //  part then scales with whatever pressure has been set)
+  const pRated = airtight ? size.pressureKPa * 1000 : 0;
   let kAir = 0, kStruct;
   switch (construction) {
-    case 'radial': kAir = 2.75 * p * Math.sqrt(Math.max(0.6, 1.03 - 0.004 * AR) * W * D);
+    case 'radial': kAir = 2.75 * pRated * Math.sqrt(Math.max(0.6, 1.03 - 0.004 * AR) * W * D);
       kStruct = Math.min(450 * tyreMass / sh, kAir ? 0.20 * kAir : Infinity); break;
-    case 'radialHD': kAir = 0.85 * 2.75 * p * Math.sqrt(Math.max(0.6, 1.03 - 0.004 * AR) * W * D);
+    case 'radialHD': kAir = 0.85 * 2.75 * pRated * Math.sqrt(Math.max(0.6, 1.03 - 0.004 * AR) * W * D);
       kStruct = Math.min(450 * tyreMass / sh, kAir ? 0.15 * kAir : Infinity); break;
-    case 'round': kAir = 1.7 * p * Math.sqrt(W * D); kStruct = 300 * tyreMass / sh; break;
-    case 'bias': kAir = 2.0 * p * Math.sqrt(W * D); kStruct = 300 * tyreMass / sh; break;
-    case 'ag': kAir = 5.27 * p * W * (2 * ri); kStruct = Math.max(60e3, (172 - 1.77 * (2 * ri) / IN) * 1e3); break;
+    case 'round': kAir = 1.7 * pRated * Math.sqrt(W * D); kStruct = 300 * tyreMass / sh; break;
+    case 'bias': kAir = 2.0 * pRated * Math.sqrt(W * D); kStruct = 300 * tyreMass / sh; break;
+    case 'ag': kAir = 5.27 * pRated * W * (2 * ri); kStruct = Math.max(60e3, (172 - 1.77 * (2 * ri) / IN) * 1e3); break;
     default: kStruct = 450 * tyreMass / sh;
   }
+  kAir *= pRatio;
   if (!Number.isFinite(kStruct)) kStruct = 450 * tyreMass / sh;
   const pattern0 = size.pattern || t.pattern;
   const lugPenalty = { lug: 0.05, knobby: 0.03, block: 0.02 }[pattern0] || 0;
@@ -455,8 +523,10 @@ export function buildWheelSpec(tyreId, rimId = 'none', sizeIndex = 0) {
     radialStiffness = 1.2e7 * W; restitution = 0.58; rollingResistance = crrBase;
   } else if (airtight) {
     radialStiffness = kAir + kStruct;
-    restitution = eFromPhi(kAir / radialStiffness) - lugPenalty;
-    rollingResistance = crrBase;
+    // a soft tyre flexes more on every hit and gives less of it back; a hard one rings
+    restitution = Math.min(0.95, (eFromPhi(kAir / radialStiffness) - lugPenalty) * Math.max(0.6, Math.min(1.08, Math.pow(pRatio, 0.3))));
+    // rolling resistance falls as the tyre is pumped up (less flexing): about pressure^-0.5 (SAE J1269-type fits)
+    rollingResistance = crrBase * Math.pow(pRatio, -0.5);
   } else if (hasRim) {                       // wooden wheel: beads held by the rim, no air
     radialStiffness = 1.5 * kStruct; restitution = 0.5; rollingResistance = 0.08; floppy = 0.3;
   } else {
@@ -516,7 +586,28 @@ export function buildWheelSpec(tyreId, rimId = 'none', sizeIndex = 0) {
     : rim.style === 'wood' ? annulus + (1 - annulus) * 0.35
     : 1;
 
-  const name = `${t.name} ${size.label}${rim ? ' on ' + rim.name.toLowerCase() : ' (no rim)'}`;
+  // grip: a softer tyre lays a bigger patch on the ground and keys into it
+  const muPressure = airtight ? Math.max(0.85, Math.min(1.25, Math.pow(pRatio, -0.22))) : 1;
+
+  // ---- wheel weights ---------------------------------------------------------------------------
+  const wOpt = (opts && opts.weights) || {};
+  const wKind = WEIGHT_KINDS.includes(wOpt.kind) ? wOpt.kind : 'none';
+  const wAmount = wKind === 'none' ? 0 : Math.max(0, Math.min(0.6, Number(wOpt.amount) || 0));
+  const baseMass = mass;
+  const wMass = baseMass * wAmount;
+  const wRadius = hasRim ? ri * 0.96 : ri + sh * 0.45;             // clipped to the rim flange, or stuffed inside a bare tyre
+  let massW = mass, iaW = total.ia, idW = total.id, imbalance = null;
+  if (wMass > 0) {
+    massW += wMass; iaW += wMass * wRadius * wRadius; idW += wMass * wRadius * wRadius / 2;
+    // lopsided: mr = the unbalance (kg m) that throws the wheel about once per turn;
+    // wobble: two half-lumps opposite each other on opposite faces: no unbalance, but a twisting couple (kg m^2)
+    if (wKind === 'lopsided') imbalance = { kind: 'lopsided', mass: wMass, radius: wRadius, mr: wMass * wRadius, couple: 0 };
+    else if (wKind === 'wobble') imbalance = { kind: 'wobble', mass: wMass, radius: wRadius, mr: 0, couple: (wMass / 2) * wRadius * Math.max(0.04, (hasRim ? rimW : W * 0.6)) };
+  }
+
+  const pTag = airtight && Math.abs(pRatio - 1) > 0.02 ? ` at ${Math.round(pKPa * 0.145038)} psi` : '';
+  const wTag = wMass > 0 ? `, ${wKind === 'balanced' ? 'weighted' : wKind === 'lopsided' ? 'lopsided' : 'wobbly'} +${wMass < 10 ? wMass.toFixed(1) : Math.round(wMass)} kg` : '';
+  const name = `${t.name} ${size.label}${rim ? ' on ' + rim.name.toLowerCase() : ' (no rim)'}${pTag}${wTag}`;
   return {
     name,
     tyreId: t.id, rimId: rim ? rim.id : 'none', sizeIndex: si, sizeLabel: size.label, category: t.category,
@@ -526,23 +617,27 @@ export function buildWheelSpec(tyreId, rimId = 'none', sizeIndex = 0) {
     innerRadius: ri,
     rimWidth: hasRim ? rimW : 0,
     shoulderRadius,
-    mass,
+    mass: massW,
     tyreMass,
     rimMass,
-    inertia: { axial: total.ia, diametral: total.id },
+    weights: { kind: wKind, amount: wAmount, mass: wMass, radius: wRadius },
+    imbalance,                   // null, or what TyreBody needs to shake a lopsided / wobbly wheel
+    inertia: { axial: iaW, diametral: idW },
     radialStiffness,
     radialDamping,
     restitution,
     construction, kAir, kStruct, bumpStop, carcass,
-    mu: t.mu * (muByPattern[pattern] ?? 1),
+    mu: (size.mu ?? t.mu) * (muByPattern[pattern] ?? 1) * muPressure,
     rollingResistance,
     hasRim,
     rimType: rim ? rim.id : 'none',
     solid,
     airtight,
     floppy,                      // 0 = rigid-ish pumped wheel, 1 = bare floppy carcass
-    airPressureKPa: airtight ? size.pressureKPa : 0,
+    airPressureKPa: pKPa,
     ratedPressureKPa: size.pressureKPa,
+    pressureRange: airtight ? pr : null,
+    pressureRatio: pRatio,
     volume: { sealed: sealedVolume, trappedAir: trappedAirVolume, envelope: envelopeVolume, rubber: rubberVolume, rim: rimVolume },
     trappedAirLeakTime: 90,      // s, e-folding time for air to bubble out of a bare floating tyre
     dragCd: 0.6,               // isolated wheel, edge-on (dynamics.md 6: 0.5-0.65)

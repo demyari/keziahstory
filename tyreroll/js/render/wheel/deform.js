@@ -10,7 +10,7 @@
 //     not move. Sidewall columns are referenced to the crown radius so the sidewall shortens under load, and every
 //     vertex is pushed sideways along the axle by aDef.y (signed bulge weight, peak at mid-sidewall) times the local
 //     deflection, with a smooth taper that reaches a bit beyond the patch: the loaded-tyre bulge.
-//     The shown deflection is clamped to a per-wheel maximum (35 % of the section height; 5 % for a solid tyre); past
+//     The shown deflection is clamped to a per-wheel maximum (28 % of the section height; 5 % for a solid tyre); past
 //     that the plane is simply lowered, i.e. the wheel is allowed to clip (and so is the rim: a rim strike).
 //  2. Ovalisation (bare tyres): an in-plane squash by (1 - oval) along ovalAxis and stretch by (1 + oval) across it.
 //     The flattening is done against the pre-image of the plane, so the patch stays flat on the ground after it.
@@ -18,6 +18,7 @@ import * as THREE from '../../../vendor/three.module.min.js';
 
 export const GROUND_LIFT = 0.005;      // m: flattened vertices sit this far above the plane
 export const BULGE_GAIN = 0.6;         // sidewall bulge per metre of deflection at aDef.y = 1
+export const MAX_DEFLECTION = 0.28;    // most of the section height a pneumatic tyre is ever drawn squashed by
 const OVAL_LIMIT = 0.45;
 
 const PARS = /* glsl */`
@@ -81,7 +82,7 @@ const BODY = /* glsl */`
 /** Per-wheel uniform objects (shared by reference between that wheel's materials). */
 export function makeDeformUniforms(spec, shape) {
   const sh = shape.sh;
-  const maxRadial = sh * (spec.solid ? 0.05 : 0.35);
+  const maxRadial = sh * (spec.solid ? 0.05 : MAX_DEFLECTION);
   const maxAxial = spec.solid ? shape.W * 0.02 : Math.min(shape.W * 0.12, sh * 0.3);
   return {
     uWdPlane: { value: new THREE.Vector4(0, 1, 0, -1e6) },

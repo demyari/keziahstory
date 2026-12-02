@@ -14,8 +14,17 @@
 //   throw  go {delay}  s {p,q,...} (state, ~12 Hz)  hit {id} (a target was hit)  done {result}
 //   next {action}  bye  p (keep-alive)
 
-export const PROTOCOL = 1;
+export const PROTOCOL = 2;      // 2: launch ramps, the Big Air stage, pressure and wheel weights
 const PING_MS = 2000, DEAD_MS = 20000, GO_DELAY_MS = 1200;   // 20 s of silence before giving up (a glance at another app is fine)
+
+/** A tyre choice as it travels between phones: only known fields, with sane values. */
+export function cleanSel(sel) {
+  const out = { tyreId: String(sel.tyreId), sizeIndex: sel.sizeIndex | 0, rimId: String(sel.rimId || 'none') };
+  if (Number.isFinite(sel.psi)) out.psi = Math.min(1.6, Math.max(0.33, +sel.psi));           // pressure, as a fraction of the usual
+  const w = sel.weights;
+  if (w && ['balanced', 'lopsided', 'wobble'].includes(w.kind) && Number.isFinite(w.amount)) out.weights = { kind: w.kind, amount: Math.min(0.6, Math.max(0, +w.amount)) };
+  return out;
+}
 
 export class Session {
   /**
@@ -74,7 +83,7 @@ export class Session {
 
   /** I have picked my tyre: sel = { tyreId, sizeIndex, rimId }. */
   setReady(sel) {
-    this.mine.sel = { tyreId: sel.tyreId, sizeIndex: sel.sizeIndex | 0, rimId: sel.rimId };
+    this.mine.sel = cleanSel(sel);
     this._send({ t: 'ready', sel: this.mine.sel });
     this._maybeStart();
   }
@@ -225,7 +234,7 @@ export class Session {
         break;
       case 'ready':
         if (m.sel && typeof m.sel.tyreId === 'string') {
-          this.theirs.sel = { tyreId: m.sel.tyreId, sizeIndex: m.sel.sizeIndex | 0, rimId: String(m.sel.rimId || 'none') };
+          this.theirs.sel = cleanSel(m.sel);
           this._call('onPeerReady', this.theirs.sel);
           this._maybeStart();
         }

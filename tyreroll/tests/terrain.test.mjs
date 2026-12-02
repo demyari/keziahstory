@@ -122,7 +122,7 @@ test('pond holds water above sea level', () => {
 
 test('launch sites', () => {
   const sites = terrain.launchSites;
-  assert.ok(sites.length >= 6 && sites.length <= 8);
+  assert.ok(sites.length >= 6 && sites.length <= 9);
   const ids = new Set();
   for (const s of sites) {
     assert.ok(s.id && s.name && s.description && s.difficulty >= 1 && s.difficulty <= 5, s.id);
@@ -292,6 +292,7 @@ test('micro-relief: roughness by ground type', () => {
   assert.ok(rep.scrub > rep.pasture && rep.longGrass > rep.pasture && rep.gravelRoad < rep.pasture);
   // launch spots are gentle
   for (const s of terrain.launchSites) {
+    if (s.bigAir) continue;       // (the ski-jump stage starts on a tower; the hill under it is as it comes)
     assert.ok(terrain.microAmplitudeAt(s.position.x, s.position.z) < 1e-6, s.id);
     assert.ok(Math.abs(terrain.heightAt(s.position.x, s.position.z) - terrain.baseHeightAt(s.position.x, s.position.z)) < 1e-6);
   }

@@ -124,6 +124,27 @@ export function buildWheelMesh(spec) {
     }
   }
 
+  // ---- wheel weights: lumps of lead where the physics has them (the lopsided lump is on the wheel's local +X) ----
+  const wt = spec.weights;
+  if (wt && wt.mass > 0 && wt.kind !== 'none') {
+    const matLead = new THREE.MeshPhongMaterial({ color: 0x8d9299, shininess: 60, specular: 0x666666 });
+    own.materials.push(matLead);
+    const spots = wt.kind === 'lopsided' ? [[0, 1, 1]]
+      : wt.kind === 'wobble' ? [[0, 1, 0.5], [Math.PI, -1, 0.5]]
+        : Array.from({ length: 8 }, (_, i) => [i * Math.PI / 4, i % 2 ? 1 : -1, 1 / 8]);
+    for (const [ang, face, share] of spots) {
+      // a block of lead of the right volume (11.3 t per cubic metre), longer round the rim than it is thick
+      const k = Math.cbrt((wt.mass * share) / 11340 / (2.4 * 0.8));
+      const a = 2.4 * k, b = 0.8 * k, c = k;
+      const lump = new THREE.Mesh(new THREE.BoxGeometry(b, c, a), matLead);
+      const r = Math.max(b / 2, wt.radius - b / 2), y = face * Math.max(0, shape.W * 0.5 * (spec.hasRim ? 0.62 : 0.3) - c / 2 + (spec.hasRim ? c * 0.6 : 0));
+      lump.position.set(Math.cos(ang) * r, y, -Math.sin(ang) * r);
+      lump.rotation.y = ang;
+      lump.name = 'weight'; lump.castShadow = true;
+      group.add(lump); tris += 12; draws++;
+    }
+  }
+
   group.userData.deform = { uniforms, ovalEnabled: !spec.hasRim };
   group.userData.own = own;
   group.userData.wheel = {

@@ -18,7 +18,7 @@ import { ensureUiRoot } from './ui/dom.js';
 import { Scoring } from './game/scoring.js';
 import { Sfx } from './audio/sfx.js';
 import { Targets } from './game/targets.js';
-import { RampSet } from './world/ramps.js';
+import { RampSet, launchRampDef } from './world/ramps.js';
 import { RAMP_DATA } from './world/rampData.js';
 import { Lobby } from './ui/lobby.js';
 import { makeLink, hasNativeLink, isLanAddress, DEFAULT_PORT } from './net/transport.js';
@@ -118,23 +118,43 @@ const tyreInfo = { position: null, radius: 0.3, width: 0.2, speed: 0, onGround: 
 let wasOnGround = false;
 
 // ---------- ramps ----------
-// Every launch spot has a second version with a giant ski jump and kickers (the "Ramps" switch on the spot picker).
-let rampSet = null, rampKey = '', lastRampIndex = -1;
+// Every throw starts on top of a launch ramp that swivels with the aim (so even a tyre too heavy to lift gets going).
+// Every launch spot also has a second version with a giant ski jump and kickers (the "Ramps" switch on the spot picker).
+// In the ramp set the launch ramps come first: mine, then the other player's in a two-player game.
+let rampSet = null, rampKey = '', lastRampIndex = -1, grassStale = 0;
+const stands = [];             // [{ site, aim }] for each launch ramp in the set
 
-/** Build (or remove) the ramps for a launch spot. Cheap to call again with the same arguments. */
-function setRamps(siteId, on) {
-  const key = on && RAMP_DATA[siteId] && RAMP_DATA[siteId].length ? siteId : '';
-  if (key === rampKey) return;
+/**
+ * Build the ramps for a launch spot: the launch ramp(s), plus the stage's own ramps when they are switched on.
+ * who = where each launch ramp stands, [{ site, aim }] (default: one, at the spot itself, pointing straight down the hill).
+ * Cheap to call again with the same arguments.
+ */
+function setRamps(siteId, on, who) {
+  const base = siteById(siteId);
+  who = who || [{ site: base, aim: 0 }];
+  const stage = (on || base.alwaysRamps) && RAMP_DATA[siteId] ? RAMP_DATA[siteId] : [];
+  const key = `${siteId}/${stage.length}/` + who.map((w) => `${w.site.position.x.toFixed(2)},${w.site.position.z.toFixed(2)}`).join('/');
+  if (key === rampKey) { who.forEach((w, i) => swivelRamp(i, w.aim)); return; }
   rampKey = key;
   if (rampSet) { scene.remove(rampSet.mesh); rampSet.dispose(); rampSet = null; }
-  if (key) {
-    rampSet = new RampSet(terrain, RAMP_DATA[siteId]);
-    scene.add(rampSet.mesh);
-  }
+  stands.length = 0;
+  for (const w of who) stands.push({ site: w.site, aim: w.aim || 0 });
+  rampSet = new RampSet(terrain, [...stands.map((w) => launchRampDef(w.site, w.aim, w.site.launch)), ...stage]);
+  scene.add(rampSet.mesh);
   terrain.setRamps(rampSet);
   // the grass and tracks were planted on the old surface
   grass.rebuild(focus);
+  grassStale = 0;
   tracks.clear();
+}
+
+/** Turn launch ramp i (0 = mine) to a new aim. */
+function swivelRamp(i, aim) {
+  const w = stands[i];
+  if (!w || !rampSet || Math.abs(w.aim - aim) < 1e-4) return;
+  w.aim = aim;
+  rampSet.update(i, launchRampDef(w.site, aim, w.site.launch));
+  grassStale = 0.25;           // replant the grass around it once it has stopped turning
 }
 
 // ---------- two players ----------
@@ -169,11 +189,12 @@ function setupUi() {
     muted,
     onSound: (m) => { sfx.setMuted(m); try { localStorage.setItem('tyreroll.muted', m ? '1' : '0'); } catch (e) {} },
     onPreview: (p) => {
-      if (!pvWheel || pvWheel.userData.key !== `${p.tyreId}/${p.sizeIndex}/${p.rimId}`) {
+      const key = `${p.tyreId}/${p.sizeIndex}/${p.rimId}/${p.spec && p.spec.weights ? p.spec.weights.kind + p.spec.weights.amount : ''}`;
+      if (!pvWheel || pvWheel.userData.key !== key) {
         if (pvWheel) { pvScene.remove(pvWheel); disposeWheel(pvWheel); }
         const s = p.spec || buildWheelSpec(p.tyreId, p.rimId, p.sizeIndex);
         pvWheel = buildWheelMesh(s);
-        pvWheel.userData.key = `${p.tyreId}/${p.sizeIndex}/${p.rimId}`;
+        pvWheel.userData.key = key;
         pvWheel.userData.R = s.outerRadius;
         pvScene.add(pvWheel);
       }
@@ -184,7 +205,7 @@ function setupUi() {
       else if (s === 'title' || s === 'sites') { state = s; pvRect = null; }
       if (s === 'sites') previewSite = null;
     },
-    onSitePreview: (s) => { previewSite = s; if (targets.site !== s) targets.setSite(s); setRamps(s.id, menu.selection.ramps); },
+    onSitePreview: (s) => { previewSite = s; setRamps(s.id, menu.selection.ramps); if (targets.site !== s) targets.setSite(s); },
     onRamps: (on, s) => { if (s) setRamps(s.id, on); },
     onStart: (sel) => startAim(sel),
     onMultiplayer: () => { menu.hide(); state = 'lobby'; lobby.show('choose'); },
@@ -208,8 +229,8 @@ function setupUi() {
   });
 
   flick = new FlickInput(root, {
-    onAim: (y) => { aimYaw = y; throwParams.aimYaw = y; placeAimWheel(); },
-    onPose: (p) => { throwParams = p; aimYaw = p.aimYaw || 0; placeAimWheel(); },
+    onAim: (y) => { aimYaw = y; throwParams.aimYaw = y; turnAim(); },
+    onPose: (p) => { throwParams = p; aimYaw = p.aimYaw || 0; turnAim(); },
     onThrow: (f) => launch(f),
   });
   flick.disable();
@@ -259,14 +280,19 @@ function startAim(sel) {
   props.reset();
   hud.hideResult();
   menu.hide();
-  spec = buildWheelSpec(sel.tyreId, sel.rimId, sel.sizeIndex);
+  spec = specFor(sel);
   const baseSite = siteById(sel.siteId);
-  setRamps(baseSite.id, !!sel.ramps);
+  // two players stand side by side, each on their own launch ramp: host on the left, joiner on the right
+  const mine = mpOn() ? sideStep(baseSite, mp.isHost ? -1 : 1) : { ...baseSite, position: { ...baseSite.position } };
+  const who = [{ site: mine, aim: 0 }];
+  if (mpOn()) who.push({ site: sideStep(baseSite, mp.isHost ? 1 : -1), aim: 0 });
+  setRamps(baseSite.id, !!sel.ramps, who);
   lastRampIndex = -1;
   if (targets.site !== baseSite) targets.setSite(baseSite);
   targets.reset();
-  // two players stand side by side: host on the left, joiner on the right
-  site = mpOn() ? sideStep(baseSite, mp.isHost ? -1 : 1, spec.outerRadius) : baseSite;
+  // the thrower stands on the platform of the launch ramp
+  site = mine;
+  site.position.y = terrain.heightAt(site.position.x, site.position.z);
   wheel = buildWheelMesh(spec);
   scene.add(wheel);
   aimYaw = 0;
@@ -274,12 +300,31 @@ function startAim(sel) {
   if (terrain.setAnchor) terrain.setAnchor(site.position.x, site.position.z);
   rig.mode = rig.mode || 'hilltop';
   // two players: stand further back so the tyre next to yours is in view
-  rig.setAim(site, site.heading, spec.outerRadius, limits.releaseHeight, mpOn() ? 3 : 0);
+  rig.setAim(site, site.heading, spec.outerRadius, limits.releaseHeight, mpOn() ? 4 : 0);
   state = 'aim';
   hud.hide();
   flick.setLimits(limits, spec);
   flick.setAim(0);
   flick.enable();          // fires onPose once, which places the held wheel
+  placeAimWheel();
+}
+
+/** The wheel spec for a selection: tyre, size, rim, and the pressure and wheel weights chosen in the garage. */
+function specFor(sel) {
+  const size = (TYRES.find((t) => t.id === sel.tyreId) || {}).sizes?.[sel.sizeIndex | 0];
+  const psi = Number.isFinite(sel.psi) ? sel.psi : 1;
+  return buildWheelSpec(sel.tyreId, sel.rimId, sel.sizeIndex, {
+    pressureKPa: size && Number.isFinite(size.pressureKPa) ? size.pressureKPa * psi : undefined,
+    weights: sel.weights || undefined,
+  });
+}
+
+/** The aim changed: the launch ramp and the camera turn with it. */
+function turnAim() {
+  if (state === 'aim' && site) {
+    swivelRamp(0, aimYaw);
+    rig.turnAim(site, site.heading + aimYaw, spec.outerRadius, limits.releaseHeight, mpOn() ? 4 : 0);
+  }
   placeAimWheel();
 }
 
@@ -372,7 +417,13 @@ function release(params) {
   hud.show();
   hud.setCamera(rig.mode);
   sfx.whoosh(params.power);
-  rig.hilltopEye = camera.position.clone();
+  // the spotter stands at the front edge of the launch platform, where the whole run can be seen
+  {
+    const h = site.heading + (params.aimYaw || 0), r0 = rampSet && rampSet.ramps[0];
+    const d = (r0 && r0.launch ? r0.P : 0) + 0.6;
+    const ex = site.position.x - Math.sin(h) * d, ez = site.position.z - Math.cos(h) * d;
+    rig.hilltopEye = new THREE.Vector3(ex, terrain.heightAt(ex, ez) + 2.4, ez);
+  }
   const kmh = (info.speed * 3.6).toFixed(0), deg = Math.round(info.loft * 180 / Math.PI);
   const verb = !limits.canLift ? 'Shoved' : deg >= 20 ? 'Lobbed' : Math.abs(params.tilt || 0) > 1 ? 'Spun' : 'Bowled';
   hud.toast(`${verb} at ${kmh} km/h${deg >= 5 ? `, ${deg}° up` : ''}${limits.canLift ? '' : ` — ${Math.round(spec.mass)} kg, gravity will help`}`, 1800);
@@ -452,8 +503,8 @@ function finishRun() {
 
 // ---------- two-player glue ----------
 /** The same launch spot, one step to the side (so two tyres do not start inside each other). */
-function sideStep(base, side, radius) {
-  const off = side * (0.25 + radius);
+function sideStep(base, side) {
+  const off = side * 3.7;                  // half a launch ramp's width and a bit
   const x = base.position.x + Math.cos(base.heading) * off, z = base.position.z - Math.sin(base.heading) * off;
   return { ...base, position: { x, y: terrain.heightAt(x, z), z } };
 }
@@ -500,6 +551,7 @@ async function mpSession() {
     onPeerDone: (r) => { if (state === 'run') hud.toast(`Their tyre has stopped: ${r.total} points to beat`, 2600); },
     onBothDone: ({ mine, theirs }) => mpShowResults(mine, theirs),
     onNext: (action) => { removeGhost(); cleanupRun(); hud.hide(); hud.hideResult(); mpToSetup(mp.isHost && action === 'sites' ? 'sites' : 'garage'); },
+    onVersionMismatch: () => hud.toast('You two have different versions of the game: both update to the latest, or the hills will not match', 6000),
     onClosed: (reason) => mpEnded(reason),
   });
 }
@@ -645,7 +697,7 @@ function removeGhost() {
 
 function setGhost(sel, siteId) {
   removeGhost();
-  ghost.spec = buildWheelSpec(sel.tyreId, sel.rimId, sel.sizeIndex);
+  ghost.spec = specFor(sel);
   ghost.wheel = buildWheelMesh(ghost.spec);
   scene.add(ghost.wheel);
   if (!ghost.marker) {
@@ -656,7 +708,7 @@ function setGhost(sel, siteId) {
   }
   ghost.marker.visible = true;
   // until their first update arrives, stand it where they stand
-  const theirSite = sideStep(siteById(siteId), mp.isHost ? 1 : -1, ghost.spec.outerRadius);
+  const theirSite = sideStep(siteById(siteId), mp.isHost ? 1 : -1);
   throwPose(ghost.spec, { power: 0.7, aimYaw: 0, loft: 0, tilt: 0, yawOffset: 0, spin: 0 }, theirSite, terrain, ghost.wheel);
   ghost.position.copy(ghost.wheel.position); ghost.quaternion.copy(ghost.wheel.quaternion); ghost.velocity.set(0, 0, 0);
   ghost.distance = 0; ghost.score = 0;
@@ -672,6 +724,8 @@ function ghostPush(m) {
   b.push({ t: now, p: m.p, q: m.q });
   if (b.length > 40) b.shift();
   ghost.distance = +m.d || 0; ghost.score = +m.sc || 0; ghost.moving = (+m.v || 0) > 0.3;
+  // their launch ramp turns with their aim (until my own tyre is on its way: after that the hill must not change under it)
+  if (Number.isFinite(m.a) && state === 'aim' && stands.length > 1) swivelRamp(1, Math.max(-0.7, Math.min(0.7, m.a)));
   ghost.has = true;
 }
 
@@ -715,7 +769,7 @@ function mpStream(dt) {
   const p = wheel.position, q = wheel.quaternion;
   const r = (v) => Math.round(v * 1000) / 1000;
   mp.sendState({ p: [r(p.x), r(p.y), r(p.z)], q: [r(q.x), r(q.y), r(q.z), r(q.w)],
-    d: body ? Math.round(body.stats.distance) : 0, v: body ? r(body.stats.speed) : 0, sc: scoring ? Math.round(scoring.liveScore) : 0 });
+    d: body ? Math.round(body.stats.distance) : 0, v: body ? r(body.stats.speed) : 0, sc: scoring ? Math.round(scoring.liveScore) : 0, a: r(aimYaw) });
 }
 
 /** Scoring hoops: passing through one scores and nothing else (they are not solid). */
@@ -748,9 +802,11 @@ function trackAndDeform(dt) {
   }
   // The physics rolls over a flattened version of soft bumps (a tussock crushes under the tyre); the drawn ground
   // still shows them, so where the drawn ground is higher the tyre is shown squashing into it rather than through it.
+  // Only a little of that, though: beyond about a tenth of the sidewall the tyre just sits down into the grass.
   terrain.sample(deform.px, deform.pz, tSample);
-  if (tSample.h > deform.py && tSample.h - deform.py < 0.25) deform.py = tSample.h;
-  deform.oval = body.oval || 0; deform.ovalAxis = body.ovalAxis || null;
+  if (tSample.h > deform.py) deform.py += Math.min(tSample.h - deform.py, 0.1 * (spec.sectionHeight || 0.1));
+  // (a bare tyre's ovalling is drawn a little under what the physics has, so it reads as rubber rather than jelly)
+  deform.oval = (body.oval || 0) * 0.7; deform.ovalAxis = body.ovalAxis || null;
   updateWheelDeform(wheel, deform);
 
   if (onGround) {
@@ -769,7 +825,7 @@ function trackAndDeform(dt) {
     // left the ground from a ramp at speed: that is what it is there for
     if (lastRampIndex >= 0 && rampSet && body.stats.speed > 5 && scoring) {
       const r = rampSet.ramps[lastRampIndex];
-      if (r) { award(scoring.onRamp({ index: r.index, kind: r.kind })); if (r.kind === 'ski') { sfx.whoosh(1); rig.addShake(0.4); } }
+      if (r && r.kind !== 'launch') { award(scoring.onRamp({ index: r.index, kind: r.kind })); if (r.kind === 'ski') { sfx.whoosh(1); rig.addShake(0.4); } }
     }
   }
   if (onGround && !(body.ground && body.ground.id === 'ramp')) lastRampIndex = -1;
@@ -832,7 +888,9 @@ function frame(now) {
     shadowTarget.copy(watch ? ghost.position : body.position);
     if (watch) focus.copy(ghost.position);
   } else if (state === 'aim') {
-    rig.apply(dt);
+    rig.aim(dt);
+    if (grassStale > 0 && (grassStale -= dt) <= 0) grass.rebuild(focus);
+    placeAimWheel();          // (the camera may still be turning: keep the finger target on the tyre)
     if (wheel) {
       // ease the held tyre toward the finger; flatten it on the ground if it is standing there
       heldOff.lerp(heldTarget, Math.min(1, dt * 18));
@@ -921,7 +979,7 @@ function fastForward(seconds) {
   }
 }
 
-window.__tyre = { setRamps, get rampSet() { return rampSet; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, launch, finishRun };
+window.__tyre = { setRamps, swivelRamp, get stands() { return stands; }, get rampSet() { return rampSet; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, launch, finishRun };
 
 boot().catch(err => {
   console.error(err);

@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Terrain } from '../js/world/terrain.js';
-import { RampSet } from '../js/world/ramps.js';
+import { RampSet, launchRampDef, launchReach } from '../js/world/ramps.js';
 import { RAMP_DATA } from '../js/world/rampData.js';
 import { TyreBody } from '../js/physics/tyreBody.js';
 import { buildWheelSpec } from '../js/data/tyres.js';
@@ -27,7 +27,7 @@ test('every launch spot has a ski jump (and kickers where there is room), on dry
     }
     const ski = defs.find((d) => d.kind === 'ski');
     const far = Math.hypot(ski.x - site.position.x, ski.z - site.position.z);
-    assert.ok(far > 14 && far < 70, `${site.id}: the ski jump starts a short way down (${far.toFixed(0)} m)`);
+    assert.ok(far > launchReach(site) + 3 && far < 70, `${site.id}: the ski jump starts a short way down, past the launch ramp (${far.toFixed(0)} m)`);
   }
 });
 
@@ -78,7 +78,7 @@ test('the ramp surface has no steps, and its normals match its slope', () => {
       }
       assert.ok(r.lipHeight > 0.4, `${site.id} ramp ${r.index} lip stands ${r.lipHeight.toFixed(1)} m above the hill`);
     }
-    assert.ok(set.mesh.userData.triangles > 0 && set.mesh.userData.triangles < 9000, 'cheap to draw');
+    assert.ok(set.triangles > 0 && set.triangles < 12000, 'cheap to draw');
     terrain.setRamps(null);
   }
 });
@@ -86,15 +86,17 @@ test('the ramp surface has no steps, and its normals match its slope', () => {
 test('a tyre bowled at the ski jump flies off it, and nothing blows up', () => {
   const site = terrain.launchSites[0];
   const fly = (on, tyre) => {
-    terrain.setRamps(on ? new RampSet(terrain, RAMP_DATA[site.id]) : null);
+    // (as in the game: from the launch ramp, pointing dead ahead)
+    terrain.setRamps(new RampSet(terrain, [launchRampDef(site, 0), ...(on ? RAMP_DATA[site.id] : [])]));
     const spec = buildWheelSpec(...tyre), lim = throwLimits(spec);
     const b = new TyreBody(spec);
-    b.applyThrow({ power: 0.9, aimYaw: 0, loft: lim.canLift ? 0.06 : 0, tilt: 0, yawOffset: 0, spin: 0.8, position: site.position, heading: site.heading, terrain });
+    const stand = { x: site.position.x, y: terrain.heightAt(site.position.x, site.position.z), z: site.position.z };
+    b.applyThrow({ power: 0.9, aimYaw: 0, loft: lim.canLift ? 0.06 : 0, tilt: 0, yawOffset: 0, spin: 0.8, position: stand, heading: site.heading, terrain });
     let maxUp = 0, usedRamp = false, maxSpeed = 0;
     for (let i = 0; i < 60 * 12; i++) {
       b.step(1 / 60, terrain, null);
       assert.ok(Number.isFinite(b.position.y) && Number.isFinite(b.velocity.x));
-      if (b.ground && b.ground.id === 'ramp') usedRamp = true;
+      if (b.ground && b.ground.rampKind === 'ski') usedRamp = true;
       maxUp = Math.max(maxUp, b.stats.heightAboveGround || 0); maxSpeed = Math.max(maxSpeed, b.stats.speed);
     }
     terrain.setRamps(null);
