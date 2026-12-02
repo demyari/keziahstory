@@ -147,6 +147,42 @@ test('the whole service restarting mid-wait: both sides find it again', async ()
   await b.close();
 });
 
+test('a lossy service: game events still arrive, once each and in order; a whole round completes', async () => {
+  const b = await startBroker(0, { drop: 0.3 });        // loses 30% of everything, far worse than the real ones
+  const brokers = [`ws://localhost:${b.port}`];
+  const ta = new InternetTransport({ brokers }), tb = new InternetTransport({ brokers });
+  await ta.host('203.0.113.50'); await tb.join('203.0.113.50', 30000);
+  await until(() => ta.open && tb.open, 20000);
+  const got = [];
+  ta.onMessage = (m) => { if (m.t === 'ev') got.push(m.i); };
+  for (let i = 0; i < 25; i++) { tb.send({ t: 'ev', i }); tb.send({ t: 's', p: [i, 0, 0] }); await wait(15); }
+  await until(() => got.length >= 25, 20000);
+  await wait(700);
+  assert.deepEqual(got, [...Array(25).keys()], 'every event, once, in order');
+  ta.close(); tb.close();
+  await wait(250);
+
+  // and the real hand-shakes of a round get through it
+  const tc = new InternetTransport({ brokers }), td = new InternetTransport({ brokers });
+  const noTimers = { setInterval: () => 0, clearInterval: () => {} };
+  const host = new Session(tc, {}, noTimers), join = new Session(td, {}, noTimers);
+  await host.host('203.0.113.51'); await join.join('203.0.113.51', 30000);
+  await until(() => host.phase === 'setup' && join.phase === 'setup', 20000);
+  host.setSite('trig', false);
+  join.setReady({ tyreId: 'mtb', sizeIndex: 0, rimId: 'bikeSpoked' });
+  host.setReady({ tyreId: 'car', sizeIndex: 1, rimId: 'none' });
+  await until(() => host.phase === 'aim' && join.phase === 'aim', 20000);
+  join.throwNow(); host.throwNow();
+  await until(() => host.phase === 'run' && join.phase === 'run', 20000);
+  join.finish({ total: 5 }); host.finish({ total: 6 });
+  await until(() => host.phase === 'results' && join.phase === 'results', 20000);
+  host.next('again');
+  await until(() => host.phase === 'aim' && join.phase === 'aim', 20000);
+  host.leave(); join.leave();
+  await wait(300);
+  await b.close();
+});
+
 test('cancelling a join stops it quietly', async () => {
   const b = await startBroker(0);
   const t = new InternetTransport({ brokers: [`ws://localhost:${b.port}`] });

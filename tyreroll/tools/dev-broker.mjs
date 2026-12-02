@@ -4,7 +4,9 @@
 import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
 
-export function startBroker(port = 8091) {
+/** opts.drop: fraction of published messages to lose (0..1), to test how the game copes with a lossy service. */
+export function startBroker(port = 8091, opts = {}) {
+  const drop = opts.drop || 0;
   const clients = new Set();
   const stats = { connects: 0, publishes: 0, bytes: 0 };
   const server = createServer((req, res) => { res.writeHead(426); res.end('WebSocket only'); });
@@ -32,7 +34,7 @@ export function startBroker(port = 8091) {
       } else if (type === 3) {                                 // PUBLISH: forward as-is to every subscriber of that exact topic
         const l = (body[0] << 8) | body[1], topic = body.subarray(2, 2 + l).toString('utf8');
         stats.publishes++; stats.bytes += raw.length;
-        for (const o of clients) if (o.subs.has(topic)) o.send(raw);
+        for (const o of clients) if (o.subs.has(topic) && !(drop > 0 && Math.random() < drop)) o.send(raw);
       } else if (type === 12) sendFrame(Buffer.from([0xd0, 0]));
       else if (type === 14) socket.end();
     };

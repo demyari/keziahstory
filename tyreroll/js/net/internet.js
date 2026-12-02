@@ -107,6 +107,10 @@ export class InternetTransport {
     // encryption is asynchronous: these chains keep messages in the order they were sent and received
     this._outChain = Promise.resolve(); this._inChain = Promise.resolve();
     this._retry = []; this._retryDelay = [];
+    // The brokers deliver "at most once": a message can go missing. The other tyre's position does not matter (the
+    // next one replaces it), but game events (ready, thrown, stopped…) must arrive, once and in order. Those are
+    // numbered, acknowledged and re-sent until acknowledged.
+    this._rid = 0; this._pending = new Map(); this._expect = 1; this._held = new Map(); this._resend = null;
   }
 
   get relayed() { return this.mode !== 'direct'; }
@@ -140,7 +144,33 @@ export class InternetTransport {
     if (this.dc && this.dc.readyState === 'open') {
       try { this.dc.send(JSON.stringify(obj)); return; } catch (e) { /* fall through to the relay */ }
     }
-    this._publish({ k: 'g', d: obj }, false);
+    // position updates ('s') and keep-alives ('p') are disposable; everything else must get there
+    if (obj && (obj.t === 's' || obj.t === 'p')) { this._publish({ k: 'g', d: obj }, false); return; }
+    const r = ++this._rid;
+    this._pending.set(r, { d: obj, tries: 0 });
+    this._publish({ k: 'g', d: obj, r }, true);
+    if (!this._resend) this._resend = setInterval(() => this._resendPending(), 500);
+  }
+
+  _resendPending() {
+    if (this._closed || !this._pending.size) { clearInterval(this._resend); this._resend = null; return; }
+    for (const [r, p] of this._pending) {
+      if (++p.tries > 40) { this._pending.delete(r); continue; }      // 20 s: the session's own time-out takes over
+      this._publish({ k: 'g', d: p.d, r }, true);
+    }
+  }
+
+  /** A numbered game message arrived: acknowledge it, and hand messages on strictly in order, each once. */
+  _reliableIn(m) {
+    this._publish({ k: 'ga', r: m.r }, true);
+    if (m.r < this._expect || this._held.has(m.r)) return;             // a repeat
+    this._held.set(m.r, m.d);
+    while (this._held.has(this._expect)) {
+      const d = this._held.get(this._expect);
+      this._held.delete(this._expect);
+      this._expect++;
+      this._deliver(d);
+    }
   }
 
   close() {
@@ -148,6 +178,7 @@ export class InternetTransport {
     if (this.open) this._publish({ k: 'fin' }, true);
     this._closed = true; this.open = false;
     clearInterval(this._knock);
+    clearInterval(this._resend); this._resend = null;
     for (const t of this._retry) clearTimeout(t);
     if (this._pendingJoin && this._pendingJoin.cancel) { this._pendingJoin.cancel(); this._pendingJoin = null; }
     this._dropRtc();
@@ -259,19 +290,25 @@ export class InternetTransport {
         this.peer = m.f; this.peerVia.add(brokerIndex);
         this._opened();
         this._startRtc();
-        if (m.k === 'est') return;
+        if (m.k === 'est') { this._publish({ k: 'ok' }, true); return; }
       }
+      // the joiner repeats 'est' until it hears 'ok' (either may have been lost on the way)
+      if (m.k === 'est' && m.f === this.peer) { this._publish({ k: 'ok' }, true); return; }
     } else if (m.k === 'ack' && m.t === this.id && !this.peer) {
       this.peer = m.f; this.peerVia.add(brokerIndex);
       clearInterval(this._knock);
       this._publish({ k: 'est' }, true);
+      let tries = 0;
+      this._knock = setInterval(() => { if (this._closed || this._estOk || ++tries > 40) clearInterval(this._knock); else this._publish({ k: 'est' }, true); }, 600);
       this._opened();
       if (this._pendingJoin) { this._pendingJoin.resolve(); this._pendingJoin = null; }
       return;
     }
     if (m.f !== this.peer || m.t !== this.id) return;
     this.peerVia.add(brokerIndex);
-    if (m.k === 'g') this._deliver(m.d);
+    if (m.k !== 'ack') this._estOk = true;   // anything else from the other side means the hand-shake got through
+    if (m.k === 'g') { if (Number.isInteger(m.r) && m.r > 0) this._reliableIn(m); else this._deliver(m.d); }
+    else if (m.k === 'ga') this._pending.delete(m.r);
     else if (m.k === 'rtc') this._onRtc(m.d);
     else if (m.k === 'ack' || m.k === 'est') { /* repeats of the hand-shake */ }
     else if (m.k === 'fin') this._fail('the other player left');
@@ -298,6 +335,8 @@ export class InternetTransport {
     const was = this.open;
     this._closed = true; this.open = false;
     clearInterval(this._knock);
+    clearInterval(this._resend); this._resend = null;
+    for (const t of this._retry) clearTimeout(t);
     this._dropRtc();
     for (const c of this.clients) if (c) c.close();
     this.clients = [];
