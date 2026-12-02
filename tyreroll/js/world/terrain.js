@@ -54,6 +54,7 @@ import { GROUNDS, GROUND_LIST } from './grounds.js';
 import { buildTerrainData, N, CELL, X0 } from './terrain/build.js';
 import { buildTerrainMesh } from './terrain/mesh.js';
 import { microEval } from './terrain/micro.js';
+import { layerWeights, roadAttrs, LAYERS } from './terrain/surface.js';
 
 export const DEFAULT_SEED = 20251;
 export const WORLD_HALF = 1024;
@@ -162,6 +163,21 @@ export class Terrain {
     return out;
   }
 
+  /**
+   * Render-layer weights at (x, z) as the ground shader blends them (soft, 0..1, sum 1), keyed by LAYERS:
+   * pasture, longGrass, mud, sand, rock, scrub, shell, mudflat. Plus distances (m) to the gravel / sealed road
+   * centrelines and to open water (stream/dam; <= 0 inside), 320 = far. For vegetation placement.
+   */
+  surfaceAt(x, z, out = {}) {
+    const i = Math.max(0, Math.min(1024, Math.round((x - X0) * 0.5))), j = Math.max(0, Math.min(1024, Math.round((z - X0) * 0.5)));
+    const w = this._w8 || (this._w8 = new Uint8Array(8)), r = this._r4 || (this._r4 = new Float32Array(4));
+    layerWeights(this, i, j, 1, w, 0);
+    LAYERS.forEach((L, k) => { out[L] = w[k] / 255; });
+    roadAttrs(this, i, j, r, 0);
+    out.gravelDist = Math.abs(r[0]); out.sealedDist = Math.abs(r[1]); out.waterDist = r[3];
+    return out;
+  }
+
   /** Micro-relief amplitude (m) at (x, z): noise + terracette amplitude (bumps/holes come on top, sparsely). */
   microAmplitudeAt(x, z) {
     const i = Math.max(0, Math.min(1024, Math.round((x - X0) * 0.5))), j = Math.max(0, Math.min(1024, Math.round((z - X0) * 0.5)));
@@ -232,6 +248,9 @@ export class Terrain {
       this._mesh = buildTerrainMesh(this, this.opts);
       this.meshBuildMs = now() - t0;
       this.triangles = this._mesh.userData.triangles;
+      // until main calls setFocus, keep the exact patch on the first launch site (where the camera starts)
+      const s0 = this.launchSites[0];
+      this._mesh.userData.patch.setFocus(s0.position.x, s0.position.z);
     }
     return this._mesh;
   }

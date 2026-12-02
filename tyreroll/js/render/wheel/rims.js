@@ -44,9 +44,12 @@ function disc(G, o) {
     const a = rings[Math.max(0, j - 1)], b = rings[Math.min(J - 1, j + 1)];
     const dr = b.r - a.r, dy = b.y - a.y, l = Math.hypot(dr, dy) || 1;
     fn.push([-dy / l, dr / l]);
-    hwj.push(o.win ? clamp(o.win(rings[j].r), 0, sh * 0.96) : 0);
+    hwj.push(clamp(rings[j].h ?? (o.win ? o.win(rings[j].r) : 0), 0, sh * 0.96));
   }
   const cBack = o.cBack, cWall = o.cWall;
+  let wr0 = Infinity, wr1 = 0;
+  for (let j = 0; j < J; j++) if (hwj[j] > 0) { wr0 = Math.min(wr0, rings[j].r); wr1 = Math.max(wr1, rings[j].r); }
+  const wcR = (wr0 + wr1) / 2;                 // window centre radius
   const tmp = [0, 0, 0, 1];
   for (let s = 0; s < n; s++) {
     const thc = (o.phase || 0) + s * 2 * sh;
@@ -77,6 +80,7 @@ function disc(G, o) {
       }
       const w = m + 1;
       for (let j = 0; j < J - 1; j++) for (let i = 0; i < m; i++) {
+        if (rings[j + 1].r - rings[j].r < 1e-7) continue;      // doubled ring = square window end, wall only
         const a = fBase + j * w + i, b = a + 1, c = a + w + 1, d = a + w;
         G.quad(a, b, c, d);                      // front (+Y)
         const a2 = bBase + j * w + i, b2 = a2 + 1, c2 = a2 + w + 1, d2 = a2 + w;
@@ -91,9 +95,9 @@ function disc(G, o) {
       for (const sg of [-1, 1]) {
         const a0 = thc + sg * h0, a1 = thc + sg * h1;
         const p = (g, a, y) => [g.r * Math.cos(a), y, g.r * Math.sin(a)];
-        const am = (a0 + a1) / 2;
         // wall faces into the window: toward the window centre
-        const hint = [Math.sin(am) * sg, 0, -Math.cos(am) * sg];
+        const am = (a0 + a1) / 2, rm = (g0.r + g1.r) / 2;
+        const hint = [wcR * Math.cos(thc) - rm * Math.cos(am), 0, wcR * Math.sin(thc) - rm * Math.sin(am)];
         G.flat([p(g0, a0, g0.y), p(g1, a1, g1.y), p(g1, a1, g1.y - g1.t), p(g0, a0, g0.y - g0.t)], hint, cWall);
       }
     }
@@ -245,19 +249,16 @@ export function buildRim(spec, shape, G) {
     const w0 = chrome ? 0.2 : n <= 3 ? 0.34 : 0.27, w1 = chrome ? 0.115 : n <= 3 ? 0.2 : 0.16;
     const rA = 0.27, rB = 0.93;
     const sw = (rr) => rIn * (lerp(w0, w1, smooth(rA, 0.7, rr)) + 0.3 * smooth(0.76, 0.96, rr) * (n <= 3 ? 1.6 : 1));
-    const win = (r) => {
-      const rr = r / rIn;
-      if (rr <= rA || rr >= rB) return 0;
-      const base = Math.PI / n - Math.asin(Math.min(1, sw(rr) / (2 * r)));
-      return Math.max(0, base * Math.min(1, Math.sqrt((rr - rA) / 0.07)) * Math.min(1, Math.sqrt((rB - rr) / 0.05)));
-    };
-    const radii = [0.1, 0.2, rA, 0.285, 0.31, 0.36, 0.46, 0.58, 0.7, 0.8, 0.87, 0.905, 0.925, rB, 1.0];
-    const rings = radii.map(f => ({
-      r: R1(f) + (f === 1 ? tb * 0.3 : 0), y: pl(yP, f) * hw, t: pl(tP, f) * hw,
+    const baseH = (rr) => Math.max(0, Math.PI / n - Math.asin(Math.min(1, sw(rr) / (2 * rr * rIn))));
+    // windows end square-ish (doubled ring) and round off over the next two rings
+    const defs = [[0.1, 0], [0.2, 0], [rA, 0], [rA, 0.6], [rA + 0.03, 0.86], [rA + 0.07, 1], [0.46, 1], [0.58, 1], [0.7, 1],
+      [rB - 0.07, 1], [rB - 0.03, 0.86], [rB, 0.6], [rB, 0], [1.0, 0]];
+    const rings = defs.map(([f, k]) => ({
+      r: R1(f) + (f === 1 ? tb * 0.3 : 0), y: pl(yP, f) * hw, t: pl(tP, f) * hw, h: k * baseH(f),
       c: chrome ? col(0xe9eef2, 1, 1) : paint(f < 0.25 ? 0.95 : 1.05, 1),
     }));
     disc(G, {
-      rings, n, win, phase: Math.PI / n, maxStep: 0.27, crown: 0.55, edgeDark: 0.18,
+      rings, n, phase: Math.PI / n, maxStep: 0.27, crown: 0.55, edgeDark: 0.18,
       cBack: chrome ? col(0x8d939b, 1, 0.5) : paint(0.4, 0.2), cWall: chrome ? col(0xc9cfd6, 1, 1) : paint(0.7, 0.7),
     });
     const yH = pl(yP, 0) * hw, tH = pl(tP, 0) * hw;

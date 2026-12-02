@@ -2,9 +2,12 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { TYRES, RIMS, rimsFor, buildWheelSpec } from './data/tyres.js';
 import { TyreBody } from './physics/tyreBody.js';
+import { throwLimits, throwPose } from './physics/throw.js';
 import { Terrain } from './world/terrain.js';
 import { Props } from './world/props.js';
-import { buildWheelMesh, disposeWheel } from './render/wheelMesh.js';
+import { buildWheelMesh, disposeWheel, updateWheelDeform } from './render/wheelMesh.js';
+import { Grass } from './render/grass.js';
+import { Tracks } from './render/tracks.js';
 import { buildSky } from './render/sky.js';
 import { Particles } from './render/particles.js';
 import { CameraRig, CAMERA_LABELS } from './render/cameraRig.js';
@@ -53,7 +56,7 @@ function resize() {
 }
 
 // ---------- world ----------
-let terrain, props, particles, rig;
+let terrain, props, particles, rig, grass, tracks;
 let state = 'boot';
 let menu, hud, flick, sfx;
 
@@ -67,6 +70,12 @@ async function boot() {
   await nextFrame();
   props = new Props(terrain);
   scene.add(props.mesh);
+  bootText.textContent = 'Growing the grass…';
+  await nextFrame();
+  grass = new Grass(terrain);
+  scene.add(grass.mesh);
+  tracks = new Tracks(terrain);
+  scene.add(tracks.mesh);
   particles = new Particles(scene);
   rig = new CameraRig(camera, terrain);
   sfx = new Sfx();
@@ -85,7 +94,18 @@ let aimYaw = 0, runTime = 0, endTimer = -1, lastGroundId = '', finished = false;
 const tmpV = new THREE.Vector3(), tmpQ = new THREE.Quaternion(), qUpright = new THREE.Quaternion();
 const qAxleX = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -Math.PI / 2);
 const yAxis = new THREE.Vector3(0, 1, 0);
+const qFlat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
 let aimArrow = null;
+// throwing: the pose the UI is asking for, where the finger has dragged the held tyre, and the pop-free hand-off at release
+let throwParams = { power: 0.7, aimYaw: 0, loft: 0, tilt: 0, yawOffset: 0, spin: 0.8, style: 'roll' };
+let limits = null;
+const basePos = new THREE.Vector3(), heldOff = new THREE.Vector3(), heldTarget = new THREE.Vector3(), releaseOff = new THREE.Vector3();
+const camDir = new THREE.Vector3(), rayDir = new THREE.Vector3(), xAxis = new THREE.Vector3(1, 0, 0);
+const deform = { active: false, px: 0, py: 0, pz: 0, nx: 0, ny: 1, nz: 0, bulge: 1, oval: 0, ovalAxis: null };
+const tSample = { h: 0, nx: 0, ny: 1, nz: 0, ground: null };
+const focus = new THREE.Vector3();
+const tyreInfo = { position: null, radius: 0.3, width: 0.2, speed: 0, onGround: false };
+let wasOnGround = false;
 
 function siteById(id) { return terrain.launchSites.find(s => s.id === id) || terrain.launchSites[0]; }
 
@@ -131,8 +151,9 @@ function setupUi() {
   });
 
   flick = new FlickInput(root, {
-    onAim: (y) => { aimYaw = y; placeAimWheel(); },
-    onFlick: (f) => launch(f),
+    onAim: (y) => { aimYaw = y; throwParams.aimYaw = y; placeAimWheel(); },
+    onPose: (p) => { throwParams = p; aimYaw = p.aimYaw || 0; placeAimWheel(); },
+    onThrow: (f) => launch(f),
   });
   flick.disable();
 
@@ -156,6 +177,9 @@ function cleanupRun() {
   body = null; scoring = null;
   sfx.rolling(0, '', true); sfx.wind(0);
   particles.clear();
+  tracks.clear();
+  grass.clearTrail();
+  heldOff.set(0, 0, 0); heldTarget.set(0, 0, 0); releaseOff.set(0, 0, 0);
 }
 
 function startAim(sel) {
@@ -169,41 +193,69 @@ function startAim(sel) {
   wheel = buildWheelMesh(spec);
   scene.add(wheel);
   aimYaw = 0;
-  flick.setAim(0);
+  limits = throwLimits(spec);
+  if (terrain.setAnchor) terrain.setAnchor(site.position.x, site.position.z);
   rig.mode = rig.mode || 'hilltop';
-  rig.setAim(site, site.heading, spec.outerRadius);
-  placeAimWheel();
+  rig.setAim(site, site.heading, spec.outerRadius, limits.releaseHeight);
   state = 'aim';
   hud.hide();
-  flick.enable();
+  flick.setLimits(limits, spec);
+  flick.setAim(0);
+  flick.enable();          // fires onPose once, which places the held wheel
+  placeAimWheel();
 }
 
 function placeAimWheel() {
-  if (!wheel || !site) return;
+  if (!wheel || !site || state === 'run' || state === 'result') return;
   const heading = site.heading + aimYaw;
   const p = site.position;
-  const g = terrain.heightAt(p.x, p.z);
-  wheel.position.set(p.x, g + spec.outerRadius, p.z);
-  qUpright.setFromAxisAngle(yAxis, heading).multiply(qAxleX);
-  wheel.quaternion.copy(qUpright);
+  // the held pose is exactly what the physics will start from
+  throwPose(spec, throwParams, site, terrain, wheel);
+  basePos.copy(wheel.position);
+  // the tyre follows the finger while it is held (wind-up): finger position -> a point on the camera-facing plane through the pose
+  const held = throwParams.held;
+  if (held && limits && limits.canLift) {
+    camera.updateMatrixWorld();
+    camera.getWorldDirection(camDir);
+    rayDir.set(held.fx * 2 - 1, 1 - held.fy * 2, 0.5).unproject(camera).sub(camera.position).normalize();
+    const denom = rayDir.dot(camDir);
+    if (denom > 1e-3) {
+      const t = tmpV.copy(basePos).sub(camera.position).dot(camDir) / denom;
+      heldTarget.copy(camera.position).addScaledVector(rayDir, t).sub(basePos);
+      const reach = 0.25 + 0.5 * limits.liftFactor;
+      if (heldTarget.length() > reach) heldTarget.setLength(reach);
+      // pulling back for a wind-up draws it toward the thrower
+      const pull = held.pull || 0;
+      heldTarget.x += Math.sin(heading) * pull * 0.35; heldTarget.z += Math.cos(heading) * pull * 0.35;
+    }
+  } else heldTarget.set(0, 0, 0);
+  wheel.position.copy(basePos).add(heldOff);
   if (!aimArrow) {
     const shape = new THREE.Shape();
     shape.moveTo(-0.25, 0); shape.lineTo(0.25, 0); shape.lineTo(0.25, 4); shape.lineTo(0.7, 4); shape.lineTo(0, 5.4); shape.lineTo(-0.7, 4); shape.lineTo(-0.25, 4); shape.closePath();
-    aimArrow = new THREE.Mesh(new THREE.ShapeGeometry(shape), new THREE.MeshBasicMaterial({ color: 0xffb020, transparent: true, opacity: 0.75, depthWrite: false }));
+    aimArrow = new THREE.Mesh(new THREE.ShapeGeometry(shape), new THREE.MeshBasicMaterial({ color: 0xffb020, transparent: true, opacity: 0.6, depthWrite: false }));
     aimArrow.renderOrder = 2;
     scene.add(aimArrow);
   }
   aimArrow.visible = true;
   const fx = -Math.sin(heading), fz = -Math.cos(heading);
-  const ax = p.x + fx * (spec.outerRadius + 0.6), az = p.z + fz * (spec.outerRadius + 0.6);
-  aimArrow.position.set(ax, terrain.heightAt(ax, az) + 0.06, az);
-  aimArrow.quaternion.setFromAxisAngle(yAxis, heading).multiply(tmpQ.setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2));
+  const ahead = spec.outerRadius + 1.6;
+  const ax = p.x + fx * ahead, az = p.z + fz * ahead;
+  aimArrow.position.set(ax, terrain.heightAt(ax, az) + 0.12, az);
+  terrain.sample(ax, az, tSample);
+  // lie the arrow on the slope, pointing along the throw
+  tmpV.set(tSample.nx, tSample.ny, tSample.nz);
+  aimArrow.quaternion.setFromUnitVectors(yAxis, tmpV)
+    .multiply(tmpQ.setFromAxisAngle(yAxis, heading)).multiply(qFlat);
   const s = Math.max(0.6, spec.outerRadius * 1.6);
   aimArrow.scale.set(s, s, 1);
-  // tell the flick layer where the tyre is on screen
+  // tell the flick layer where the tyre is on screen (its rest pose, not the dragged one) and how big
   camera.updateMatrixWorld();
-  tmpV.copy(wheel.position).project(camera);
-  flick.setTarget((tmpV.x + 1) / 2, (1 - tmpV.y) / 2);
+  tmpV.copy(basePos).project(camera);
+  const sx = (tmpV.x + 1) / 2, sy = (1 - tmpV.y) / 2;
+  tmpV.copy(basePos).addScaledVector(camera.up, spec.outerRadius).project(camera);
+  const r = Math.abs((1 - tmpV.y) / 2 - sy);
+  flick.setTarget(sx, sy, Math.max(0.03, r));
 }
 
 function launch(f) {
@@ -211,19 +263,25 @@ function launch(f) {
   flick.disable();
   if (aimArrow) aimArrow.visible = false;
   body = new TyreBody(spec);
-  const info = body.applyLaunch({ power: f.power, aimYaw: f.aimYaw ?? aimYaw, spin: f.spin || 0, lean: f.lean || 0, position: site.position, heading: site.heading, terrain });
+  const params = { ...throwParams, ...f, held: null };
+  const info = body.applyThrow({ ...params, position: site.position, heading: site.heading, terrain });
+  // hand over from where the finger had it to where the physics starts, without a visible pop
+  releaseOff.copy(wheel.position).sub(body.position);
   scoring = new Scoring({ tyreSpec: spec, site, onAward: null });
   scoring.start();
+  if (scoring.setThrow) scoring.setThrow(params, info);
   body.onEvent = onBodyEvent;
   props.onEvent = onPropEvent;
-  runTime = 0; endTimer = -1; finished = false; lastGroundId = '';
+  runTime = 0; endTimer = -1; finished = false; lastGroundId = ''; wasOnGround = false;
   state = 'run';
   hud.reset && hud.reset();
   hud.show();
   hud.setCamera(rig.mode);
-  sfx.whoosh(f.power);
+  sfx.whoosh(params.power);
   rig.hilltopEye = camera.position.clone();
-  if (info && info.speed < 1.6 && spec.mass > 60) hud.toast(`Oof — ${Math.round(spec.mass)} kg doesn't flick far. Gravity will help!`, 2200);
+  const kmh = (info.speed * 3.6).toFixed(0), deg = Math.round(info.loft * 180 / Math.PI);
+  const verb = !limits.canLift ? 'Shoved' : deg >= 20 ? 'Lobbed' : Math.abs(params.tilt || 0) > 1 ? 'Spun' : 'Bowled';
+  hud.toast(`${verb} at ${kmh} km/h${deg >= 5 ? `, ${deg}° up` : ''}${limits.canLift ? '' : ` — ${Math.round(spec.mass)} kg, gravity will help`}`, 1800);
 }
 
 function award(a) {
@@ -280,6 +338,38 @@ function finishRun() {
   if (res && (res.personalBest || res.overallBest)) sfx.cheer(); else sfx.ding();
 }
 
+// Tyre squash against the ground, the trail it leaves, and what the grass needs to know. Called while a body exists.
+function trackAndDeform(dt) {
+  focus.copy(body.position);
+  const c = body.contact;
+  const onGround = !!(c && c.active) && !body.submerged;
+  if (c && c.active) {
+    // flatten against the ground the physics is pressing on; soft ground has yielded by c.sink, so the tyre sits in it
+    deform.active = true;
+    deform.px = c.px; deform.py = c.py - (c.sink || 0) * c.ny; deform.pz = c.pz;
+    deform.nx = c.nx; deform.ny = c.ny; deform.nz = c.nz;
+  } else {
+    // not pressing on anything: still never draw the tyre through the ground under it
+    terrain.sample(body.position.x, body.position.z, tSample);
+    deform.active = true; deform.px = body.position.x; deform.py = tSample.h; deform.pz = body.position.z;
+    deform.nx = tSample.nx; deform.ny = tSample.ny; deform.nz = tSample.nz;
+  }
+  deform.oval = body.oval || 0; deform.ovalAxis = body.ovalAxis || null;
+  updateWheelDeform(wheel, deform);
+
+  if (onGround) {
+    const load = c.force / (spec.mass * 9.81);
+    const landed = !wasOnGround;
+    const strength = Math.min(1, landed ? 0.5 + load * 0.08 : 0.25 + load * 0.15);
+    // a tyre lying flat leaves a wide smear, an upright one a tread-width line
+    const flat = Math.abs(body.axis.y);
+    const width = spec.width * (1 - flat) + spec.outerRadius * 2 * flat;
+    tracks.addPoint(c.px, c.pz, width, body.ground, strength, elapsed);
+    if (landed && load > 3) grass.stamp(c.px, c.pz, spec.outerRadius * 0.9, Math.min(1, load / 12));
+  } else if (wasOnGround) tracks.breakLine();
+  wasOnGround = onGround;
+}
+
 // ---------- frame loop ----------
 let last = 0, elapsed = 0, dustAcc = 0;
 const shadowTarget = new THREE.Vector3();
@@ -294,11 +384,13 @@ function frame(now) {
   if (state === 'run' && body) {
     body.step(dt, terrain, props);
     runTime += dt;
-    wheel.position.copy(body.position);
+    releaseOff.multiplyScalar(Math.exp(-dt * 14));
+    wheel.position.copy(body.position).add(releaseOff);
     wheel.quaternion.copy(body.quaternion);
     const st = body.stats;
     hud.update({ speed: st.speed, distance: st.distance, height: st.heightAboveGround, airTime: st.airborne ? st.airTime : 0, airborne: st.airborne, ground: body.ground, score: scoring.liveScore });
-    scoring.update(dt, st);
+    award(scoring.update(dt, st));
+    trackAndDeform(dt);
     const gid = body.ground && body.ground.id || '';
     if (gid !== lastGroundId) { lastGroundId = gid; }
     sfx.rolling(st.speed, gid, st.airborne || body.waterState === 'floating', spec.outerRadius);
@@ -318,17 +410,39 @@ function frame(now) {
     // keep simulating so it settles naturally behind the result card
     body.step(dt, terrain, props);
     wheel.position.copy(body.position); wheel.quaternion.copy(body.quaternion);
+    trackAndDeform(dt);
     rig.follow(dt, body, spec.outerRadius);
     shadowTarget.copy(body.position);
   } else if (state === 'aim') {
     rig.apply(dt);
-    if (wheel) shadowTarget.copy(wheel.position);
+    if (wheel) {
+      // ease the held tyre toward the finger; flatten it on the ground if it is standing there
+      heldOff.lerp(heldTarget, Math.min(1, dt * 18));
+      wheel.position.copy(basePos).add(heldOff);
+      terrain.sample(wheel.position.x, wheel.position.z, tSample);
+      deform.active = true; deform.px = wheel.position.x; deform.py = tSample.h; deform.pz = wheel.position.z;
+      deform.nx = tSample.nx; deform.ny = tSample.ny; deform.nz = tSample.nz; deform.oval = 0; deform.ovalAxis = null;
+      updateWheelDeform(wheel, deform);
+      shadowTarget.copy(wheel.position);
+      focus.copy(wheel.position);
+    }
   } else {
     // menus: slow orbit over the chosen (or first) site
     const s = previewSite || (selection && siteById(selection.siteId)) || terrain.launchSites[0];
     rig.idle(dt, elapsed, s.position);
     shadowTarget.copy(s.position);
+    focus.copy(s.position);
   }
+
+  // exact ground, grass and tracks follow the tyre (or the launch spot)
+  if (terrain.setFocus) terrain.setFocus(focus.x, focus.z);
+  const live = (state === 'run' || state === 'result') && body;
+  if (live) {
+    tyreInfo.position = body.position; tyreInfo.radius = spec.outerRadius; tyreInfo.width = spec.width;
+    tyreInfo.speed = body.stats.speed; tyreInfo.onGround = body.contact ? body.contact.active : !body.stats.airborne;
+  }
+  grass.update(dt, elapsed, focus, live ? tyreInfo : null, camera);
+  tracks.update(dt);
 
   props.update(dt);
   particles.update(dt);
@@ -363,7 +477,17 @@ function frame(now) {
   }
 }
 
-window.__tyre = { renderer, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, startAim, launch, finishRun };
+// test hook: advance the run without rendering (software GL in CI is far slower than real time)
+function fastForward(seconds) {
+  const n = Math.round(seconds * 60);
+  for (let i = 0; i < n && state === 'run' && body; i++) {
+    body.step(1 / 60, terrain, props); props.update(1 / 60); runTime += 1 / 60;
+    award(scoring.update(1 / 60, body.stats));
+    trackAndDeform(1 / 60); tracks.update(1 / 60);
+  }
+}
+
+window.__tyre = { renderer, fastForward, get rig() { return rig; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, launch, finishRun };
 
 boot().catch(err => {
   console.error(err);

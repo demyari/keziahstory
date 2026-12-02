@@ -22,14 +22,18 @@ export class CameraRig {
   }
 
   /** Stand behind the launch point, looking down the hill along heading (0 = toward -Z). */
-  setAim(site, heading, wheelRadius) {
+  setAim(site, heading, wheelRadius, holdHeight = wheelRadius) {
+    // Over-the-shoulder: behind and above the thrower, so the held tyre and the hill below are both in view.
     const fx = -Math.sin(heading), fz = -Math.cos(heading);
     const p = site.position;
-    const back = 3.2 + wheelRadius * 3;
+    const back = 2.6 + wheelRadius * 3.2;
     const ex = p.x - fx * back, ez = p.z - fz * back;
     const ground = this.terrain.heightAt(ex, ez);
-    this.eye.set(ex, Math.max(ground, p.y) + 1.9 + wheelRadius * 1.2, ez);
-    this.look.set(p.x + fx * 60, p.y - 14, p.z + fz * 60);
+    this.eye.set(ex, Math.max(ground + 1.2, p.y + Math.max(1.75, holdHeight + 0.75 + wheelRadius * 0.9)), ez);
+    // look past the tyre, down the hill
+    const ahead = 14 + wheelRadius * 8;
+    const ay = this.terrain.heightAt(p.x + fx * ahead, p.z + fz * ahead);
+    this.look.set(p.x + fx * ahead, Math.min(ay, p.y) + holdHeight * 0.4, p.z + fz * ahead);
     this.hilltopEye = this.eye.clone();
     this.posSmooth.copy(this.eye);
     this.lookSmooth.copy(this.look);

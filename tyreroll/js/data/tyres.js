@@ -77,7 +77,7 @@ export function parseTyreSize(code, opts = {}) {
 
 export const TYRES = [
   {
-    id: 'kidsBike', preferredRim: 'bikeSpoked', name: "Kids' bike tyre", category: 'bike', family: 'bike',
+    id: 'kidsBike', bead: 'wire', casing: 'thick', preferredRim: 'bikeSpoked', name: "Kids' bike tyre", category: 'bike', family: 'bike',
     description: 'Knobbly little tyre off a hand-me-down bike. Light, bouncy, goes everywhere it should not.',
     blurb: 'Light and bouncy', crr: 0.012, mu: 1.0, restitution: 0.6, rimWidthFactor: 0.55, shoulder: 'round',
     pattern: 'block', tyreColor: 0x202022, sidewallColor: 0x3a3a3a,
@@ -88,7 +88,7 @@ export const TYRES = [
     ],
   },
   {
-    id: 'roadBike', preferredRim: 'bikeSpoked', name: 'Road bike tyre', category: 'bike', family: 'bike',
+    id: 'roadBike', bead: 'folding', casing: 'thin', preferredRim: 'bikeSpoked', name: 'Road bike tyre', category: 'bike', family: 'bike',
     description: 'Skinny high-pressure racing slick. Barely weighs a thing and rolls forever on the seal.',
     blurb: 'Skinny and fast', crr: 0.0045, mu: 1.05, restitution: 0.62, rimWidthFactor: 0.72, shoulder: 'round',
     pattern: 'slick', tyreColor: 0x1b1b1d, sidewallColor: 0xb89a62,
@@ -99,7 +99,7 @@ export const TYRES = [
     ],
   },
   {
-    id: 'mtb', preferredRim: 'bikeSpoked', name: 'Mountain bike tyre', category: 'bike', family: 'bike',
+    id: 'mtb', bead: 'folding', casing: 'thick', preferredRim: 'bikeSpoked', name: 'Mountain bike tyre', category: 'bike', family: 'bike',
     description: 'Fat knobbly trail tyre at low pressure. Grips the paddock, shrugs off the bumps.',
     blurb: 'Grippy and fat', crr: 0.012, mu: 1.0, restitution: 0.55, rimWidthFactor: 0.5, shoulder: 'round',
     pattern: 'knobby', tyreColor: 0x1d1d1f, sidewallColor: 0x2c2c2c,
@@ -110,7 +110,7 @@ export const TYRES = [
     ],
   },
   {
-    id: 'bmx', preferredRim: 'bikeSpoked', name: 'BMX tyre', category: 'bike', family: 'bike',
+    id: 'bmx', bead: 'wire', casing: 'thick', preferredRim: 'bikeSpoked', name: 'BMX tyre', category: 'bike', family: 'bike',
     description: 'Stubby 20 inch tyre pumped hard for the pump track. Pops off everything.',
     blurb: 'Hard and poppy', crr: 0.008, mu: 1.0, restitution: 0.64, rimWidthFactor: 0.55, shoulder: 'round',
     pattern: 'block', tyreColor: 0x1e1e20, sidewallColor: 0x8e2a2a,
@@ -197,7 +197,7 @@ export const TYRES = [
   {
     id: 'tractorRear', preferredRim: 'tractorSteel', name: 'Tractor rear tyre', category: 'tractor', family: 'ag',
     description: 'Big chevron-lugged drive tyre at barely 1 bar. Taller than you and it knows it.',
-    blurb: 'Big and soft', crr: 0.035, mu: 0.9, restitution: 0.45, rimWidthFactor: 0.82, shoulder: 0.35, rimDuty: 1.0,
+    blurb: 'Big and soft', crr: 0.02, mu: 0.9, restitution: 0.45, rimWidthFactor: 0.82, shoulder: 0.35, rimDuty: 1.0,
     pattern: 'lug', tyreColor: 0x202022, sidewallColor: 0x2b2b2b,
     sizes: [
       { code: '18.4R38', label: '18.4R38', mass: 140, pressureKPa: 110, aspect: 0.84 },
@@ -208,7 +208,7 @@ export const TYRES = [
   {
     id: 'tractorFront', preferredRim: 'tractorSteel', name: 'Tractor front tyre', category: 'tractor', family: 'ag',
     description: 'Steering tyre off the front of the tractor, from the old ribbed Fergie type to a modern lugged one.',
-    blurb: 'Lugged and lumpy', crr: 0.03, mu: 0.9, restitution: 0.48, rimWidthFactor: 0.8, shoulder: 0.35, rimDuty: 0.9,
+    blurb: 'Lugged and lumpy', crr: 0.02, mu: 0.9, restitution: 0.48, rimWidthFactor: 0.8, shoulder: 0.35, rimDuty: 0.9,
     pattern: 'lug', tyreColor: 0x202022, sidewallColor: 0x2b2b2b,
     sizes: [
       { code: '7.50-16', label: '7.50-16 ribbed', mass: 18, pressureKPa: 250, aspect: 1.0, pattern: 'road' },
@@ -299,6 +299,13 @@ export const RIMS = [
     color: 0x8a5a2b, spokeCount: 12, airtight: false,
   },
 ];
+
+// Carcass construction per tyre type (stiffness formula, docs/research/tyre-mechanics.md 12.1).
+const CONSTRUCTION = {
+  kidsBike: 'round', roadBike: 'round', mtb: 'round', bmx: 'round', wheelbarrow: 'bias', atv: 'bias',
+  motoRoad: 'round', motoDirt: 'bias', car: 'radial', van: 'radial', truck: 'radialHD', tractorRear: 'ag',
+  tractorFront: 'ag', earthmover: 'radialHD', forklift: 'solid',
+};
 
 const TYRE_BY_ID = Object.fromEntries(TYRES.map(t => [t.id, t]));
 const RIM_BY_ID = Object.fromEntries(RIMS.map(r => [r.id, r]));
@@ -419,31 +426,71 @@ export function buildWheelSpec(tyreId, rimId = 'none', sizeIndex = 0) {
   const total = sum(tyreI, rimI);
   const mass = tyreMass + rimMass;
 
-  // ---- stiffness --------------------------------------------------------------------------------
-  // Carcass-only stiffness of an empty tyre: roughly proportional to rubber mass per unit section height.
-  const carcass = 500 * tyreMass / sh;
+  // ---- stiffness, restitution, rolling resistance (docs/research/tyre-mechanics.md sections 1-4, 12.1) ------
+  // Per construction: k = k_air (pressure x contact-patch growth) + k_struct (carcass). Restitution follows the
+  // pneumatic share of the stiffness: air is a nearly lossless spring, rubber is not:
+  //   e = exp(-(pi/2) (0.35 (1 - phi) + 0.05 phi)),  phi = k_air / k  (whole wheels on rigid ground: 0.85-0.94).
   const airtight = hasRim && rim.airtight !== false && !solid;
   const p = airtight ? size.pressureKPa * 1000 : 0;
-  let radialStiffness;
-  let restitution;
-  let floppy = 0;
+  const construction = CONSTRUCTION[t.id] || 'radial';
+  const D = 2 * R, AR = 100 * sh / W;
+  let kAir = 0, kStruct;
+  switch (construction) {
+    case 'radial': kAir = 2.75 * p * Math.sqrt(Math.max(0.6, 1.03 - 0.004 * AR) * W * D);
+      kStruct = Math.min(450 * tyreMass / sh, kAir ? 0.20 * kAir : Infinity); break;
+    case 'radialHD': kAir = 0.85 * 2.75 * p * Math.sqrt(Math.max(0.6, 1.03 - 0.004 * AR) * W * D);
+      kStruct = Math.min(450 * tyreMass / sh, kAir ? 0.15 * kAir : Infinity); break;
+    case 'round': kAir = 1.7 * p * Math.sqrt(W * D); kStruct = 300 * tyreMass / sh; break;
+    case 'bias': kAir = 2.0 * p * Math.sqrt(W * D); kStruct = 300 * tyreMass / sh; break;
+    case 'ag': kAir = 5.27 * p * W * (2 * ri); kStruct = Math.max(60e3, (172 - 1.77 * (2 * ri) / IN) * 1e3); break;
+    default: kStruct = 450 * tyreMass / sh;
+  }
+  if (!Number.isFinite(kStruct)) kStruct = 450 * tyreMass / sh;
+  const pattern0 = size.pattern || t.pattern;
+  const lugPenalty = { lug: 0.05, knobby: 0.03, block: 0.02 }[pattern0] || 0;
+  const eFromPhi = (phi) => Math.exp(-(Math.PI / 2) * (0.35 * (1 - phi) + 0.05 * phi));
+  const crrBase = size.crr ?? t.crr;
+  let radialStiffness, restitution, rollingResistance, carcass = null, floppy = 0;
   if (solid) {
-    radialStiffness = 1.2e7 * W;             // solid resilient tyres: ~1.5-3 MN/m
-    restitution = t.restitution;
+    radialStiffness = 1.2e7 * W; restitution = 0.58; rollingResistance = crrBase;
   } else if (airtight) {
-    radialStiffness = 2.4 * p * Math.sqrt(W * 2 * R) + carcass;
-    restitution = t.restitution;
-  } else if (hasRim) {                       // mounted but unpressurised (wooden wheel): rim supports bead
-    radialStiffness = carcass * 2.5;
-    restitution = 0.3;
-    floppy = 0.5;
-  } else {                                   // bare tyre: floppy carcass
-    radialStiffness = carcass;
-    restitution = 0.35;
-    floppy = 1;
+    radialStiffness = kAir + kStruct;
+    restitution = eFromPhi(kAir / radialStiffness) - lugPenalty;
+    rollingResistance = crrBase;
+  } else if (hasRim) {                       // wooden wheel: beads held by the rim, no air
+    radialStiffness = 1.5 * kStruct; restitution = 0.5; rollingResistance = 0.08; floppy = 0.3;
+  } else {
+    // Bare tyre: a ring. Ovalisation (n = 2) mode stiffness K2 (section 3.2/4.3); bicycle tyres by bead/casing.
+    const Rm = (R + ri) / 2, G_RHO = 1.5e6 / 1150;
+    let K2, zeta2 = 0.12;
+    if (t.family === 'bike') {
+      const EIb = t.bead === 'wire' ? 0.2 : t.casing === 'thick' ? 0.02 : 0.004;     // N m^2, both beads
+      K2 = 9 * Math.PI * EIb / (ri * ri * ri) + 0.6 * tyreMass / (Rm * Rm) * (t.casing === 'thin' ? 8 : 60);
+      zeta2 = 0.2;
+    } else {
+      K2 = (construction === 'bias' ? 1.5 : 1) * 0.3375 * G_RHO * tyreMass / (Rm * Rm);
+    }
+    const sag = tyreMass * 9.81 / K2;
+    carcass = {
+      K2, M2: 0.625 * tyreMass, zeta2, kc: 1.25 * K2, foldAt: 0.45 * R,
+      f2: Math.sqrt(K2 / (0.625 * tyreMass)) / (2 * Math.PI),
+      sag, rollable: sag / R < 0.03 ? 'hoop' : sag / R < 0.20 ? 'floppy' : 'collapses',
+    };
+    radialStiffness = carcass.kc;            // contact spring of the tread against the ground (series with the mode)
+    restitution = 0.58;                      // rubber material value; the COM bounce (~0.5) emerges from the mode
+    rollingResistance = Math.min(0.08, 1.25 * tyreMass * 9.81 / (K2 * R) + 0.002);
+    floppy = carcass.rollable === 'hoop' ? 0.5 : 1;
+    if (carcass.rollable === 'collapses') {
+      // a folding-bead road tyre cannot even hold its own shape: a limp band that slides, barely bounces, won't roll
+      radialStiffness = Math.max(radialStiffness, tyreMass * 9.81 / 0.01);
+      restitution = 0.1;
+      rollingResistance = 0.3;
+    }
   }
   const zeta = dampingRatioForRestitution(restitution);
   const radialDamping = 2 * zeta * Math.sqrt(radialStiffness * mass);
+  // rim strike: a mounted pneumatic tyre bottoms onto its rim at this deflection
+  const bumpStop = hasRim && !solid ? (t.family === 'bike' ? 0.85 : 0.75) * sh : Infinity;
 
   // Shoulder (crown) radius of the tread profile.
   const shoulderRadius = t.shoulder === 'round' ? W * 0.48 : Math.min(W * 0.45, sh * (typeof t.shoulder === 'number' ? t.shoulder : 0.3));
@@ -460,8 +507,6 @@ export function buildWheelSpec(tyreId, rimId = 'none', sizeIndex = 0) {
 
   const pattern = size.pattern || t.pattern;
   const muByPattern = { slick: 1.0, road: 1.0, block: 0.97, knobby: 0.95, lug: 0.92, smooth: 0.88 };
-  const crrBase = size.crr ?? t.crr;
-  const rollingResistance = solid ? crrBase : airtight ? crrBase : crrBase * (hasRim ? 2.5 : 3.0) + 0.01;
 
   // Face-on solid fraction of the wheel's disc (air drag when it flies flat): a bare tyre is an annulus, spoked
   // wheels add ~8 % of the open centre (spokes + hub), disc wheels are solid.
@@ -488,6 +533,7 @@ export function buildWheelSpec(tyreId, rimId = 'none', sizeIndex = 0) {
     radialStiffness,
     radialDamping,
     restitution,
+    construction, kAir, kStruct, bumpStop, carcass,
     mu: t.mu * (muByPattern[pattern] ?? 1),
     rollingResistance,
     hasRim,

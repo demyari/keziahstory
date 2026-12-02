@@ -67,19 +67,22 @@ export function tyreShape(spec, look) {
   const P = (r, y, zone, extra) => { const p = { r, y, zone, ...extra }; half.push(p); return p; };
   let rM;                                   // radius of the widest point
   if (round) {
-    const crownH = Math.min(W / 2, 0.55 * (sh - lugH));
-    rM = Rc - crownH;
     const aT = kind === 'bike' ? 60 : 72;   // tread zone reaches this far round the section (deg)
+    const sT = Math.sin(aT * Math.PI / 180);
+    // carcass width: narrowed where tall side knobs would otherwise stick out past the section width
+    const Wc = Math.min(W, W / sT - 2 * lugH * (look.layout === 'knobby' ? 1.1 : 1));
+    const crownH = Math.min(Wc / 2, 0.55 * (sh - lugH));
+    rM = Rc - crownH;
     const angs = kind === 'bike' ? [0, 15, 30, 45, 60, 75, 90] : [0, 14, 28, 43, 58, 72, 82, 90];
     for (const a of angs) {
       const t = a * Math.PI / 180;
-      P(rM + crownH * Math.cos(t), (W / 2) * Math.sin(t), a <= aT ? 'tread' : 'side');
+      P(rM + crownH * Math.cos(t), (Wc / 2) * Math.sin(t), a <= aT ? 'tread' : 'side');
     }
     for (const t of [0.3, 0.6, 0.85, 1]) {
-      P(lerp(rM, rb, t), yb + (W / 2 - yb) * Math.pow(Math.cos(Math.PI * t / 2), 0.9), 'side');
+      P(lerp(rM, rb, t), Math.min(yb, Wc / 2) + (Wc / 2 - Math.min(yb, Wc / 2)) * Math.pow(Math.cos(Math.PI * t / 2), 0.9), 'side');
     }
   } else {
-    const tw = W * look.twF;
+    const tw = W * look.twF - 1.5 * lugH;      // lugs wrap the shoulder and reach out to ~W
     const rs = Math.max(0.002, Math.min(spec.shoulderRadius || sh * 0.3, tw * 0.45, (sh - lugH) * 0.6));
     const yc = tw / 2 - rs;
     const drop = look.crownF * W;
@@ -230,10 +233,12 @@ export function buildTyre(spec, look, shape, gTread, gSide, opt) {
 
   // --- sidewalls (outside faces) ---
   // vertex colour = multiplier on the sidewall texture (or on the material colour when there is no texture)
-  const dustMul = [clamp(dust[0] / sideC[0], 1, 5), clamp(dust[1] / sideC[1], 1, 5), clamp(dust[2] / sideC[2], 1, 5)];
+  const dm = [dust[0] / sideC[0], dust[1] / sideC[1], dust[2] / sideC[2]];
+  const dk = Math.min(1, 4 / Math.max(dm[0], dm[1], dm[2]));          // keep the hue when limiting the brightening
+  const dustMul = [Math.max(1, dm[0] * dk), Math.max(1, dm[1] * dk), Math.max(1, dm[2] * dk)];
   const sideCol = (p, th, out) => {
     const up = smooth(0.45, 1.0, p.sv ?? 0);                         // dust gathers near the tread
-    const d = clamp((0.05 + 0.5 * dirtAt(th)) * up + 0.02, 0, 0.6);
+    const d = clamp((0.04 + 0.34 * dirtAt(th)) * up + 0.015, 0, 0.5);
     const ao = p.hidden ? 0.5 : 1;
     out[0] = lerp(1, dustMul[0], d) * ao; out[1] = lerp(1, dustMul[1], d) * ao; out[2] = lerp(1, dustMul[2], d) * ao;
     out[3] = 1 - d * 1.4;
@@ -293,8 +298,15 @@ function knob(G, shape, th0, th1, u0, u1, h, o) {
   const sink = Math.min(h * 0.2, shape.tT * 0.3);
   const thc = (th0 + th1) / 2, thh = (th1 - th0) / 2;
   const st = [];   // stations: base A/B, top A/B as [x,y,z], plus def + surface normal
-  for (let i = 0; i <= nu; i++) {
-    const f = i / nu;
+  const fs = [];
+  for (let i = 0; i <= nu; i++) fs.push(i / nu);
+  if (u0 * u1 < 0) {                            // a block that spans the crown gets a station on it, so it reaches R
+    const fc = (u0 + (u1 - u0) * tU) / ((u0 + (u1 - u0) * tU) - (u1 - (u1 - u0) * tU));
+    if (fs.every(f => Math.abs(f - fc) > 0.04)) { fs.push(fc); fs.sort((a, b) => a - b); }
+  }
+  const ns = fs.length - 1;
+  for (let i = 0; i <= ns; i++) {
+    const f = fs[i];
     const skew = lerp(o.skew0 || 0, o.skew1 || 0, f);
     const thick = lerp(1, o.thick1 ?? 1, f);
     const ub = lerp(u0, u1, f), ut = lerp(u0 + (u1 - u0) * tU, u1 - (u1 - u0) * tU, f);
@@ -314,7 +326,7 @@ function knob(G, shape, th0, th1, u0, u1, h, o) {
     });
   }
   const cT = o.cTop, cS = o.cSide, cB = o.cBase;
-  for (let i = 0; i < nu; i++) {
+  for (let i = 0; i < ns; i++) {
     const s0 = st[i], s1 = st[i + 1];
     const d0 = s0.def, d1 = s1.def;
     G.flat([s0.At, s0.Bt, s1.Bt, s1.At], s0.n, cT, null, [d0, d0, d1, d1]);
@@ -323,7 +335,7 @@ function knob(G, shape, th0, th1, u0, u1, h, o) {
     G.flat([s0.Bb, s0.Bt, s1.Bt, s1.Bb], tA, [cB, cS, cS, cB], null, [d0, d0, d1, d1]);
   }
   // end caps: outward = along -u at station 0, +u at the last
-  const e0 = st[0], e1 = st[nu];
+  const e0 = st[0], e1 = st[ns];
   const du = [e1.At[0] - e0.At[0], e1.At[1] - e0.At[1], e1.At[2] - e0.At[2]];
   G.flat([e0.Ab, e0.Bb, e0.Bt, e0.At], [-du[0], -du[1], -du[2]], [cB, cB, cS, cS], null, [e0.def, e0.def, e0.def, e0.def]);
   G.flat([e1.Ab, e1.Bb, e1.Bt, e1.At], du, [cB, cB, cS, cS], null, [e1.def, e1.def, e1.def, e1.def]);

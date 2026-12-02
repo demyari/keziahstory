@@ -43,8 +43,8 @@ import { Noise2, hashSeed } from '../world/terrain/noise.js';
 // stratified (qx x qz per cell) so coverage is even. size = how much bigger the far tufts / stones are.
 const LEVELS = [
   { S: 4, N: 7, blades: [6, 6], clutter: [4, 3], w: 1.0, h: 1.0, sp: 1.0, c: 1.0 },
-  { S: 8, N: 7, blades: [5, 4], clutter: [3, 3], w: 1.5, h: 1.2, sp: 1.8, c: 1.9 },
-  { S: 14, N: 7, blades: [4, 3], clutter: [3, 2], w: 2.1, h: 1.4, sp: 2.8, c: 3.2 },
+  { S: 8, N: 7, blades: [5, 4], clutter: [3, 3], w: 1.3, h: 1.2, sp: 1.8, c: 1.9 },
+  { S: 14, N: 7, blades: [4, 3], clutter: [3, 2], w: 1.7, h: 1.4, sp: 2.8, c: 3.2 },
 ];
 const BF = 8, BU = 12;   // blades: floats / bytes per instance
 const CF = 8, CU = 16;   // clutter: floats / bytes per instance
@@ -183,7 +183,7 @@ const BLADES_VERTEX = /* glsl */`
   float gPress = (1.0 - smoothstep(uGTyre.w * 0.6, uGTyre.w * 1.25, gTl)) * gOn;
   float gFlat = clamp(max(gTrail, gPress), 0.0, 1.0) * iC.w;
   vec3 gP = position;
-  gP.xz *= iB.x * (1.0 + 1.1 * gFlat * min(1.0, iB.y / max(iB.x, 0.01) * 0.6));
+  gP.xz *= iB.x * (1.0 + 0.6 * gFlat * min(1.0, iB.y / max(iB.x, 0.01) * 0.5));
   gP.y *= iB.y * (1.0 - 0.85 * gFlat);
   gP = vec3(gCs * gP.x - gSn * gP.z, gP.y, gSn * gP.x + gCs * gP.z);
   // wind: a slow gust front travelling down-wind plus each blade's own flutter
@@ -203,7 +203,7 @@ const BLADES_VERTEX = /* glsl */`
   gCol *= gCol;                                         // ~sRGB -> linear
   gCol *= uv.y * mix(0.45, 1.0, smoothstep(0.0, 0.6, gH));
   gCol *= 1.0 + 0.22 * gGust * gH * iE.x * (1.0 - gFlat);
-  gCol = mix(gCol, vec3(dot(gCol, vec3(0.3, 0.6, 0.1))) * 1.3 + 0.012, gFlat * 0.55);
+  gCol = mix(gCol, mix(gCol, vec3(dot(gCol, vec3(0.3, 0.6, 0.1))), 0.45) * 1.25, gFlat);
   vGCol = gCol;
   vec3 objectNormal = normalize(vec3(gCs * normal.x - gSn * normal.z, normal.y + 0.8 * gFlat, gSn * normal.x + gCs * normal.z));
 `;
@@ -657,12 +657,12 @@ export class Grass {
             if (wet > 0 && r1 < 0.07 * wet) {            // rushes at the wet edge
               sx = 0.08 + 0.04 * r2; sy = (0.55 + 0.4 * r3) * H; sp = 0.07 * SP; sway = 0.45; flex = 0.8; tip = 0.82;
               cr = 0.17; cg = 0.28; cb = 0.13; tr = 0.42; tg = 0.42; tb = 0.2;
-            } else if (r1 < 0.012) {                      // Scotch thistle
-              sx = 0.24 + 0.1 * r2; sy = 0.4 + 0.3 * r3; sp = 0.03; sway = 0.2; flex = 0.6; tip = 0.9;
-              cr = 0.36; cg = 0.48; cb = 0.33; tr = 0.66; tg = 0.4; tb = 0.72;
-            } else if (r1 < 0.022) {                      // dock: broad leaves, rusty seed stalk
-              sx = 0.26 + 0.1 * r2; sy = 0.3 + 0.25 * r3; sp = 0.04; sway = 0.3; flex = 0.8; tip = 0.8;
-              cr = 0.2; cg = 0.38; cb = 0.14; tr = 0.5; tg = 0.25; tb = 0.13;
+            } else if (r1 < 0.004) {                      // Scotch thistle
+              sx = 0.16 + 0.08 * r2; sy = 0.3 + 0.25 * r3; sp = 0.03; sway = 0.2; flex = 0.6; tip = 0.9;
+              cr = 0.36; cg = 0.48; cb = 0.33; tr = 0.6; tg = 0.42; tb = 0.62;
+            } else if (r1 < 0.008) {                      // dock: broad leaves, rusty seed stalk
+              sx = 0.16 + 0.08 * r2; sy = 0.25 + 0.2 * r3; sp = 0.04; sway = 0.3; flex = 0.8; tip = 0.8;
+              cr = 0.2; cg = 0.38; cb = 0.14; tr = 0.46; tg = 0.3; tb = 0.15;
             } else if (r1 < 0.05 + 0.12 * (rank > 0.25 ? rank : 0)) { // rank clump (round old dung): darker, taller
               sx = (0.11 + 0.05 * r2) * W; sy = (0.24 + 0.2 * r3) * H; sp = 0.15 * SP; sway = 0.7; tip = 0.6;
               cr = pr * 0.6; cg = pg * 0.8; cb = pb * 0.58; tr = pr * 0.92; tg = pg * 1.08; tb = pb * 0.8;

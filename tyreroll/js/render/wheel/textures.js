@@ -183,8 +183,8 @@ export function sidewallTexture(o) {
     const heavy = rnd() < 0.6;
     const xc = heavy ? 0.18 + (rnd() - 0.5) * 0.22 : rnd();
     const sv = 0.55 + rnd() * 0.45;
-    const w = (8 + rnd() * 26) * Math.max(0.4, Math.min(1.5, sx)), h = 2 + rnd() * 7;
-    g.fillStyle = `rgba(${130 + rnd() * 30 | 0},${110 + rnd() * 25 | 0},${78 + rnd() * 20 | 0},${0.10 + rnd() * 0.2})`;
+    const w = (5 + rnd() * 18) * Math.max(0.4, Math.min(1.5, sx)), h = 1.5 + rnd() * 5;
+    g.fillStyle = `rgba(${126 + rnd() * 24 | 0},${112 + rnd() * 22 | 0},${88 + rnd() * 20 | 0},${0.06 + rnd() * 0.12})`;
     g.beginPath(); g.ellipse(((xc % 1) + 1) % 1 * CW, Y(sv), w, h, 0, 0, 7); g.fill();
   }
   for (let i = 0; i < 260; i++) { g.fillStyle = rnd() < 0.5 ? 'rgba(0,0,0,0.07)' : 'rgba(255,255,255,0.045)'; g.fillRect(rnd() * CW, rnd() * Y(0), 2 + rnd() * 6, 1); }
