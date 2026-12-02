@@ -85,6 +85,7 @@ export class Terrain {
     this.cell = CELL;
     this.bounds = { minX: -WORLD_HALF, maxX: WORLD_HALF, minZ: -WORLD_HALF, maxZ: WORLD_HALF };
     this._mesh = null;
+    this._ramps = null;            // optional built ramps (see world/ramps.js); null = the plain hill
     this.meshBuildMs = 0;
     this.triangles = 0;
   }
@@ -104,7 +105,35 @@ export class Terrain {
       : h00 + (h[k + 1026] - h[k + 1025]) * u + (h[k + 1025] - h00) * v;
   }
 
+  /**
+   * Ramps (js/world/ramps.js) are part of the surface the tyre rolls on: where a ramp stands, heightAt/sample
+   * return the ramp's surface instead of the ground under it. Pass a RampSet, or null for the plain hill.
+   * groundHeightAt / groundSample always give the hill itself.
+   */
+  setRamps(rampSet) {
+    this._ramps = rampSet && rampSet.count ? rampSet : null;
+    // the exact-detail patch has cached heights: make it recompute everything on its next update
+    const patch = this._mesh && this._mesh.userData.patch;
+    if (patch) {
+      patch.focus.active = false; patch.fine.active = false;
+      if (patch.anchor.active) { const [ax0, az0, ax1, az1] = patch.anchor.rect(); patch.anchor.active = false; patch.setAnchor((ax0 + ax1) / 2, (az0 + az1) / 2); }
+    }
+  }
+
+  get ramps() { return this._ramps; }
+
   heightAt(x, z) {
+    const r = this._ramps, g = this.groundHeightAt(x, z);
+    return r === null ? g : r.heightAt(x, z, g);
+  }
+
+  sample(x, z, out) {
+    this.groundSample(x, z, out);
+    if (this._ramps !== null) this._ramps.sample(x, z, out);
+    return out;
+  }
+
+  groundHeightAt(x, z) {
     let fx = (x - X0) * 0.5, fz = (z - X0) * 0.5;
     fx = fx > 0 ? (fx < 1023.99999 ? fx : 1023.99999) : 0;
     fz = fz > 0 ? (fz < 1023.99999 ? fz : 1023.99999) : 0;
@@ -119,7 +148,7 @@ export class Terrain {
     return hb + this._mo.m;
   }
 
-  sample(x, z, out) {
+  groundSample(x, z, out) {
     let fx = (x - X0) * 0.5, fz = (z - X0) * 0.5;
     fx = fx > 0 ? (fx < 1023.99999 ? fx : 1023.99999) : 0;
     fz = fz > 0 ? (fz < 1023.99999 ? fz : 1023.99999) : 0;

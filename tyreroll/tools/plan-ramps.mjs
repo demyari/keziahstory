@@ -1,0 +1,180 @@
+// Works out where the ramps go for each launch spot and writes js/world/rampData.js.
+// Method: one giant ski jump a short way down each spot's line, then smaller kickers further down. After each
+// ramp is placed the throws are simulated again WITH the ramps so far, so each next ramp stands where tyres
+// really go once they have come off the previous ones. A ramp is only placed on clear ground (no fence, tree,
+// building, water or road in its footprint) and its lip is kept low enough that tyres arriving at the usual
+// speed make it over.
+// Usage: node tools/plan-ramps.mjs        (one worker process per launch spot; a few minutes on a multi-core machine)
+import { writeFileSync, readFileSync, mkdtempSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { buildWheelSpec } from '../js/data/tyres.js';
+import { TyreBody } from '../js/physics/tyreBody.js';
+import { throwLimits } from '../js/physics/throw.js';
+import { Terrain } from '../js/world/terrain.js';
+import { Props } from '../js/world/props.js';
+import { RampSet } from '../js/world/ramps.js';
+
+const terrain = new Terrain();
+const props = new Props(terrain);
+const WHEELS = [['car', 'steel', 1], ['car', 'none', 1], ['roadBike', 'bikeSpoked', 0], ['truck', 'truckSteel', 1], ['motoDirt', 'motoWire', 0], ['tractorRear', 'tractorSteel', 0]];
+const AIMS = [-0.3, -0.15, 0, 0.15, 0.3];
+const POWERS = [0.65, 1];
+const g = 9.81;
+const r1 = (v) => Math.round(v * 10) / 10, r3 = (v) => Math.round(v * 1000) / 1000;
+const out = [];
+
+function simulate(site) {
+  const runs = [];
+  for (const [tid, rid, si] of WHEELS) for (const aim of AIMS) for (const power of POWERS) {
+    const spec = buildWheelSpec(tid, rid, si), lim = throwLimits(spec);
+    props.reset();
+    const b = new TyreBody(spec);
+    b.applyThrow({ power, aimYaw: aim, loft: lim.canLift ? 0.08 : 0, tilt: 0, yawOffset: 0, spin: 0.8, position: site.position, heading: site.heading, terrain });
+    let stopped = false; b.onEvent = (t) => { if (t === 'stopped') stopped = true; };
+    const path = [];
+    for (let i = 0; i < 60 * 100 && !stopped; i++) {
+      b.step(1 / 60, terrain, props); props.update(1 / 60);
+      path.push([b.position.x, b.position.y, b.position.z, b.velocity.x, b.velocity.z, b.stats.airborne ? 1 : 0, b.stats.speed]);
+    }
+    runs.push({ path, dist: b.stats.distance, air: b.stats.longestAir || 0, maxH: b.stats.maxHeightAboveGround || 0 });
+  }
+  return runs;
+}
+
+/** Is the ground under a ramp of this size clear and sensible? */
+function clear(def, others) {
+  const dl = Math.hypot(def.dx, def.dz), dx = def.dx / dl, dz = def.dz / dl, hw = def.W / 2;
+  const cols = [];
+  let lo = Infinity, hi = -Infinity;
+  for (let s = -3; s <= def.L + 10; s += 2) for (let u = -hw - 7; u <= hw + 7; u += 2) {
+    const x = def.x + dx * s - dz * u, z = def.z + dz * s + dx * u;
+    if (Math.abs(x) > 980 || Math.abs(z) > 980) return 'edge of the world';
+    const gr = terrain.groundAt(x, z);
+    if (gr.isWater) return 'water';
+    if (/Road/.test(gr.id) && Math.abs(u) <= hw + 1) return 'road';
+    if (gr.id === 'scrub' && Math.abs(u) <= hw && s >= 0 && s <= def.L) return 'scrub';
+    if (props.queryColliders(x, z, 1.6, cols) > 0) return 'something in the way: ' + (cols[0].kind || '?');
+    if (Math.abs(s) < 0.1) { const h = terrain.groundHeightAt(x, z); if (Math.abs(u) <= hw) { lo = Math.min(lo, h); hi = Math.max(hi, h); } }
+  }
+  if (hi - lo > def.W * 0.22) return 'too much side slope';
+  for (const o of others) if (Math.hypot(o.x - def.x, o.z - def.z) < o.L + def.L + 14) return 'too close to another ramp';
+  for (const s of terrain.launchSites) if (Math.hypot(s.position.x - def.x, s.position.z - def.z) < 14) return 'on a launch spot';
+  return null;
+}
+
+/** The lip slope for a ramp at this place: as steep as the tyres' usual speed allows, never more than maxLip. */
+function lipFor(def, speed, maxLip) {
+  const dl = Math.hypot(def.dx, def.dz), dx = def.dx / dl, dz = def.dz / dl;
+  const G = (s) => terrain.groundHeightAt(def.x + dx * s, def.z + dz * s);
+  const m0 = (G(6) - G(-6)) / 12;
+  const head = speed * speed / (2 * g) * 1.4;      // rolling energy as a height (translation + spin)
+  let m1 = maxLip;
+  for (; m1 > 0.05; m1 -= 0.01) {
+    // climb from the lowest point of the curve to the lip
+    const sMin = m1 > m0 ? Math.max(0, Math.min(def.L, -m0 * def.L / (m1 - m0))) : 0;
+    const y = (s) => m0 * s + (m1 - m0) * s * s / (2 * def.L);
+    const climb = y(def.L) - y(sMin);
+    const net = y(def.L);                           // lip relative to the entry (negative = lower)
+    if (climb <= 0.3 * head + Math.max(0, -net) * 0.6) break;
+  }
+  return r3(Math.max(0.05, m1));
+}
+
+/** Busiest point where the simulated tyres cross a ring of radius D around the launch spot, on the ground. */
+function busiest(runs, site, D, rad) {
+  const cross = [];
+  for (const r of runs) for (const p of r.path) {
+    if (Math.hypot(p[0] - site.position.x, p[2] - site.position.z) >= D) { cross.push(p); break; }
+  }
+  const grounded = cross.filter((p) => p[1] - terrain.heightAt(p[0], p[2]) < 1.6);
+  const use = grounded.length >= 6 ? grounded : cross;
+  const scored = use.map((c) => ({ c, n: use.filter((o) => Math.hypot(c[0] - o[0], c[2] - o[2]) <= rad).length })).sort((a, b) => b.n - a.n);
+  return { scored, total: runs.length };
+}
+
+function candidate(scoredItem, use, rad, L, W, kind) {
+  const c = scoredItem.c;
+  const near = use.filter((o) => Math.hypot(c[0] - o[0], c[2] - o[2]) <= rad);
+  const med = (a) => { const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; };
+  let vx = 0, vz = 0;
+  for (const p of near) { const l = Math.hypot(p[3], p[4]) || 1; vx += p[3] / l; vz += p[4] / l; }
+  const vl = Math.hypot(vx, vz) || 1;
+  return { kind, x: med(near.map((p) => p[0])), z: med(near.map((p) => p[2])), dx: vx / vl, dz: vz / vl, L, W, speed: med(near.map((p) => p[6])), share: near.length };
+}
+
+const stats = (runs) => {
+  const med = (a) => { const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; };
+  return `median run ${med(runs.map((r) => r.dist)).toFixed(0)} m, longest air ${med(runs.map((r) => r.air)).toFixed(1)} s, highest ${med(runs.map((r) => r.maxH)).toFixed(1)} m`;
+};
+
+const onlySite = (process.argv.find((a) => a.startsWith('--site=')) || '').slice(7);
+const outFile = (process.argv.find((a) => a.startsWith('--out=')) || '').slice(6);
+if (!onlySite) {
+  // parent: one worker per spot, then gather
+  const dir = mkdtempSync(join(tmpdir(), 'ramps-'));
+  const self = fileURLToPath(import.meta.url);
+  await Promise.all(terrain.launchSites.map((s) => new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [self, `--site=${s.id}`, `--out=${join(dir, s.id + '.json')}`], { stdio: 'inherit' });
+    child.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`${s.id} failed`))));
+  })));
+  const all = {};
+  for (const s of terrain.launchSites) all[s.id] = JSON.parse(readFileSync(join(dir, s.id + '.json'), 'utf8'));
+  const body = `// Generated by tools/plan-ramps.mjs: the ramps for each launch spot when "Ramps" is switched on.\n// kind 'ski' = the giant ski jump near the top, 'kicker' = a smaller ramp further down. x, z = centre of the entry edge;\n// dx, dz = direction of travel; L, W = deck length and width (m); lip = slope of the deck at its end.\nexport const RAMP_DATA = ${JSON.stringify(all, null, 1)};\n`;
+  writeFileSync(new URL('../js/world/rampData.js', import.meta.url), body);
+  console.log('wrote js/world/rampData.js');
+  process.exit(0);
+}
+
+const data = {};
+for (const site of terrain.launchSites.filter((s) => s.id === onlySite)) {
+  terrain.setRamps(null);
+  let runs = simulate(site);
+  const before = stats(runs);
+  const placed = [];
+  const reach0 = [...runs.map((r) => r.dist)].sort((a, b) => a - b)[Math.floor(runs.length * 0.6)];
+  // ---- the ski jump: starts 24-40 m down the line, as long as the clear ground allows
+  let ski = null;
+  search: for (const D of [26, 32, 22, 38, 44]) {
+    const { scored } = busiest(runs, site, D, 4);
+    const use = scored.map((s) => s.c);
+    for (const item of scored.slice(0, 6)) for (const L of [34, 28, 22, 17]) {
+      const c = candidate(item, use, 4, L, 9, 'ski');
+      const why = clear(c, placed);
+      if (!why) { ski = c; break search; }
+    }
+  }
+  if (ski) {
+    ski.lip = lipFor(ski, Math.max(6, ski.speed), 0.33);
+    placed.push(ski);
+  }
+  // ---- kickers further down: one at a time, re-simulating with what is already built
+  for (const frac of [0.34, 0.52, 0.7, 0.86]) {
+    terrain.setRamps(new RampSet(terrain, placed));
+    runs = simulate(site);
+    const reach = Math.max(reach0, [...runs.map((r) => r.dist)].sort((a, b) => a - b)[Math.floor(runs.length * 0.6)]);
+    const D = Math.max(90, reach * frac);
+    // up to two kickers on each ring: the busiest clear spot, and the next busiest well away from it
+    let made = 0;
+    for (const dD of [0, 14, -14, 28, -28]) {
+      const { scored } = busiest(runs, site, D + dD, 6);
+      const use = scored.map((s) => s.c);
+      for (const item of scored.slice(0, 14)) {
+        if (item.n < 2 || made >= 2) break;
+        const c = candidate(item, use, 6, 12, 10, 'kicker');
+        if (!clear(c, placed)) { c.lip = lipFor(c, Math.max(6, c.speed), 0.3); placed.push(c); made++; }
+      }
+      if (made >= 2) break;
+    }
+  }
+  terrain.setRamps(new RampSet(terrain, placed));
+  const after = stats(simulate(site));
+  terrain.setRamps(null);
+  data[site.id] = placed.map((p) => ({ kind: p.kind, x: r1(p.x), z: r1(p.z), dx: r3(p.dx), dz: r3(p.dz), L: p.L, W: p.W, lip: p.lip }));
+  console.log(site.id.padEnd(14), `${placed.length} ramps:`, placed.map((p) => `${p.kind} L${p.L} lip ${(Math.atan(p.lip) * 180 / Math.PI).toFixed(0)}° @${Math.hypot(p.x - site.position.x, p.z - site.position.z).toFixed(0)} m (${p.share} of ${runs.length} throws, ${(p.speed * 3.6).toFixed(0)} km/h)`).join(' | '));
+  console.log(' '.repeat(15) + `plain: ${before}`);
+  console.log(' '.repeat(15) + `ramps: ${after}`);
+}
+writeFileSync(outFile, JSON.stringify(data[onlySite] || []));

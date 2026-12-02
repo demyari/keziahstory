@@ -40,6 +40,17 @@ solid: a tyre goes straight through and only the score changes (200 to 700 point
 They stand where tyres thrown from that spot really go: `tools/plan-targets.mjs` simulates about a hundred throws per
 spot and puts each hoop at the busiest point of a distance ring.
 
+## Ramps
+
+The launch-spot screen has a **Ramps** switch. Switched on, the spot you pick gets a giant ski jump a short way down
+its line and up to eight kickers further down the hill; switched off, it is the plain hill as before. In a two-player
+game the host's switch applies to both players.
+
+Ramps are part of the ground the tyre rolls on (curved deck, banked sides), not obstacles, so the tyre physics treats
+them like any other slope. They stand where tyres really go: `tools/plan-ramps.mjs` puts the ski jump on the busiest
+clear line near the top, then re-simulates the throws with each ramp built before placing the next, and keeps each
+lip low enough that tyres arriving at the usual speed make it over. Flying off the ski jump scores 250, a kicker 100.
+
 ## What's in it
 
 | Part | Where | Notes |
@@ -56,6 +67,7 @@ spot and puts each hoop at the busiest point of a distance ring.
 | Glue | `js/main.js`, `js/render/` | Game loop, sky, particles, cameras. |
 | Two players | `js/net/`, `js/ui/lobby.js`, `tyreroll-android/…/NetBridge.kt` | A line-per-message TCP link between two phones (host listens, joiner connects by IP), the session hand-shakes, and the lobby screens. |
 | Hoops | `js/game/targets.js`, `targetData.js` | Non-solid scoring hoops per launch spot. |
+| Ramps | `js/world/ramps.js`, `rampData.js` | The ski jump and kickers: surface maths (added to the terrain's height and normal), their 3D model, and where they stand for each spot. |
 
 Budget on a phone: ~265k triangles, ~45 draw calls, one small shadow map. `?lowres` lowers resolution, far-terrain detail and grass density.
 
@@ -70,7 +82,7 @@ Budget on a phone: ~265k triangles, ~45 draw calls, one small shadow map. `?lowr
 
 ## Tests
 
-`npm test`: physics, terrain, props, scoring, wheel, vegetation, hoops and the two-player link and session. 104 tests.
+`npm test`: physics, terrain, props, scoring, wheel, vegetation, hoops, ramps and the two-player link and session.
 
 ![Garage](docs/screenshots/game-garage.png)
 ![Throw](docs/screenshots/game-throw.png)

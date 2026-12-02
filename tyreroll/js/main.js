@@ -18,6 +18,8 @@ import { ensureUiRoot } from './ui/dom.js';
 import { Scoring } from './game/scoring.js';
 import { Sfx } from './audio/sfx.js';
 import { Targets } from './game/targets.js';
+import { RampSet } from './world/ramps.js';
+import { RAMP_DATA } from './world/rampData.js';
 import { Lobby } from './ui/lobby.js';
 import { createTransport, hasNativeLink, DEFAULT_PORT } from './net/transport.js';
 import { Session } from './net/session.js';
@@ -115,6 +117,26 @@ const focus = new THREE.Vector3();
 const tyreInfo = { position: null, radius: 0.3, width: 0.2, speed: 0, onGround: false };
 let wasOnGround = false;
 
+// ---------- ramps ----------
+// Every launch spot has a second version with a giant ski jump and kickers (the "Ramps" switch on the spot picker).
+let rampSet = null, rampKey = '', lastRampIndex = -1;
+
+/** Build (or remove) the ramps for a launch spot. Cheap to call again with the same arguments. */
+function setRamps(siteId, on) {
+  const key = on && RAMP_DATA[siteId] && RAMP_DATA[siteId].length ? siteId : '';
+  if (key === rampKey) return;
+  rampKey = key;
+  if (rampSet) { scene.remove(rampSet.mesh); rampSet.dispose(); rampSet = null; }
+  if (key) {
+    rampSet = new RampSet(terrain, RAMP_DATA[siteId]);
+    scene.add(rampSet.mesh);
+  }
+  terrain.setRamps(rampSet);
+  // the grass and tracks were planted on the old surface
+  grass.rebuild(focus);
+  tracks.clear();
+}
+
 // ---------- two players ----------
 // Each phone simulates its own tyre and streams it to the other, which draws it as a ghost. Nothing the other
 // tyre does affects yours (no tyre-to-tyre collisions; your fences and sheep only react to your tyre).
@@ -159,7 +181,8 @@ function setupUi() {
       else if (s === 'title' || s === 'sites') { state = s; pvRect = null; }
       if (s === 'sites') previewSite = null;
     },
-    onSitePreview: (s) => { previewSite = s; if (targets.site !== s) targets.setSite(s); },
+    onSitePreview: (s) => { previewSite = s; if (targets.site !== s) targets.setSite(s); setRamps(s.id, menu.selection.ramps); },
+    onRamps: (on, s) => { if (s) setRamps(s.id, on); },
     onStart: (sel) => startAim(sel),
     onMultiplayer: () => { menu.hide(); state = 'lobby'; lobby.show('choose'); },
   });
@@ -235,6 +258,8 @@ function startAim(sel) {
   menu.hide();
   spec = buildWheelSpec(sel.tyreId, sel.rimId, sel.sizeIndex);
   const baseSite = siteById(sel.siteId);
+  setRamps(baseSite.id, !!sel.ramps);
+  lastRampIndex = -1;
   if (targets.site !== baseSite) targets.setSite(baseSite);
   targets.reset();
   // two players stand side by side: host on the left, joiner on the right
@@ -442,10 +467,10 @@ function mpSession() {
     },
     onSite: () => { if (lobby.screen === 'wait') lobby.showWait('Waiting for the host to pick a tyre…'); },
     onPeerReady: (sel) => { if (sel && lobby.screen === 'wait' && mp.isHost) lobby.showWait('Starting…', { leave: false }); },
-    onStartAim: ({ siteId, mine, theirs }) => {
+    onStartAim: ({ siteId, ramps, mine, theirs }) => {
       lobby.hide(); hud.hideToast && hud.hideToast();
       menu.hide();
-      startAim({ ...mine, siteId });
+      startAim({ ...mine, siteId, ramps });
       setGhost(theirs, siteId);
       lobby.status('2P · set up your throw, then fling', true);
     },
@@ -499,7 +524,7 @@ function mpToSetup(screen) {
     },
     onGarageBack: () => { if (host) menu.show('sites'); else mpLeave('You left the game'); },
     sitesLabel: 'Next: pick your tyre',
-    onSitesNext: (siteId) => { mp.setSite(siteId); menu.show('garage'); },
+    onSitesNext: (siteId) => { mp.setSite(siteId, menu.selection.ramps); menu.show('garage'); },
     onSitesBack: () => mpLeave('You left the game'),
   });
   lobby.status(host ? '2P · you are hosting' : '2P · joined');
@@ -676,9 +701,19 @@ function trackAndDeform(dt) {
     // a tyre lying flat leaves a wide smear, an upright one a tread-width line
     const flat = Math.abs(body.axis.y);
     const width = spec.width * (1 - flat) + spec.outerRadius * 2 * flat;
-    tracks.addPoint(c.px, c.pz, width, body.ground, strength, elapsed);
+    const onRamp = body.ground && body.ground.id === 'ramp';
+    tracks.addPoint(c.px, c.pz, width, onRamp ? 'sealedRoad' : body.ground, strength, elapsed);
+    if (onRamp) lastRampIndex = body.ground.rampIndex;
     if (landed && load > 3) grass.stamp(c.px, c.pz, spec.outerRadius * 0.9, Math.min(1, load / 12));
-  } else if (wasOnGround) tracks.breakLine();
+  } else if (wasOnGround) {
+    tracks.breakLine();
+    // left the ground from a ramp at speed: that is what it is there for
+    if (lastRampIndex >= 0 && rampSet && body.stats.speed > 5 && scoring) {
+      const r = rampSet.ramps[lastRampIndex];
+      if (r) { award(scoring.onRamp({ index: r.index, kind: r.kind })); if (r.kind === 'ski') { sfx.whoosh(1); rig.addShake(0.4); } }
+    }
+  }
+  if (onGround && !(body.ground && body.ground.id === 'ramp')) lastRampIndex = -1;
   wasOnGround = onGround;
 }
 
@@ -827,7 +862,7 @@ function fastForward(seconds) {
   }
 }
 
-window.__tyre = { get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, launch, finishRun };
+window.__tyre = { setRamps, get rampSet() { return rampSet; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, launch, finishRun };
 
 boot().catch(err => {
   console.error(err);

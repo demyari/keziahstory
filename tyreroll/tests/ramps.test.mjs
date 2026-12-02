@@ -1,0 +1,135 @@
+// Ramps: the giant ski jump and kickers. Run: node --test tests/ramps.test.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Terrain } from '../js/world/terrain.js';
+import { RampSet } from '../js/world/ramps.js';
+import { RAMP_DATA } from '../js/world/rampData.js';
+import { TyreBody } from '../js/physics/tyreBody.js';
+import { buildWheelSpec } from '../js/data/tyres.js';
+import { throwLimits } from '../js/physics/throw.js';
+import { Scoring } from '../js/game/scoring.js';
+import { Session } from '../js/net/session.js';
+
+const terrain = new Terrain();
+
+test('every launch spot has a ski jump and some kickers, on dry land', () => {
+  for (const site of terrain.launchSites) {
+    const defs = RAMP_DATA[site.id];
+    assert.ok(defs && defs.length >= 2, `${site.id}: ${defs ? defs.length : 0} ramps`);
+    assert.ok(defs.length <= 10, `${site.id}: only a few ramps`);
+    assert.equal(defs.filter((d) => d.kind === 'ski').length, 1, `${site.id} has one ski jump`);
+    for (const d of defs) {
+      assert.ok(!terrain.groundAt(d.x, d.z).isWater);
+      assert.ok(Math.abs(Math.hypot(d.dx, d.dz) - 1) < 0.02);
+      assert.ok(d.lip > 0 && d.lip < 0.4, 'a sensible lip angle');
+      assert.ok(d.L >= 8 && d.W >= 5);
+    }
+    const ski = defs.find((d) => d.kind === 'ski');
+    const far = Math.hypot(ski.x - site.position.x, ski.z - site.position.z);
+    assert.ok(far > 14 && far < 70, `${site.id}: the ski jump starts a short way down (${far.toFixed(0)} m)`);
+  }
+});
+
+test('switching ramps on changes the surface only where they stand, and off restores the hill exactly', () => {
+  const site = terrain.launchSites[0];
+  const probe = [];
+  for (let i = 0; i < 400; i++) probe.push([site.position.x + ((i * 37) % 200) - 100, site.position.z - ((i * 53) % 300)]);
+  const plain = probe.map(([x, z]) => terrain.heightAt(x, z));
+  const set = new RampSet(terrain, RAMP_DATA[site.id]);
+  terrain.setRamps(set);
+  let raised = 0;
+  probe.forEach(([x, z], i) => {
+    const h = terrain.heightAt(x, z);
+    assert.ok(h >= plain[i] - 1e-9, 'a ramp never lowers the ground');
+    assert.equal(terrain.groundHeightAt(x, z), plain[i], 'the hill itself is untouched');
+    if (h > plain[i] + 0.01) raised++;
+  });
+  assert.ok(raised > 0, 'some probe points are on a ramp');
+  terrain.setRamps(null);
+  probe.forEach(([x, z], i) => assert.equal(terrain.heightAt(x, z), plain[i]));
+});
+
+test('the ramp surface has no steps, and its normals match its slope', () => {
+  for (const site of terrain.launchSites) {
+    const set = new RampSet(terrain, RAMP_DATA[site.id]);
+    terrain.setRamps(set);
+    const o = {};
+    for (const r of set.ramps) {
+      let worst = 0;
+      for (let x = r.minX - 1; x < r.maxX + 1; x += 0.37) for (let z = r.minZ - 1; z < r.maxZ + 1; z += 0.1) {
+        const extra = Math.abs(terrain.heightAt(x, z + 0.1) - terrain.heightAt(x, z)) - Math.abs(terrain.groundHeightAt(x, z + 0.1) - terrain.groundHeightAt(x, z));
+        if (extra > worst) worst = extra;
+      }
+      // the steepest part is the 68° bank behind the lip: 25 cm of height per 10 cm
+      assert.ok(worst < 0.3, `${site.id} ramp ${r.index}: jump of ${(worst * 100).toFixed(0)} cm over 10 cm`);
+      for (let s = 1.5; s < r.L - 0.5; s += 1.3) {
+        const x = r.x + r.dx * s, z = r.z + r.dz * s;
+        terrain.sample(x, z, o);
+        assert.ok(Math.abs(Math.hypot(o.nx, o.ny, o.nz) - 1) < 1e-6);
+        assert.equal(o.h, terrain.heightAt(x, z));
+        if (o.ground.id !== 'ramp') continue;
+        const e = 0.02, gx = (terrain.heightAt(x + e, z) - terrain.heightAt(x - e, z)) / (2 * e), gz = (terrain.heightAt(x, z + e) - terrain.heightAt(x, z - e)) / (2 * e);
+        const inv = 1 / Math.hypot(gx, gz, 1);
+        assert.ok(Math.hypot(o.nx + gx * inv, o.ny - inv, o.nz + gz * inv) < 0.05, 'normal matches the slope');
+      }
+      assert.ok(r.lipHeight > 0.4, `${site.id} ramp ${r.index} lip stands ${r.lipHeight.toFixed(1)} m above the hill`);
+    }
+    assert.ok(set.mesh.userData.triangles > 0 && set.mesh.userData.triangles < 9000, 'cheap to draw');
+    terrain.setRamps(null);
+  }
+});
+
+test('a tyre bowled at the ski jump flies off it, and nothing blows up', () => {
+  const site = terrain.launchSites[0];
+  const fly = (on, tyre) => {
+    terrain.setRamps(on ? new RampSet(terrain, RAMP_DATA[site.id]) : null);
+    const spec = buildWheelSpec(...tyre), lim = throwLimits(spec);
+    const b = new TyreBody(spec);
+    b.applyThrow({ power: 0.9, aimYaw: 0, loft: lim.canLift ? 0.06 : 0, tilt: 0, yawOffset: 0, spin: 0.8, position: site.position, heading: site.heading, terrain });
+    let maxUp = 0, usedRamp = false, maxSpeed = 0;
+    for (let i = 0; i < 60 * 12; i++) {
+      b.step(1 / 60, terrain, null);
+      assert.ok(Number.isFinite(b.position.y) && Number.isFinite(b.velocity.x));
+      if (b.ground && b.ground.id === 'ramp') usedRamp = true;
+      maxUp = Math.max(maxUp, b.stats.heightAboveGround || 0); maxSpeed = Math.max(maxSpeed, b.stats.speed);
+    }
+    terrain.setRamps(null);
+    return { maxUp, usedRamp, maxSpeed };
+  };
+  for (const tyre of [['car', 'steel', 1], ['truck', 'truckSteel', 1], ['roadBike', 'bikeSpoked', 0]]) {
+    const off = fly(false, tyre), on = fly(true, tyre);
+    assert.ok(on.usedRamp, `${tyre[0]} rolled onto the ski jump`);
+    assert.ok(on.maxUp > 5, `${tyre[0]} got ${on.maxUp.toFixed(1)} m of air off it`);
+    assert.ok(on.maxUp > off.maxUp, 'more air than the plain hill gives in the same time');
+    assert.ok(on.maxSpeed < 60, 'no silly speeds');
+  }
+});
+
+test('scoring: flying off a ramp scores once per ramp', () => {
+  const sc = new Scoring({ tyreSpec: { mass: 18 }, site: { id: 'trig' } });
+  sc.start(); sc.update(0.1, { distance: 50 });
+  assert.equal(sc.onRamp({ index: 0, kind: 'ski' }).points, 250);
+  assert.equal(sc.onRamp({ index: 0, kind: 'ski' }), null);
+  assert.equal(sc.onRamp({ index: 2, kind: 'kicker' }).points, 100);
+  const res = sc.finish({ distance: 50 });
+  assert.equal(res.lines.find((l) => /ramp/i.test(l.label)).points, 350);
+});
+
+test('two players: the host\'s Ramps switch reaches the joiner with the spot', async () => {
+  const mk = () => ({ onOpen: null, onMessage: null, onClose: null, open: false, other: null,
+    host() { return Promise.resolve({ port: 1, ips: [] }); },
+    join() { this.open = true; this.other.open = true; this.other.onOpen('p'); this.onOpen('p'); return Promise.resolve(); },
+    send(m) { const o = this.other, c = JSON.parse(JSON.stringify(m)); queueMicrotask(() => o.open && o.onMessage(c)); }, close() { this.open = false; } });
+  const a = mk(), b = mk(); a.other = b; b.other = a;
+  const got = [];
+  const noTimers = { setInterval: () => 0, clearInterval: () => {} };
+  const host = new Session(a, {}, noTimers), join = new Session(b, { onStartAim: (s) => got.push(s) }, noTimers);
+  await host.host(1); await join.join('x', 1);
+  await new Promise((r) => setTimeout(r, 5));
+  host.setSite('trig', true);
+  host.setReady({ tyreId: 'car', sizeIndex: 1, rimId: 'none' }); join.setReady({ tyreId: 'mtb', sizeIndex: 0, rimId: 'none' });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(got.length, 1);
+  assert.equal(got[0].ramps, true); assert.equal(got[0].siteId, 'trig');
+  assert.equal(join.ramps, true);
+});

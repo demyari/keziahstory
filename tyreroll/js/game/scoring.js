@@ -56,6 +56,7 @@ const KINDS = {
   water_tank: { pts: POINTS.water_tank, hit: 'Donged the water tank', line: 'Water tanks donged', group: 'farm' },
   other: { pts: POINTS.other, hit: 'Hit something', line: 'Other whacks', group: 'other' },
   target: { pts: 300, hit: 'Through the hoop!', line: 'Hoops threaded', group: 'target' },
+  ramp: { pts: 100, hit: 'Off the ramp!', line: 'Ramps sent', group: 'ramp' },
 };
 
 const DESTRUCTIVE = new Set(['wireBreak', 'postSnap', 'letterbox', 'woolshed', 'ute', 'gate', 'trig', 'water_tank', 'pole']);
@@ -250,6 +251,20 @@ export class Scoring {
     const award = { kind, label, base, combo, heft, points, time: this.time };
     if (this.comboCount > 1) award.comboText = `Combo x${combo.toFixed(2).replace(/\.?0+$/, '')}`;
     this.hits.push(award);
+    return this._award(award);
+  }
+
+  /** Flew off a ramp: ramp = { index, kind: 'ski' | 'kicker' }. Scores once per ramp. */
+  onRamp(ramp = {}) {
+    if (!this.running) return null;
+    const key = 'ramp:' + (ramp.index ?? 'anon');
+    if (this._colliderSeen.has(key)) return null;
+    this._colliderSeen.set(key, { t: this.time, n: 1 });
+    const ski = ramp.kind === 'ski';
+    const points = ski ? 250 : 100;
+    const award = { kind: 'ramp', label: ski ? 'Sent it off the ski jump!' : 'Off the kicker!', base: points, combo: 1, heft: 1, points, time: this.time };
+    this.hits.push(award);
+    this.rampsUsed = (this.rampsUsed || 0) + 1;
     return this._award(award);
   }
 

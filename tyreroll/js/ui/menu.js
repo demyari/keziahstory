@@ -40,7 +40,7 @@ export class Menu {
   constructor({
     root = null, tyres = [], rims = [], rimsFor = null, sites = [], buildWheelSpec = null,
     onStart = () => {}, onPreview = () => {}, initial = null,
-    onScreenChange = null, onSitePreview = null, onSound = null, muted = false, onMultiplayer = null,
+    onScreenChange = null, onSitePreview = null, onSound = null, muted = false, onMultiplayer = null, onRamps = null,
   } = {}) {
     this.root = root || ensureUiRoot();
     this.tyres = tyres || [];
@@ -54,6 +54,7 @@ export class Menu {
     this.onSitePreview = onSitePreview;
     this.onSound = onSound;
     this.onMultiplayer = onMultiplayer;
+    this.onRamps = onRamps;
     this.flow = null;          // two-player games re-route the Next/Back buttons (see setFlow)
     this.muted = muted;
     this.screen = null;
@@ -81,7 +82,7 @@ export class Menu {
     const nSizes = tyre && tyre.sizes ? tyre.sizes.length : 1;
     const sizeIndex = clamp(Number.isInteger(s.sizeIndex) ? s.sizeIndex : Math.floor((nSizes - 1) / 2), 0, Math.max(0, nSizes - 1));
     const site = this.sites.find((x) => x.id === s.siteId) || this.sites[0];
-    const sel = { tyreId, sizeIndex, rimId: null, siteId: site ? site.id : null, mount: s.mount !== false, lastRim: s.lastRim || s.rimId || null };
+    const sel = { tyreId, sizeIndex, rimId: null, siteId: site ? site.id : null, mount: s.mount !== false, lastRim: s.lastRim || s.rimId || null, ramps: !!s.ramps };
     if (initial && 'rimId' in initial) {
       const none = initial.rimId == null || initial.rimId === this.noRimId || /^(none|no-?rim|bare)$/i.test(String(initial.rimId));
       sel.mount = !none;
@@ -116,13 +117,13 @@ export class Menu {
   }
 
   get selection() {
-    const { tyreId, sizeIndex, rimId, siteId } = this.sel;
-    return { tyreId, sizeIndex, rimId, siteId };
+    const { tyreId, sizeIndex, rimId, siteId, ramps } = this.sel;
+    return { tyreId, sizeIndex, rimId, siteId, ramps: !!ramps };
   }
 
   _save() {
-    const { tyreId, sizeIndex, rimId, siteId, mount, lastRim } = this.sel;
-    storeSet(STORE_KEY, { tyreId, sizeIndex, rimId, siteId, mount, lastRim });
+    const { tyreId, sizeIndex, rimId, siteId, mount, lastRim, ramps } = this.sel;
+    storeSet(STORE_KEY, { tyreId, sizeIndex, rimId, siteId, mount, lastRim, ramps: !!ramps });
   }
 
   _tyre() {
@@ -427,8 +428,14 @@ export class Menu {
     const go = el('button.tr-btn.tr-btn-primary.tr-btn-wide', { type: 'button', onclick: () => this._start() }, 'Let’s roll!');
     this.sitesGoBtn = go;
     this.siteWin = el('div.tr-preview-window.tr-site-window', {}, el('div.tr-preview-label', {}, el('span.tr-preview-name'), el('span.tr-preview-size')));
+    // every spot has a second version with a giant ski jump and kickers down the hill
+    this.rampToggle = el('button.tr-toggle.tr-ramp-toggle', {
+      type: 'button', role: 'switch',
+      onclick: () => { this.sel.ramps = !this.sel.ramps; this._save(); this._renderRampToggle(); this._emitRamps(); },
+    }, el('span.tr-toggle-track', {}, el('span.tr-toggle-knob')), el('span.tr-toggle-label'));
     const panel = el('div.tr-panel.tr-sites-panel', {},
       this._header('Launch spot', () => this._sitesBack()),
+      el('div.tr-ramp-row', {}, el('div.tr-label', { text: 'Ramps' }), this.rampToggle),
       el('div.tr-panel-body', {}, this.siteList),
       el('footer.tr-panel-foot', {}, go));
     const node = el('section.tr-screen.tr-split.tr-sites', {}, this.siteWin, panel);
@@ -436,7 +443,19 @@ export class Menu {
     this.el.appendChild(node);
   }
 
+  _renderRampToggle() {
+    const on = !!this.sel.ramps;
+    this.rampToggle.setAttribute('aria-checked', String(on));
+    this.rampToggle.classList.toggle('is-on', on);
+    this.rampToggle.querySelector('.tr-toggle-label').textContent = on ? 'Ski jump and kickers' : 'Just the hill';
+  }
+
+  _emitRamps() {
+    if (this.onRamps) try { this.onRamps(!!this.sel.ramps, this.sites.find((x) => x.id === this.sel.siteId) || null); } catch (e) { console.error(e); }
+  }
+
   _renderSites() {
+    this._renderRampToggle();
     const tyre = this._tyre();
     const nm = this.siteWin.querySelector('.tr-preview-name');
     const sz = this.siteWin.querySelector('.tr-preview-size');

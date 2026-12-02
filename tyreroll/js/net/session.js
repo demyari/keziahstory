@@ -36,6 +36,7 @@ export class Session {
     this.connected = false;
     this.phase = 'idle';         // idle | waiting | setup | aim | run | results
     this.siteId = null;
+    this.ramps = false;          // the host's "Ramps" switch for this spot
     this.round = 0;
     this.mine = { sel: null, thrown: false, done: null };
     this.theirs = { sel: null, thrown: false, done: null, name: '' };
@@ -63,10 +64,11 @@ export class Session {
   }
 
   /** Host only: the launch spot for this round. */
-  setSite(siteId) {
+  setSite(siteId, ramps = false) {
     if (!this.isHost) return;
     this.siteId = siteId;
-    this._send({ t: 'site', siteId });
+    this.ramps = !!ramps;
+    this._send({ t: 'site', siteId, ramps: this.ramps });
     this._maybeStart();
   }
 
@@ -134,7 +136,7 @@ export class Session {
     this._resetRound(true);
     this._setPhase('setup');
     this._call('onPeer', true);
-    if (this.isHost && this.siteId) this._send({ t: 'site', siteId: this.siteId });
+    if (this.isHost && this.siteId) this._send({ t: 'site', siteId: this.siteId, ramps: this.ramps });
   }
 
   _stop() { if (this._ping) { this.clearIntervalFn(this._ping); this._ping = null; } }
@@ -159,20 +161,21 @@ export class Session {
     if (!this.isHost || !this.connected || this.phase !== 'setup') return;
     if (!this.siteId || !this.mine.sel || !this.theirs.sel) return;
     this.round += 1;
-    const msg = { t: 'start', siteId: this.siteId, sels: { host: this.mine.sel, join: this.theirs.sel }, round: this.round };
+    const msg = { t: 'start', siteId: this.siteId, ramps: this.ramps, sels: { host: this.mine.sel, join: this.theirs.sel }, round: this.round };
     this._send(msg);
     this._startAim(msg);
   }
 
   _startAim(msg) {
     this.siteId = msg.siteId;
+    this.ramps = !!msg.ramps;
     this.round = msg.round | 0;
     this._resetRound(false);
     const mine = this.isHost ? msg.sels.host : msg.sels.join;
     const theirs = this.isHost ? msg.sels.join : msg.sels.host;
     this.mine.sel = mine; this.theirs.sel = theirs;
     this._setPhase('aim');
-    this._call('onStartAim', { siteId: msg.siteId, mine, theirs, round: this.round });
+    this._call('onStartAim', { siteId: msg.siteId, ramps: this.ramps, mine, theirs, round: this.round });
   }
 
   _maybeGo() {
@@ -218,7 +221,7 @@ export class Session {
         if ((m.v | 0) !== PROTOCOL) this._call('onVersionMismatch', m.v);
         break;
       case 'site':
-        if (!this.isHost && typeof m.siteId === 'string') { this.siteId = m.siteId; this._call('onSite', m.siteId); }
+        if (!this.isHost && typeof m.siteId === 'string') { this.siteId = m.siteId; this.ramps = !!m.ramps; this._call('onSite', m.siteId, this.ramps); }
         break;
       case 'ready':
         if (m.sel && typeof m.sel.tyreId === 'string') {
