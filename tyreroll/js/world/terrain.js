@@ -59,6 +59,11 @@ import { layerWeights, roadAttrs, LAYERS } from './terrain/surface.js';
 export const DEFAULT_SEED = 20251;
 export const WORLD_HALF = 1024;
 
+// How much of a small bump's height a tyre actually feels, by ground. The micro-relief on vegetated and soft ground is
+// made of things that crush under a tyre hitting them at speed (tussocks, grass clumps, the lips of hoof pocks, soft
+// ripples), so the tyre physics rolls over a flattened version of it; rock, gravel and seal are as hard as they look.
+export const BUMP_FELT = { pasture: 0.45, longGrass: 0.35, scrub: 0.55, mud: 0.45, sand: 0.5, shell: 0.8 };
+
 export class Terrain {
   constructor(seed = DEFAULT_SEED, opts = {}) {
     this.seed = seed >>> 0;
@@ -121,6 +126,34 @@ export class Terrain {
   }
 
   get ramps() { return this._ramps; }
+
+  /**
+   * The surface as a tyre feels it (used by the tyre physics instead of the terrain itself): the same hill, with the
+   * small bumps on soft or vegetated ground reduced to what survives being run over (BUMP_FELT). Ramps are unchanged.
+   * Same interface as the terrain where the physics needs it: heightAt, sample, waterLevel.
+   */
+  get tyreSurface() {
+    if (this._tyreSurface) return this._tyreSurface;
+    const T = this, mo = { h: 0, m: 0, dx: 0, dz: 0, gx: 0, gz: 0 }, so = { h: 0, nx: 0, ny: 1, nz: 0, ground: null, waterY: -Infinity, rough: 0 };
+    this._tyreSurface = {
+      get waterLevel() { return T.waterLevel; },
+      sample(x, z, out) {
+        T.groundSample(x, z, out);
+        const k = BUMP_FELT[out.ground.id];
+        if (k !== undefined) {
+          T.microAt(x, z, mo);
+          out.h = mo.h + k * mo.m;
+          const gx = mo.gx + k * mo.dx, gz = mo.gz + k * mo.dz, inv = 1 / Math.sqrt(gx * gx + gz * gz + 1);
+          out.nx = -gx * inv; out.ny = inv; out.nz = -gz * inv;
+          out.rough *= k;
+        }
+        if (T._ramps !== null) T._ramps.sample(x, z, out);
+        return out;
+      },
+      heightAt(x, z) { return this.sample(x, z, so).h; },
+    };
+    return this._tyreSurface;
+  }
 
   heightAt(x, z) {
     const r = this._ramps, g = this.groundHeightAt(x, z);

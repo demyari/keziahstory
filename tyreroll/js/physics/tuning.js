@@ -27,7 +27,7 @@ export const TUNING = {
     gravelRoad: null, sealedRoad: null, rock: null,
   },
   // Grass/turf hysteresis on top of Bekker compaction (small; Bekker already gives 0.03-0.08 on loam)
-  SOIL_RR_EXTRA: { pasture: 0.0, longGrass: 0.01, scrub: 0.02 },
+  SOIL_RR_EXTRA: { pasture: 0.02, longGrass: 0.03, scrub: 0.04 },
   soilDensity: 1600,         // kg/m^3 for ploughing 1/2 rho b z v^2
   rutRateUp: 0.5,            // m/s: how fast soil yields under a rising load (rate-strengthening: impacts sink less)
   rutRateDown: 1.0,          // m/s max: climbing out of the rut / onto firmer ground (dynamics.md 7.5)
@@ -35,7 +35,21 @@ export const TUNING = {
   rutMaxFrac: 0.6, rutMax: 0.35,   // cap: 0.6 x section height (static Bekker overestimates millisecond impacts)
   loadFilterTime: 0.05,      // s, load low-pass for the sinkage
   // Vegetation drag F = W (eb + 1/2 mA v^2) (dynamics.md 5): mA fresh mass flattened per m^2, eb work per m^2
-  VEG: { longGrass: { mA: 1.5, eb: 10 }, scrub: { mA: 6, eb: 300 } },
+  // Grazed pasture carries about 2000 kg of dry matter per hectare, roughly 1 kg of fresh grass per m^2, of which a
+  // rolling tyre throws about half forward; rank grass is two to three times that.
+  VEG: { pasture: { mA: 0.5, eb: 3 }, longGrass: { mA: 1.5, eb: 10 }, scrub: { mA: 6, eb: 300 } },
+  // The sward: pasture is not bare soil but a springy, lossy mat of grass and thatch that a tyre rides IN. Without a
+  // car on top a pumped tyre is far stiffer than that mat, so the mat is what keeps a rolling wheel in touch with the
+  // ground over small bumps (and soaks up their kicks). d = depth (m) it compresses before the tyre meets firm
+  // ground, E = its stiffness (Pa: pressure to flatten it fully), e = how much of a blow it gives back.
+  // The contact spring is  k_mat = (E / d) x tyre width x contact length at depth d  for the first d metres, then
+  // the tyre (and soil) as before.
+  matRateScale: 0.08,        // m/s over which the sward's push changes between squashing and springing back
+  MAT: {
+    pasture: { d: 0.04, E: 40e3, e: 0.35 },
+    longGrass: { d: 0.10, E: 25e3, e: 0.25 },
+    scrub: { d: 0.12, E: 60e3, e: 0.2 },
+  },
   // Ground's own restitution for a rigid indenter (series energy rule e^2 = (kg et^2 + kt eg^2)/(kt + kg))
   GROUND_E: { pasture: 0.35, longGrass: 0.25, scrub: 0.2, shell: 0.3, sand: 0.1, mud: 0.05, water: 0.05,
     gravelRoad: 0.5, sealedRoad: 0.9, rock: 0.9 },

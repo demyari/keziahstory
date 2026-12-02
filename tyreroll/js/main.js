@@ -746,6 +746,10 @@ function trackAndDeform(dt) {
     deform.active = true; deform.px = body.position.x; deform.py = tSample.h; deform.pz = body.position.z;
     deform.nx = tSample.nx; deform.ny = tSample.ny; deform.nz = tSample.nz;
   }
+  // The physics rolls over a flattened version of soft bumps (a tussock crushes under the tyre); the drawn ground
+  // still shows them, so where the drawn ground is higher the tyre is shown squashing into it rather than through it.
+  terrain.sample(deform.px, deform.pz, tSample);
+  if (tSample.h > deform.py && tSample.h - deform.py < 0.25) deform.py = tSample.h;
   deform.oval = body.oval || 0; deform.ovalAxis = body.ovalAxis || null;
   updateWheelDeform(wheel, deform);
 

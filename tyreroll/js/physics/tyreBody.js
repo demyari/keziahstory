@@ -129,6 +129,7 @@ export class TyreBody {
     //  p = point on the UNDISTURBED ground surface under the patch, n = ground normal there,
     //  deflection = tyre radial compression, sink = how far the ground itself yielded (soft layer + ground spring),
     //  so the squashed tread sits on the plane through p - n * sink.
+    this._matPen = 0;          // how far the tyre is riding down in the sward right now (m)
     this.contact = { active: false, deflection: 0, sink: 0, nx: 0, ny: 1, nz: 0, px: 0, py: 0, pz: 0, force: 0 };
     this.oval = 0;            // carcass first ovalisation mode, + = squashed along ovalAxis (0 for rigid wheels)
     this.ovalAxis = new THREE.Vector3(0, 1, 0);
@@ -332,6 +333,16 @@ export class TyreBody {
     this.rrGround = this.hard ? (g.rollRes || 0) : (T.SOIL_RR_EXTRA[g.id] || 0);
     this.veg = T.VEG[g.id] || null;
     this.rrTotal = this.crr + this.rrGround;
+    // the sward: a soft, lossy first few centimetres (TUNING.MAT)
+    const mat = T.MAT[g.id] || null;
+    // Rolling off a sward onto ground without one (grass onto a road): the wheel was riding a little way down in the
+    // grass. That depth is handed to the rut state, so it climbs up onto the new ground over a short distance and
+    // pays for the climb, instead of finding itself inside a hard surface that would throw it upward.
+    const dPrev = this.dMat || 0, dNew = mat ? mat.d : 0;
+    if (dPrev > dNew && this._matPen > 0) this.zs = Math.min(this.zsCap, this.zs + Math.min(this._matPen, dPrev - dNew));
+    this.dMat = dNew;
+    this.kMat = mat ? (mat.E / mat.d) * this.W * 2 * Math.sqrt(2 * this.R * mat.d) : 0;
+    this.eMat = mat ? mat.e : 0;
   }
 
   /**
@@ -374,6 +385,8 @@ export class TyreBody {
   /** Advance by one frame (dt seconds, capped at 0.05) in fixed 1 ms substeps. */
   step(dt, terrain, props) {
     if (!(dt > 0)) return;
+    // the real terrain offers the surface as a tyre feels it (small soft bumps flattened); stand-ins are used as they are
+    if (terrain && terrain.tyreSurface) terrain = terrain.tyreSurface;
     if (dt > MAX_FRAME) dt = MAX_FRAME;
     this.acc += dt;
     // broad phase once per frame
@@ -643,9 +656,10 @@ export class TyreBody {
     const eSpeed = this.eT * Math.max(T.eSpeedFloor, 1 - T.eSpeedSlope * Math.max(0, v0 - T.eSpeedRef));
     const eC = this.hard ? eSpeed : Math.sqrt((this.kG * eSpeed * eSpeed + kt * this.eG * this.eG) / (kt + this.kG));
     const chi = (8 * (1 - eC)) / (5 * Math.max(0.05, eC) * v0);
+    const dMat = this.dMat, kMat = this.kMat, eM2 = this.eMat * this.eMat;
     const ct = this.contact;
     let mainPen = 0, nTread = 0, nSide = 0, slipMax = 0, nTot = 0, treadSlip = 0, pivot = 0, Fr = 0;
-    let rimNow = false;
+    let rimNow = false, matPen = 0;
     const stS = this._stS, stOn = this._stOn;
     for (let i = 0; i < nC; i++) {
       const rx = cR[i * 3], ry = cR[i * 3 + 1], rz = cR[i * 3 + 2];
@@ -661,12 +675,24 @@ export class TyreBody {
       const pvx = vx + wy * rz - wz * ry, pvy = vy + wz * rx - wx * rz, pvz = vz + wx * ry - wy * rx;
       const penRate = -(pvx * gx + pvy * gy + pvz * gz);        // exact d(pen)/dt
       const vn = pvx * gnx + pvy * gny + pvz * gnz;
-      let F = kPt * penE * (1 + chi * penRate);
+      // normal force: through the sward first (soft, lossy), then the tyre itself
+      let F, penT = penE;
+      if (dMat > 0) {
+        const pm = penE < dMat ? penE : dMat;
+        penT = penE - pm;
+        if (pm > matPen) matPen = pm;
+        let kM = kMat * w;
+        if (kM > kPt) kM = kPt;                                 // never stiffer than the tyre it sits under
+        // the sward pushes back fully while being squashed and only weakly while springing back (it gives back e^2
+        // of the work done on it, whatever the speed), so it can never absorb more than it stores
+        const hy = eM2 + (1 - eM2) * 0.5 * (1 + Math.tanh(penRate / T.matRateScale));
+        F = kM * pm * hy + kPt * penT * (1 + chi * penRate);
+      } else F = kPt * penE * (1 + chi * penRate);
       // light linear damping only near rest (Hunt-Crossley alone leaves a resting wheel underdamped)
       const ar = penRate < 0 ? -penRate : penRate;
       if (ar < T.restDampSpeed) F += 2 * T.restZeta * Math.sqrt(kPt * m * w) * penRate * (1 - ar / T.restDampSpeed);
       // tyre's own compression and rim strike (mounted pneumatic tyres)
-      let defl = (kS * penE) / kt;
+      let defl = (kS * penT) / kt;
       if (cTread[i] && defl > bump) {
         rimNow = true;
         let kb = T.rimStrikeGain * kt * w;
@@ -720,6 +746,7 @@ export class TyreBody {
       if (cTread[i]) { nTread += F; treadSlip += vt * F; Fr += F; } else { nSide += F; pivot += F; }
       if (vt > slipMax) slipMax = vt;
     }
+    this._matPen = matPen;
     if (rimNow && !this._rimHit) { this._emit('rimStrike', { speed: this._v0, force: nTot }); }
     this._rimHit = rimNow;
     ct.active = mainPen > 0;
