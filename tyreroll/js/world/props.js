@@ -215,11 +215,22 @@ export class Props {
     this.loose.update(dt);
     this.trees.update(dt);
     this.stuff.update(dt, this.tyre);
-    if (this.eye && (this._cullT = (this._cullT || 0) + dt) > 0.3) { this._cullT = 0; this.stuff.cull(this.eye.x, this.eye.z, Number.isFinite(fx) ? fx : this.eye.x, Number.isFinite(fz) ? fz : this.eye.z); }
+    if (this.eye && (this._cullT = (this._cullT ?? 1) + dt) > 0.3) { this._cullT = 0; this.stuff.cull(this.eye.x, this.eye.z, Number.isFinite(fx) ? fx : this.eye.x, Number.isFinite(fz) ? fz : this.eye.z); }
     this.fire.update(dt, this.tyre);
     this.debris.update(dt);
     this._rebuildDynamic();
     this._flushEvents();
+  }
+
+  /**
+   * Ramps take the ground they stand on: whatever stood in a ramp's way (junk, a sapling, a bush) is put away while the
+   * ramps are there. defs: the stage's ramps [{ x, z, dx, dz, L, W }] (not the launch ramp), or null. Resets the hill
+   * if anything changed.
+   */
+  keepOff(defs) {
+    const a = this.stuff.keepOff(defs), b = this.trees.keepOff(defs);
+    if (a || b) this.reset();
+    return a || b;
   }
 
   reset() {
@@ -230,6 +241,7 @@ export class Props {
     this.stuff.reset();
     this.fire.reset();
     this.stuff.afterReset();
+    this.trees.afterReset();
     this.debris.clear();
     this.tyre = null;
     this._rebuildDynamic();

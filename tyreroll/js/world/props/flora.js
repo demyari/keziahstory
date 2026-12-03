@@ -196,8 +196,36 @@ export class TreeSystem {
     for (const t of this.trees) this._write(t);
   }
 
+  /**
+   * Ramps take the ground they stand on: a tree or bush standing where a ramp goes is taken out while the ramps are
+   * there (the planner keeps ramps away from trees, so this is only ever the odd sapling). defs: [{x,z,dx,dz,L,W}] or null.
+   */
+  keepOff(defs) {
+    const key = defs && defs.length ? defs.map((d) => `${d.x},${d.z},${d.dx},${d.dz},${d.L},${d.W}`).join('|') : '';
+    if (key === (this._offKey || '')) return false;
+    this._offKey = key;
+    for (const t of this.trees) {
+      let off = false;
+      if (key) for (const d of defs) {
+        const l = Math.hypot(d.dx, d.dz) || 1, s = ((t.x - d.x) * d.dx + (t.z - d.z) * d.dz) / l, u = ((t.z - d.z) * d.dx - (t.x - d.x) * d.dz) / l;
+        if (s > -3 && s < d.L + 6 && Math.abs(u) < d.W / 2 + 3 + (t.r || 0)) { off = true; break; }
+      }
+      if (off === !!t.off) continue;
+      t.off = off;
+      if (t.collider) t.collider.broken = off || !!t.felled;
+      if (t.fire) t.fire.gone = off;
+      this._write(t);
+    }
+    return true;
+  }
+
   _write(t) {
     const S = t.S;
+    if (t.off) {
+      t.mesh.setMatrixAt(t.inst, _m.makeScale(0, 0, 0)); t.mesh.instanceMatrix.needsUpdate = true;
+      if (t.trunk !== undefined) { this.trunkMesh.setMatrixAt(t.trunk, _m); this.trunkMesh.instanceMatrix.needsUpdate = true; }
+      return;
+    }
     // lean about the base: the sway (lx, lz), plus the fall once it has gone over
     const lx = t.lx + t.dx * t.fall, lz = t.lz + t.dz * t.fall;
     const th = Math.hypot(lx, lz);
@@ -319,12 +347,18 @@ export class TreeSystem {
     for (const t of this.trees) {
       if (!(t.on || t.felled || t.charred || t.dropped || t.lx || t.lz)) continue;
       t.lx = t.lz = t.wx = t.wz = t.Jx = t.Jz = t.jNew = t.shed = 0; t.jAge = 9; t.on = false; t.dropped = false;
-      t.felled = false; t.fall = 0; t.fallV = 0; t.collider.broken = false;
+      t.felled = false; t.fall = 0; t.fallV = 0; t.collider.broken = !!t.off;
       if (t.charred) { t.charred = false; t.mesh.setColorAt(t.inst, _c.setRGB(t.tint, t.tint, t.tint)); col = true; if (t.mesh.instanceColor) t.mesh.instanceColor.needsUpdate = true; }
       this._write(t);
     }
     this.active.length = 0;
     return col;
+  }
+
+  /** After the fire system's own reset: what has been taken out for a ramp does not burn. */
+  afterReset() {
+    if (!this._offKey) return;
+    for (const t of this.trees) if (t.off && t.fire) t.fire.gone = true;
   }
 }
 

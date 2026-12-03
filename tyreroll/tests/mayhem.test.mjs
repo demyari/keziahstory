@@ -206,6 +206,27 @@ test('scoring: an event that carries its own award scores it, once per thing, an
   assert.ok(line, 'a line for the gnomes');
 });
 
+test('ramps take their own ground: what stood in a ramp\'s way is put away while the ramp is there', () => {
+  fresh();
+  const o = first((T, o) => o.type === 'hayBale' && !o.stacked);
+  const tree = props.trees.trees.find((t) => t.species === 'manuka' && t.collider);
+  const ramps = [{ kind: 'kicker', x: o.x0 - 6, z: o.z0, dx: 1, dz: 0, L: 12, W: 6, lip: 0.3 }, { kind: 'kicker', x: tree.x - 5, z: tree.z, dx: 1, dz: 0, L: 10, W: 6, lip: 0.3 }];
+  assert.equal(props.keepOff(ramps), true);
+  assert.ok(o.off && o.gone && o.collider.broken, 'the bale is gone');
+  assert.ok(tree.off && tree.collider.broken, 'and so is the sapling');
+  props.tyre = tyreAt(o.x0, o.z0, true);
+  step(3);
+  assert.ok(!events.some((e) => e.type === 'burn' && Math.hypot(e.x - o.x0, e.z - o.z0) < 0.5), 'and cannot be set alight');
+  const far = props.stuff.list.find((q) => Math.hypot(q.x0 - o.x0, q.z0 - o.z0) > 60 && Math.hypot(q.x0 - tree.x, q.z0 - tree.z) > 60 && q.collider);
+  assert.ok(!far.off && !far.collider.broken, 'everything else stays');
+  props.reset();
+  assert.ok(o.off && o.collider.broken && tree.off && tree.collider.broken, 'a new run does not bring them back');
+  assert.equal(props.keepOff(ramps), false, 'the same ramps again change nothing');
+  assert.equal(props.keepOff(null), true);
+  assert.ok(!o.off && !o.gone && !o.collider.broken && !tree.off && !tree.collider.broken, 'back when the ramps go');
+  assert.equal(props.stuff.list.filter((q) => q.off).length + props.trees.trees.filter((t) => t.off).length, 0);
+});
+
 test('only what is near is drawn: the junk is switched off by distance', () => {
   let worst = 0;
   for (const site of terrain.launchSites) {

@@ -145,6 +145,9 @@ export class StuffSystem {
       arr.forEach((o, i) => { o.mesh = mesh; o.inst = i; mesh.setColorAt(i, _c.setHex(o.tint)); this._write(o); });
       mesh.computeBoundingSphere();
       mesh.userData.stale = false;
+      // how far away it is worth drawing: a gnome 150 m, a tent 300 m, a shipping container from across the farm
+      const g = geos.get(type); if (!g.boundingSphere) g.computeBoundingSphere();
+      mesh.userData.reach = Math.max(150, Math.min(520, g.boundingSphere.radius * 150));
       this.meshes.set(key, mesh);
       this.group.add(mesh);
     }
@@ -156,7 +159,8 @@ export class StuffSystem {
     for (const mesh of this.meshes.values()) {
       const s = mesh.boundingSphere;
       if (!s) continue;
-      const far = Math.hypot(s.center.x - ex, s.center.z - ez) > s.radius + 520 && !(Math.hypot(s.center.x - tx, s.center.z - tz) < s.radius + 320);
+      const reach = mesh.userData.reach || 520;
+      const far = Math.hypot(s.center.x - ex, s.center.z - ez) > s.radius + reach && !(Math.hypot(s.center.x - tx, s.center.z - tz) < s.radius + Math.min(reach, 260));
       mesh.visible = !far;
     }
   }

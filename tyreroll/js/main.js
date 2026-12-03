@@ -152,7 +152,7 @@ function setRamps(siteId, on, who) {
   rampSet = new RampSet(terrain, [...stands.map((w) => launchRampDef(w.site, w.aim, w.site.launch)), ...stage]);
   scene.add(rampSet.mesh);
   terrain.setRamps(rampSet);
-  if (props.stuff.keepOff(stage)) props.reset();        // whatever stood where a ramp now stands is put away
+  props.keepOff(stage);                                  // whatever stood where a ramp now stands is put away
   // the grass and tracks were planted on the old surface
   grass.rebuild(focus);
   grassStale = 0;

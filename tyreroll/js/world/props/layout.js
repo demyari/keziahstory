@@ -51,12 +51,15 @@ export function moreFlora(P, feats, budget) {
   let nTree = 0, nBush = 0;
   const tree = (sp, x, z, label, pad = 2.5, steep = 0.7) => {
     if (nTree >= budget.trees) return null;
+    // (the first stretch below each launch spot stays open: that is where the ski jumps go when Ramps is on)
+    if (P._nearFall(x, z, 80) < 14) return null;
     if (!P._placeOk(x, z, pad) || P._nearFenceLine(x, z, 1.4) || slopeAt(T, x, z) > steep || !occ.free(x, z, pad)) return null;
     occ.add(x, z, pad); nTree++;
     return ts.add(sp, x, z, label);
   };
   const bush = (sp, x, z, pad = 1.2) => {
     if (nBush >= budget.bushes) return null;
+    if (P._nearFall(x, z, 80) < 12) return null;
     if (!P._placeOk(x, z, pad) || P._nearFenceLine(x, z, 1.0) || !occ.free(x, z, pad * 0.7)) return null;
     occ.add(x, z, pad * 0.7); nBush++;
     return ts.add(sp, x, z);
@@ -262,7 +265,8 @@ export function layoutStuff(P, feats) {
   /** Try a few spots near (x, z) until one takes. */
   const near = (type, x, z, o = {}, spread = 3) => {
     let it = put(type, x, z, o);
-    for (let k = 0; k < 10 && !it; k++) it = put(type, x + rng.range(-spread, spread), z + rng.range(-spread, spread), o);
+    // (ten goes close by, then ten a bit further out, then ten further still: one-off things should end up somewhere)
+    for (let k = 0; k < 30 && !it; k++) { const sp = spread * (1 << Math.floor(k / 10)); it = put(type, x + rng.range(-sp, sp), z + rng.range(-sp, sp), o); }
     return it;
   };
   const scatter = (type, cx, cz, rx, rz, n, o = {}) => {

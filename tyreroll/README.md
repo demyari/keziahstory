@@ -187,7 +187,7 @@ lip low enough that tyres arriving at the usual speed make it over. Flying off t
 | Hoops | `js/game/targets.js`, `targetData.js` | Non-solid scoring hoops per launch spot. |
 | Ramps | `js/world/ramps.js`, `rampData.js` | The ski jump and kickers: surface maths (added to the terrain's height and normal), their 3D model, and where they stand for each spot. |
 
-Budget on a phone: ~300k triangles and ~120 draw calls in view (the whole map holds ~190k triangles of props; the junk is culled by distance), one small shadow map. `?lowres` lowers resolution, far-terrain detail and grass density.
+Budget on a phone: ~330k triangles and ~100-140 draw calls in view (the whole map holds ~195k triangles of props; the junk is culled by distance, small things sooner than big ones), one small shadow map. `?lowres` lowers resolution, far-terrain detail and grass density.
 
 ## Tuning and checking
 
