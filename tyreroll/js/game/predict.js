@@ -23,7 +23,7 @@ const now = () => (typeof performance !== 'undefined' ? performance.now() : Date
 export class PathPredictor {
   constructor(scene, terrain) {
     this.scene = scene; this.terrain = terrain;
-    this.points = []; this.done = true; this.key = ''; this.job = null; this.time = 0; this.dirty = false;
+    this.points = []; this.done = true; this.key = ''; this.job = null; this.time = 0; this.asked = 0; this.dirty = false;
     const g = this.geo = new THREE.BufferGeometry();
     this.pos = new Float32Array(MAX_PTS * COLS * 3);
     this.col = new Float32Array(MAX_PTS * COLS * 4);
@@ -74,12 +74,12 @@ export class PathPredictor {
       body = new TyreBody(spec);
       body.applyThrow({ ...params, held: null, position: site.position, heading: site.heading, terrain: this.terrain });
     } catch (e) { console.error(e); body = null; }
-    this.points = []; this.done = !body; this.dirty = true;
+    this.points = []; this.done = !body; this.dirty = true; this.asked = this.time;
     this.job = body ? { body, t: 0, len: 0, stopped: false } : null;
     if (body) {
       body.onEvent = (type) => { if (type === 'stopped') this.job && (this.job.stopped = true); };
       this._push(body, 0);
-      this._work(2.5);            // (the first few metres at once, so there is always something to see)
+      this._work(2);              // (the first few metres at once, so there is always something to see)
     }
   }
 
@@ -119,8 +119,10 @@ export class PathPredictor {
   update(dt, camera = null) {
     this.time += dt;
     if (!this.band.visible) return;
-    // (a quarter of the frame, so that it still gets there on a slow phone)
-    if (this.job) this._work(Math.max(BUDGET_MS, Math.min(14, dt * 250)));
+    // While the aim is still being dragged round (a new path asked for every frame) each one gets only a couple of
+    // milliseconds: the first stretch of the band follows the finger and the frame rate holds. Once the aim has been
+    // still for a moment it gets a quarter of the frame, so that it still reaches the bottom on a slow phone.
+    if (this.job) this._work(this.time - this.asked < 0.12 ? 2.5 : Math.max(BUDGET_MS, Math.min(14, dt * 250)));
     if (this.dirty) this._build();
     this._flow();
     // the marker over the end: the same size on screen wherever it is, bobbing a little
