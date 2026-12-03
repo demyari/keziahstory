@@ -19,6 +19,12 @@ aim, then fling upward from the tyre: a faster fling is a harder throw. What you
 bike wheel can be flung at about 13 m/s, a bare car tyre lobbed at about 7 m/s, a 250 kg tractor wheel only stood up
 and shoved at 1.6 m/s. "Button" mode gives a power slider and a Send it! button instead.
 
+While you line it up, a **band of yellow light on the ground** shows where this tyre, held this way, is likely to go, with
+a marker standing over the place it should stop. It is found by rolling a copy of the tyre down the bare hill, so it
+knows about the slope, the grip, the loft and the spin, and nothing about fences, junk, animals or ski jumps: what it
+meets on the way is yours to find out. Turn the tyre and the band swings round with it. The camera stands high enough
+behind you to see the band run down the hill.
+
 Every throw starts on top of a **launch ramp**: a platform a few metres above the hill with a steep run down to the
 ground. It swivels with your aim (and the camera with it), so it points where the tyre will first go, and it tips
 forward a little, so even a 2.4 tonne dump-truck tyre that nobody could push gets going by itself. A lob or a frisbee
@@ -118,6 +124,11 @@ hundred throws per spot and puts each hoop at the busiest point of a distance ri
 
 The hill is covered in things that each do something of their own when a tyre arrives (110 kinds, about 1,900 of them):
 
+- **Somewhere new every roll**: about 280 loose things (explosive drums, gas bottles, boxes of fireworks, burning drums,
+  oil drums, trampolines, pumpkins, watermelons, hay bales, gnomes, wheelie bins, road cones, scarecrows, couches, beach
+  balls, mattresses) are dealt out again each time you set up a roll: nearly half of them fanned out down the hill you
+  are throwing from, the rest down the other spots' hills and anywhere else that is dry and open, drums and pumpkins
+  often in little groups. The set pieces stay where they are. Two players are sent the same deal.
 - **Knocked flying**: gnomes, wheelie bins, camp chairs, chilly bins, road cones, skittles, beach balls, kayaks, surfboards,
   trolleys, toilets and couches all have real masses, so a bike wheel bounces off a fridge and a truck tyre sends it across
   the yard. Stacks (tyres, cans, pallets, shipping containers, wrecked cars) come down when the bottom goes.
@@ -205,11 +216,13 @@ lip low enough that tyres arriving at the usual speed make it over. Flying off t
 | Props | `js/world/props*` | NZ post-and-batten No. 8 wire fences (tensioned-string wires that bulge, twang, snap; posts that lean or snap), gates, cattle stop, bales, troughs, woolshed, ute, quad, letterboxes, power poles, trig, lighthouse. |
 | Things to hit | `js/world/props/stuff.js`, `stuffData.js`, `layout.js`, `layout2.js` | 110 kinds of object described as data (shape, mass, what happens: knock, smash, squash, bounce, bend, spin, topple, jack-knife, explode, burn, or a zone the tyre rolls through) and where they all stand. Drawn in 384 m blocks that are switched off out of sight. |
 | Trees, animals, fire | `js/world/props/flora.js`, `animals.js`, `fire.js`, `debris.js` | Trees that sway, shed and fall; fifteen kinds of animal (and people); fire that spreads between anything flammable, stock included; flying bits. |
+| Loose stuff, shade | `js/world/props/roam.js`, `shade.js` | The pool of things that is dealt out again for every roll from a seed (`props.shuffle(seed, siteId)`), and the soft patch of shade under every tree and bush. |
 | Moving set pieces | `js/world/props/extras.js` | Wind turbines, the top-dressing plane, the hot-air balloon and the flying-fox wires. |
 | Mayhem | `js/game/mayhem.js` | The game's side of it: the burning tyre and the grass fire behind it, explosions and bounces acting on the tyre, caves, the flying-fox ride, the night stage's light, blood and scorch marks on the ground, smoke, the sounds. |
 | UI, scoring, audio | `js/ui/`, `js/game/`, `js/audio/` | Garage with live 3D preview, site picker, throw controls, HUD, result card with carry distance, landing style and best scores. All sounds synthesised with WebAudio (no files). |
-| Glue | `js/main.js`, `js/render/` | Game loop, sky, particles, cameras. |
+| Glue | `js/main.js`, `js/render/` | Game loop, sky, particles, cameras, the shadow box that follows the tyre, the detail levels. |
 | Two players | `js/net/`, `js/ui/lobby.js`, `tyreroll-android/…/NetBridge.kt` | The internet link (`internet.js`: room hand-shake over MQTT, encryption, WebRTC direct channel with relay fall-back; `mqtt.js`: a minimal client), the same-Wi-Fi TCP link, the session hand-shakes, and the lobby screens. |
+| Aim path | `js/game/predict.js` | The band on the ground while aiming: a copy of the tyre rolled down the bare hill, a few milliseconds of it per frame. |
 | Hoops | `js/game/targets.js`, `targetData.js` | Non-solid scoring hoops per launch spot. |
 | Ramps | `js/world/ramps.js`, `rampData.js` | The ski jump and kickers: surface maths (added to the terrain's height and normal), their 3D model, and where they stand for each spot. |
 
@@ -227,7 +240,7 @@ Budget on a phone: ~330k triangles and ~100-140 draw calls in view (the whole ma
 
 ## Tests
 
-`npm test`: physics, terrain, props, things to hit (junk, fire, trees, animals, caves, the set pieces, the night stage, the damage bill), scoring, wheel, vegetation, hoops, ramps, boosts, taking turns, chat and the two-player link and session.
+`npm test`: physics, terrain, props, things to hit (junk, fire, trees, animals, caves, the set pieces, the night stage, the damage bill), the aim path and the per-roll deal of loose stuff, scoring, wheel, vegetation, hoops, ramps, boosts, taking turns, chat and the two-player link and session.
 
 ![Garage](docs/screenshots/game-garage.png)
 ![Throw](docs/screenshots/game-throw.png)

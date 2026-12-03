@@ -7,7 +7,7 @@
 //    wheel, a pine only to an earthmover tyre). Until then the trunk is solid; the moment it gives, the tyre is
 //    let through, having lost that much momentum, and the tree goes over in the direction it was pushed;
 //  * bushes and the scrubbier trees burn (see fire.js) and are left charred.
-import { THREE, Rng, instanced } from './util.js';
+import { THREE, Rng } from './util.js';
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3();
 const _v = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0), _c = new THREE.Color();
@@ -165,7 +165,7 @@ class Leafy {
 const _ico = {};
 function icoDirs(d) {
   if (_ico[d]) return _ico[d];
-  const g = new THREE.IcosahedronGeometry(1, d), p = g.attributes.position, out = [];
+  const g = d === 0.5 ? new THREE.OctahedronGeometry(1, 1) : new THREE.IcosahedronGeometry(1, d), p = g.attributes.position, out = [];
   for (let i = 0; i < p.count; i++) out.push(vnorm([p.getX(i), p.getY(i), p.getZ(i)]));
   g.dispose();
   return (_ico[d] = out);
@@ -192,7 +192,7 @@ function crown(L, K) {
     L.tri(pa, pb, pc, shade(a, j), shade(b, j), shade(c, j), bent(pa, nf), bent(pb, nf), bent(pc, nf), flower(a), flower(b), flower(c));
   };
   return {
-    /** a lumpy ball: centre, radii, 0 (20 faces) or 1 (80), how lumpy, how flat underneath, yaw, how tufty (0..1) */
+    /** a lumpy ball: centre, radii, 0 (20 faces), 0.5 (32) or 1 (80), how lumpy, how flat underneath, yaw, how tufty (0..1) */
     blob(cx, cy, cz, rx, ry, rz, d = 0, jit = 0.13, flat = 0.35, yaw = rng.range(0, 6.283), spike = 0) {
       const dirs = icoDirs(d), seen = new Map(), cs = Math.cos(yaw), sn = Math.sin(yaw), pts = [];
       for (const q of dirs) {
@@ -327,8 +327,8 @@ function tuft(L, rng, c, R, n, w, c0, c1, dead) {
     const tip = [c[0] + d[0] * len, c[1] + d[1] * len - (el < 0.3 ? R * 0.12 : 0), c[2] + d[2] * len];
     blade(L, [c, tip], [w, 0], vnorm([-Math.sin(a), 0.25, Math.cos(a)]), c0, vmul(c1, rng.range(0.9, 1.1)), 0.5);
   }
-  for (let i = 0; i < 3; i++) {
-    const a = i * 2.1 + rng.range(0, 1), tip = [c[0] + Math.cos(a) * R * 0.35, c[1] - R * rng.range(0.8, 1.05), c[2] + Math.sin(a) * R * 0.35];
+  for (let i = 0; i < 2; i++) {
+    const a = i * 3.1 + rng.range(0, 1), tip = [c[0] + Math.cos(a) * R * 0.35, c[1] - R * rng.range(0.8, 1.05), c[2] + Math.sin(a) * R * 0.35];
     blade(L, [[c[0], c[1] - R * 0.08, c[2]], tip], [w * 1.2, 0], [-Math.sin(a), 0, Math.cos(a)], dead, vmul(dead, 0.8), 0.2);
   }
 }
@@ -337,6 +337,7 @@ function tuft(L, rng, c, R, n, w, c0, c1, dead) {
 const BLADED = { cabbage: 1, nikau: 1, ponga: 1, flax: 1, toetoe: 1, willow: 1 };
 // (the canopies used to take their flower flecks from the layout's own random stream: the same number of draws is
 // still taken from it, so that everything laid out afterwards stays exactly where it was)
+const TREE_CELL = 512;                 // m: trees are drawn (and culled) by the square of the map they stand in
 const OLD_DRAWS = { pohutukawa: 40, kowhai: 20, apple: 20, manuka: 40, hebe: 20, gorse: 20 };
 
 function canopyGeo(species) {
@@ -357,8 +358,6 @@ function canopyGeo(species) {
       c.whorl(0.008, 0.675, -0.01, 0.155, 0.19, 6, 0.3);
       c.whorl(0.0, 0.79, 0.006, 0.112, 0.17, 5, 0.25, false);       // (their undersides are hidden by the whorls below)
       c.whorl(0.0, 0.885, 0.0, 0.066, 0.125, 5, 0.2, false);
-      // (the stubs of dead branches below the crown)
-      for (const [a, y] of [[0.4, 0.3], [3.3, 0.36]]) limb(L, [0, y, 0], [Math.cos(a) * 0.075, y + 0.012, Math.sin(a) * 0.075], 0.006, 0.002, vmul(bark, 0.9), 3);
       break;
     }
     case 'macrocarpa': {
@@ -366,10 +365,9 @@ function canopyGeo(species) {
       const c = C({ col: 0x263e24, hi: 0x56763a, y0: 0.36, y1: 1.0, C: [0.03, 0.42, 0], kf: 0.38 });
       limb(L, [0, 0.3, 0], [-0.25, 0.52, 0.06], 0.034, 0.018, bark, 3);
       limb(L, [0, 0.36, 0], [0.27, 0.57, -0.06], 0.032, 0.016, bark, 3);
-      c.blob(0.02, 0.69, 0, 0.4, 0.21, 0.36, 1, 0.16, 0.55);
+      c.blob(0.03, 0.73, 0, 0.4, 0.26, 0.36, 1, 0.17, 0.6);
       c.blob(-0.31, 0.54, 0.08, 0.27, 0.125, 0.25, 0, 0.14, 0.6);
       c.blob(0.34, 0.6, -0.07, 0.26, 0.12, 0.23, 0, 0.14, 0.6);
-      c.blob(0.09, 0.88, 0.03, 0.23, 0.115, 0.2, 0, 0.14, 0.5);
       break;
     }
     case 'pohutukawa': {
@@ -379,18 +377,16 @@ function canopyGeo(species) {
       limb(L, [0, 0.14, 0], [0.37, 0.46, 0.09], 0.036, 0.018, bark, 3);
       limb(L, [0, 0.18, 0], [-0.35, 0.48, -0.11], 0.034, 0.018, bark, 3);
       limb(L, [0, 0.2, 0], [0.03, 0.46, 0.35], 0.03, 0.016, bark, 3);
-      c.blob(0, 0.61, 0, 0.5, 0.25, 0.46, 1, 0.16, 0.5);
-      c.blob(0.44, 0.52, 0.1, 0.28, 0.17, 0.26, 0, 0.14, 0.5);
-      c.blob(-0.42, 0.54, -0.13, 0.3, 0.18, 0.26, 0, 0.14, 0.5);
-      c.blob(0.03, 0.52, 0.42, 0.27, 0.16, 0.24, 0, 0.14, 0.5);
+      c.blob(0, 0.61, 0.06, 0.5, 0.25, 0.5, 1, 0.17, 0.5);
+      c.blob(0.44, 0.52, 0.06, 0.29, 0.17, 0.27, 0, 0.14, 0.5);
+      c.blob(-0.42, 0.54, -0.13, 0.3, 0.18, 0.27, 0, 0.14, 0.5);
       break;
     }
     case 'totara': {
       // dense and tall: a heavy rounded column of bronze-green
       const c = C({ col: 0x384a22, hi: 0x7e8c3c, y0: 0.3, y1: 1.02, C: [0, 0.5, 0], kf: 0.36 });
       c.blob(0, 0.68, 0, 0.245, 0.3, 0.235, 1, 0.15, 0.25);
-      c.blob(-0.11, 0.45, 0.08, 0.22, 0.14, 0.2, 0, 0.13, 0.5);
-      c.blob(0.13, 0.5, -0.1, 0.2, 0.14, 0.2, 0, 0.13, 0.5);
+      c.blob(-0.1, 0.46, 0.07, 0.23, 0.15, 0.21, 0, 0.13, 0.5);
       c.blob(0.03, 0.91, 0.01, 0.15, 0.12, 0.15, 0, 0.13, 0.3);
       break;
     }
@@ -399,13 +395,13 @@ function canopyGeo(species) {
       const g0 = hexc(0x4f6e2c), g1 = hexc(0xa8b65c), dead = hexc(0x97825a);
       limb(L, [0.005, 0.56, 0], [0.19, 0.8, 0.06], 0.021, 0.016, bark, 3);
       limb(L, [-0.005, 0.62, 0], [-0.15, 0.77, -0.11], 0.019, 0.015, bark, 3);
-      for (const [x, y, z, R] of [[0, 0.9, 0, 0.2], [0.195, 0.81, 0.06, 0.17], [-0.155, 0.78, -0.115, 0.165]]) tuft(L, rng, [x, y, z], R, 14, 0.05, g0, g1, dead);
+      for (const [x, y, z, R] of [[0, 0.9, 0, 0.2], [0.195, 0.81, 0.06, 0.17], [-0.155, 0.78, -0.115, 0.165]]) tuft(L, rng, [x, y, z], R, 12, 0.055, g0, g1, dead);
       break;
     }
     case 'poplar': {
       // a narrow green flame, leaves almost to the ground
       const c = C({ col: 0x567a2c, hi: 0xaac456, y0: 0.1, y1: 1.0, C: [0, 0.3, 0], kf: 0.4 });
-      c.spindle([[0.12, 0.04], [0.24, 0.088], [0.46, 0.1], [0.7, 0.084], [0.88, 0.05]], 1.0, 6);
+      c.spindle([[0.12, 0.04], [0.24, 0.088], [0.46, 0.1], [0.7, 0.084], [0.88, 0.05]], 1.0, 5);
       break;
     }
     case 'willow': {
@@ -435,10 +431,9 @@ function canopyGeo(species) {
       limb(L, [0, 0.4, 0], [0.2, 0.68, 0.05], 0.014, 0.007, bark, 3);
       limb(L, [0, 0.44, 0], [-0.18, 0.7, -0.08], 0.014, 0.007, bark, 3);
       limb(L, [0, 0.46, 0], [0.02, 0.76, 0.19], 0.013, 0.007, bark, 3);
-      c.blob(0.22, 0.72, 0.06, 0.2, 0.125, 0.18, 0, 0.14, 0.3);
-      c.blob(-0.2, 0.74, -0.1, 0.2, 0.13, 0.19, 0, 0.14, 0.3);
-      c.blob(0.02, 0.8, 0.2, 0.18, 0.12, 0.17, 0, 0.14, 0.3);
-      c.blob(0, 0.9, -0.02, 0.2, 0.11, 0.2, 0, 0.14, 0.3);
+      c.blob(0.22, 0.73, 0.06, 0.21, 0.13, 0.19, 0, 0.14, 0.3);
+      c.blob(-0.2, 0.76, -0.1, 0.21, 0.14, 0.2, 0, 0.14, 0.3);
+      c.blob(0.01, 0.86, 0.17, 0.21, 0.14, 0.2, 0, 0.14, 0.3);
       break;
     }
     case 'apple': {
@@ -455,10 +450,10 @@ function canopyGeo(species) {
       // scrubby and upright on a few thin stems, tufty, dusted with white flower
       const c = C({ col: 0x36462a, hi: 0x74864c, y0: 0.34, y1: 1.02, C: [0, 0.45, 0], kf: 0.42, fleck: [0xf6f2e6, 0.7, 0.34] });
       speckle(0.022);
-      limb(L, [0.012, 0.04, 0], [0.1, 0.5, 0.04], 0.014, 0.008, bark, 3);
+      limb(L, [0.012, 0.04, 0], [0.09, 0.5, 0.04], 0.014, 0.008, bark, 3);
       limb(L, [-0.012, 0.04, 0], [-0.1, 0.46, -0.07], 0.014, 0.008, bark, 3);
-      limb(L, [0, 0.2, 0], [0.01, 0.5, 0.0], 0.012, 0.008, bark, 3);
-      c.blob(0.01, 0.67, 0, 0.19, 0.3, 0.18, 1, 0.12, 0.2, 0.4, 0.3);
+      c.blob(0.02, 0.7, 0, 0.19, 0.28, 0.18, 0.5, 0.12, 0.2, 0.4, 0.35);
+      c.blob(-0.1, 0.52, -0.07, 0.15, 0.14, 0.14, 0, 0.13, 0.3, 1.1, 0.25);
       break;
     }
     case 'ponga': {
@@ -490,29 +485,29 @@ function canopyGeo(species) {
     case 'flax': {
       // harakeke: a fan of stiff sword leaves, the outer ones bent over, and tall dark flower stalks
       const b0 = hexc(0x36561f), b1 = hexc(0x8ca84a), stalk = hexc(0x30221c), pod = hexc(0x7a2c1c);
-      for (let i = 0; i < 16; i++) {
-        const outer = i % 2, a = (i + rng.range(-0.3, 0.3)) / 16 * TAU, ca = Math.cos(a), sa = Math.sin(a);
+      for (let i = 0; i < 13; i++) {
+        const outer = i % 2, a = (i + rng.range(-0.3, 0.3)) / 13 * TAU, ca = Math.cos(a), sa = Math.sin(a);
         const lean = outer ? rng.range(0.5, 0.85) : rng.range(0.15, 0.4), len = rng.range(0.72, 0.98) * (outer ? 0.9 : 1);
         const sx = Math.sin(lean) * len, sy = Math.cos(lean) * len, x0 = ca * 0.03, z0 = sa * 0.03;
         blade(L, [[x0, 0.02, z0], [x0 + ca * sx * 0.5, sy * 0.55, z0 + sa * sx * 0.5], [x0 + ca * sx * (outer ? 1.15 : 1), sy * (outer ? 0.78 : 1), z0 + sa * sx * (outer ? 1.15 : 1)]],
-          [0.055, 0.068, 0], [-sa, 0, ca], b0, vmul(b1, rng.range(0.85, 1.1)), 0.35);
+          [0.062, 0.076, 0], [-sa, 0, ca], b0, vmul(b1, rng.range(0.85, 1.1)), 0.35);
       }
       for (const [a, h, l] of [[0.6, 1.28, 0.1], [3.4, 1.12, 0.13]]) {
         const ca = Math.cos(a), sa = Math.sin(a), top = [ca * l, h, sa * l];
         blade(L, [[0, 0.1, 0], top], [0.016, 0.01], [-sa, 0, ca], stalk, stalk, 0.2);
-        for (let k = 0; k < 3; k++) { const y = h - 0.05 - k * 0.09, s = k % 2 ? 1 : -1, bx = ca * l * (y / h), bz = sa * l * (y / h); blade(L, [[bx, y, bz], [bx - sa * 0.09 * s, y + 0.07, bz + ca * 0.09 * s]], [0.045, 0], [ca, 0.3, sa], pod, vmul(pod, 1.3), 0.3); }
+        for (let k = 0; k < 2; k++) { const y = h - 0.05 - k * 0.11, s = k % 2 ? 1 : -1, bx = ca * l * (y / h), bz = sa * l * (y / h); blade(L, [[bx, y, bz], [bx - sa * 0.09 * s, y + 0.07, bz + ca * 0.09 * s]], [0.045, 0], [ca, 0.3, sa], pod, vmul(pod, 1.3), 0.3); }
       }
       break;
     }
     case 'toetoe': {
       // a fountain of narrow leaves, and tall stems with drooping cream plumes
       const b0 = hexc(0x587234), b1 = hexc(0xaeb86a), stem = hexc(0xb8a878), pl0 = hexc(0xdcd0a0), pl1 = hexc(0xf6eed4);
-      for (let i = 0; i < 13; i++) {
-        const a = (i + rng.range(-0.3, 0.3)) / 13 * TAU, ca = Math.cos(a), sa = Math.sin(a), k = rng.range(0.75, 1.15), h = rng.range(0.34, 0.48);
-        blade(L, [[ca * 0.03, 0.02, sa * 0.03], [ca * 0.2 * k, h, sa * 0.2 * k], [ca * 0.5 * k, h * rng.range(0.45, 0.8), sa * 0.5 * k]], [0.045, 0.05, 0], [-sa, 0, ca], b0, vmul(b1, rng.range(0.88, 1.1)), 0.4);
+      for (let i = 0; i < 11; i++) {
+        const a = (i + rng.range(-0.3, 0.3)) / 11 * TAU, ca = Math.cos(a), sa = Math.sin(a), k = rng.range(0.75, 1.15), h = rng.range(0.34, 0.48);
+        blade(L, [[ca * 0.03, 0.02, sa * 0.03], [ca * 0.2 * k, h, sa * 0.2 * k], [ca * 0.5 * k, h * rng.range(0.45, 0.8), sa * 0.5 * k]], [0.05, 0.056, 0], [-sa, 0, ca], b0, vmul(b1, rng.range(0.88, 1.1)), 0.4);
       }
-      for (let i = 0; i < 4; i++) {
-        const a = i * 1.571 + rng.range(-0.4, 0.4), ca = Math.cos(a), sa = Math.sin(a), l = rng.range(0.1, 0.24), h = rng.range(0.86, 1.08);
+      for (let i = 0; i < 3; i++) {
+        const a = i * 2.094 + rng.range(-0.4, 0.4), ca = Math.cos(a), sa = Math.sin(a), l = rng.range(0.1, 0.24), h = rng.range(0.86, 1.08);
         const top = [ca * l, h, sa * l], side = [-sa, 0, ca];
         blade(L, [[ca * 0.02, 0.1, sa * 0.02], top], [0.014, 0.009], side, stem, stem, 0.2);
         // the plume: a soft flag hanging off the top of the stem, away from the clump (two blades, crossed)
@@ -526,31 +521,30 @@ function canopyGeo(species) {
       // a neat low dome, with spikes of purple flower
       const c = C({ col: 0x3b602f, hi: 0x74964c, y0: 0.05, y1: 0.85, C: [0, 0.05, 0], kf: 0.38, fleck: [0xa77ad6, 0.7, 0.4] });
       speckle(0.07);
-      c.blob(0, 0.38, 0, 0.52, 0.4, 0.5, 1, 0.12, 0.6);
+      c.blob(0, 0.38, 0, 0.52, 0.42, 0.5, 0.5, 0.1, 0.6);
       break;
     }
     default: { // gorse: a dense prickly clump of mounds, speckled yellow with flower
       const c = C({ col: 0x2e4a1e, hi: 0x66822e, y0: 0.0, y1: 0.95, C: [0, 0.0, 0], kf: 0.5, fleck: [0xf0c81c, 0.85, 0.5] });
       speckle(0.05);
-      c.blob(-0.05, 0.42, 0.02, 0.36, 0.5, 0.34, 0, 0.14, 0.7, 0.2, 0.3);
-      c.blob(0.3, 0.3, 0.14, 0.3, 0.36, 0.28, 0, 0.14, 0.7, 1.3, 0.3);
-      c.blob(-0.3, 0.24, -0.2, 0.27, 0.29, 0.26, 0, 0.14, 0.7, 2.1, 0.3);
-      c.blob(0.08, 0.26, -0.32, 0.27, 0.31, 0.25, 0, 0.14, 0.7, 3.4, 0.3);
+      c.blob(-0.06, 0.42, 0.04, 0.38, 0.5, 0.36, 0, 0.14, 0.7, 0.2, 0.3);
+      c.blob(0.3, 0.3, 0.1, 0.31, 0.37, 0.29, 0, 0.14, 0.7, 1.3, 0.3);
+      c.blob(-0.2, 0.26, -0.3, 0.3, 0.31, 0.28, 0, 0.14, 0.7, 2.1, 0.3);
     }
   }
   return L.build(!BLADED[species]);
 }
 
-// the trunk: one unit tall and one across at the waist, flared at the foot, round (five sides, smooth), capped
+// the trunk: one unit tall and one across at the waist, wider at the foot, round (five sides, smooth), capped
 function trunkGeo() {
-  const L = new Leafy(), n = 5, rings = [[0, 0.68, 0.7], [0.085, 0.52, 0.86], [1, 0.36, 1.0]];
-  const P = rings.map(([y, r, k]) => { const o = []; for (let i = 0; i < n; i++) { const a = i / n * 6.283; o.push({ p: [Math.cos(a) * r, y, Math.sin(a) * r], n: vnorm([Math.cos(a), 0.12, Math.sin(a)]), c: [k * (i % 2 ? 0.94 : 1), k * (i % 2 ? 0.94 : 1), k * (i % 2 ? 0.94 : 1)] }); } return o; });
-  for (let k = 0; k < rings.length - 1; k++) for (let i = 0; i < n; i++) {
-    const j = (i + 1) % n, a = P[k][i], b = P[k][j], c = P[k + 1][i], d = P[k + 1][j];
+  const L = new Leafy(), n = 5, rings = [[0, 0.64, 0.74], [1, 0.36, 1.0]];
+  const P = rings.map(([y, r, k]) => { const o = []; for (let i = 0; i < n; i++) { const a = i / n * 6.283, q = k * (i % 2 ? 0.93 : 1); o.push({ p: [Math.cos(a) * r, y, Math.sin(a) * r], n: vnorm([Math.cos(a), 0.25, Math.sin(a)]), c: [q, q, q] }); } return o; });
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n, a = P[0][i], b = P[0][j], c = P[1][i], d = P[1][j];
     L.tri(a.p, c.p, d.p, a.c, c.c, d.c, a.n, c.n, d.n);
     L.tri(a.p, d.p, b.p, a.c, d.c, b.c, a.n, d.n, b.n);
   }
-  const top = P[rings.length - 1], up = [0, 1, 0], cc = [0.9, 0.9, 0.9];
+  const top = P[1], up = [0, 1, 0], cc = [0.9, 0.9, 0.9];
   for (let i = 1; i < n - 1; i++) L.tri(top[0].p, top[i + 1].p, top[i].p, cc, cc, cc, up, up, up);
   return L.build();
 }
@@ -608,21 +602,48 @@ export class TreeSystem {
     const M = leafMaterials();
     this.group = new THREE.Group();
     this.group.name = 'trees';
-    const trunks = this.trees.filter(t => !t.S.bush);
-    if (trunks.length) {
-      this.trunkMesh = instanced(trunkGeo(), M.bark, trunks.length, 'treeTrunks');
-      trunks.forEach((t, i) => { t.trunk = i; this.trunkMesh.setColorAt(i, _c.setHex(t.S.color).multiplyScalar(0.9 + 0.2 * hash01(t.x, t.z, 3))); });
-      this.group.add(this.trunkMesh);
+    // One mesh per species (and one of trunks) per 512 m square of the map, each with a sphere round everything in
+    // it: what is behind the camera or off to the side is then not drawn, in the picture or in the shadow pass.
+    this.meshes = [];
+    const cells = new Map(), geos = {}, tGeo = trunkGeo();
+    for (const t of this.trees) {
+      const k = Math.floor(t.x / TREE_CELL) + '|' + Math.floor(t.z / TREE_CELL);
+      let a = cells.get(k); if (!a) cells.set(k, a = []);
+      a.push(t);
     }
-    this.canopy = {};
     for (const sp of Object.keys(TREE_SPECIES)) {
-      const arr = this.trees.filter(t => t.species === sp);
-      if (!arr.length) continue;
+      if (!this.trees.some(t => t.species === sp)) continue;
       for (let i = 0; i < (OLD_DRAWS[sp] || 0); i++) this.rng.next();
-      const m = instanced(canopyGeo(sp), BLADED[sp] ? M.blade : M.leaf, arr.length, `canopy_${sp}`);
-      arr.forEach((t, i) => { t.mesh = m; t.inst = i; m.setColorAt(i, leafTint(t)); });
-      this.canopy[sp] = m;
+      geos[sp] = canopyGeo(sp);
+    }
+    const make = (geo, material, arr, name) => {
+      const m = new THREE.InstancedMesh(geo, material, arr.length);
+      m.name = name;
+      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      // (the sphere is worked out from where the trees stand, not from their matrices: a tree that is taken off the
+      // map is drawn at no size at the origin; and it has room in it for every tree to fall over, any way)
+      let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+      for (const t of arr) { x0 = Math.min(x0, t.x); x1 = Math.max(x1, t.x); z0 = Math.min(z0, t.z); z1 = Math.max(z1, t.z); y0 = Math.min(y0, t.gy); y1 = Math.max(y1, t.gy + t.H); }
+      const c = new THREE.Vector3((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+      let r = 0;
+      for (const t of arr) r = Math.max(r, Math.hypot(t.x - c.x, t.gy - c.y, t.z - c.z) + t.H * Math.max(1.3, t.S.w || 1) + 2);
+      m.boundingSphere = new THREE.Sphere(c, r);
+      this.meshes.push(m);
       this.group.add(m);
+      return m;
+    };
+    for (const [key, all] of cells) {
+      const trunks = all.filter(t => !t.S.bush);
+      if (trunks.length) {
+        const m = make(tGeo, M.bark, trunks, `treeTrunks|${key}`);
+        trunks.forEach((t, i) => { t.trunkMesh = m; t.trunk = i; m.setColorAt(i, _c.setHex(t.S.color).multiplyScalar(0.9 + 0.2 * hash01(t.x, t.z, 3))); });
+      }
+      for (const sp of Object.keys(geos)) {
+        const arr = all.filter(t => t.species === sp);
+        if (!arr.length) continue;
+        const m = make(geos[sp], BLADED[sp] ? M.blade : M.leaf, arr, `canopy_${sp}|${key}`);
+        arr.forEach((t, i) => { t.mesh = m; t.inst = i; m.setColorAt(i, leafTint(t)); });
+      }
     }
     for (const t of this.trees) this._write(t);
   }
@@ -654,7 +675,7 @@ export class TreeSystem {
     const S = t.S;
     if (t.off) {
       t.mesh.setMatrixAt(t.inst, _m.makeScale(0, 0, 0)); t.mesh.instanceMatrix.needsUpdate = true;
-      if (t.trunk !== undefined) { this.trunkMesh.setMatrixAt(t.trunk, _m); this.trunkMesh.instanceMatrix.needsUpdate = true; }
+      if (t.trunkMesh) { t.trunkMesh.setMatrixAt(t.trunk, _m); t.trunkMesh.instanceMatrix.needsUpdate = true; }
       return;
     }
     // lean about the base: the sway (lx, lz), plus the fall once it has gone over
@@ -667,10 +688,10 @@ export class TreeSystem {
     _s.set(w * burnt, t.H * (S.bush ? 0.9 : 1) * burnt, w * burnt);
     t.mesh.setMatrixAt(t.inst, _m.compose(_p, _q, _s));
     t.mesh.instanceMatrix.needsUpdate = true;
-    if (t.trunk !== undefined) {
+    if (t.trunkMesh) {
       _p.set(t.x, t.gy - 0.3, t.z); _s.set(t.r * 2, t.H * S.trunkFrac + 0.3, t.r * 2);
-      this.trunkMesh.setMatrixAt(t.trunk, _m.compose(_p, _q, _s));
-      this.trunkMesh.instanceMatrix.needsUpdate = true;
+      t.trunkMesh.setMatrixAt(t.trunk, _m.compose(_p, _q, _s));
+      t.trunkMesh.instanceMatrix.needsUpdate = true;
     }
   }
 

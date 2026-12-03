@@ -111,7 +111,7 @@ export class FlickInput {
     // top: one small aim readout, and two how-to hints that go away after the first couple of throws
     this.aimLabel = el('div.tr-flick-aim', { text: 'Aim: straight' });
     this.hint = el('div.tr-flick-hint', {},
-      el('span.tr-flick-hint-a', { text: 'Drag sideways: aim' }),
+      el('span.tr-flick-hint-a', { text: 'Drag sideways: aim the yellow path' }),
       el('span.tr-flick-hint-b', { text: 'Flick up: throw' }));
     this.top = el('div.tr-throw-top', {}, this.aimLabel, this.hint);
     this.powerLabel = el('div.tr-flick-power');

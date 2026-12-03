@@ -418,7 +418,8 @@ html, body { overscroll-behavior: none; }
 }
 .tr-flick.is-flicking { cursor: grabbing; }
 .tr-flick-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
-.tr-aim { opacity: 0; transition: opacity 0.35s; }
+/* (the flat arrow that used to be drawn over the picture while aiming: the path on the ground has taken its place) */
+.tr-aim { display: none; opacity: 0; transition: opacity 0.35s; }
 .tr-flick.is-aiming .tr-aim, .tr-flick.show-arrow .tr-aim { opacity: 1; transition-duration: 0.1s; }
 .tr-aim-shaft { stroke: url(#trAimGrad); stroke-width: 6; stroke-linecap: round; fill: none; opacity: 0.8; }
 .tr-aim-chevrons path {
