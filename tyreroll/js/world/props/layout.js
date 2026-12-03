@@ -179,18 +179,72 @@ export function moreFlora(P, feats, budget) {
     if (P._nearFall(x, z, 300) < 6) continue;
     if (tree('deadTree', x, z, null, 3)) made++;
   }
+  // trees along the fences: a run of them down one side of a fence line, the way they are planted (or come up) on a farm
+  const along = ['macrocarpa', 'pine', 'totara', 'kowhai', 'cabbage', 'manuka', 'poplar', 'pohutukawa', 'cabbage', 'totara'];
+  let runs = 0;
+  for (const ln of P.fences.lines) {
+    if (runs >= 46 || !rng.chance(0.2)) continue;
+    const pts = ln.points;
+    let len = 0; for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z);
+    if (len < 45) continue;
+    const sp = along[runs % along.length], big = /macro|pine|totara|pohutu|poplar/.test(sp);
+    const gap = big ? rng.range(9, 14) : rng.range(6, 10), side = rng.chance(0.5) ? 1 : -1;
+    const s0 = rng.range(0, len * 0.4), s1 = Math.min(len, s0 + rng.range(40, 110));
+    let acc = 0, next = s0, made = 0;
+    for (let i = 1; i < pts.length && next < s1; i++) {
+      const A = pts[i - 1], B = pts[i], L = Math.hypot(B.x - A.x, B.z - A.z);
+      if (L < 1e-3) continue;
+      while (next < acc + L && next < s1) {
+        const u = (next - acc) / L, nx = -(B.z - A.z) / L, nz = (B.x - A.x) / L, off = (big ? 3.4 : 2.4) * side + rng.range(-0.5, 0.5);
+        if (tree(sp, A.x + (B.x - A.x) * u + nx * off, A.z + (B.z - A.z) * u + nz * off, 'fence line', big ? 2.6 : 1.8)) made++;
+        next += gap * rng.range(0.8, 1.25);
+      }
+      acc += L;
+    }
+    if (made) runs++;
+  }
+  // a stand of trees in the corner of a paddock (shade for the stock, and firewood one day)
+  const stand = ['totara', 'macrocarpa', 'kowhai', 'cabbage', 'pohutukawa', 'pine', 'nikau', 'manuka'];
+  for (let tries = 0, made = 0; tries < 160 && made < 30; tries++) {
+    const pd = rng.pick(P.paddocks), v = rng.pick(pd.poly);
+    const l = Math.hypot(pd.c.x - v.x, pd.c.z - v.z) || 1, d = rng.range(12, 24);
+    const cx = v.x + (pd.c.x - v.x) / l * d, cz = v.z + (pd.c.z - v.z) / l * d;
+    if (P._nearFall(cx, cz, 420) < 22 || !pointInPoly(cx, cz, pd.poly)) continue;
+    const sp = stand[made % stand.length], cnt = rng.int(4, 8);
+    let got = 0;
+    for (let k = 0; k < cnt * 3 && got < cnt; k++) {
+      const a = rng.range(0, TAU), r = Math.sqrt(rng.next()) * 11;
+      if (tree(k % 5 === 4 ? 'cabbage' : sp, cx + Math.cos(a) * r, cz + Math.sin(a) * r, pd.name, 2.4)) got++;
+    }
+    if (got) { made++; for (let k = 0; k < 3; k++) bush(rng.chance(0.5) ? 'flax' : 'hebe', cx + rng.range(-12, 12), cz + rng.range(-12, 12)); }
+  }
+  // the rough country outside the fences (the coast to the west, the tops): mānuka, cabbage trees, flax and toetoe
+  for (let tries = 0, made = 0; tries < 900 && made < 110; tries++) {
+    const x = rng.range(-930, 930), z = rng.range(-640, 940);
+    if (T.heightAt(x, z) < 2.5 || P._nearFall(x, z, 420) < 16) continue;
+    if (P.paddocks.some((pd) => pointInPoly(x, z, pd.poly))) continue;
+    const r = rng.next();
+    const ok = r < 0.3 ? tree('manuka', x, z, null, 1.8, 0.9) : r < 0.45 ? tree('cabbage', x, z, null, 2, 0.8) : r < 0.52 ? tree('ponga', x, z, null, 2, 0.9)
+      : bush(r < 0.78 ? 'flax' : 'toetoe', x, z);
+    if (!ok) continue;
+    made++;
+    // (they come in twos and threes)
+    for (let k = rng.int(0, 2); k > 0; k--) { const x2 = x + rng.range(-5, 5), z2 = z + rng.range(-5, 5); if (r < 0.52) tree(r < 0.3 ? 'manuka' : 'cabbage', x2, z2, null, 1.6, 0.9); else bush(r < 0.78 ? 'flax' : 'toetoe', x2, z2); }
+  }
   return { trees: nTree, bushes: nBush };
 }
 
 // ====================================================================================================== the venues
 // Where each themed stage's mess is (worked out from simulated throws: tools/lib/throws.mjs). o = origin, (fx, fz) = the
 // way the tyres are travelling through it.
+// spread = how far apart the mess is laid out (1 = as first drawn): sideways by all of it, along the run by a third of it.
+const WALL_GAP = 1.1;      // every row of things across a line, everywhere, is this much looser than first drawn
 export const VENUES = {
   home: { x: 305, z: -290, fx: -0.2, fz: -0.98 },
-  show: { x: 650, z: 190, fx: 0.95, fz: 0.3 },
-  camp: { x: -672, z: -478, fx: 1, fz: 0.04 },
-  beach: { x: -832, z: 842, fx: -1, fz: -0.06 },
-  wreck: { x: -705, z: 303, fx: -0.96, fz: -0.28 },
+  show: { x: 650, z: 190, fx: 0.95, fz: 0.3, spread: 1.3 },
+  camp: { x: -672, z: -478, fx: 1, fz: 0.04, spread: 1.25 },
+  beach: { x: -832, z: 842, fx: -1, fz: -0.06, spread: 1.25 },
+  wreck: { x: -705, z: 303, fx: -0.96, fz: -0.28, spread: 1.3 },
 };
 
 // ====================================================================================================== animals
@@ -303,14 +357,15 @@ export function layoutStuff(P, feats) {
   /** A frame at a venue: local (a = along the tyres' travel, b = to their right) to world. */
   const frame = (v) => {
     const l = Math.hypot(v.fx, v.fz), fx = v.fx / l, fz = v.fz / l;
-    const at = (a, b) => [v.x + fx * a - fz * b, v.z + fz * a + fx * b];
-    return { at, along: yawAlong(fx, fz), across: yawAcross(fx, fz), fx, fz };
+    const sb = v.spread || 1, sa = 1 + (sb - 1) / 3;
+    const at = (a, b) => [v.x + fx * a * sa - fz * b * sb, v.z + fz * a * sa + fx * b * sb];
+    return { at, along: yawAlong(fx, fz), across: yawAcross(fx, fz), fx, fz, spread: sb };
   };
   /** A row of n things across a line of travel (dx, dz), centred on (x, z), `gap` apart: something a tyre cannot miss. */
   const wallXZ = (type, x, z, dx, dz, n, gap, o = {}) => {
     let made = 0;
     for (let i = 0; i < n; i++) {
-      const off = (i - (n - 1) / 2) * gap;
+      const off = (i - (n - 1) / 2) * gap * WALL_GAP;
       if (put(type, x - dz * off + rng.range(-0.15, 0.15), z + dx * off + rng.range(-0.15, 0.15), { ...o })) made++;
     }
     return made;
@@ -480,7 +535,7 @@ export function layoutStuff(P, feats) {
   // ------------------------------------------------------------------ A&P Show Day
   {
     const F = frame(VENUES.show), at = F.at;
-    const wall = (type, a, b, n, gap, o = {}) => wallXZ(type, ...at(a, b), F.fx, F.fz, n, gap, o);
+    const wall = (type, a, b, n, gap, o = {}) => wallXZ(type, ...at(a, b), F.fx, F.fz, n, gap * (1 + (F.spread - 1) / 2), o);
     // the gate, up the hill before the first fence (even a pushbike tyre gets this far)
     wall('flag', -196, 0, 9, 2.2, { steep: 0.6 });
     wall('roadCone', -188, 0, 14, 1.2, { steep: 0.6 });
@@ -531,7 +586,7 @@ export function layoutStuff(P, feats) {
     // the camp is on the flat at the foot of the lighthouse hill: everything a tyre can reach is packed into the first
     // 70 m (x -708..-642), with the overflow paddock beyond the fence for the big wheels that get through it
     const F = frame(VENUES.camp), at = F.at;
-    const wall = (type, a, b, n, gap, o = {}) => wallXZ(type, ...at(a, b), F.fx, F.fz, n, gap, o);
+    const wall = (type, a, b, n, gap, o = {}) => wallXZ(type, ...at(a, b), F.fx, F.fz, n, gap * (1 + (F.spread - 1) / 2), o);
     wall('flag', -41, 0, 12, 3.4);
     wall('campChair', -35, 0, 24, 1.6);
     wall('tent', -29, -1, 9, 4.4);
@@ -578,7 +633,7 @@ export function layoutStuff(P, feats) {
   {
     const F = frame(VENUES.beach), at = F.at;
     // (tyres come off 170 m of escarpment anywhere along a 90 m front: the rows are long)
-    const wall = (type, a, b, n, gap, o = {}) => wallXZ(type, ...at(a, b), F.fx, F.fz, Math.round(n * 1.5), gap, { steep: 0.5, ...o });
+    const wall = (type, a, b, n, gap, o = {}) => wallXZ(type, ...at(a, b), F.fx, F.fz, Math.round(n * 1.5), gap * (1 + (F.spread - 1) / 2), { steep: 0.5, ...o });
     // the car park at the back of the dunes, on the way down
     wall('roadCone', -84, 0, 16, 1.4, { steep: 0.8 });
     wall('wheelieBin', -70, 0, 8, 2.2, { steep: 0.7 });
@@ -616,7 +671,7 @@ export function layoutStuff(P, feats) {
   // ------------------------------------------------------------------ The Wreckers
   {
     const F = frame(VENUES.wreck), at = F.at;
-    const wall = (type, a, b, n, gap, o = {}) => wallXZ(type, ...at(a, b), F.fx, F.fz, n, gap, o);
+    const wall = (type, a, b, n, gap, o = {}) => wallXZ(type, ...at(a, b), F.fx, F.fz, n, gap * (1 + (F.spread - 1) / 2), o);
     const shut = (a, b, yaw, up = 0) => { const it = near('container', ...at(a, b), { yaw, pad: 3.4 }, 2); if (it && up) S.add('container', it.x0, it.z0, yaw + 0.05, { y: it.base + 2.6, tint: 0x3a7a4a }); return it; };
     shut(74, -30, F.along, 1); shut(76, 26, F.along + 0.1); shut(40, 46, F.across, 1); shut(14, -46, F.across + 0.08);
     // on the way down the face: cones, signs, pallets

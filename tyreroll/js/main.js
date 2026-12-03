@@ -23,6 +23,7 @@ import { RampSet, launchRampDef } from './world/ramps.js';
 import { RAMP_DATA } from './world/rampData.js';
 import { Lobby } from './ui/lobby.js';
 import { Chat } from './ui/chat.js';
+import { PathPredictor } from './game/predict.js';
 import { Mayhem } from './game/mayhem.js';
 import { makeLink, hasNativeLink, isLanAddress, DEFAULT_PORT } from './net/transport.js';
 import { Session } from './net/session.js';
@@ -36,8 +37,19 @@ const canvas = document.getElementById('game');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: window.devicePixelRatio < 2, powerPreference: 'high-performance' });
 const lowSpec = params.has('lowres');
 const maxDpr = lowSpec ? 1 : 1.75;
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
+// How much is drawn: 0 = everything (shadows from the whole world round the tyre), 1 = only the tyre throws a shadow,
+// 2 = that and a coarser picture. It starts at 0 and steps down by itself if the phone cannot keep up (watchFrameRate),
+// and remembers where it got to. ?lowres is the bottom of it, with a thinner world besides; ?gfx=0..2 pins it.
+let gfx = lowSpec ? 2 : 0;
+const gfxPinned = lowSpec || params.has('gfx') || !!navigator.webdriver;
+try { if (params.has('gfx')) gfx = Math.max(0, Math.min(2, params.get('gfx') | 0)); else if (!lowSpec) gfx = Math.max(0, Math.min(2, localStorage.getItem('tyreroll.gfx') | 0)); } catch (e) {}
+const dprFor = (level) => Math.min(window.devicePixelRatio || 1, lowSpec ? 1 : level >= 2 ? 1.3 : maxDpr);
+renderer.setPixelRatio(dprFor(gfx));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
+// (a stronger sun against a softer sky, so that the shadows have something to do: the neutral curve leaves the colours as
+// they were painted and only rolls off what would otherwise burn out)
+renderer.toneMapping = THREE.NeutralToneMapping;
+renderer.toneMappingExposure = 1.0;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.setScissorTest(false);
@@ -45,11 +57,88 @@ renderer.setScissorTest(false);
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 6500);
 const sky = buildSky(scene);
-// one small shadow box that follows the tyre: cheap, but it anchors the tyre to the ground
+// The shadows: one box of them that follows the tyre. On a phone that can take it, the box is 46 m across and everything
+// in it throws a shadow (trees, animals, junk, sheds); on a slow one (?lowres) it is the old 12 m box and only the tyre does.
+// Either way the box moves a whole texel at a time (aimShadow), so the edges do not crawl as the tyre rolls, and the
+// depth range is kept short: the old 700 m range made the bias worth a metre, which ate most of the tyre's own shadow.
+const SHADOW = { size: 2048, half: 23, world: true, dist: 120, tex: 46 / 2048 };
 sky.sun.castShadow = true;
-sky.sun.shadow.mapSize.set(512, 512);
-Object.assign(sky.sun.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: 1, far: 700 });
-sky.sun.shadow.bias = -0.0015;
+sky.sun.shadow.bias = -0.00035;                // (6 cm of the 180 m)
+sky.sun.shadow.normalBias = 0.035;
+sky.sun.shadow.radius = 2.2;                   // a soft edge, a couple of texels wide
+function sizeShadows() {
+  const world = gfx === 0, sh = sky.sun.shadow;
+  Object.assign(SHADOW, world ? { size: 2048, half: 23, world } : { size: lowSpec ? 512 : 1024, half: 7, world });
+  SHADOW.tex = (2 * SHADOW.half) / SHADOW.size;
+  sh.mapSize.set(SHADOW.size, SHADOW.size);
+  Object.assign(sh.camera, { left: -SHADOW.half, right: SHADOW.half, top: SHADOW.half, bottom: -SHADOW.half, near: 30, far: 210 });
+  sh.camera.updateProjectionMatrix();
+  if (sh.map) { sh.map.dispose(); sh.map = null; }
+}
+sizeShadows();
+const _sx = new THREE.Vector3(), _sy = new THREE.Vector3(), _st = new THREE.Vector3();
+/** Point the shadow box at t, snapped to the shadow map's own grid. */
+function aimShadow(t) {
+  const d = sky.sunDir;
+  _sx.set(0, 1, 0).cross(d).normalize();       // the shadow camera's right, and its up
+  _sy.copy(d).cross(_sx);
+  const a = Math.round(t.dot(_sx) / SHADOW.tex) * SHADOW.tex, b = Math.round(t.dot(_sy) / SHADOW.tex) * SHADOW.tex;
+  _st.set(0, 0, 0).addScaledVector(_sx, a).addScaledVector(_sy, b).addScaledVector(d, t.dot(d));
+  sky.sun.position.copy(_st).addScaledVector(d, SHADOW.dist);
+  sky.sun.target.position.copy(_st);
+}
+// A soft dark patch on the ground under each tyre. Close up it sits inside the real shadow and reads as the contact;
+// from the hilltop, with the tyre 300 m off and its shadow a pixel wide, it is what shows where the tyre is and how high.
+const blobTex = (() => {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 64;
+  const cx = cv.getContext('2d'), g = cx.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(0.45, 'rgba(0,0,0,0.6)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+  cx.fillStyle = g; cx.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(cv);
+})();
+const _bn = { x: 0, y: 1, z: 0 }, _bv = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
+function makeBlob() {
+  const m = new THREE.Mesh(new THREE.CircleGeometry(1, 18).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ map: blobTex, color: 0x000000, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+  m.renderOrder = 1; m.visible = false; m.name = 'tyreBlob';
+  scene.add(m);
+  return m;
+}
+const wheelBlob = makeBlob(), ghostBlob = makeBlob();
+/** Put a blob under a tyre at p (null = no tyre), radius R. */
+function placeBlob(b, p, R) {
+  if (!p || !terrain) { b.visible = false; return; }
+  let g = terrain.heightAt(p.x, p.z);
+  const rh = terrain.renderHeightAt ? terrain.renderHeightAt(p.x, p.z) : g;
+  if (Number.isFinite(rh) && rh > g && rh - g < 0.5) g = rh;
+  const h = p.y - R - g;                               // clear air under the tyre
+  if (!(h < 30) || h < -1.2 || g < terrain.waterLevel - 0.05) { b.visible = false; return; }
+  const air = Math.max(0, h);
+  terrain.normalAt(p.x, p.z, _bn, 0.8);
+  b.visible = true;
+  b.position.set(p.x, g + 0.025, p.z);
+  b.quaternion.setFromUnitVectors(UP, _bv.set(_bn.x, _bn.y, _bn.z).normalize());
+  const k = R * (1.3 + air * 0.16);
+  b.scale.set(k, 1, k);
+  b.material.opacity = (night ? 0.35 : 0.62) / (1 + air * 0.5);
+}
+
+/** What throws a shadow, and what one can fall on (called once the world is built, and when the detail level changes). */
+function setupShadows() {
+  if (!props) return;
+  const world = SHADOW.world;
+  const cast = new Set(['trees', 'power', 'troughs', 'rocks', 'farmBuildings', 'looseProps', 'animals', 'stuff', 'extras']);
+  for (const g of props.mesh.children) {
+    const on = cast.has(g.name);
+    g.traverse((o) => {
+      if (!o.isMesh) return;
+      // (see-through things, and things drawn flat on the ground, neither throw a shadow nor take one)
+      const m = o.material, flat = !m || m.transparent || m.depthWrite === false || !m.isMeshLambertMaterial && !m.isMeshStandardMaterial && !m.isMeshPhongMaterial;
+      o.castShadow = world && on && !flat && o.userData.shadow !== false;
+      o.receiveShadow = world && !flat;
+    });
+  }
+}
 
 // garage preview scene (rendered into the menu's preview window with a scissor)
 const pvScene = new THREE.Scene();
@@ -82,6 +171,7 @@ async function boot() {
   await nextFrame();
   props = new Props(terrain);
   scene.add(props.mesh);
+  setupShadows();
   bootText.textContent = 'Growing the grass…';
   await nextFrame();
   grass = new Grass(terrain, lowSpec ? { density: 0.55 } : {});
@@ -95,6 +185,7 @@ async function boot() {
   sfx = new Sfx();
   setupUi();
   // fire, explosions, blood, caves: everything the hill does back (the score for it goes through the same ticker)
+  aimPath = new PathPredictor(scene, terrain);
   mayhem = new Mayhem({ scene, terrain, props, particles, sfx, hud, rig,
     score: (aw, id) => { if (scoring && !puppetOn) award(scoring.onPropEvent('mayhem', { award: aw, id })); } });
   resize();
@@ -115,7 +206,7 @@ const tmpV = new THREE.Vector3(), tmpQ = new THREE.Quaternion(), qUpright = new 
 const qAxleX = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -Math.PI / 2);
 const yAxis = new THREE.Vector3(0, 1, 0);
 const qFlat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
-let aimArrow = null;
+let aimPath = null;            // the band on the ground that shows where the tyre is likely to go
 // throwing: the pose the UI is asking for, where the finger has dragged the held tyre, and the pop-free hand-off at release
 let throwParams = { power: 0.7, aimYaw: 0, loft: 0, tilt: 0, yawOffset: 0, spin: 0.8, style: 'roll' };
 let limits = null;
@@ -243,7 +334,7 @@ function setupUi() {
   const cameras = ['hilltop', 'chase', 'drone'].map(id => ({ id, label: CAMERA_LABELS[id] }));
   hud = new Hud({
     root, cameras, camera: 'hilltop',
-    onReplay: () => startAim(selection),
+    onReplay: () => startAim(mp ? selection : { ...selection, seed: 0 }),
     onChangeTyre: () => { cleanupRun(); hud.hide(); hud.hideResult(); menu.show('garage'); },
     onChangeSite: () => { cleanupRun(); hud.hide(); hud.hideResult(); menu.show('sites'); },
     onCameraToggle: (id) => { rig.mode = id; },
@@ -304,7 +395,7 @@ function setNight(on) {
 
 function cleanupRun() {
   if (wheel) { scene.remove(wheel); disposeWheel(wheel); wheel = null; }
-  if (aimArrow) aimArrow.visible = false;
+  if (aimPath) aimPath.hide();
   body = null; scoring = null; boostRun = null;
   if (hud) hud.setBoosts(null);
   stopWatch();
@@ -322,7 +413,9 @@ function cleanupRun() {
 
 /** Get the hill ready for a throw from sel's spot. keep = the round is already under way (the second turn): leave the hill as it is. */
 function prepareRound(sel, keep = false) {
-  if (keep) { stopWatch(); mpThrow = null; } else { cleanupRun(); props.reset(); }
+  // every new roll, the loose stuff (drums, gas bottles, pumpkins...) is dealt out somewhere new; two players get the
+  // same deal (the host's seed comes with the round), and the second turn of a round finds the hill as the first left it
+  if (keep) { stopWatch(); mpThrow = null; } else { cleanupRun(); props.shuffle(Number.isFinite(sel.seed) && sel.seed ? sel.seed : newSeed(), sel.siteId); }
   selection = sel;
   hud.hideResult();
   menu.hide();
@@ -345,6 +438,8 @@ function prepareRound(sel, keep = false) {
   site.position.y = terrain.heightAt(site.position.x, site.position.z);
   if (terrain.setAnchor) terrain.setAnchor(site.position.x, site.position.z);
 }
+
+const newSeed = () => 1 + Math.floor(Math.random() * 0x7ffffffe);
 
 function startAim(sel, keep = false) {
   prepareRound(sel, keep);
@@ -407,25 +502,8 @@ function placeAimWheel() {
     }
   } else heldTarget.set(0, 0, 0);
   wheel.position.copy(basePos).add(heldOff);
-  if (!aimArrow) {
-    const shape = new THREE.Shape();
-    shape.moveTo(-0.25, 0); shape.lineTo(0.25, 0); shape.lineTo(0.25, 4); shape.lineTo(0.7, 4); shape.lineTo(0, 5.4); shape.lineTo(-0.7, 4); shape.lineTo(-0.25, 4); shape.closePath();
-    aimArrow = new THREE.Mesh(new THREE.ShapeGeometry(shape), new THREE.MeshBasicMaterial({ color: 0xffb020, transparent: true, opacity: 0.6, depthWrite: false }));
-    aimArrow.renderOrder = 2;
-    scene.add(aimArrow);
-  }
-  aimArrow.visible = true;
-  const fx = -Math.sin(heading), fz = -Math.cos(heading);
-  const ahead = spec.outerRadius + 1.6;
-  const ax = p.x + fx * ahead, az = p.z + fz * ahead;
-  aimArrow.position.set(ax, terrain.heightAt(ax, az) + 0.12, az);
-  terrain.sample(ax, az, tSample);
-  // lie the arrow on the slope, pointing along the throw
-  tmpV.set(tSample.nx, tSample.ny, tSample.nz);
-  aimArrow.quaternion.setFromUnitVectors(yAxis, tmpV)
-    .multiply(tmpQ.setFromAxisAngle(yAxis, heading)).multiply(qFlat);
-  const s = Math.max(0.6, spec.outerRadius * 1.6);
-  aimArrow.scale.set(s, s, 1);
+  // where it is likely to go from here, held like this (a swipe's strength is not known yet: a good firm one)
+  if (aimPath && state === 'aim' && !mpThrow) aimPath.request(spec, { ...throwParams, power: flick.mode === 'manual' ? throwParams.power : 0.85 }, site);
   // tell the flick layer where the tyre is on screen (its rest pose, not the dragged one) and how big
   camera.updateMatrixWorld();
   tmpV.copy(basePos).project(camera);
@@ -438,7 +516,7 @@ function placeAimWheel() {
 function launch(f) {
   if (state !== 'aim' || mpThrow) return;
   flick.disable();
-  if (aimArrow) aimArrow.visible = false;
+  if (aimPath) aimPath.hide();
   const params = { ...throwParams, ...f, held: null };
   if (mpOn()) {
     // two players: hold the tyre until the other player has thrown too, then both go together
@@ -673,11 +751,11 @@ async function mpSession() {
     },
     onSite: () => { if (lobby.screen === 'wait') lobby.showWait('Host is picking a tyre…'); },
     onPeerReady: (sel) => { if (sel && lobby.screen === 'wait' && mp.isHost) lobby.showWait('Starting…', { leave: false }); },
-    onStartAim: ({ siteId, ramps, mine, theirs, turns, myTurn }) => {
+    onStartAim: ({ siteId, ramps, mine, theirs, turns, myTurn, seed }) => {
       lobby.hide(); hud.hideToast && hud.hideToast();
       menu.hide();
       mpTurns = !!turns;
-      mpSel = { ...mine, siteId, ramps };
+      mpSel = { ...mine, siteId, ramps, seed };
       if (!mpTurns || myTurn) startAim(mpSel);
       else { prepareRound(mpSel); state = 'mpwatch'; }
       setGhost(theirs, siteId);
@@ -872,7 +950,7 @@ function removeGhost() {
 /** Their turn: stand behind the launch ramp while they set up, then follow their tyre down the hill. */
 function startWatch(message) {
   flick.disable();
-  if (aimArrow) aimArrow.visible = false;
+  if (aimPath) aimPath.hide();
   watch = 'aim';
   if (state !== 'mpwait') state = 'mpwatch';          // (mpwait: my own tyre has had its go and is settling)
   props.onEvent = onPropEvent;
@@ -1061,6 +1139,27 @@ function trackAndDeform(dt) {
   wasOnGround = onGround;
 }
 
+/** Set the detail level (0 = everything .. 2 = least). */
+function setGfx(level, remember = true) {
+  level = Math.max(0, Math.min(2, level | 0));
+  if (level === gfx) return;
+  gfx = level;
+  sizeShadows();
+  setupShadows();
+  renderer.setPixelRatio(dprFor(gfx));
+  resize();
+  if (remember) { try { localStorage.setItem('tyreroll.gfx', String(gfx)); } catch (e) {} }
+}
+// A phone that cannot hold about 25 frames a second with everything on gets a step less, once, a few seconds in.
+let slowFor = 0, frameAvg = 1 / 60;
+function watchFrameRate(rawDt) {
+  if (gfxPinned || gfx >= 2 || document.hidden || !(rawDt > 0) || rawDt > 0.5) { slowFor = 0; return; }
+  if (state !== 'run' && state !== 'aim') return;
+  frameAvg += (rawDt - frameAvg) * 0.08;
+  slowFor = frameAvg > 1 / 25 ? slowFor + rawDt : 0;
+  if (slowFor > 4) { slowFor = 0; frameAvg = 1 / 40; setGfx(gfx + 1); }
+}
+
 // ---------- frame loop ----------
 let last = 0, elapsed = 0, dustAcc = 0;
 const shadowTarget = new THREE.Vector3();
@@ -1069,6 +1168,7 @@ function frame(now) {
   requestAnimationFrame(frame);
   let dt = (now - last) / 1000; last = now;
   if (!(dt > 0)) dt = 0.016;
+  watchFrameRate(dt);
   dt = Math.min(dt, 0.05);
   elapsed += dt;
 
@@ -1131,6 +1231,7 @@ function frame(now) {
     if (watch) focus.copy(ghost.position);
   } else if (state === 'aim') {
     rig.aim(dt);
+    if (aimPath) aimPath.update(dt, camera);
     if (grassStale > 0 && (grassStale -= dt) <= 0) grass.rebuild(focus);
     placeAimWheel();          // (the camera may still be turning: keep the finger target on the tyre)
     if (wheel) {
@@ -1202,8 +1303,9 @@ function frame(now) {
   if (ghost.fire && ghost.wheel && ghost.wheel.visible && ghost.has) { mayhem.flames(ghost.position, ghost.spec.outerRadius, dt, ghost.velocity); mayhem.lampAt(ghost.position, ghost.spec.outerRadius); }
   if (terrain.update) terrain.update(elapsed);
   sky.update(dt, camera.position);
-  sky.sun.position.copy(shadowTarget).addScaledVector(sky.sunDir, 300);
-  sky.sun.target.position.copy(shadowTarget);
+  aimShadow(shadowTarget);
+  placeBlob(wheelBlob, wheel && wheel.visible && state !== 'garage' ? wheel.position : null, spec ? spec.outerRadius : 0.3);
+  placeBlob(ghostBlob, ghost.wheel && ghost.wheel.visible && ghost.has ? ghost.position : null, ghost.spec ? ghost.spec.outerRadius : 0.3);
 
   renderer.setScissorTest(false);
   renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
@@ -1248,7 +1350,7 @@ function fastForward(seconds) {
   }
 }
 
-window.__tyre = { get mayhem() { return mayhem; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, useBoost, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, get boostRun() { return boostRun; }, setRamps, swivelRamp, get stands() { return stands; }, get rampSet() { return rampSet; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, launch, finishRun };
+window.__tyre = { get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, useBoost, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, get boostRun() { return boostRun; }, setRamps, swivelRamp, get stands() { return stands; }, get rampSet() { return rampSet; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, launch, finishRun };
 
 boot().catch(err => {
   console.error(err);

@@ -30,6 +30,8 @@ import { FireSystem } from './props/fire.js';
 import { Debris } from './props/debris.js';
 import { StuffSystem } from './props/stuff.js';
 import { moreFlora, moreAnimals, layoutStuff, VENUES } from './props/layout.js';
+import { addRoamers, shuffleRoamers, ROAM_DEFAULT_SEED } from './props/roam.js';
+import { buildShade } from './props/shade.js';
 import { ExtrasSystem } from './props/extras.js';
 
 export { WIRE };
@@ -37,7 +39,8 @@ export { WIRE };
 // steepest ground a fence is run over (rise / run)
 export const FENCE_MAX_SLOPE = 0.6;
 
-const BUDGET = { spans: 6000, trees: 400, moreTrees: 420, bushes: 240, gorse: 90, sheep: 120, cattle: 25, poles: 70, troughs: 30, rocks: 24, bales: 26 };
+const SUBDIVIDE_AREA = 38000;   // m²: a paddock bigger than this gets a fence across it (two, if it is twice that)
+const BUDGET = { spans: 6600, trees: 520, moreTrees: 780, bushes: 460, gorse: 130, sheep: 120, cattle: 25, poles: 70, troughs: 30, rocks: 24, bales: 26 };
 
 // Segment index for roads (distance to the nearest road edge without scanning every segment)
 class SegIndex {
@@ -102,6 +105,7 @@ export class Props {
     this.mesh.name = 'props';
     const t0 = Date.now();
     this._layout();
+    this.shuffle(ROAM_DEFAULT_SEED, null);
     this.buildMs = Date.now() - t0;
   }
 
@@ -232,9 +236,24 @@ export class Props {
    * if anything changed.
    */
   keepOff(defs) {
+    this._offDefs = defs || [];
     const a = this.stuff.keepOff(defs), b = this.trees.keepOff(defs);
+    if (b && this.shade) this.shade.sync();
     if (a || b) this.reset();
     return a || b;
+  }
+
+  /**
+   * Deal the loose stuff (drums, gas bottles, pumpkins... roam.js) out again, somewhere new, and reset the hill.
+   * seed: any integer, the same seed gives the same hill (0 = put it all away); siteId: where the throw is from (most
+   * of it goes down that hill). Returns how many things are out.
+   */
+  shuffle(seed, siteId = null) {
+    const n = shuffleRoamers(this, seed, siteId);
+    this.roamSeed = seed; this.roamOut = n;
+    this.stuff.keepOff(this._offDefs || [], true);
+    this.reset();
+    return n;
   }
 
   /**
@@ -436,12 +455,14 @@ export class Props {
     this._loose(feats);
     this._animals(feats);
     this._stuff(feats);
+    addRoamers(this);
     this.stuff.build();
     this.animals.buildMore(new Rng(this.seed * 7919 + 1141));
     this.extras.build();
+    this.shade = buildShade(this);
 
     // assemble
-    for (const g of [this.fences.group, this.trees.group, this.powerGroup, this.troughMesh, this.rockMesh, this.staticMesh, this.loose.group, this.animals.group, this.stuff.group, this.extras.group, this.debris.mesh]) {
+    for (const g of [this.fences.group, this.trees.group, this.powerGroup, this.troughMesh, this.rockMesh, this.staticMesh, this.loose.group, this.animals.group, this.stuff.group, this.extras.group, this.shade.mesh, this.debris.mesh]) {
       if (g) this.mesh.add(g);
     }
     this._rebuildDynamic();
@@ -598,6 +619,52 @@ export class Props {
       merged.push({ ...l, pts: l.pts.slice() });
     }
 
+    // from a point, straight out one way, to the first fence in the road (which gets a post exactly there)
+    const reachFrom = (p, ux, uz, max = 220) => {
+      let best = null;
+      const ex = p.x + ux * max, ez = p.z + uz * max;
+      for (const ln of merged) for (let j = 0; j < ln.pts.length - 1; j++) {
+        const c = ln.pts[j], d = ln.pts[j + 1];
+        if (!segsCross(p.x, p.z, ex, ez, c.x, c.z, d.x, d.z)) continue;
+        const den = (ex - p.x) * (d.z - c.z) - (ez - p.z) * (d.x - c.x);
+        const t = ((c.x - p.x) * (d.z - c.z) - (c.z - p.z) * (d.x - c.x)) / den;
+        if (t > 1e-3 && (!best || t < best.t)) best = { t, ln, j, x: p.x + (ex - p.x) * t, z: p.z + (ez - p.z) * t };
+      }
+      if (best) best.ln.pts.splice(best.j + 1, 0, { x: best.x, z: best.z });
+      return best;
+    };
+
+    // the big paddocks are cut up, the way a farm that is actually grazed is: one or two fences across the long way
+    for (const pd of paddocks) {
+      if (!(pd.area > SUBDIVIDE_AREA)) continue;
+      let sxx = 0, szz = 0, sxz = 0;
+      for (const q of pd.poly) { const dx = q.x - pd.c.x, dz = q.z - pd.c.z; sxx += dx * dx; szz += dz * dz; sxz += dx * dz; }
+      const th = 0.5 * Math.atan2(2 * sxz, sxx - szz);                    // the long axis
+      const lx = Math.cos(th), lz = Math.sin(th);
+      let half = 0; for (const q of pd.poly) half = Math.max(half, Math.abs((q.x - pd.c.x) * lx + (q.z - pd.c.z) * lz));
+      const cuts = pd.area > SUBDIVIDE_AREA * 2 ? [-0.3, 0.3] : [0];
+      let n = 0;
+      for (const cu of cuts) {
+        const off = (cu + rng.range(-0.08, 0.08)) * half, sk = rng.range(-0.14, 0.14);
+        const p = { x: pd.c.x + lx * off, z: pd.c.z + lz * off };
+        if (!pointInPoly(p.x, p.z, pd.poly)) continue;
+        // (across the long axis, a little off square)
+        let ux = -lz + lx * sk, uz = lx + lz * sk; const ul = Math.hypot(ux, uz); ux /= ul; uz /= ul;
+        const e0 = reachFrom(p, -ux, -uz, 420), e1 = reachFrom(p, ux, uz, 420);
+        if (!e0 || !e1) continue;
+        const len = Math.hypot(e1.x - e0.x, e1.z - e0.z);
+        if (len < 40) continue;
+        const pts = [{ x: e0.x, z: e0.z }];
+        const k = Math.max(1, Math.ceil(len / 110));
+        for (let i = 1; i < k; i++) pts.push({ x: e0.x + (e1.x - e0.x) * i / k, z: e0.z + (e1.z - e0.z) * i / k });
+        pts.push({ x: e1.x, z: e1.z });
+        let pr = Infinity; for (const q of pts) pr = Math.min(pr, this._nearFall(q.x, q.z));
+        merged.push({ pts, priority: pr, name: `${pd.name} ${cuts.length > 1 ? (n ? 'top' : 'bottom') + ' ' : ''}cross fence`, type: pd.stock === 'cattle' ? 'std7' : (rng.chance(0.35) ? 'std8' : 'std7'),
+          hot: pd.stock === 'cattle' ? rng.chance(0.7) : rng.chance(0.25) });
+        n++;
+      }
+    }
+
     // a fence across every popular line (fun: something to hit), if nothing crosses it already
     let crossN = 0;
     for (const fl of this.fallLines) {
@@ -619,21 +686,7 @@ export class Props {
       const dx = p.x - q.x, dz = p.z - q.z, l = Math.hypot(dx, dz) || 1;
       const nx = -dz / l, nz = dx / l;
       // it runs from one existing fence to another (a paddock subdivision), not from nowhere to nowhere
-      const reach = (sgn) => {
-        let best = null;
-        const ex = p.x + nx * sgn * 220, ez = p.z + nz * sgn * 220;
-        for (const ln of merged) for (let j = 0; j < ln.pts.length - 1; j++) {
-          const c = ln.pts[j], d = ln.pts[j + 1];
-          if (!segsCross(p.x, p.z, ex, ez, c.x, c.z, d.x, d.z)) continue;
-          const den = (ex - p.x) * (d.z - c.z) - (ez - p.z) * (d.x - c.x);
-          const t = ((c.x - p.x) * (d.z - c.z) - (c.z - p.z) * (d.x - c.x)) / den;
-          if (!best || t < best.t) best = { t, ln, j, x: p.x + (ex - p.x) * t, z: p.z + (ez - p.z) * t };
-        }
-        // the fence it meets gets a post exactly there
-        if (best) best.ln.pts.splice(best.j + 1, 0, { x: best.x, z: best.z });
-        return best;
-      };
-      const e0 = reach(-1), e1 = reach(1);
+      const e0 = reachFrom(p, -nx, -nz), e1 = reachFrom(p, nx, nz);
       if (!e0 || !e1) continue;
       merged.push({ pts: [{ x: e0.x, z: e0.z }, { x: p.x, z: p.z }, { x: e1.x, z: e1.z }], priority: -1, name: `Cross fence ${++crossN}`, type: 'std7', hot: rng.chance(0.5) });
     }
@@ -796,7 +849,7 @@ export class Props {
     // shelterbelts
     let belts = feats.filter(f => typeIncludes(f, 'shelter', 'windbreak', 'hedge')).map(f => ({ pts: featurePoints(f), species: f.species, name: f.name })).filter(b => b.pts && b.pts.length >= 2);
     if (!belts.length) belts = this._synthBelts();
-    const cabbageBudget = 45;
+    const cabbageBudget = 70;
     const beltBudget = Math.max(0, budget - cabbageBudget);
     let total = 0;
     for (const b of belts) for (let i = 1; i < b.pts.length; i++) total += Math.hypot(b.pts[i].x - b.pts[i - 1].x, b.pts[i].z - b.pts[i - 1].z);

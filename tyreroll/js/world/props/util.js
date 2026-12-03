@@ -190,12 +190,23 @@ export class GeoBuilder {
 
 // ---------------------------------------------------------------- materials (shared, cheap)
 let _mats = null;
+// Fence wire. Seven or eight wires a hand apart are seven or eight lines on top of one another once the fence is a
+// paddock away, and a fence drawn like that is a white stripe across the farm: so the wire thins out with distance (as 2.5 mm of wire does), and
+// what is left of a far fence is its posts.
+function wireMaterial() {
+  const m = new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false });
+  m.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <fog_fragment>', '#ifdef USE_FOG\n  gl_FragColor.a *= clamp(14.0 / vFogDepth, 0.025, 1.0);\n#endif\n#include <fog_fragment>');
+  };
+  return m;
+}
+
 export function materials() {
   if (_mats) return _mats;
   _mats = {
     lambert: new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }),
     lambertDouble: new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide }),
-    wire: new THREE.LineBasicMaterial({ vertexColors: true }),
+    wire: wireMaterial(),
     power: new THREE.LineBasicMaterial({ color: 0x2a2a2a }),
   };
   return _mats;

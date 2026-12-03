@@ -435,20 +435,21 @@ html, body { overscroll-behavior: none; }
 .tr-flick.is-manual .tr-ring { display: none; }
 @keyframes tr-dash { to { stroke-dashoffset: -28; } }
 
+/* (top left, out of the way of the hill and of the band that shows where the tyre will go) */
 .tr-throw-top {
-  position: absolute; top: var(--tr-sat); left: 50%; transform: translateX(-50%);
-  width: max-content; max-width: calc(100% - 2 * var(--tr-sal));
-  display: flex; flex-direction: column; align-items: center; gap: 6px;
-  pointer-events: none; text-align: center;
+  position: absolute; top: var(--tr-sat); left: var(--tr-sal);
+  width: max-content; max-width: calc(100% - 2 * var(--tr-sal) - 110px);
+  display: flex; flex-direction: column; align-items: flex-start; gap: 6px;
+  pointer-events: none; text-align: left;
 }
 .tr-flick-aim {
   font-weight: 900; font-size: 15px; line-height: 1.15; padding: 8px 16px; border-radius: 18px;
   background: var(--tr-glass); white-space: nowrap;
-  display: flex; flex-direction: column; align-items: center;
+  display: flex; flex-direction: column; align-items: flex-start;
 }
 .tr-flick-aim small { font-size: 11px; font-weight: 800; color: var(--tr-accent); }
 .tr-flick-hint {
-  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  display: flex; flex-direction: column; align-items: flex-start; gap: 4px;
   transition: opacity 0.6s;
 }
 .tr-flick-hint.is-faded { opacity: 0; }

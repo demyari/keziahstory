@@ -25,9 +25,9 @@ export function buildSky(scene, opts = {}) {
   sky.renderOrder = -1;
   scene.add(sky);
 
-  const hemi = new THREE.HemisphereLight(0xdcefff, 0x5d6b3a, 1.15);
+  const hemi = new THREE.HemisphereLight(0xd4e9ff, 0x66703f, 1.0);
   scene.add(hemi);
-  const sun = new THREE.DirectionalLight(0xfff2dc, 2.1);
+  const sun = new THREE.DirectionalLight(0xfff0d8, 2.5);
   sun.position.copy(sunDir).multiplyScalar(300);
   scene.add(sun);
   scene.add(sun.target);

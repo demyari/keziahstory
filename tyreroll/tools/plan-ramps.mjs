@@ -17,6 +17,7 @@ import { simulateThrows, bigAirJump, WHEELS } from './lib/throws.mjs';
 
 const terrain = new Terrain();
 const props = new Props(terrain);
+props.shuffle(0);        // (the loose stuff that is somewhere new each roll is left out of the planning)
 const AIMS = [-0.3, -0.15, 0, 0.15, 0.3];
 const POWERS = [0.65, 1];
 const g = 9.81;

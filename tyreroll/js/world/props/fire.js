@@ -42,6 +42,16 @@ export class FireSystem {
     return it;
   }
 
+  /** Something that can burn has been moved (the loose stuff that is dealt out again each roll). */
+  move(it, x, y, z) {
+    const a = this.grid.get(key(it.x, it.z));
+    if (a) { const i = a.indexOf(it); if (i >= 0) a.splice(i, 1); }
+    it.x = x; it.y = y; it.z = z;
+    const k = key(x, z);
+    let b = this.grid.get(k); if (!b) this.grid.set(k, b = []);
+    b.push(it);
+  }
+
   /** Light it (if it can still burn). byTyre: the tyre itself did it (scores more than a fire that spread). */
   ignite(it, byTyre = false) {
     if (!it || it.lit || it.burnt || it.gone || this.burning.length >= MAX_BURNING) return false;

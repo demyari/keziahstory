@@ -19,7 +19,7 @@
 //   done {result}
 //   next {action}  chat {text}  bye  p (keep-alive)
 
-export const PROTOCOL = 6;      // 6: the night stage, bulls, turbines and the rest (the world changed). 5: fire, caves, five more stages. 4: taking turns, chat. 3: boosts. 2: launch ramps, the Big Air stage, pressure and wheel weights
+export const PROTOCOL = 7;      // 7: loose stuff dealt out again each roll (the seed comes with the round), more fences and trees. 6: the night stage, bulls, turbines and the rest (the world changed). 5: fire, caves, five more stages. 4: taking turns, chat. 3: boosts. 2: launch ramps, the Big Air stage, pressure and wheel weights
 const PING_MS = 2000, DEAD_MS = 20000, GO_DELAY_MS = 1200;   // 20 s of silence before giving up (a glance at another app is fine)
 
 export const CHAT_MAX = 120;
@@ -209,7 +209,7 @@ export class Session {
     this.round += 1;
     // taking turns: the host goes first in the first round, then they alternate
     const msg = { t: 'start', siteId: this.siteId, ramps: this.ramps, sels: { host: this.mine.sel, join: this.theirs.sel }, round: this.round,
-      turns: this.turns, first: this.round % 2 ? 'host' : 'join' };
+      turns: this.turns, first: this.round % 2 ? 'host' : 'join', seed: 1 + Math.floor(Math.random() * 0x7ffffffe) };
     this._send(msg);
     this._startAim(msg);
   }
@@ -225,7 +225,7 @@ export class Session {
     const theirs = this.isHost ? msg.sels.join : msg.sels.host;
     this.mine.sel = mine; this.theirs.sel = theirs;
     this._setPhase('aim');
-    this._call('onStartAim', { siteId: msg.siteId, ramps: this.ramps, mine, theirs, round: this.round, turns: this.turns, myTurn: this.turn === 'mine' });
+    this._call('onStartAim', { siteId: msg.siteId, ramps: this.ramps, mine, theirs, round: this.round, turns: this.turns, myTurn: this.turn === 'mine', seed: (msg.seed >>> 0) || 1 });
   }
 
   _maybeGo() {

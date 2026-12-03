@@ -67,6 +67,7 @@ export class StuffSystem {
     this.rng = props.rng;
     this.list = [];
     this.zones = [];
+    this.roamers = [];          // the ones that are dealt out somewhere new each roll (roam.js)
     this.active = [];
     this.meshes = new Map();
     this._id = 1;
@@ -108,9 +109,22 @@ export class StuffSystem {
     if (T.flam && P.fire) {
       o.fl = P.fire.addFlammable({ x, y: base, z, r: T.flamR || (b ? (b[0] === 'box' ? Math.max(b[1], b[3]) : b[1]) : 1), h: Math.max(0.6, hy * 2), secs: T.flam, name: T.name, onBurnt: () => this._char(o) });
     }
+    if (opts.roam) { o.roam = true; o.out = false; this.roamers.push(o); }
     this._rest(o);
     this.list.push(o);
     return o;
+  }
+
+  /** Give a roaming thing a new home (x = null: put it away for this roll). It takes effect at the next reset(). */
+  place(o, x, z, yaw = 0) {
+    const T = o.T;
+    o.moved = true;
+    if (x == null) { o.out = true; return; }
+    o.out = false;
+    const base = this.terrain.heightAt(x, z);
+    o.x0 = x; o.z0 = z; o.base = base; o.y0 = base + o.hy + (T.lift || 0); o.yaw0 = yaw;
+    if (o.src) { o.src.x = x; o.src.y = base + (T.fire[2] || 0); o.src.z = z; }
+    if (o.fl && this.props.fire) this.props.fire.move(o.fl, x, base, z);
   }
 
   _rest(o) {
@@ -134,7 +148,7 @@ export class StuffSystem {
     // one mesh per kind of thing per 384 m square of map: most of them are then off screen, or too far away to matter
     const groups = new Map(), geos = new Map();
     for (const o of this.list) {
-      const k = o.type + '|' + Math.floor(o.x0 / 384) + '|' + Math.floor(o.z0 / 384);
+      const k = o.roam ? o.type + '|roam' : o.type + '|' + Math.floor(o.x0 / 384) + '|' + Math.floor(o.z0 / 384);
       let a = groups.get(k); if (!a) groups.set(k, a = []);
       a.push(o);
     }
@@ -148,6 +162,8 @@ export class StuffSystem {
       arr.forEach((o, i) => { o.mesh = mesh; o.inst = i; mesh.setColorAt(i, _c.setHex(o.tint)); this._write(o); });
       mesh.computeBoundingSphere();
       mesh.userData.stale = false;
+      // (the roaming ones are anywhere on the map, somewhere else each roll: one mesh per kind, always drawn)
+      if (arr[0].roam) { mesh.userData.roam = true; mesh.frustumCulled = false; }
       // how far away it is worth drawing: a gnome 150 m, a tent 300 m, a shipping container from across the farm
       const g = geos.get(type); if (!g.boundingSphere) g.computeBoundingSphere();
       mesh.userData.reach = Math.max(150, Math.min(520, g.boundingSphere.radius * 150));
@@ -161,7 +177,7 @@ export class StuffSystem {
   cull(ex, ez, tx, tz) {
     for (const mesh of this.meshes.values()) {
       const s = mesh.boundingSphere;
-      if (!s) continue;
+      if (!s || mesh.userData.roam) continue;
       const reach = mesh.userData.reach || 520;
       const far = Math.hypot(s.center.x - ex, s.center.z - ez) > s.radius + reach && !(Math.hypot(s.center.x - tx, s.center.z - tz) < s.radius + Math.min(reach, 260));
       mesh.visible = !far;
@@ -531,12 +547,12 @@ export class StuffSystem {
    * defs: the stage's ramps [{ x, z, dx, dz, L, W }] (not the launch ramp), or null. Takes effect at the next reset();
    * returns true if anything changed.
    */
-  keepOff(defs) {
+  keepOff(defs, force = false) {
     const key = defs && defs.length ? defs.map((d) => `${d.x},${d.z},${d.dx},${d.dz},${d.L},${d.W}`).join('|') : '';
-    if (key === (this._offKey || '')) return false;
+    if (!force && key === (this._offKey || '')) return false;
     this._offKey = key;
     for (const o of this.list) {
-      let off = !!o.never;
+      let off = !!o.never || !!o.out;
       if (key && !off) for (const d of defs) {
         const l = Math.hypot(d.dx, d.dz) || 1, s = ((o.x0 - d.x) * d.dx + (o.z0 - d.z) * d.dz) / l, u = ((o.z0 - d.z) * d.dx - (o.x0 - d.x) * d.dz) / l;
         if (s > -3 && s < d.L + 10 && Math.abs(u) < d.W / 2 + 5) { off = true; break; }
@@ -559,20 +575,20 @@ export class StuffSystem {
 
   /** After the fire system's own reset: what is put away neither burns nor lights anything. */
   afterReset() {
-    if (!this._offKey && !this._nevers) return;
+    if (!this._offKey && !this._nevers && !this.roamers.length) return;
     for (const o of this.list) if (o.off) { if (o.src) o.src.on = false; if (o.fl) o.fl.gone = true; }
   }
 
   reset() {
     let col = false;
     for (const o of this.list) {
-      const dirty = o.off || o.on || o.gone || o.fuse > 0 || o.state !== 'rest' || o.x !== o.x0 || o.z !== o.z0 || o.sq || o.charred || o.scored || o.spin || o.lx || o.lz || o.fell || o.jk || o.let;
+      const dirty = o.off || o.on || o.gone || o.fuse > 0 || o.state !== 'rest' || o.x !== o.x0 || o.z !== o.z0 || o.sq || o.charred || o.scored || o.spin || o.lx || o.lz || o.fell || o.jk || o.let || o.moved;
       o.cool = 0;
       if (!dirty) continue;
       o.vx = o.vy = o.vz = o.wx = o.wy = o.wz = 0; o.Jx = o.Jy = o.Jz = o.Jacc = 0; o.jAge = 9;
       o.state = 'rest'; o.on = false; o.gone = false; o.sq = 0; o.sqTo = 0; o.lx = o.lz = o.lwx = o.lwz = 0; o.spin = 0; o.spinW = 0;
       o.evT = 0; o.fuse = 0; o.scored = ''; o.rocket = 0; o.hitVy = 0; o.top = false; o.supported = o.stacked;
-      o.fell = false; o.fall = null; o.jk = null; o.let = false; if (o.set) o.set.done = false;
+      o.fell = false; o.fall = null; o.jk = null; o.let = false; o.moved = false; if (o.set) o.set.done = false;
       if (o.collider) o.collider.broken = false;
       if (o.charred) { o.charred = false; col = true; if (o.mesh) { o.mesh.setColorAt(o.inst, _c.setHex(o.tint)); if (o.mesh.instanceColor) o.mesh.instanceColor.needsUpdate = true; } }
       if (o.off) { o.gone = true; if (o.collider) o.collider.broken = true; }

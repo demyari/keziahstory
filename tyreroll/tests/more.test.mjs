@@ -136,7 +136,7 @@ test('the hāngī is a zone that throws the tyre up in steam', () => {
 
 test('a portaloo with somebody in it: out they come', () => {
   fresh();
-  const o = first((T, q) => q.type === 'portaloo' && q.inside);
+  const o = first((T, q) => q.type === 'portaloo' && q.inside && !props._nearFenceLine(q.x, q.z, 12));      // (one with room to run)
   assert.ok(o, 'an occupied portaloo');
   assert.ok(o.inside.hidden && o.inside.collider.broken, 'nobody to be seen');
   props.tyre = tyreAt(o.x - 2, o.z);
