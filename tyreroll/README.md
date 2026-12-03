@@ -122,7 +122,7 @@ hundred throws per spot and puts each hoop at the busiest point of a distance ri
 
 ## Things to hit
 
-The hill is covered in things that each do something of their own when a tyre arrives (110 kinds, about 1,900 of them):
+The hill is covered in things that each do something of their own when a tyre arrives (110 kinds, about 2,100 of them):
 
 - **Somewhere new every roll**: about 280 loose things (explosive drums, gas bottles, boxes of fireworks, burning drums,
   oil drums, trampolines, pumpkins, watermelons, hay bales, gnomes, wheelie bins, road cones, scarecrows, couches, beach
@@ -180,7 +180,9 @@ behind it, and the possums that are only out after dark stop and stare at it.
 
 Fences follow the paddock boundaries as before, but no longer run straight down faces steeper than about 30°: a
 fence stops at the top of a bluff with a strainer post and starts again at the bottom, and cross fences end on the
-fence they meet.
+fence they meet. The big paddocks are cut up the way a grazed farm is, with one or two fences across the long way
+(38 of them), and there are about 1,800 trees and bushes: shelter belts, runs of trees down the fence lines, stands in
+the paddock corners, willows and flax along the stream, mānuka and cabbage trees on the rough coast outside the fences.
 
 ## Big Air
 
@@ -215,7 +217,7 @@ lip low enough that tyres arriving at the usual speed make it over. Flying off t
 | Wheel | `js/render/wheelMesh.js`, `wheel/` | Tread patterns, sidewall lettering, nine rim styles, hollow bare tyres. A vertex shader flattens the tyre against the ground with sidewall bulge and ovalises bare tyres. |
 | Props | `js/world/props*` | NZ post-and-batten No. 8 wire fences (tensioned-string wires that bulge, twang, snap; posts that lean or snap), gates, cattle stop, bales, troughs, woolshed, ute, quad, letterboxes, power poles, trig, lighthouse. |
 | Things to hit | `js/world/props/stuff.js`, `stuffData.js`, `layout.js`, `layout2.js` | 110 kinds of object described as data (shape, mass, what happens: knock, smash, squash, bounce, bend, spin, topple, jack-knife, explode, burn, or a zone the tyre rolls through) and where they all stand. Drawn in 384 m blocks that are switched off out of sight. |
-| Trees, animals, fire | `js/world/props/flora.js`, `animals.js`, `fire.js`, `debris.js` | Trees that sway, shed and fall; fifteen kinds of animal (and people); fire that spreads between anything flammable, stock included; flying bits. |
+| Trees, animals, fire | `js/world/props/flora.js`, `animals.js`, `fire.js`, `debris.js` | Seventeen kinds of tree and bush, each its own shape (whorled pines, pōhutukawa in flower on spreading limbs, forked cabbage trees, weeping willows...), shaded dark underneath and light on top, drawn in four blocks of the map; they sway, shed, bend, burn and fall. Fifteen kinds of animal (and people); fire that spreads between anything flammable, stock included; flying bits. |
 | Loose stuff, shade | `js/world/props/roam.js`, `shade.js` | The pool of things that is dealt out again for every roll from a seed (`props.shuffle(seed, siteId)`), and the soft patch of shade under every tree and bush. |
 | Moving set pieces | `js/world/props/extras.js` | Wind turbines, the top-dressing plane, the hot-air balloon and the flying-fox wires. |
 | Mayhem | `js/game/mayhem.js` | The game's side of it: the burning tyre and the grass fire behind it, explosions and bounces acting on the tyre, caves, the flying-fox ride, the night stage's light, blood and scorch marks on the ground, smoke, the sounds. |
@@ -226,7 +228,7 @@ lip low enough that tyres arriving at the usual speed make it over. Flying off t
 | Hoops | `js/game/targets.js`, `targetData.js` | Non-solid scoring hoops per launch spot. |
 | Ramps | `js/world/ramps.js`, `rampData.js` | The ski jump and kickers: surface maths (added to the terrain's height and normal), their 3D model, and where they stand for each spot. |
 
-Budget on a phone: ~330k triangles and ~100-140 draw calls in view (the whole map holds ~225k triangles of props; the junk is culled by distance, small things sooner than big ones), one small shadow map. `?lowres` lowers resolution, far-terrain detail and grass density.
+Budget on a phone: about 400-490k triangles (the shadow pass included) and 150-200 draw calls in view. The whole map holds ~380k triangles of props; the junk is drawn in 384 m blocks and culled by distance, small things sooner than big ones, and the trees in four blocks. One 2048 px shadow map covers the 46 m round the tyre, and everything in it throws a shadow; past that, trees stand on painted shade. If the frame rate stays under about 25 a second the game drops to tyre-only shadows, then to a coarser picture, by itself, and remembers (`?gfx=0..2` pins a level). `?lowres` lowers resolution, far-terrain detail and grass density as well.
 
 ## Tuning and checking
 

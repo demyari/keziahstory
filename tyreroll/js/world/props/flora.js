@@ -337,7 +337,7 @@ function tuft(L, rng, c, R, n, w, c0, c1, dead) {
 const BLADED = { cabbage: 1, nikau: 1, ponga: 1, flax: 1, toetoe: 1, willow: 1 };
 // (the canopies used to take their flower flecks from the layout's own random stream: the same number of draws is
 // still taken from it, so that everything laid out afterwards stays exactly where it was)
-const TREE_CELL = 512;                 // m: trees are drawn (and culled) by the square of the map they stand in
+const TREE_CELL = 1024;                // m: trees are drawn (and culled) by the square of the map they stand in
 const OLD_DRAWS = { pohutukawa: 40, kowhai: 20, apple: 20, manuka: 40, hebe: 20, gorse: 20 };
 
 function canopyGeo(species) {
@@ -373,7 +373,7 @@ function canopyGeo(species) {
     case 'pohutukawa': {
       // wider than it is tall: a low dome on spreading limbs, crimson with flower in December
       const c = C({ col: 0x2e4c2a, hi: 0x68824c, y0: 0.34, y1: 0.9, C: [0, 0.3, 0], kf: 0.36, fleck: [0xc8182c, 0.5, 0.55] });
-      speckle(0.024);
+      speckle(0.017);
       limb(L, [0, 0.14, 0], [0.37, 0.46, 0.09], 0.036, 0.018, bark, 3);
       limb(L, [0, 0.18, 0], [-0.35, 0.48, -0.11], 0.034, 0.018, bark, 3);
       limb(L, [0, 0.2, 0], [0.03, 0.46, 0.35], 0.03, 0.016, bark, 3);
@@ -427,7 +427,7 @@ function canopyGeo(species) {
     case 'kowhai': {
       // small, open and a little weeping, hung with yellow in spring
       const c = C({ col: 0x4c6c2e, hi: 0x90b046, y0: 0.56, y1: 1.0, C: [0, 0.6, 0], kf: 0.38, fleck: [0xf8d020, 0.75, 0.5] });
-      speckle(0.026);
+      speckle(0.019);
       limb(L, [0, 0.4, 0], [0.2, 0.68, 0.05], 0.014, 0.007, bark, 3);
       limb(L, [0, 0.44, 0], [-0.18, 0.7, -0.08], 0.014, 0.007, bark, 3);
       limb(L, [0, 0.46, 0], [0.02, 0.76, 0.19], 0.013, 0.007, bark, 3);
@@ -520,7 +520,7 @@ function canopyGeo(species) {
     case 'hebe': {
       // a neat low dome, with spikes of purple flower
       const c = C({ col: 0x3b602f, hi: 0x74964c, y0: 0.05, y1: 0.85, C: [0, 0.05, 0], kf: 0.38, fleck: [0xa77ad6, 0.7, 0.4] });
-      speckle(0.07);
+      speckle(0.05);
       c.blob(0, 0.38, 0, 0.52, 0.42, 0.5, 0.5, 0.1, 0.6);
       break;
     }
@@ -602,7 +602,7 @@ export class TreeSystem {
     const M = leafMaterials();
     this.group = new THREE.Group();
     this.group.name = 'trees';
-    // One mesh per species (and one of trunks) per 512 m square of the map, each with a sphere round everything in
+    // One mesh per species (and one of trunks) per 1024 m square of the map (a quarter of it: finer squares cost more draw calls than they save), each with a sphere round everything in
     // it: what is behind the camera or off to the side is then not drawn, in the picture or in the shadow pass.
     this.meshes = [];
     const cells = new Map(), geos = {}, tGeo = trunkGeo();

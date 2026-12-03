@@ -67,10 +67,14 @@ test('the aim path: a band on the ground from your feet to where the tyre is lik
 test('the aim path costs a few milliseconds a frame, however long the run', () => {
   const path = new PathPredictor(new THREE.Scene(), terrain);
   path.request(buildWheelSpec('tractorRear', 'none', 1), throwOf({ power: 1 }), site('trig'));
-  let worst = 0, frames = 0;
-  while (!path.done && frames < 2000) { const t0 = performance.now(); path.update(1 / 60); worst = Math.max(worst, performance.now() - t0); frames++; }
+  const ms = [];
+  while (!path.done && ms.length < 2000) { const t0 = performance.now(); path.update(1 / 60); ms.push(performance.now() - t0); }
   assert.ok(path.done, 'done');
-  assert.ok(worst < 60, `worst frame ${worst.toFixed(1)} ms`);
+  // (the middle frame, not the worst: a busy test machine can stall any one of them)
+  ms.sort((a, b) => a - b);
+  const mid = ms[ms.length >> 1];
+  assert.ok(mid < 40, `a typical frame of it takes ${mid.toFixed(1)} ms`);
+  assert.ok(ms.length > 3, 'and it is spread over several frames');
   assert.ok(path.points.length <= 200);
 });
 

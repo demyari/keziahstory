@@ -5,7 +5,7 @@ import { Props, WIRE } from '../js/world/props.js';
 
 // whole-map totals for everything that is not ground; what is on screen at once is far less (see the culling test)
 // (the whole map, with nothing culled: what is drawn at once is a fraction of it, see mayhem.test.mjs)
-const TRI_BUDGET = 240000, CALL_BUDGET = 380;
+const TRI_BUDGET = 400000, CALL_BUDGET = 440;      // the whole map, nothing culled (v1.15: ~378k and ~417; in view it is about half the draw calls)
 
 // ---------------------------------------------------------------- stand-in terrain (contract shape)
 function smooth(t) { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); }
