@@ -205,8 +205,8 @@ export class TreeSystem {
     if (key === (this._offKey || '')) return false;
     this._offKey = key;
     for (const t of this.trees) {
-      let off = false;
-      if (key) for (const d of defs) {
+      let off = !!t.never;
+      if (key && !off) for (const d of defs) {
         const l = Math.hypot(d.dx, d.dz) || 1, s = ((t.x - d.x) * d.dx + (t.z - d.z) * d.dz) / l, u = ((t.z - d.z) * d.dx - (t.x - d.x) * d.dz) / l;
         if (s > -3 && s < d.L + 6 && Math.abs(u) < d.W / 2 + 3 + (t.r || 0)) { off = true; break; }
       }
@@ -355,9 +355,20 @@ export class TreeSystem {
     return col;
   }
 
+  /** Take trees away for good (a launch site added later needs the ground). fn(t) -> true to remove. After build(). */
+  never(fn) {
+    for (const t of this.trees) {
+      if (t.never || !fn(t)) continue;
+      t.never = true; t.off = true; this._nevers = true;
+      if (t.collider) t.collider.broken = true;
+      if (t.fire) t.fire.gone = true;
+      if (t.mesh) this._write(t);
+    }
+  }
+
   /** After the fire system's own reset: what has been taken out for a ramp does not burn. */
   afterReset() {
-    if (!this._offKey) return;
+    if (!this._offKey && !this._nevers) return;
     for (const t of this.trees) if (t.off && t.fire) t.fire.gone = true;
   }
 }

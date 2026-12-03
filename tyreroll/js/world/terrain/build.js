@@ -353,7 +353,8 @@ export function buildTerrainData(seed) {
   const launchSites = makeLaunchSites(h, gravel, fenceDist);
   for (const st of EXTRA_SITES) {
     launchSites.push({ id: st.id, name: st.name, description: st.description, difficulty: st.difficulty, theme: st.theme,
-      position: { x: st.position.x, y: Math.round(heightAtGrid(h, st.position.x, st.position.z) * 1000) / 1000, z: st.position.z }, heading: round3(st.heading) });
+      position: { x: st.position.x, y: Math.round(heightAtGrid(h, st.position.x, st.position.z) * 1000) / 1000, z: st.position.z }, heading: round3(st.heading),
+      ...(st.night ? { night: true } : {}), ...(st.late ? { late: true } : {}) });
   }
   const clearR = 26;
   for (const s of launchSites) {
@@ -747,7 +748,7 @@ function rasterPaddocks(paddocks, res) {
 }
 
 // ---------- launch sites ----------
-// Five more spots away from the hilltop, each with its own mess to make at the bottom (world/props/layout.js dresses
+// Six more spots away from the hilltop, each with its own mess to make at the bottom (world/props/layout.js dresses
 // them by theme). Their places are fixed: each was picked by hand, well clear of the paddock fences.
 const EXTRA_SITES = [
   { id: 'hamiltonsGap', name: 'Hamiltons Gap', difficulty: 4, theme: 'beach', position: { x: -430, y: 0, z: 850 }, heading: Math.PI / 2,
@@ -760,6 +761,9 @@ const EXTRA_SITES = [
     description: 'Down off the knoll into the farmhouse garden: glasshouse, washing line, trampoline, the lot. Then across Awhitu Road.' },
   { id: 'wreckers', name: 'The Wreckers', difficulty: 3, theme: 'wreck', position: { x: -405, y: 0, z: 380 }, heading: Math.PI / 2,
     description: 'Down the west face through the gorse and into the wrecker\u2019s yard. The red drums are full. Do not hit the red drums.' },
+  // (late: added after the hill was first laid out. The props leave everything else exactly where it was and fit this one in afterwards.)
+  { id: 'possumRun', name: 'Possum Run (night)', difficulty: 3, theme: 'night', night: true, late: true, position: { x: -264, y: 0, z: 490 }, heading: 5.7,
+    description: 'After dark, off the west spur. The tyre is lit before it goes: it is the only light there is, and every possum on the hill stops to stare at it.' },
 ];
 
 const SITE_DEFS = [

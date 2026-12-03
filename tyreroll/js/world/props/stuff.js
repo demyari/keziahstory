@@ -13,6 +13,8 @@
 //   fire     it is alight: a tyre that goes through it catches
 //   flam     it burns if a burning tyre touches it, and is left a charred heap
 //   zone     no body at all, something happens when the tyre is on it (cow pat, mud, geyser, speed camera, cave mouth)
+//   topple   too heavy to shift, but hit hard enough it goes over like a tree, flattening what is under it
+//   jack     an articulated truck: it swings round its hitch (the two halves of a rig are one group)
 //
 //   stuff.add(typeId, x, z, yaw, { y, tint, group, to }) -> object      stuff.build()      stuff.update(dt, tyre)
 //   stuff.reset()      stuff.count(typeId?)      stuff.types (ids in use)
@@ -87,6 +89,7 @@ export class StuffSystem {
       lx: 0, lz: 0, lwx: 0, lwz: 0, spin: 0, spinW: 0, evT: 0, fuse: 0, scored: '', charred: false, rocket: 0, hitVy: 0, top: false,
       tint: opts.tint != null ? opts.tint : (T.tints ? T.tints[this.list.length % T.tints.length] : 0xffffff),
       group: opts.group || null, to: opts.to || null, supported: opts.y != null, stacked: opts.y != null, cool: 0,
+      set: opts.set || null, inside: opts.inside || null, zip: opts.zip || null, fell: false, fall: null, jk: null,
     };
     if (b) {
       const m = T.soft ? SOFT : (T.mass < 40 ? LIGHT : HARD);
@@ -194,9 +197,11 @@ export class StuffSystem {
   _say(o, what, extra) {
     const T = o.T, P = this.props;
     const d = { collider: o.collider, kind: o.type, id: 'st' + o.id, name: T.name, what, snd: T.snd, x: o.x, y: o.y, z: o.z, ...extra };
-    const a = (T.awards && T.awards[what]) || (what !== 'clang' ? T.award : null);
+    const a = (T.awards && T.awards[what]) || (what !== 'clang' && what !== 'thud' ? T.award : null);
     if (a && !o.scored.includes(what)) { o.scored += what + ' '; d.award = a; }
     P._event('stuff', d);
+    // somebody was in there
+    if (o.inside && !o.let && (what === 'knock' || what === 'smash' || what === 'squash')) { o.let = true; if (P.animals && P.animals.release) P.animals.release(o.inside, o.x, o.z, o.Jx, o.Jz); }
   }
 
   // called from the tyre physics every substep in contact: no allocation
@@ -231,7 +236,12 @@ export class StuffSystem {
     if (o.src) o.src.on = false;
     if (o.fl) o.fl.gone = true;
     this._topple(o);
-    this._say(o, 'smash', T.douse ? { douse: true } : undefined);
+    this._say(o, 'smash', T.douse ? { douse: true } : T.smash.vy ? { vy: T.smash.vy } : undefined);
+    // the last of a set (all three stumps)
+    if (o.set && T.setAward && !o.set.done && o.set.every((q) => q.gone)) {
+      o.set.done = true;
+      this.props._event('stuff', { kind: o.type, id: 'set' + o.set[0].id, name: T.name, what: 'set', snd: T.setSnd, x: o.x, y: o.y, z: o.z, award: T.setAward });
+    }
     this._write(o);
   }
 
@@ -241,7 +251,7 @@ export class StuffSystem {
     o.gone = true; if (o.collider) o.collider.broken = true;
     const r = B.r || 5;
     P.fx('boom', o.x, o.y + 0.5, o.z, 50, 0xffa020, r);
-    if (P.debris) P.debris.spawn(14, o.x, o.y + 0.3, o.z, 0, 6, 0, 11, T.boom.bits || [0x3a3a3a, 0x8a2a1a, 0x222222], 0.18, 4);
+    if (P.debris) P.debris.spawn(B.n || 14, o.x, o.y + 0.3, o.z, 0, 6 + r * 0.25, 0, 9 + r * 0.4, T.boom.bits || [0x3a3a3a, 0x8a2a1a, 0x222222], r > 12 ? 0.3 : 0.18, 4);
     if (P.fire) P.fire._near(o.x, o.z, r, (it) => { if (Math.hypot(it.x - o.x, it.z - o.z) < r) P.fire.ignite(it, false); });
     // other stuff nearby is thrown about
     for (const q of this.list) {
@@ -254,7 +264,7 @@ export class StuffSystem {
     // ... and anything else that can go bang goes bang a moment later
     for (const q of this.list) {
       if (q === o || q.gone || !q.T.boom || q.fuse > 0) continue;
-      if (Math.hypot(q.x - o.x, q.z - o.z) < r * 0.9) { q.fuse = 0.18 + Math.random() * 0.35; this._wake(q); }
+      if (Math.hypot(q.x - o.x, q.z - o.z) < r * 0.9) { q.fuse = (q.T.boom.delay || 0) + 0.18 + Math.random() * 0.35; this._wake(q); }
     }
     if (o.src) o.src.on = false;
     this._topple(o);
@@ -271,6 +281,48 @@ export class StuffSystem {
       q.vx = (Math.random() - 0.5) * 1.5; q.vz = (Math.random() - 0.5) * 1.5; q.vy = 0;
       q.wx = (Math.random() - 0.5) * 4; q.wz = (Math.random() - 0.5) * 4;
       this._wake(q);
+    }
+  }
+
+  /** Over it goes, the way it was pushed (dx, dz). */
+  _fall(o, dx, dz) {
+    if (o.fell) return;
+    o.fell = true; o.fall = { dx, dz, a: 0.03, w: 0.3 };
+    if (o.collider) o.collider.broken = true;
+    if (o.src) o.src.on = false;
+    this._topple(o);
+    this._say(o, 'topple');
+    this._wake(o);
+  }
+
+  /** It has landed: whatever was under it is flattened. */
+  _thud(o) {
+    const P = this.props, T = o.T, F = o.fall, H = o.hy * 2;
+    const ex = o.x + F.dx * H, ez = o.z + F.dz * H;
+    for (let k = 0; k <= 4; k++) P.fx('dust', o.x + F.dx * H * k / 4, this.terrain.heightAt(o.x + F.dx * H * k / 4, o.z + F.dz * H * k / 4) + 0.3, o.z + F.dz * H * k / 4, 8, 0xb8ab90, 1.6);
+    for (const q of this.list) {
+      if (q === o || q.gone || q.off) continue;
+      const qx = q.x - o.x, qz = q.z - o.z;
+      if (Math.abs(qx) > H + 3 || Math.abs(qz) > H + 3) continue;
+      const s = clamp(qx * F.dx + qz * F.dz, 0, H), d = Math.hypot(qx - F.dx * s, qz - F.dz * s);
+      if (d > 1.4 + (q.T.body ? 0.4 : 0) || s < 1) continue;
+      if (q.T.smash) this._smash(q);
+      else if (q.T.boom) this._boom(q);
+      else if (q.T.squash && !q.sqTo) { q.sqTo = 1; if (q.collider) q.collider.broken = true; this._say(q, 'squash'); this._wake(q); }
+      else if (Number.isFinite(q.T.mass)) { q.Jx += (qx - F.dx * s) * 2 * q.T.mass + F.dx * 3 * q.T.mass; q.Jz += (qz - F.dz * s) * 2 * q.T.mass + F.dz * 3 * q.T.mass; q.Jy += 3 * q.T.mass; this._wake(q); }
+    }
+    if (P.animals && P.animals.crush) P.animals.crush(o.x, o.z, ex, ez, 1.3);
+    this._say(o, 'thud', { snd: 'thump', shake: 0.7 });
+  }
+
+  /** The rig jack-knifes: every part of it swings about its own hitch. */
+  _jack(o) {
+    const s = Math.random() < 0.5 ? 1 : -1;
+    for (const q of (o.group || [o])) {
+      if (!q.T.jack || q.jk) continue;
+      q.jk = { t: 0, s, done: false };
+      this._wake(q);
+      if (q.T.jack.main) this._say(q, 'jack', { shake: 0.8 });
     }
   }
 
@@ -337,6 +389,10 @@ export class StuffSystem {
             o.vx += dvx; o.vz += dvz; o.wy += (this.rng.next() - 0.5) * dvh * 0.8;
           }
           if (o.src && o.state !== 'rest') o.src.on = false;
+        } else if (!finite && T.topple && !o.fell && o.Jacc >= T.topple.J && Jh > 1e-6) {
+          this._fall(o, o.Jx / Jh, o.Jz / Jh);
+        } else if (!finite && T.jack && !o.jk && o.Jacc >= T.jack.J) {
+          this._jack(o);
         } else if (!finite && !T.bounce && !T.squash && !T.spin && o.evT <= 0 && Jh > 8) {
           // immovable (or not hit hard enough to break): it just rings
           o.evT = 1; this._say(o, 'clang', T.awards && T.awards.clang ? undefined : { snd: 'thump' });
@@ -386,6 +442,34 @@ export class StuffSystem {
         if (o.vx === 0 && o.vz === 0 && Math.abs(o.wy) < 0.05) { o.state = 'rest'; o.wy = 0; }
         this._sync(o);
       }
+      if (o.fall) {
+        // falling like a tree: slowly at first, then all at once
+        const F = o.fall, end = T.topple.to ?? 1.52;
+        busy = true;
+        F.w += (0.5 + 3.4 * Math.sin(F.a)) * dt; F.a += F.w * dt;
+        if (F.a >= end) { F.a = end; this._thud(o); o.fall = null; }
+        o.lx = F.dx * F.a; o.lz = F.dz * F.a;
+      }
+      if (o.jk && !o.jk.done) {
+        const K = o.jk, Jk = T.jack, pz = Jk.pz || 0;
+        busy = true;
+        K.t += dt;
+        const u = Math.min(1, K.t / 1.5), e = 1 - (1 - u) * (1 - u) * (1 - u);
+        const a = K.s * Jk.dir * (Jk.a || 0.9) * e, slide = 3.5 * e;
+        const s0 = Math.sin(o.yaw0), c0 = Math.cos(o.yaw0);
+        const hx = o.x0 + s0 * (pz + slide), hz = o.z0 + c0 * (pz + slide);
+        o.yaw = o.yaw0 + a;
+        o.x = hx - Math.sin(o.yaw) * pz; o.z = hz - Math.cos(o.yaw) * pz;
+        o.y = T0.heightAt(o.x, o.z) + o.hy + (T.lift || 0);
+        o.q.setFromAxisAngle(_up, o.yaw);
+        if (Jk.main && K.t < 2.2 && Math.random() < dt * 14) {
+          const bx = o.x - Math.sin(o.yaw) * (o.T.body[3] - 0.5), bz = o.z - Math.cos(o.yaw) * (o.T.body[3] - 0.5);
+          P.fx('water', bx, o.y - 0.6, bz, 5, 0xffffff, 1);
+          if (Math.random() < 0.3) P.fx('splat', bx + (Math.random() - 0.5) * 4, o.y, bz + (Math.random() - 0.5) * 4, 1, 0xf4f4ee, 1.4);
+        }
+        if (u >= 1 && K.t > 2.2) K.done = true;
+        this._sync(o);
+      }
       if (T.bend && (o.lx || o.lz || o.lwx || o.lwz)) {
         const om = 2 * Math.PI * 1.6;
         o.lwx += (-om * om * o.lx - 2 * 0.18 * om * o.lwx) * dt; o.lwz += (-om * om * o.lz - 2 * 0.18 * om * o.lwz) * dt;
@@ -432,6 +516,7 @@ export class StuffSystem {
       if (Z.slow) extra.slow = Z.slow;
       if (Z.camera) { extra.camera = true; extra.speed = tyre.speed; }
       if (o.to) extra.to = o.to;
+      if (o.zip) extra.zip = o.zip;
       if (Z.fx) P.fx(Z.fx, o.x, o.base + 0.2, o.z, Z.n || 16, Z.color || 0xffffff, Z.r);
       if (Z.bits && P.debris) P.debris.spawn(Z.bits[0], o.x, o.base + 0.3, o.z, (tyre.vx || 0) * 0.4, 3, (tyre.vz || 0) * 0.4, 5, Z.bits[1], Z.bits[2] || 0.14, 4);
       if (Z.once) { o.gone = true; this._write(o); }
@@ -451,8 +536,8 @@ export class StuffSystem {
     if (key === (this._offKey || '')) return false;
     this._offKey = key;
     for (const o of this.list) {
-      let off = false;
-      if (key) for (const d of defs) {
+      let off = !!o.never;
+      if (key && !off) for (const d of defs) {
         const l = Math.hypot(d.dx, d.dz) || 1, s = ((o.x0 - d.x) * d.dx + (o.z0 - d.z) * d.dz) / l, u = ((o.z0 - d.z) * d.dx - (o.x0 - d.x) * d.dz) / l;
         if (s > -3 && s < d.L + 10 && Math.abs(u) < d.W / 2 + 5) { off = true; break; }
       }
@@ -461,21 +546,33 @@ export class StuffSystem {
     return true;
   }
 
+  /** Take things away for good (a launch site added later needs the ground). fn(o) -> true to remove. Before build(). */
+  never(fn) {
+    for (const o of this.list) {
+      if (o.never || !fn(o)) continue;
+      o.never = true; o.off = true; o.gone = true; this._nevers = true;
+      if (o.collider) o.collider.broken = true;
+      if (o.src) o.src.on = false;
+      if (o.fl) o.fl.gone = true;
+    }
+  }
+
   /** After the fire system's own reset: what is put away neither burns nor lights anything. */
   afterReset() {
-    if (!this._offKey) return;
+    if (!this._offKey && !this._nevers) return;
     for (const o of this.list) if (o.off) { if (o.src) o.src.on = false; if (o.fl) o.fl.gone = true; }
   }
 
   reset() {
     let col = false;
     for (const o of this.list) {
-      const dirty = o.off || o.on || o.gone || o.fuse > 0 || o.state !== 'rest' || o.x !== o.x0 || o.z !== o.z0 || o.sq || o.charred || o.scored || o.spin || o.lx || o.lz;
+      const dirty = o.off || o.on || o.gone || o.fuse > 0 || o.state !== 'rest' || o.x !== o.x0 || o.z !== o.z0 || o.sq || o.charred || o.scored || o.spin || o.lx || o.lz || o.fell || o.jk || o.let;
       o.cool = 0;
       if (!dirty) continue;
       o.vx = o.vy = o.vz = o.wx = o.wy = o.wz = 0; o.Jx = o.Jy = o.Jz = o.Jacc = 0; o.jAge = 9;
       o.state = 'rest'; o.on = false; o.gone = false; o.sq = 0; o.sqTo = 0; o.lx = o.lz = o.lwx = o.lwz = 0; o.spin = 0; o.spinW = 0;
       o.evT = 0; o.fuse = 0; o.scored = ''; o.rocket = 0; o.hitVy = 0; o.top = false; o.supported = o.stacked;
+      o.fell = false; o.fall = null; o.jk = null; o.let = false; if (o.set) o.set.done = false;
       if (o.collider) o.collider.broken = false;
       if (o.charred) { o.charred = false; col = true; if (o.mesh) { o.mesh.setColorAt(o.inst, _c.setHex(o.tint)); if (o.mesh.instanceColor) o.mesh.instanceColor.needsUpdate = true; } }
       if (o.off) { o.gone = true; if (o.collider) o.collider.broken = true; }

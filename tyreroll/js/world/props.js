@@ -30,6 +30,7 @@ import { FireSystem } from './props/fire.js';
 import { Debris } from './props/debris.js';
 import { StuffSystem } from './props/stuff.js';
 import { moreFlora, moreAnimals, layoutStuff, VENUES } from './props/layout.js';
+import { ExtrasSystem } from './props/extras.js';
 
 export { WIRE };
 
@@ -94,6 +95,8 @@ export class Props {
     this.onFx = null;   // (kind, x, y, z, n, color, size, vx, vz): whoever draws particles
     this.tyre = null;   // { x, y, z, r, vx, vz, speed, onFire }: set by the game each frame before update()
     this.eye = null;    // { x, z }: where the camera is (far-off stuff is not drawn); null = draw everything
+    this.hot = [];      // [{ x, z, t }]: grass left burning behind a tyre that is on fire (kept by the game; stock that walks into it catches)
+    this.night = false; // the night stage: the possums are out (setNight())
     this._qx = NaN; this._qz = NaN; this._threat = { x: 0, z: 0, speed: 0 }; this._tx = NaN; this._tz = NaN;
     this.mesh = new THREE.Group();
     this.mesh.name = 'props';
@@ -215,6 +218,7 @@ export class Props {
     this.loose.update(dt);
     this.trees.update(dt);
     this.stuff.update(dt, this.tyre);
+    this.extras.update(dt, this.tyre);
     if (this.eye && (this._cullT = (this._cullT ?? 1) + dt) > 0.3) { this._cullT = 0; this.stuff.cull(this.eye.x, this.eye.z, Number.isFinite(fx) ? fx : this.eye.x, Number.isFinite(fz) ? fz : this.eye.z); }
     this.fire.update(dt, this.tyre);
     this.debris.update(dt);
@@ -233,12 +237,47 @@ export class Props {
     return a || b;
   }
 
+  /**
+   * Fit in the launch sites that were added after the first layout: each gets its fall line, its clear zone and lane,
+   * and whatever the first layout had put there (junk, a tree) is taken away for good.
+   */
+  _addLate(feats) {
+    const late = this._late || [];
+    this._late = [];
+    for (const s of late) {
+      const p = toXZ(s.position), h = Number.isFinite(s.heading) ? s.heading : 0;
+      const mine = { clear: [], lanes: [] };
+      const n0 = this.clear.length;
+      for (const f of feats) if (hasType(f, 'clearZone') && f.siteId === s.id) this._addClear(f);
+      this.clear.push({ x: p.x, z: p.z, r: 20 });
+      mine.clear = this.clear.slice(n0);
+      for (const f of feats) if (hasType(f, 'launchLane') && f.siteId === s.id && [f.x0, f.z0, f.x1, f.z1].every(Number.isFinite)) mine.lanes.push({ x0: f.x0, z0: f.z0, x1: f.x1, z1: f.z1, hw: (f.width || 14) / 2 });
+      mine.lanes.push({ x0: p.x, z0: p.z, x1: p.x - Math.sin(h) * 60, z1: p.z - Math.cos(h) * 60, hw: 6 });
+      this.lanes.push(...mine.lanes);
+      this.sites.push(s);
+      this.fallLines.push(this._fallLine(s));
+      const inside = (x, z, pad) => mine.clear.some(c => (x - c.x) ** 2 + (z - c.z) ** 2 < (c.r + pad) ** 2) || mine.lanes.some(l => distToSeg(x, z, l.x0, l.z0, l.x1, l.z1) < l.hw + pad);
+      this.stuff.never((o) => inside(o.x0, o.z0, 1.5));
+      this.trees.never((t) => inside(t.x, t.z, 1.5 + (t.r || 0)));
+    }
+  }
+
+  /** The night stage: the possums come out. */
+  setNight(on) {
+    on = !!on;
+    if (on === this.night) return;
+    this.night = on;
+    this.animals.setNight();
+  }
+
   reset() {
     this.fences.reset();
     this.animals.reset();
     this.loose.reset();
     this.trees.reset();
     this.stuff.reset();
+    this.extras.reset();
+    this.hot.length = 0;
     this.fire.reset();
     this.stuff.afterReset();
     this.trees.afterReset();
@@ -321,7 +360,12 @@ export class Props {
     const rng = this.rng;
     this.waterLevel = Number.isFinite(T.waterLevel) ? T.waterLevel : 0;
     const feats = Array.isArray(T.features) ? T.features.filter(f => f && typeof f === 'object') : [];
-    const sites = Array.isArray(T.launchSites) ? T.launchSites.filter(s => s && toXZ(s.position)) : [];
+    const allSites = Array.isArray(T.launchSites) ? T.launchSites.filter(s => s && toXZ(s.position)) : [];
+    // (sites marked late were added after the hill was first laid out: the layout below does not know about them, so
+    // that nothing already there moves; _addLate() fits them in afterwards)
+    const sites = allSites.filter(s => !s.late);
+    this._late = allSites.filter(s => s.late);
+    const lateIds = new Set(this._late.map(s => s.id));
     this.sites = sites;
 
     // clear zones (terrain features + each site's own clearZone + a 20 m minimum)
@@ -334,7 +378,8 @@ export class Props {
       const r = featureRadius(cz, 20);
       if (p) this.clear.push({ x: p.x, z: p.z, r });
     };
-    for (const f of feats) if (hasType(f, 'clearZone')) addClear(f);
+    for (const f of feats) if (hasType(f, 'clearZone') && !lateIds.has(f.siteId)) addClear(f);
+    this._addClear = addClear;
     for (const s of sites) {
       const p = toXZ(s.position);
       if (s.clearZone) addClear(typeof s.clearZone === 'number' ? { r: s.clearZone } : s.clearZone, p);
@@ -343,7 +388,7 @@ export class Props {
     // launch lanes (no props at all in them)
     this.lanes = [];
     for (const f of feats) {
-      if (!hasType(f, 'launchLane')) continue;
+      if (!hasType(f, 'launchLane') || lateIds.has(f.siteId)) continue;
       if ([f.x0, f.z0, f.x1, f.z1].every(Number.isFinite)) this.lanes.push({ x0: f.x0, z0: f.z0, x1: f.x1, z1: f.z1, hw: (f.width || 14) / 2 });
       else { const pts = featurePoints(f); if (pts && pts.length >= 2) this.lanes.push({ x0: pts[0].x, z0: pts[0].z, x1: pts[pts.length - 1].x, z1: pts[pts.length - 1].z, hw: (f.width || 14) / 2 }); }
     }
@@ -381,6 +426,7 @@ export class Props {
     this.debris = new Debris(this);
     this.fire = new FireSystem(this);
     this.stuff = new StuffSystem(this);
+    this.extras = new ExtrasSystem(this);
     this._buildings(feats);
     this._fences(feats);
     this._statics(feats);
@@ -391,9 +437,11 @@ export class Props {
     this._animals(feats);
     this._stuff(feats);
     this.stuff.build();
+    this.animals.buildMore(new Rng(this.seed * 7919 + 1141));
+    this.extras.build();
 
     // assemble
-    for (const g of [this.fences.group, this.trees.group, this.powerGroup, this.troughMesh, this.rockMesh, this.staticMesh, this.loose.group, this.animals.group, this.stuff.group, this.debris.mesh]) {
+    for (const g of [this.fences.group, this.trees.group, this.powerGroup, this.troughMesh, this.rockMesh, this.staticMesh, this.loose.group, this.animals.group, this.stuff.group, this.extras.group, this.debris.mesh]) {
       if (g) this.mesh.add(g);
     }
     this._rebuildDynamic();

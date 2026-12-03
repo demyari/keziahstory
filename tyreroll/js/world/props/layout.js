@@ -1,6 +1,7 @@
 // Where everything new goes: the extra trees and bushes, the new animals, and all the stuff (stuffData.js) — round the
 // farm in general, and the set dressing of the five themed stages (terrain.js EXTRA_SITES). Called from props.js.
-import { featurePoints, featurePos, featureRadius, pointInPoly, distToPolyline } from './util.js';
+import { featurePoints, featurePos, featureRadius, pointInPoly, distToPolyline, Rng } from './util.js';
+import { layoutMore } from './layout2.js';
 import { STUFF } from './stuffData.js';
 
 const TAU = Math.PI * 2;
@@ -242,7 +243,8 @@ export function moreAnimals(P) {
 
 // ====================================================================================================== stuff
 export function layoutStuff(P, feats) {
-  const T = P.terrain, rng = P.rng, S = P.stuff, occ = taken(P);
+  const T = P.terrain, S = P.stuff, occ = taken(P);
+  let rng = P.rng;
   const radius = (type) => {
     const t = STUFF[type], b = t.body;
     if (t.zone) return Math.min(t.zone.r, 2.5);
@@ -652,4 +654,9 @@ export function layoutStuff(P, feats) {
     near('gasBottle', ...at(-40, -10), {}, 2);
     near('wheelieBin', ...at(-50, 20), {}, 3);
   }
+  // ------------------------------------------------------------------ everything added since (layout2.js)
+  // (laid out with its own dice, so that nothing above moves when something is added below)
+  P._addLate(feats);
+  rng = new Rng(P.seed * 7919 + 1140);
+  layoutMore({ P, T, S, rng, occ, feats, can, put, near, scatter, stack, pyramid, frame, wallXZ, ring, lineAt, slopeAt, yawAlong, yawAcross, VENUES });
 }

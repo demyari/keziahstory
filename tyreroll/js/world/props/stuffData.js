@@ -187,9 +187,10 @@ export const STUFF = {
     award: aw('fireworks', 350, 'Fireworks!!', 'Fireworks set off', true),
   },
   longDrop: {
-    name: 'Long-drop dunny', body: ['box', 0.6, 1.15, 0.6], smash: { J: 500, bits: PLANKS }, snd: 'wood',
-    parts: [B(0x9a8a6a, 0, 1.05, 0, 1.2, 2.1, 1.2), B(STEEL, 0, 2.2, 0, 1.4, 0.06, 1.5, 0.15), B(0x6a5a40, 0, 0.95, 0.61, 0.7, 1.7, 0.02), O(BLACK, 0, 1.5, 0.63, 0.08, 1.5, 0.1)],
-    award: aw('longDrop', 220, 'Long-drop demolished!', 'Long-drops demolished', true),
+    // (hit it and the tyre goes down the hole and is fired back out through the roof)
+    name: 'Long-drop dunny', body: ['box', 0.6, 1.15, 0.6], smash: { J: 60, bits: PLANKS, vy: 13 }, fx: 'splat', fxColor: 0x5a4020, snd: 'wood',
+    parts: [B(0x9a8a6a, 0, 1.05, 0, 1.2, 2.1, 1.2), B(STEEL, 0, 2.2, 0, 1.4, 0.06, 1.5, 0.15), B(0x6a5a40, 0, 0.95, 0.61, 0.7, 1.7, 0.02), O(BLACK, 0, 1.5, 0.63, 0.08, 1.5, 0.1), C(STEEL, 0.45, 1.9, -0.66, 0.07, 3.2), K(STEEL, 0.45, 3.6, -0.66, 0.16, 0.2)],
+    award: aw('longDrop', 300, 'Fired out of the long-drop!', 'Long-drop launches', true), cost: 900,
   },
   // ------------------------------------------------------------------ show day
   bouncyCastle: {
@@ -434,6 +435,164 @@ export const STUFF = {
     name: 'Tin of paint', body: ['cyl', 0.16, 0.34], smash: { J: 0, bits: [3, [STEEL], 0.12, 3] }, fx: 'paint', snd: 'splat', tints: BRIGHT, mat: { stiffness: 2e4 },
     parts: [C(0xd0d0d0, 0, 0.16, 0, 0.16, 0.32), D(WHITE, 0, 0.33, 0, 0.15)],
     award: aw('paintTin', 70, 'Paint job!', 'Paint tins splattered'),
+  },
+  // ------------------------------------------------------------------ the hāngī, the big things, the tanker
+  hangi: {
+    name: 'Hāngī pit', zone: { r: 1.3, h: 0.7, vy: 14, fx: 'steam', n: 46, again: true, cool: 3, wide: true, bits: [10, [0x6a8a3a, 0xc87a3a, 0xd8c8a0, 0x8a5a3a], 0.16] }, snd: 'geyser',
+    parts: [S(0x5a4530, 0, 0.1, 0, 1.35, 0.26), S(0x6a5238, 0.2, 0.26, 0.1, 0.85, 0.3), B(0xb8a888, 0, 0.44, 0, 1.3, 0.04, 1.1, 0, 0.3), O(STONE, 1.25, 0.1, 0.4, 0.2), O(STONE, -1.15, 0.1, -0.5, 0.2), O(STONE, 0.2, 0.1, -1.3, 0.18), O(STONE, -0.4, 0.1, 1.25, 0.2),
+      B(STEEL, 1.55, 0.55, -0.6, 0.05, 1.1, 0.05, 0, 0, 0.3), B(STEEL, 1.72, 0.08, -0.6, 0.24, 0.3, 0.03, 0, 0, 0.3)],
+    award: aw('hangi', 220, "Hāngī's up! Steamed", 'Hāngī pits opened'), cost: 350,
+  },
+  bigBottle: {
+    name: 'Giant fizzy bottle', body: ['cyl', 1.25, 7.6], topple: { J: 240 }, snd: 'bong',
+    parts: [B(STONE, 0, 0.2, 0, 3.2, 0.4, 3.2), C(0x2f7a3a, 0, 2.7, 0, 1.2, 4.6), K(0x2f7a3a, 0, 5.7, 0, 1.2, 1.5), C(0x2f7a3a, 0, 6.6, 0, 0.42, 1.4), C(ORANGE, 0, 7.4, 0, 0.5, 0.3), T(WHITE, 0, 2.9, 0, 1.23, 2.0), T(ORANGE, 0, 3.0, 0, 1.25, 0.5)],
+    award: aw('bigThing', 600, 'Toppled the giant fizzy bottle!!', 'Big Things toppled', true), cost: 85000,
+  },
+  bigCarrot: {
+    name: 'Giant carrot', body: ['cyl', 1.0, 7.4], topple: { J: 200 }, snd: 'bong',
+    parts: [B(STONE, 0, 0.2, 0, 2.6, 0.4, 2.6), K(ORANGE, 0, 3.5, 0, 0.95, 6.2, Math.PI), K(GREEN, 0.25, 7.0, 0, 0.3, 1.4, 0, 0, -0.3), K(GREEN, -0.25, 7.0, 0, 0.3, 1.4, 0, 0, 0.3), K(0x4ea03a, 0, 7.1, 0.2, 0.3, 1.5, 0.3)],
+    award: aw('bigThing', 600, 'Toppled the giant carrot!!', 'Big Things toppled', true), cost: 60000,
+  },
+  bigGumboot: {
+    name: 'Giant gumboot', body: ['cyl', 1.3, 5.6], topple: { J: 240 }, snd: 'bong',
+    parts: [B(STONE, 0, 0.2, 0, 3.4, 0.4, 4.6), C(0x1c1c1c, 0, 3.2, -0.6, 1.05, 4.8), T(0xc8281e, 0, 5.5, -0.6, 1.08, 0.3), B(0x1c1c1c, 0, 1.0, 0.9, 2.1, 1.2, 2.6), S(0x1c1c1c, 0, 1.0, 2.1, 1.05, 0.58), B(0xd8c070, 0, 0.5, 0.5, 2.2, 0.2, 4.4)],
+    award: aw('bigThing', 600, 'Toppled the giant gumboot!!', 'Big Things toppled', true), cost: 70000,
+  },
+  tankerCab: {
+    name: 'Milk tanker', body: ['box', 1.25, 1.5, 1.5], jack: { J: 120, dir: -1, pz: -1.9, a: 0.45 }, snd: 'tin',
+    parts: [B(0x2a62c8, 0, 1.75, 0.1, 2.5, 2.3, 2.6), B(GLASS, 0, 2.25, 1.42, 2.2, 0.9, 0.05), B(0x1c1c1c, 0, 0.75, 1.5, 2.5, 0.4, 0.2), B(0x333338, 0, 0.85, -0.6, 2.2, 0.3, 3.0),
+      W(RUBBER, 0, 0.5, 0.8, 0.5, 2.6), W(RUBBER, 0, 0.5, -1.1, 0.5, 2.6), C(STEEL, 1.15, 2.9, -1.0, 0.07, 1.6), C(STEEL, -1.15, 2.9, -1.0, 0.07, 1.6), B(WHITE, 0, 3.0, 0.6, 2.3, 0.25, 1.2)],
+  },
+  tankerTrailer: {
+    name: 'Milk tanker', body: ['box', 1.25, 1.6, 4.6], jack: { J: 120, dir: 1, pz: 4.6, a: 0.95, main: true }, snd: 'tank',
+    parts: [Wz(0xeeeeea, 0, 2.05, 0, 1.2, 9.0), S(0xeeeeea, 0, 2.05, 4.5, 1.2, 1, 0.3), S(0xeeeeea, 0, 2.05, -4.5, 1.2, 1, 0.3), B(0x333338, 0, 0.85, 0, 2.2, 0.25, 9.2), B(0x2a62c8, 0, 2.05, 0, 2.46, 0.5, 6.4),
+      W(RUBBER, 0, 0.5, -3.7, 0.5, 2.6), W(RUBBER, 0, 0.5, -2.5, 0.5, 2.6), W(RUBBER, 0, 0.5, 3.2, 0.5, 2.6), B(STEEL, 0, 3.28, 0, 0.5, 0.08, 7.5), C(STEEL, 0, 3.35, 1.5, 0.3, 0.15)],
+    awards: { jack: aw('tanker', 700, 'Jack-knifed the milk tanker!!', 'Milk tankers jack-knifed', true), clang: aw('tankerDong', 60, 'Donged the milk tanker', 'Milk tankers donged') }, cost: 310000,
+  },
+  // ------------------------------------------------------------------ the petrol station
+  petrolPump: {
+    name: 'Petrol pump', body: ['box', 0.42, 0.95, 0.32], boom: { J: 40, r: 9, vy: 11 }, snd: 'boom',
+    parts: [B(STEEL, 0, 0.06, 0, 1.3, 0.12, 0.95), B(RED, 0, 0.9, 0, 0.8, 1.6, 0.56), B(WHITE, 0, 1.3, 0.29, 0.6, 0.45, 0.02), B(WHITE, 0, 1.3, -0.29, 0.6, 0.45, 0.02), B(BLACK, 0.45, 1.0, 0, 0.07, 0.55, 0.12), B(WHITE, 0, 1.82, 0, 0.9, 0.2, 0.62)],
+    award: aw('petrolPump', 450, 'BOOM! Petrol pump', 'Petrol pumps blown up', true), cost: 45000,
+  },
+  servoCanopy: {
+    name: 'Forecourt canopy', mass: 1600, body: ['box', 5.6, 0.28, 3.7], lift: 4.4, snd: 'tin', fly: 99, rest: 0.05,
+    parts: [B(WHITE, 0, 4.68, 0, 11.2, 0.56, 7.4), B(RED, 0, 4.68, 0, 11.3, 0.22, 7.5), C(STEEL, 4.6, 2.2, 2.7, 0.13, 4.4), C(STEEL, -4.6, 2.2, 2.7, 0.13, 4.4), C(STEEL, 4.6, 2.2, -2.7, 0.13, 4.4), C(STEEL, -4.6, 2.2, -2.7, 0.13, 4.4)],
+  },
+  servoShop: {
+    name: 'Servo shop', body: ['box', 3.2, 1.6, 2.4], smash: { J: 700, bits: [22, [GLASS, WHITE, RED, 0xd8c070], 0.22, 4] }, fx: 'glass', flam: 9, snd: 'glass',
+    parts: [B(0xe8e4d8, 0, 1.5, 0, 6.4, 3.0, 4.8), B(RED, 0, 3.15, 0, 6.6, 0.4, 5.0), B(GLASS, 0, 1.5, 2.42, 4.6, 1.9, 0.04), B(0x2a62c8, 2.6, 1.0, 2.5, 0.9, 1.9, 0.5), B(WHITE, -2.7, 0.6, 2.7, 0.8, 1.2, 0.7), B(YELLOW, 0, 2.75, 2.45, 2.6, 0.4, 0.05)],
+    award: aw('servoShop', 500, 'Through the servo shop! No pies left', 'Servo shops demolished', true), awards: { clang: aw('servoKnock', 40, 'Rattled the servo shop', 'Servo shops rattled') }, cost: 240000,
+  },
+  priceSign: {
+    name: 'Fuel price sign', body: ['cyl', 0.3, 6.4], topple: { J: 110 }, snd: 'tin',
+    parts: [C(STEEL, 0, 3.2, 0, 0.14, 6.4), B(RED, 0, 5.5, 0, 2.3, 1.5, 0.28), B(WHITE, 0, 4.0, 0, 2.3, 1.3, 0.24), B(BLACK, -0.4, 4.2, 0.13, 1.0, 0.3, 0.02), B(BLACK, -0.4, 3.75, 0.13, 1.0, 0.3, 0.02), B(YELLOW, 0, 5.5, 0.15, 1.5, 0.7, 0.02)],
+    award: aw('priceSign', 200, 'Prices are falling!', 'Price signs dropped', true), cost: 18000,
+  },
+  fuelTank: {
+    // (under the forecourt: nothing to hit, it goes up a moment after the first pump does)
+    name: 'Underground fuel tank', boom: { J: Infinity, r: 17, vy: 20, delay: 0.8, n: 40, bits: [0x3a3a3a, 0xc8281e, 0xf2f2ee, 0x9aa0a6, 0x222222] }, snd: 'boom',
+    parts: [D(0x4a4a50, 1.2, 0.03, 0.8, 0.42), D(0x4a4a50, -0.8, 0.03, -0.6, 0.42), D(0xc8281e, 0.2, 0.03, -1.4, 0.3)],
+    award: aw('servo', 1500, 'THE WHOLE SERVO WENT UP!!!', 'Petrol stations levelled', true), cost: 850000,
+  },
+  // ------------------------------------------------------------------ the wedding
+  marquee: {
+    name: 'Wedding marquee', body: ['box', 4, 1.7, 6], soft: true, squash: 'dust', flat: 0.93, flam: 9, snd: 'flap', dust: WHITE, double: true,
+    parts: [P(WHITE, 0, 3.4, 0, 8.6, 1.9, 12.6), B(WHITE, 0, 2.45, 0, 8.6, 0.3, 12.6), B(PINK, 0, 2.3, 0, 8.64, 0.1, 12.64),
+      C(0xd8d8d0, 4.1, 1.2, 6.1, 0.07, 2.4), C(0xd8d8d0, -4.1, 1.2, 6.1, 0.07, 2.4), C(0xd8d8d0, 4.1, 1.2, -6.1, 0.07, 2.4), C(0xd8d8d0, -4.1, 1.2, -6.1, 0.07, 2.4), C(0xd8d8d0, 4.1, 1.2, 0, 0.07, 2.4), C(0xd8d8d0, -4.1, 1.2, 0, 0.07, 2.4),
+      B(WHITE, 0, 1.2, -6.1, 8.2, 2.4, 0.03)],
+    award: aw('marquee', 500, 'Brought down the wedding marquee!', 'Marquees brought down', true), cost: 14000,
+  },
+  weddingCake: {
+    name: 'Wedding cake', body: ['cyl', 0.5, 1.6], smash: { J: 0, bits: [16, [WHITE, PINK, 0xf8e8c8], 0.16, 3] }, fx: 'paint', fxColor: 0xfff4e0, snd: 'splat', mat: { stiffness: 2e4 },
+    parts: [C(WHITE, 0, 0.4, 0, 0.62, 0.8), C(0xfff4e0, 0, 0.96, 0, 0.44, 0.32), C(0xfff4e0, 0, 1.25, 0, 0.32, 0.26), C(0xfff4e0, 0, 1.48, 0, 0.21, 0.2), T(PINK, 0, 0.84, 0, 0.45, 0.06), T(PINK, 0, 1.14, 0, 0.33, 0.06), S(PINK, 0, 1.64, 0, 0.08)],
+    award: aw('weddingCake', 400, 'Cut the cake!', 'Wedding cakes cut', true), cost: 1200,
+  },
+  banquetTable: {
+    name: 'Banquet table', mass: 35, body: ['box', 0.5, 0.42, 1.2], snd: 'china',
+    parts: [B(WHITE, 0, 0.42, 0, 1.0, 0.84, 2.4), C(0x2f7a3a, 0.1, 0.99, 0.6, 0.04, 0.3), C(0x2f7a3a, -0.15, 0.99, -0.5, 0.04, 0.3), S(PINK, 0, 0.98, 0, 0.14), D(0xe8e8e0, 0.25, 0.86, 0.9, 0.12), D(0xe8e8e0, -0.25, 0.86, 0.9, 0.12), D(0xe8e8e0, 0.25, 0.86, -0.9, 0.12), D(0xe8e8e0, -0.25, 0.86, -0.9, 0.12), D(0xe8e8e0, 0.25, 0.86, 0.3, 0.12), D(0xe8e8e0, -0.25, 0.86, -0.3, 0.12)],
+    spill: [10, [WHITE, GLASS, 0x2f7a3a, PINK], 0.1, 3], award: aw('banquetTable', 140, 'Dinner is served!', 'Banquet tables upended'), cost: 900,
+  },
+  weddingChair: {
+    name: 'Wedding chair', mass: 3, body: ['box', 0.22, 0.45, 0.22], snd: 'wood', pop: 6,
+    parts: [B(WHITE, 0, 0.45, 0, 0.42, 0.05, 0.42), B(WHITE, 0, 0.7, -0.2, 0.42, 0.5, 0.04), B(WHITE, 0.18, 0.22, 0.18, 0.04, 0.44, 0.04), B(WHITE, -0.18, 0.22, 0.18, 0.04, 0.44, 0.04), B(WHITE, 0.18, 0.22, -0.18, 0.04, 0.44, 0.04), B(WHITE, -0.18, 0.22, -0.18, 0.04, 0.44, 0.04), B(PINK, 0, 0.92, -0.22, 0.3, 0.1, 0.02)],
+    award: aw('weddingChair', 30, 'Chair!', 'Wedding chairs scattered'), cost: 40,
+  },
+  cello: {
+    name: 'Cello', mass: 5, body: ['cyl', 0.26, 1.3], snd: 'strings', pop: 7,
+    parts: [S(0x8a4a1a, 0, 0.42, 0, 0.3, 1.15, 0.4), S(0x8a4a1a, 0, 0.82, 0, 0.23, 1.0, 0.4), B(0x2a1c12, 0, 1.1, 0.06, 0.06, 0.8, 0.04), S(0x2a1c12, 0, 1.52, 0.04, 0.06), C(STEEL, 0, 0.06, 0, 0.012, 0.14)],
+    spill: [4, [0x8a4a1a, 0x2a1c12], 0.12, 3], award: aw('cello', 180, 'The string quartet has stopped playing', 'Cellos silenced', true), cost: 9000,
+  },
+  musicStand: {
+    name: 'Music stand', mass: 1.5, body: ['cyl', 0.2, 1.2], snd: 'ting', pop: 6,
+    parts: [C(0x222222, 0, 0.55, 0, 0.015, 1.1), B(0x222222, 0, 1.15, 0, 0.45, 0.32, 0.02, -0.3), B(WHITE, 0, 1.16, 0.015, 0.36, 0.26, 0.01, -0.3), B(0x222222, 0, 0.02, 0, 0.4, 0.02, 0.03), B(0x222222, 0, 0.02, 0, 0.03, 0.02, 0.4)],
+    spill: [6, [WHITE], 0.16, 4], award: aw('musicStand', 40, 'Sheet music everywhere', 'Music stands flattened'), cost: 60,
+  },
+  // ------------------------------------------------------------------ the cricket
+  cricketPitch: {
+    name: 'Cricket pitch',
+    parts: [B(0xc9b98a, 0, 0.025, 0, 3.0, 0.03, 22), B(WHITE, 0, 0.045, 8.84, 2.64, 0.012, 0.06), B(WHITE, 0, 0.045, -8.84, 2.64, 0.012, 0.06), B(WHITE, 0, 0.045, 10.06, 3.0, 0.012, 0.06), B(WHITE, 0, 0.045, -10.06, 3.0, 0.012, 0.06)],
+  },
+  stump: {
+    name: 'Stump', body: ['cyl', 0.07, 0.74], smash: { J: 0, bits: [3, [0xe8d8a8], 0.12, 3] }, snd: 'skittle', mat: { stiffness: 2e4 },
+    parts: [C(0xe8d8a8, 0, 0.36, 0, 0.024, 0.72), B(0xe8d8a8, 0, 0.735, 0, 0.13, 0.022, 0.022)],
+    award: aw('stump', 60, 'Stump out of the ground!', 'Stumps knocked out'), setAward: aw('howzat', 500, 'HOWZAT!! All three stumps', 'Wickets taken (all three stumps)'), setSnd: 'cheer', cost: 35,
+  },
+  sightScreen: {
+    name: 'Sight screen', mass: 70, body: ['box', 2.1, 1.6, 0.4], snd: 'wood',
+    parts: [B(WHITE, 0, 1.85, 0, 4.2, 2.7, 0.08), B(WOOD, 0, 0.4, 0, 4.2, 0.1, 0.9), W(RUBBER, 1.6, 0.2, 0, 0.2, 0.9), W(RUBBER, -1.6, 0.2, 0, 0.2, 0.9), B(WOOD, 2.05, 1.7, 0, 0.08, 3.0, 0.08), B(WOOD, -2.05, 1.7, 0, 0.08, 3.0, 0.08)],
+    award: aw('sightScreen', 120, 'Moved the sight screen', 'Sight screens moved'), cost: 2500,
+  },
+  scoreboard: {
+    name: 'Scoreboard', body: ['cyl', 0.6, 3.6], topple: { J: 130 }, snd: 'wood',
+    parts: [B(0x1c3a1c, 0, 2.5, 0, 3.2, 2.0, 0.16), B(WOOD, 1.3, 0.8, 0, 0.12, 1.6, 0.12), B(WOOD, -1.3, 0.8, 0, 0.12, 1.6, 0.12), B(WHITE, -0.9, 3.0, 0.09, 0.5, 0.5, 0.01), B(WHITE, 0.2, 3.0, 0.09, 0.5, 0.5, 0.01), B(WHITE, 0.9, 3.0, 0.09, 0.5, 0.5, 0.01), B(WHITE, -0.9, 2.1, 0.09, 0.5, 0.5, 0.01), B(WHITE, 0.9, 2.1, 0.09, 0.5, 0.5, 0.01)],
+    award: aw('scoreboard', 220, 'All out! Scoreboard down', 'Scoreboards toppled', true), cost: 3200,
+  },
+  pitchRoller: {
+    name: 'Pitch roller', mass: 260, body: ['box', 0.65, 0.45, 0.48], roll: true, snd: 'bong', mu: 0.12,
+    parts: [W(0x8a8f96, 0, 0.45, 0, 0.45, 1.2), B(0x3e8a3a, 0, 0.5, 0.75, 1.3, 0.06, 0.06), B(0x3e8a3a, 0.62, 0.5, 0.36, 0.05, 0.05, 0.8), B(0x3e8a3a, -0.62, 0.5, 0.36, 0.05, 0.05, 0.8), B(0x3e8a3a, 0, 0.75, 1.3, 0.05, 0.05, 1.2, -0.4)],
+    award: aw('pitchRoller', 160, 'Rolled the roller', 'Pitch rollers rolled'), cost: 1800,
+  },
+  // ------------------------------------------------------------------ the shearing gang
+  fleece: {
+    name: 'Fleece', mass: 2.5, body: ['cyl', 0.5, 0.32], soft: true, snd: 'flap', drag: 1.6, grav: 0.55, pop: 5, flam: 4,
+    parts: [S(0xf2ecdc, 0, 0.15, 0, 0.56, 0.3, 0.8), S(0xe8e0cc, 0.2, 0.2, 0.12, 0.3, 0.55), S(0xf6f0e2, -0.22, 0.18, -0.15, 0.26, 0.55)],
+    spill: [6, [0xf2ecdc, WHITE], 0.14, 3], award: aw('fleece', 40, 'Fleece-o!', 'Fleeces flung'), cost: 25,
+  },
+  woolBale: {
+    name: 'Wool bale', mass: 180, body: ['box', 0.38, 0.6, 0.55], soft: true, snd: 'thump', flam: 8,
+    parts: [B(0xd8cfa8, 0, 0.6, 0, 0.76, 1.2, 1.1), B(BLACK, 0, 0.75, 0.56, 0.42, 0.28, 0.01), B(0xc8be96, 0, 1.21, 0, 0.5, 0.02, 1.12)],
+    award: aw('woolBale', 110, 'Shunted a wool bale', 'Wool bales shunted'), cost: 1100,
+  },
+  woolPress: {
+    name: 'Wool press', body: ['box', 0.62, 1.15, 0.62], snd: 'tin',
+    parts: [B(0x3a6ab0, 0, 1.15, 0, 1.24, 2.3, 1.24), B(STEEL, 0, 2.55, 0, 0.2, 0.5, 0.2), B(0xd8cfa8, 0, 0.6, 0.63, 0.9, 1.0, 0.04), B(YELLOW, 0.4, 1.8, 0.63, 0.2, 0.2, 0.02)],
+    awards: { clang: aw('woolPress', 60, 'Rang the wool press', 'Wool presses rung') }, cost: 400,
+  },
+  shearingStand: {
+    name: 'Shearing stand', body: ['box', 0.8, 0.5, 0.7], smash: { J: 110, bits: PLANKS }, snd: 'wood',
+    parts: [B(WOOD, 0, 0.06, 0, 1.6, 0.12, 1.4), C(STEEL, 0.6, 1.15, -0.55, 0.04, 2.3), B(STEEL, 0.3, 2.25, -0.55, 0.7, 0.05, 0.05), B(BLACK, 0.02, 1.6, -0.55, 0.04, 1.3, 0.04), B(STEEL, 0.02, 0.92, -0.5, 0.06, 0.06, 0.2)],
+    award: aw('shearingStand', 130, "Smoko! Shearing stand's had it", 'Shearing stands smashed', true), cost: 2600,
+  },
+  woolTable: {
+    name: 'Wool table', mass: 30, body: ['box', 0.9, 0.5, 0.6], snd: 'wood',
+    parts: [B(WOOD, 0, 0.86, 0, 1.8, 0.06, 1.2), B(WOOD, 0.8, 0.42, 0.5, 0.07, 0.84, 0.07), B(WOOD, -0.8, 0.42, 0.5, 0.07, 0.84, 0.07), B(WOOD, 0.8, 0.42, -0.5, 0.07, 0.84, 0.07), B(WOOD, -0.8, 0.42, -0.5, 0.07, 0.84, 0.07), S(0xf2ecdc, 0, 1.0, 0, 0.6, 0.28, 0.8)],
+    spill: [10, [0xf2ecdc, WHITE], 0.16, 3], award: aw('woolTable', 100, 'Skirted the fleece', 'Wool tables tipped'), cost: 500,
+  },
+  // ------------------------------------------------------------------ the flying fox, the bull, the hot wires
+  zipStart: {
+    name: 'Flying fox', zone: { r: 2.4, h: 3.5, again: true, cool: 9, wide: true, minSpeed: 1.5 }, snd: 'swish',
+    parts: [B(WOOD, 0, 0.12, 0, 3.6, 0.24, 3.6), B(DARK, 1.7, 0.6, 1.7, 0.1, 1.0, 0.1), B(DARK, -1.7, 0.6, 1.7, 0.1, 1.0, 0.1), B(YELLOW, 0, 1.4, 1.75, 1.4, 0.5, 0.04), B(DARK, 0.6, 0.7, 1.75, 0.07, 1.4, 0.07), B(DARK, -0.6, 0.7, 1.75, 0.07, 1.4, 0.07)],
+    award: aw('zipline', 400, 'Wheee! Flying fox!', 'Flying fox rides'),
+  },
+  bullSign: {
+    name: 'Beware of the bull sign', mass: 4, body: ['cyl', 0.22, 1.4], snd: 'tin', pop: 6,
+    parts: [C(WOOD, 0, 0.65, 0, 0.04, 1.3), B(YELLOW, 0, 1.2, 0, 0.8, 0.5, 0.03), B(BLACK, 0, 1.24, 0.02, 0.34, 0.2, 0.01), B(BLACK, 0.2, 1.36, 0.02, 0.08, 0.1, 0.01), B(BLACK, -0.2, 1.36, 0.02, 0.08, 0.1, 0.01)],
+    award: aw('bullSign', 50, 'Ignored the bull sign', 'Bull signs ignored'), cost: 30,
+  },
+  shockSign: {
+    name: 'Electric fence sign', double: true,
+    parts: [B(YELLOW, 0, 0.95, 0, 0.02, 0.2, 0.3), B(BLACK, 0.012, 0.97, 0, 0.005, 0.12, 0.05, 0.5), B(BLACK, -0.012, 0.97, 0, 0.005, 0.12, 0.05, 0.5)],
   },
 };
 

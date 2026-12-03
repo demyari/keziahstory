@@ -25,7 +25,21 @@ export const SPEC = {
     name: 'Duck', award: { key: 'duck', pts: 80, hit: 'Duck!', line: 'Ducks ducked', group: 'animal' } },
   seagull: { mass: 1, r: 0.22, standH: 0.2, run: 2.5, walk: 0.3, scare: 16, tumbleDv: 1.5, popSpeed: 9, fly: true, feathers: 0xf4f4f4, gib: [0xf4f4f4, 0xc8ccd0, 0xb01818], mat: M_SOFT,
     name: 'Seagull', award: { key: 'seagull', pts: 90, hit: 'Got a seagull!', line: 'Seagulls got', group: 'animal' } },
+  // charge: goes for the tyre and tosses it; swoop: dives at it and takes points; freeze: stares at it (night only);
+  // burns: its coat catches (it runs about spreading the fire)
+  bull: { mass: 800, r: 0.95, standH: 1.05, run: 10.5, walk: 0.35, scare: 50, tumbleDv: 2.6, popDv: Infinity, charge: true, gib: [], mat: { mu: 0.6, restitution: 0.1, stiffness: 1.5e5, damping: 6.0e3 },
+    name: 'Bull', award: { key: 'bullBump', pts: 200, hit: 'Bumped the bull. Brave', line: 'Bulls bumped', group: 'animal' } },
+  magpie: { mass: 0.35, r: 0.2, standH: 0.2, run: 3, walk: 0.3, scare: 60, tumbleDv: 1.5, popSpeed: 9, fly: true, swoop: true, feathers: 0x18181c, gib: [0x18181c, 0xf4f4f4, 0xb01818], mat: M_SOFT,
+    name: 'Magpie', award: { key: 'magpieHit', pts: 150, hit: 'Got the magpie back!', line: 'Magpies got back', group: 'animal' } },
+  possum: { mass: 3, r: 0.24, standH: 0.22, run: 4, walk: 0.3, scare: 26, tumbleDv: 1.5, popSpeed: 6.5, freeze: true, burns: true, gib: [0x6a5a48, 0x8a1010, 0xb01818], mat: M_SOFT,
+    name: 'Possum', award: { key: 'possumHit', pts: 200, hit: 'Pest control! Possum', line: 'Possums controlled', group: 'animal' } },
+  shorn: { mass: 50, r: 0.42, standH: 0.6, run: 5, walk: 0.35, scare: 14, tumbleDv: 0.8, popDv: 1.5, gib: [0xf0c8b8, 0x8a1010, 0xb01818], mat: M_SOFT,
+    name: 'Shorn sheep', award: { key: 'shorn', pts: 170, hit: 'Bowled a nudie sheep!', line: 'Shorn sheep bowled', group: 'animal' } },
+  person: { mass: 75, r: 0.42, standH: 0.9, run: 5.5, walk: 0.45, scare: 15, tumbleDv: 0.7, popDv: Infinity, gib: [], mat: M_SOFT,
+    name: 'Bystander', award: { key: 'person', pts: 120, hit: 'Bowled a bystander! They are fine', line: 'Bystanders bowled', group: 'animal' } },
 };
+SPEC.sheep.burns = SPEC.alpaca.burns = SPEC.goat.burns = true;
+const MAX_ALIGHT = 14, MAX_STOCK_FIRE_AWARDS = 8;
 // a hard enough hit for an animal to burst rather than tumble (closing speed, m/s)
 const POP_SPEED = 7.5;
 const POP = {
@@ -33,6 +47,7 @@ const POP = {
   cow: { key: 'cowPop', pts: 500, hit: 'Cow exploded!!', line: 'Cows exploded', group: 'animal' },
 };
 const ROAST = {
+  bull: 'Singed the bull. He noticed', magpie: 'Scorched a magpie!', possum: 'Possum pie!', shorn: 'Roast hogget!', person: 'Singed a bystander. Sorry!',
   sheep: 'Roast lamb!', cow: 'Well-done steak!', pig: 'Crackling!', chicken: 'Fried chicken!', duck: 'Crispy duck!', goat: 'Goat curry!', alpaca: 'Singed an alpaca!', pukeko: 'Scorched a pūkeko!', seagull: 'Flame-grilled gull!', dog: 'Singed the dog. Sorry!',
 };
 
@@ -125,6 +140,75 @@ function birdGeo(body, head, beak, legs, opts = {}) {
   return g.build();
 }
 
+function bullGeo() {
+  const g = new GeoBuilder();
+  const body = 0x2a1c16, horn = 0xe8e0c8;
+  g.add(new THREE.BoxGeometry(1.9, 0.95, 0.9), mat(0, 1.15, 0), body);
+  g.add(new THREE.BoxGeometry(0.7, 0.5, 0.95), mat(0.55, 1.62, 0), body);                         // the hump
+  g.add(new THREE.BoxGeometry(0.5, 0.56, 0.5), mat(1.15, 1.2, 0, 0, 0, -0.35), body);
+  g.add(new THREE.BoxGeometry(0.22, 0.22, 0.34), mat(1.38, 0.98, 0), 0x4a3028);
+  g.add(new THREE.BoxGeometry(0.06, 0.06, 0.12), mat(1.5, 0.9, 0), 0xd8b020);                     // the ring
+  g.add(new THREE.BoxGeometry(0.08, 0.08, 0.95), mat(1.1, 1.5, 0), horn);
+  g.add(new THREE.BoxGeometry(0.2, 0.07, 0.07), mat(1.2, 1.56, 0.45, 0, 0, 0.5), horn);
+  g.add(new THREE.BoxGeometry(0.2, 0.07, 0.07), mat(1.2, 1.56, -0.45, 0, 0, 0.5), horn);
+  g.add(new THREE.BoxGeometry(0.05, 0.7, 0.05), mat(-0.96, 1.0, 0, 0, 0, 0.15), body);
+  for (const [x, z] of [[0.68, 0.3], [0.68, -0.3], [-0.68, 0.3], [-0.68, -0.3]]) g.add(new THREE.BoxGeometry(0.2, 0.7, 0.2), mat(x, 0.35, z), body);
+  return g.build();
+}
+function possumGeo() {
+  const g = new GeoBuilder();
+  const fur = 0x6a5a48;
+  g.add(new THREE.IcosahedronGeometry(1, 0), mat(0, 0.2, 0, 0, 0, 0, 0.24, 0.16, 0.15), fur);
+  g.add(new THREE.BoxGeometry(0.13, 0.12, 0.13), mat(0.24, 0.3, 0), 0x7a6a56);
+  g.add(new THREE.BoxGeometry(0.03, 0.08, 0.04), mat(0.24, 0.4, 0.05), 0x8a7a66);
+  g.add(new THREE.BoxGeometry(0.03, 0.08, 0.04), mat(0.24, 0.4, -0.05), 0x8a7a66);
+  g.add(new THREE.BoxGeometry(0.05, 0.04, 0.05), mat(0.32, 0.28, 0), 0xd89a9a);
+  g.add(new THREE.BoxGeometry(0.34, 0.07, 0.07), mat(-0.36, 0.22, 0, 0, 0, 0.5), 0x2a2420);       // the tail
+  return g.build();
+}
+function possumEyesGeo() {
+  const g = new GeoBuilder();
+  for (const z of [0.045, -0.045]) g.add(new THREE.OctahedronGeometry(0.03, 0), mat(0.31, 0.33, z), 0xffffff);
+  return g.build();
+}
+function shornGeo() {
+  const g = new GeoBuilder();
+  const skin = 0xf0d0c0;
+  g.add(new THREE.BoxGeometry(0.8, 0.36, 0.3), mat(0, 0.62, 0), skin, (f) => (f % 4 === 1 ? 0xf6e8dc : null));
+  g.add(new THREE.BoxGeometry(0.24, 0.2, 0.18), mat(0.5, 0.76, 0, 0, 0, -0.35), 0xd8cfc0);
+  g.add(new THREE.BoxGeometry(0.1, 0.1, 0.13), mat(0.62, 0.7, 0), 0x5b5149);
+  g.add(new THREE.BoxGeometry(0.06, 0.04, 0.3), mat(0.46, 0.84, 0), 0xd8cfc0);
+  for (const x of [0.28, -0.28]) for (const z of [0.12, -0.12]) g.add(new THREE.PlaneGeometry(0.07, 0.44), mat(x, 0.22, z, 0, Math.PI / 2 * (x > 0 ? 1 : 0.6), 0), 0x5d554c);
+  return g.build();
+}
+// People (they face +X, 1.75 m tall). top: shirt, legs: trousers (null = bare), dress: a frock instead of legs, hat, extra
+function personGeo(o = {}) {
+  const g = new GeoBuilder();
+  const skin = o.skin ?? 0xe8b896, top = o.top ?? 0xffffff, legs = o.legs ?? 0xd8d8d2, hair = o.hair ?? 0x3a2a1c;
+  if (o.dress) {
+    g.add(new THREE.ConeGeometry(0.46, 1.05, 7, 1, true), mat(0, 0.53, 0), o.dress);
+  } else {
+    for (const z of [0.1, -0.1]) g.add(new THREE.BoxGeometry(0.15, 0.82, 0.15), mat(0, 0.41, z), legs);
+  }
+  g.add(new THREE.BoxGeometry(0.24, 0.6, 0.4), mat(0, 1.12, 0), o.dress || top);
+  for (const z of [0.26, -0.26]) {
+    if (o.armsUp) g.add(new THREE.BoxGeometry(0.1, 0.55, 0.1), mat(0.08, 1.62, z, 0, 0, -0.3), o.sleeves === false ? skin : top);
+    else g.add(new THREE.BoxGeometry(0.1, 0.56, 0.1), mat(0, 1.1, z), o.sleeves === false ? skin : top);
+  }
+  g.add(new THREE.IcosahedronGeometry(0.14, 0), mat(0, 1.57, 0), skin);
+  g.add(new THREE.BoxGeometry(0.2, 0.09, 0.26), mat(-0.04, 1.68, 0), hair);
+  if (o.hat) g.add(new THREE.CylinderGeometry(0.22, 0.22, 0.04, 8), mat(0, 1.72, 0), o.hat);
+  if (o.hat) g.add(new THREE.CylinderGeometry(0.13, 0.14, 0.12, 8), mat(0, 1.78, 0), o.hat);
+  if (o.veil) g.add(new THREE.PlaneGeometry(0.5, 0.9), mat(-0.16, 1.3, 0, 0, Math.PI / 2, 0.15), 0xffffff);
+  if (o.pants) {
+    // caught short: trousers round the ankles, the paper still in hand
+    g.add(new THREE.BoxGeometry(0.3, 0.16, 0.4), mat(0, 0.09, 0), o.pants);
+    g.add(new THREE.BoxGeometry(0.22, 0.2, 0.36), mat(0, 0.8, 0), 0xf4f4f4);
+    g.add(new THREE.CylinderGeometry(0.07, 0.07, 0.12, 7), mat(0.14, 1.94, 0.26, Math.PI / 2, 0, 0), 0xffffff);
+  }
+  return g.build();
+}
+
 // which mesh an animal is drawn with, and how to make it
 const MESHES = {
   sheep: () => sheepGeo(), cowAngus: () => cowGeo(false), cowHereford: () => cowGeo(true),
@@ -133,8 +217,17 @@ const MESHES = {
   pukeko: () => birdGeo(0x2a3a8a, 0x1a2240, 0xc8281e, 0xc8502a, { leg: 0.12, tail: 0xf2f2f2, size: 1.1 }),
   duck: () => birdGeo(0x7a6a4a, 0x2a5a3a, 0xd8b020, 0xd88020, { tail: 0x5a4a34, size: 1.05 }),
   seagull: () => birdGeo(0xf4f4f4, 0xf4f4f4, 0xe0b020, 0xc8a020, { wings: 0xb8bcc2, size: 1.1 }),
+  bull: bullGeo, possum: possumGeo, shorn: shornGeo,
+  magpie: () => birdGeo(0x18181c, 0x18181c, 0xc8c8c8, 0x333333, { tail: 0xf4f4f4, wings: 0xf4f4f4, size: 1.25 }),
+  // people: the shirt is white so that each one's own colour shows; the others are what they are
+  person: () => personGeo(),
+  suit: () => personGeo({ top: 0x26262c, legs: 0x26262c }),
+  bride: () => personGeo({ dress: 0xffffff, veil: true, hair: 0x5a3a1c }),
+  shearer: () => personGeo({ top: 0x1c1c1c, legs: 0x3a4a6a, sleeves: false, hair: 0x2a2a2a }),
+  umpire: () => personGeo({ top: 0xffffff, legs: 0x26262c, hat: 0xf4f0e0 }),
+  looGuy: () => personGeo({ top: 0xc8402a, legs: 0xe8b896, pants: 0x3a4a6a, armsUp: true }),
 };
-const meshKey = (a) => (a.kind === 'cow' ? (a.breed === 'Angus' ? 'cowAngus' : 'cowHereford') : a.kind);
+const meshKey = (a) => a.look || (a.kind === 'cow' ? (a.breed === 'Angus' ? 'cowAngus' : 'cowHereford') : a.kind);
 
 export class AnimalSystem {
   constructor(props) {
@@ -145,7 +238,8 @@ export class AnimalSystem {
   }
 
   // region: { poly } or { x, z, r } (where it may wander), or null
-  add(kind, x, z, yaw, region, breed) {
+  // o: { look (which mesh), name, award (instead of the kind's own), tint, hidden (until release()), night (only out at night) }
+  add(kind, x, z, yaw, region, breed, o = {}) {
     const S = SPEC[kind];
     const a = {
       kind, breed, S, region, x, z, yaw, x0: x, z0: z, yaw0: yaw,
@@ -153,16 +247,55 @@ export class AnimalSystem {
       cy: 0, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0, q: new THREE.Quaternion(),
       Jx: 0, Jy: 0, Jz: 0, hitX: 0, hitZ: 0, cool: 0, dirty: true, hitCount: 0,
       Jacc: 0, jAge: 9, hitSpeed: 0, dead: false, roast: false, lift: 0, tint: 0xffffff,
+      look: o.look || null, award: o.award || S.award || null, tint0: o.tint ?? null, hidden: !!o.hidden, hidden0: !!o.hidden, night: !!o.night,
+      fireT: 0, fireN: 0, cool2: 0, swoops: 0, pass: 0, paper: 0,
     };
     a.collider = this.props.addCollider({
       type: 'sphere', cx: x, cy: 0, cz: z, r: S.r, mass: S.mass,
       material: { ...S.mat }, stiffness: S.mat.stiffness, damping: S.mat.damping,
-      kind, name: kind === 'sheep' ? `${breed} sheep` : kind === 'cow' ? `${breed} ${breed === 'Angus' ? 'steer' : 'cow'}` : S.name,
-      broken: false, onContact: animalOnContact, _sys: this, _a: a, award: false,
+      kind, name: o.name || (kind === 'sheep' ? `${breed} sheep` : kind === 'cow' ? `${breed} ${breed === 'Angus' ? 'steer' : 'cow'}` : S.name),
+      broken: false, air: !!S.fly, onContact: animalOnContact, _sys: this, _a: a, award: false,
     }, true);
     this._stand(a);
+    if (this._away(a)) a.collider.broken = true;
     this.list.push(a);
     return a;
+  }
+
+  /** Not in play just now: still in the portaloo, or a possum in daylight. */
+  _away(a) { return a.hidden || (a.night && !this.props.night); }
+
+  /** Day or night has changed: the possums come out (or go home). */
+  setNight() {
+    for (const a of this.list) if (a.night) { a.collider.broken = a.dead || this._away(a); a.dirty = true; this._write(a); }
+    for (const m of this.meshes || []) { if (m.userData.night) m.visible = !!this.props.night; m.instanceMatrix.needsUpdate = true; }
+  }
+
+  /** Out they come (whoever was in the portaloo), running away from the tyre. */
+  release(a, x, z) {
+    if (!a || !a.hidden) return;
+    const P = this.props;
+    a.hidden = false; a.collider.broken = false;
+    a.x = x; a.z = z;
+    const t = P.tyre;
+    this._flee(a, t ? t.x : x + 1, t ? t.z : z);
+    a.timer = 9; a.paper = 7;
+    this._stand(a);
+    P.fx('feathers', a.x, a.cy + 0.5, a.z, 14, 0xffffff, 0.6, 0, 0);
+    P._event('looRun', { kind: 'person', id: 'loo' + a.collider.id, name: a.collider.name, x: a.x, y: a.cy, z: a.z,
+      award: { key: 'looRun', pts: 350, hit: 'Somebody was in there!!', line: 'Caught short in the portaloo', group: 'animal' } });
+  }
+
+  /** Something big has come down along (x0, z0)-(x1, z1). */
+  crush(x0, z0, x1, z1, w) {
+    const dx = x1 - x0, dz = z1 - z0, L2 = dx * dx + dz * dz || 1;
+    for (const a of this.list) {
+      if (a.dead || this._away(a)) continue;
+      const t = clamp(((a.x - x0) * dx + (a.z - z0) * dz) / L2, 0, 1);
+      if (Math.hypot(a.x - x0 - dx * t, a.z - z0 - dz * t) > w + a.S.r) continue;
+      if (a.S.popSpeed || Number.isFinite(a.S.popDv)) this._pop(a, null);
+      else { a.Jy += 4 * a.S.mass; a.Jx += (a.x - x0 - dx * t) * 3 * a.S.mass; a.Jz += (a.z - z0 - dz * t) * 3 * a.S.mass; }
+    }
   }
 
   count(kind) { let n = 0; for (const a of this.list) if (a.kind === kind) n++; return n; }
@@ -182,27 +315,44 @@ export class AnimalSystem {
   }
 
   build() {
-    const M = materials();
     this.group = new THREE.Group();
     this.group.name = 'animals';
-    const col = new THREE.Color();
     this.meshes = [];
+    this._meshUp(this.rng);
+  }
+
+  /** Meshes for whatever has been added since build() (the people and beasts of the later layouts). */
+  buildMore(rng) { this._meshUp(rng || this.rng); }
+
+  _meshUp(rng) {
+    const M = materials();
+    const col = new THREE.Color();
+    const todo = this.list.filter((a) => !a.mesh);
     for (const key of Object.keys(MESHES)) {
-      const arr = this.list.filter(a => meshKey(a) === key);
+      const arr = todo.filter(a => meshKey(a) === key);
       if (!arr.length) continue;
       const m = instanced(MESHES[key](), M.lambert, arr.length, key === 'sheep' ? 'sheep' : key === 'cowAngus' ? 'cattleAngus' : key === 'cowHereford' ? 'cattleHereford' : key);
       arr.forEach((a, i) => {
         a.mesh = m; a.inst = i;
-        a.tint = a.black ? 0x3a3532 : this._tint(0.88, 1.0);
+        a.tint = a.tint0 != null ? a.tint0 : a.black ? 0x3a3532 : this._tint(0.88, 1.0, rng);
         m.setColorAt(i, col.setHex(a.tint));
       });
+      if (arr[0].night) { m.userData.night = true; m.visible = !!this.props.night; }
       this.group.add(m);
       this.meshes.push(m);
+      if (key === 'possum') {
+        // eyes that shine back at the only light there is
+        const e = instanced(possumEyesGeo(), new THREE.MeshBasicMaterial({ color: 0xfff0a0, fog: false }), arr.length, 'possumEyes');
+        arr.forEach((a) => { a.eyes = e; });
+        e.userData.night = true; e.visible = !!this.props.night;
+        this.group.add(e);
+        this.meshes.push(e);
+      }
     }
-    for (const a of this.list) this._write(a);
+    for (const a of todo) this._write(a);
   }
 
-  _tint(a, b) { const v = this.rng.range(a, b); const c = new THREE.Color(v, v, v * 0.98); return c.getHex(); }
+  _tint(a, b, rng = this.rng) { const v = rng.range(a, b); const c = new THREE.Color(v, v, v * 0.98); return c.getHex(); }
 
   _contact(c, info) {
     const a = c._a;
@@ -230,6 +380,7 @@ export class AnimalSystem {
     if (S.feathers) P.fx('blood', a.x, a.cy, a.z, 10, 0xa01010, S.r, vx, vz);
     P.fx('splat', a.x, a.gy, a.z, 1, 0x7a0c0c, S.r * (S.feathers ? 1.6 : 2.6));
     if (P.debris && S.gib.length) P.debris.spawn(Math.round((S.feathers ? 6 : 14) * big), a.x, a.cy, a.z, vx, 2.5, vz, 5 + big * 2, S.gib, S.feathers ? 0.07 : 0.1 + 0.08 * big, 4);
+    if (a.fireT > 0) { a.fireT = 0; this.alight = Math.max(0, (this.alight || 0) - 1); }
     const base = POP[a.kind] || { key: a.kind + 'Pop', pts: Math.round((S.award ? S.award.pts : 100) * 1.8), hit: `${cap(S.name)} exploded!`, line: `${cap(S.name)} exploded`, group: 'animal' };
     P._event(a.kind + 'Pop', { collider: a.collider, kind: a.kind, id: 'pop' + a.collider.id, name: a.collider.name, exploded: true, x: a.x, y: a.cy, z: a.z, award: base });
   }
@@ -240,6 +391,54 @@ export class AnimalSystem {
     if (a.mesh) { a.mesh.setColorAt(a.inst, _col.setHex(0x2a2018)); if (a.mesh.instanceColor) a.mesh.instanceColor.needsUpdate = true; }
     this.props._event('roast', { kind: 'roast', id: 'roast' + a.collider.id, name: a.collider.name, x: a.x, y: a.cy, z: a.z,
       award: { key: 'roast', pts: 150, hit: ROAST[a.kind] || 'Roasted!', line: 'Animals roasted', group: 'fire' } });
+  }
+
+  /** Its coat has caught: it runs about on fire, lighting whatever it passes, until it is cooked. */
+  _light(a, byTyre) {
+    if (a.fireT > 0 || a.roast || a.dead || (this.alight || 0) >= MAX_ALIGHT) return false;
+    const P = this.props;
+    a.fireT = a.S.r < 0.3 ? 3.5 : 7.5; a.fireN = 0;
+    this.alight = (this.alight || 0) + 1;
+    const name = a.kind === 'sheep' ? 'Sheep' : cap(a.S.name || a.kind);
+    const scores = byTyre || (this.stockFires = (this.stockFires || 0) + 1) <= MAX_STOCK_FIRE_AWARDS;
+    P._event('animalFire', { kind: a.kind, id: 'afire' + a.collider.id, name: a.collider.name, byTyre, x: a.x, y: a.cy, z: a.z,
+      award: !scores ? undefined : byTyre ? { key: 'animalFire', pts: 200, hit: `${name} on fire!!`, line: 'Animals set alight', group: 'fire' }
+        : { key: 'stockFire', pts: 60, hit: 'The fire has got into the stock!', line: 'Stock caught fire', group: 'fire' } });
+    if (a.state !== 'tumble' && a.state !== 'down' && a.state !== 'getup') { const t = P.tyre; this._flee(a, t ? t.x : a.x + 1, t ? t.z : a.z); }
+    return true;
+  }
+
+  // one burning animal, one frame
+  _burn(a, dt) {
+    const P = this.props, S = a.S, rng = this.rng;
+    a.fireT -= dt;
+    if (rng.chance(dt * 22)) P.fx('flame', a.x + rng.range(-S.r, S.r) * 0.6, a.cy + rng.range(-0.2, 0.5) * S.r, a.z + rng.range(-S.r, S.r) * 0.6, 1, 0, S.r * 1.6);
+    if (rng.chance(dt * 4)) P.fx('smoke', a.x, a.cy + S.r, a.z, 1, 0, S.r);
+    // it does not stand still
+    if (a.state === 'graze' || a.state === 'walk' || (a.state === 'flee' && a.timer < 1)) { this._flee(a, a.x - Math.cos(a.yaw) + rng.range(-2, 2), a.z + Math.sin(a.yaw) + rng.range(-2, 2)); a.timer = rng.range(1.2, 2.6); }
+    if ((a.fireN += dt) > 0.3) {
+      a.fireN = 0;
+      if (P.fire) P.fire._near(a.x, a.z, 2.4, (it) => { if (!it.lit && !it.burnt && !it.gone && Math.hypot(it.x - a.x, it.z - a.z) < it.r + 1.1) P.fire.ignite(it, false); });
+      for (const b of this.list) {
+        if (b === a || !b.S.burns || b.fireT > 0 || b.roast || b.dead || Math.abs(b.x - a.x) > 1.7 || Math.abs(b.z - a.z) > 1.7 || this._away(b)) continue;
+        this._light(b, false);
+      }
+      const t = P.tyre;
+      if (t && !t.onFire && Math.hypot(t.x - a.x, t.z - a.z) < S.r + t.r + 0.2 && Math.abs(t.y - a.cy) < t.r + S.r + 0.3) P._event('ignite', { kind: 'fire', id: 'af' + a.collider.id, name: 'a burning ' + (a.kind === 'sheep' ? 'sheep' : a.S.name || a.kind), x: t.x, y: t.y, z: t.z });
+    }
+    if (a.fireT <= 0) {
+      a.fireT = 0; this.alight = Math.max(0, (this.alight || 0) - 1);
+      this._roast(a);
+      if (a.state !== 'tumble') { a.state = 'down'; a.timer = rng.range(2, 3.5); a.lift = 0; }
+    }
+  }
+
+  /** Is there fire where it stands? (burning things, and the grass a burning tyre has left alight: props.hot) */
+  _inFire(a) {
+    const P = this.props;
+    if (P.fire) for (const it of P.fire.burning) if (Math.abs(it.x - a.x) < it.r + 0.9 && Math.abs(it.z - a.z) < it.r + 0.9) return true;
+    if (P.hot) for (const h of P.hot) if (h.t > 0 && Math.abs(h.x - a.x) < 1.3 && Math.abs(h.z - a.z) < 1.3) return true;
+    return false;
   }
 
   _canStand(a, x, z) {
@@ -256,10 +455,19 @@ export class AnimalSystem {
     dt = Math.min(dt, 0.1);
     const rng = this.rng, P = this.props;
     const onFire = !!(P.tyre && P.tyre.onFire);
+    const fires = (P.fire && P.fire.burning.length > 0) || (P.hot && P.hot.length > 0);
+    const tick = this._tick = ((this._tick || 0) + 1) % 12;
+    let i = 0;
     for (const a of this.list) {
-      if (a.dead) { if (a.dirty) this._write(a); continue; }
+      i++;
+      if (a.dead || this._away(a)) { if (a.dirty) this._write(a); continue; }
       const S = a.S;
       if (a.cool > 0) a.cool -= dt;
+      if (a.cool2 > 0) a.cool2 -= dt;
+      if (a.pass > 0 && (a.pass -= dt) <= 0) a.collider.broken = false;
+      if (a.fireT > 0) this._burn(a, dt);
+      else if (fires && S.burns && !a.roast && i % 12 === tick && this._inFire(a)) this._light(a, false);
+      if (a.paper > 0) { a.paper -= dt; if (rng.chance(dt * 9)) P.fx('feathers', a.x, a.cy + 0.9, a.z, 1, 0xffffff, 0.3, 0, 0); }
       if ((a.jAge += dt) > 0.35) { a.Jacc = 0; a.hitSpeed = 0; }
       if (a.roastT > 0) { a.roastT -= dt; if (rng.chance(0.4)) P.fx('smoke', a.x, a.cy + S.r, a.z, 1, 0, S.r); }
       if (a.Jx || a.Jy || a.Jz) {
@@ -271,10 +479,10 @@ export class AnimalSystem {
           a.hitCount++;
           P._event(a.kind === 'sheep' ? 'sheepHit' : a.kind === 'cow' ? 'cowHit' : 'animalHit', {
             collider: a.collider, kind: a.kind, name: a.collider.name, speed: dv, impulse: dv * S.mass,
-            bowled: dv > S.tumbleDv, x: a.x, y: a.cy, z: a.z, award: S.award || undefined,
+            bowled: dv > S.tumbleDv, x: a.x, y: a.cy, z: a.z, award: a.award || undefined,
           });
           if (S.feathers) P.fx('feathers', a.x, a.cy, a.z, 8, S.feathers, S.r, 0, 0);
-          if (onFire && !a.roast) this._roast(a);
+          if (onFire && !a.roast && !(a.fireT > 0)) { if (!S.burns || !this._light(a, true)) this._roast(a); }
         }
         if (dv > S.tumbleDv || a.state === 'tumble') {
           if (a.state !== 'tumble') { a.vx = 0; a.vy = 0; a.vz = 0; }
@@ -362,7 +570,18 @@ export class AnimalSystem {
     if (threat && threat.speed > 3 && (a.state === 'graze' || a.state === 'walk')) {
       const d = Math.hypot(a.x - threat.x, a.z - threat.z);
       if (d < S.scare) {
-        if (S.chase) {
+        if (S.charge) {
+          if (a.cool2 <= 0) {
+            a.state = 'charge'; a.timer = 7; a.speed = 2;
+            this.props._event('bullCharge', { kind: 'bull', id: 'charge' + a.collider.id + '_' + a.hitCount, name: S.name, x: a.x, y: a.cy, z: a.z,
+              award: { key: 'bullCharge', pts: 50, hit: 'The bull has seen you!', line: 'Bulls annoyed', group: 'animal' } });
+          }
+        } else if (S.swoop) {
+          if (a.cool2 <= 0 && a.swoops < 2) { a.state = 'swoop'; a.timer = 8; a.speed = 0; this.props._event('magpie', { kind: 'magpie', x: a.x, y: a.cy, z: a.z }); }
+        } else if (S.freeze) {
+          a.state = 'freeze'; a.timer = this.rng.range(1.6, 2.6);
+          this.props._event('possumStare', { kind: 'possum', x: a.x, y: a.cy, z: a.z });
+        } else if (S.chase) {
           // the dog: after it!
           a.state = 'chase'; a.timer = this.rng.range(7, 11); a.speed = S.run;
           this.props._event('dogChase', { kind: 'dog', id: 'chase' + a.collider.id, name: S.name, x: a.x, y: a.cy, z: a.z,
@@ -374,6 +593,14 @@ export class AnimalSystem {
       }
     }
     a.timer -= dt;
+    if (a.state === 'charge') { if (this._charge(a, dt, threat)) return; }
+    else if (a.state === 'swoop') { this._swoop(a, dt); return; }
+    else if (a.state === 'freeze') {
+      // stock still, staring at the light, then it bolts
+      if (threat) { const dh = Math.atan2(Math.sin(Math.atan2(-(threat.z - a.z), threat.x - a.x) - a.yaw), Math.cos(Math.atan2(-(threat.z - a.z), threat.x - a.x) - a.yaw)); a.yaw += clamp(dh, -6 * dt, 6 * dt); a.q.setFromAxisAngle(_up, a.yaw); a.dirty = true; }
+      if (a.timer <= 0) this._flee(a, threat ? threat.x : a.x + 1, threat ? threat.z : a.z);
+      return;
+    }
     if (a.state === 'chase') {
       if (threat && a.timer > 0) a.heading = Math.atan2(-(threat.z - a.z), threat.x - a.x);
       else { a.state = 'walk'; a.timer = 2; a.speed = S.walk; }
@@ -394,7 +621,7 @@ export class AnimalSystem {
     a.yaw += clamp(dh, -3 * dt, 3 * dt);
     const fx = Math.cos(a.yaw), fz = -Math.sin(a.yaw);
     const nx = a.x + fx * a.speed * dt, nz = a.z + fz * a.speed * dt;
-    if (a.lift > 1 ? !this.props._inBuilding(nx, nz, 0) : (a.state === 'chase' ? this.props._animalOk(nx, nz, true) : this._canStand(a, nx, nz))) { a.x = nx; a.z = nz; }
+    if (a.lift > 1 ? !this.props._inBuilding(nx, nz, 0) : (a.state === 'chase' || a.state === 'charge' ? this.props._animalOk(nx, nz, true) : this._canStand(a, nx, nz))) { a.x = nx; a.z = nz; }
     else { a.heading = a.yaw + Math.PI * this.rng.range(0.6, 1.4); }
     a.gy = this.terrain.heightAt(a.x, a.z);
     a.cy = Math.max(a.gy, this.props.waterLevel || 0) + S.standH + a.lift;
@@ -402,16 +629,65 @@ export class AnimalSystem {
     this._sync(a);
   }
 
+  /** The bull: straight at the tyre, and up it goes. Returns true while it is still at it. */
+  _charge(a, dt, threat) {
+    const P = this.props, S = a.S, t = P.tyre;
+    if (!threat || a.timer <= 0) { a.state = 'walk'; a.timer = 3; a.speed = S.walk; a.cool2 = 4; return false; }
+    let tx = threat.x, tz = threat.z;
+    const d = Math.hypot(tx - a.x, tz - a.z);
+    if (t && Number.isFinite(t.vx)) { const lead = clamp(d / (S.run + 4), 0, 1.1); tx += t.vx * lead; tz += t.vz * lead; }
+    a.heading = Math.atan2(-(tz - a.z), tx - a.x);
+    a.speed = Math.min(S.run, a.speed + 8 * dt);
+    if (this.rng.chance(dt * 10)) P.fx('dust', a.x, a.gy + 0.1, a.z, 1, 0xb8ab90, 0.5);
+    if (t && d < S.r + t.r + 0.35 && Math.abs(t.y - a.cy) < 1.5 + t.r) {
+      // got it
+      const hx = Math.cos(a.yaw), hz = -Math.sin(a.yaw);
+      P._event('bullHit', { kind: 'bull', id: 'toss' + a.collider.id + '_' + (a.tosses = (a.tosses || 0) + 1), name: S.name, x: a.x, y: a.cy, z: a.z, hx, hz,
+        award: { key: 'bullToss', pts: 350, hit: 'Tossed by the bull!!', line: 'Tossed by the bull', group: 'animal' } });
+      a.state = 'walk'; a.timer = 4; a.speed = S.walk; a.cool2 = 7;
+      a.collider.broken = true; a.pass = 0.7;
+    }
+    return false;
+  }
+
+  /** The magpie: down out of the sky at the tyre, a peck, and away with some of the points. */
+  _swoop(a, dt) {
+    const P = this.props, S = a.S, t = P.tyre;
+    if (!t || a.timer <= 0) { a.state = 'flee'; a.timer = 5; a.climb = 8; a.cool2 = 3; return; }
+    const dx = t.x - a.x, dz = t.z - a.z, d = Math.hypot(dx, dz);
+    a.speed = Math.min(24, a.speed + 26 * dt);
+    const want = Math.atan2(-dz, dx);
+    const dh = Math.atan2(Math.sin(want - a.yaw), Math.cos(want - a.yaw));
+    a.yaw += clamp(dh, -7 * dt, 7 * dt);
+    const step = Math.min(d, a.speed * dt);
+    a.x += Math.cos(a.yaw) * step; a.z -= Math.sin(a.yaw) * step;
+    a.gy = this.terrain.heightAt(a.x, a.z);
+    // up first, then down the line to the tyre
+    const up = Math.max(0.3, t.y + 0.5 - a.gy - S.standH + clamp(d - 5, 0, 26) * 0.3);
+    a.lift += clamp(up - a.lift, -12 * dt, 7 * dt);
+    a.cy = Math.max(a.gy, P.waterLevel || 0) + S.standH + a.lift;
+    a.q.setFromAxisAngle(_up, a.yaw);
+    this._sync(a);
+    if (Math.hypot(dx, t.y - a.cy, dz) < t.r + 0.9) {
+      a.swoops++; a.cool2 = 6; a.state = 'flee'; a.timer = 5; a.climb = 9; a.heading = a.yaw + this.rng.range(-0.6, 0.6);
+      a.collider.broken = true; a.pass = 1;
+      P.fx('feathers', a.x, a.cy, a.z, 4, 0x18181c, 0.3, 0, 0);
+      P._event('swoop', { kind: 'magpie', id: 'swoop' + a.collider.id + '_' + a.swoops, name: S.name, x: a.x, y: a.cy, z: a.z,
+        award: { key: 'magpie', pts: -75, hit: 'Swooped by a magpie! It took your points', line: 'Magpie swoops', group: 'animal' } });
+    }
+  }
+
   _write(a) {
     a.dirty = false;
     if (!a.mesh) return;
-    if (a.dead) { a.mesh.setMatrixAt(a.inst, _m.makeScale(0, 0, 0)); return; }
+    if (a.dead || this._away(a)) { a.mesh.setMatrixAt(a.inst, _m.makeScale(0, 0, 0)); if (a.eyes) a.eyes.setMatrixAt(a.inst, _m); return; }
     // T(center) · R(q) · T(0, -standH, 0)
     _v.set(a.x, a.cy, a.z);
     _m.compose(_v, a.q, _s);
     _m2.makeTranslation(0, -a.S.standH, 0);
     _m.multiply(_m2);
     a.mesh.setMatrixAt(a.inst, _m);
+    if (a.eyes) a.eyes.setMatrixAt(a.inst, _m);
   }
 
   reset() {
@@ -420,11 +696,13 @@ export class AnimalSystem {
       a.state = 'graze'; a.timer = this.rng.range(0, 6); a.speed = 0;
       a.vx = a.vy = a.vz = a.wx = a.wy = a.wz = 0; a.Jx = a.Jy = a.Jz = 0; a.cool = 0; a.hitCount = 0;
       a.Jacc = 0; a.hitSpeed = 0; a.jAge = 9; a.lift = 0; a.roastT = 0;
-      if (a.dead) { a.dead = false; a.collider.broken = false; }
+      a.fireT = 0; a.cool2 = 0; a.swoops = 0; a.pass = 0; a.paper = 0; a.tosses = 0; a.hidden = a.hidden0;
+      a.dead = false; a.collider.broken = this._away(a);
       if (a.roast) { a.roast = false; if (a.mesh) { a.mesh.setColorAt(a.inst, _col.setHex(a.tint)); if (a.mesh.instanceColor) a.mesh.instanceColor.needsUpdate = true; } }
       this._stand(a);
       this._write(a);
     }
+    this.alight = 0; this.stockFires = 0;
     for (const m of this.meshes || []) m.instanceMatrix.needsUpdate = true;
   }
 }

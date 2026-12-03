@@ -56,6 +56,8 @@ const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _ax = new THREE
 const _m = new THREE.Matrix4(), _s = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
 const _ta = [0, 0, 0, 0, 0, 0, 0];
 
+const ZAP = { key: 'zap', pts: 120, hit: 'ZAP! Electric fence', line: 'Electric fence zaps', group: 'fence' };
+
 export class FenceSystem {
   constructor(props) {
     this.props = props;
@@ -293,7 +295,7 @@ export class FenceSystem {
           type: 'wire', ax: 0, ay: 0, az: 0, bx: 0, by: 0, bz: 0, r: WIRE.RADIUS, radius: WIRE.RADIUS,
           material: { mu: 0.25, restitution: 0.1, stiffness: k, damping: WIRE.DAMPING },
           stiffness: k, damping: WIRE.DAMPING, breakForce: this._breakForceAt(T0, sp.L / 2, sp.L / 2, sp.L),
-          tension: T0, broken: false, mass: Infinity, kind: 'wire', name: `${kind} — ${sp.line.name}`,
+          tension: T0, broken: false, mass: Infinity, kind: 'wire', name: `${kind} — ${sp.line.name}`, hot,
           onContact: wireOnContact, _sys: this, _w: w,
         }, false, {
           minx: Math.min(sp.a.x, sp.b.x) - 1.5, minz: Math.min(sp.a.z, sp.b.z) - 1.5,
@@ -572,7 +574,9 @@ export class FenceSystem {
         }
         if (!this.wHitPrev[w] && Fp > 250) {
           const c = this.wireColliders[w];
-          this.props._event('wireHit', { collider: c, kind: 'wire', name: c.name, force: Fp, tension: c.tension, x: c.ax + (c.bx - c.ax) * t, y: c.ay + (c.by - c.ay) * t, z: c.az + (c.bz - c.az) * t });
+          // (the outrigger is live: 8,000 volts of "get off my fence")
+          this.props._event('wireHit', { collider: c, kind: 'wire', name: c.name, force: Fp, tension: c.tension, x: c.ax + (c.bx - c.ax) * t, y: c.ay + (c.by - c.ay) * t, z: c.az + (c.bz - c.az) * t,
+            hot: !!c.hot, award: c.hot ? ZAP : undefined });
         }
         this.wHitPrev[w] = 1;
         this.wHit[w] = 0; this.wJ[w] = 0; this.wPeak[w] = 0; this.wF[w] = 0;
