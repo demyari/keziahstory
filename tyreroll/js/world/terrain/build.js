@@ -752,7 +752,7 @@ function rasterPaddocks(paddocks, res) {
 const EXTRA_SITES = [
   { id: 'hamiltonsGap', name: 'Hamiltons Gap', difficulty: 4, theme: 'beach', position: { x: -430, y: 0, z: 850 }, heading: Math.PI / 2,
     description: 'Off the western bluff, down 170 m of escarpment, through the dunes and onto the black sand. Mind the sunbathers\u2019 umbrellas.' },
-  { id: 'campChaos', name: 'Camp Chaos', difficulty: 1, theme: 'camp', position: { x: -800, y: 0, z: -490 }, heading: -Math.PI / 2,
+  { id: 'campChaos', name: 'Camp Chaos', difficulty: 1, theme: 'camp', position: { x: -800, y: 0, z: -480 }, heading: -Math.PI / 2,
     description: 'From beside the lighthouse straight into the holiday campground. Tents, portaloos, a campfire and somebody\u2019s gas bottle.' },
   { id: 'showDay', name: 'A&P Show Day', difficulty: 2, theme: 'show', position: { x: 432, y: 0, z: 132 }, heading: -Math.PI / 2,
     description: 'The show is on in the paddock below the knoll: bouncy castle, sausage sizzle, prize pumpkins and giant skittles.' },

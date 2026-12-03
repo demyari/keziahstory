@@ -13,8 +13,8 @@ import { TyreBody } from '../js/physics/tyreBody.js';
 import { buildWheelSpec } from '../js/data/tyres.js';
 import { simulateThrows } from '../tools/lib/throws.mjs';
 
-const terrain = new Terrain(1);
-const props = new Props(terrain, 1);
+const terrain = new Terrain();          // the hill the game is played on
+const props = new Props(terrain);
 const events = [], fx = [];
 props.onEvent = (type, data) => events.push({ type, ...data });
 props.onFx = (kind, x, y, z, n) => fx.push({ kind, x, y, z, n });

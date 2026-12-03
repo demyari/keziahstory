@@ -183,6 +183,8 @@ for (const site of terrain.launchSites.filter((s) => s.id === onlySite)) {
       if (made >= 2) break;
     }
   }
+  // a kicker whose lip ends up level with the hill (the ground rises under it) is no ramp at all
+  { const built = new RampSet(terrain, placed); for (let i = placed.length - 1; i >= 0; i--) if (!(built.ramps[i].lipHeight > 0.45)) placed.splice(i, 1); }
   const after = stats(simulate(site, placed));
   data[site.id] = placed.map((p) => ({ kind: p.kind, x: r1(p.x), z: r1(p.z), dx: r3(p.dx), dz: r3(p.dz), L: p.L, W: p.W, lip: p.lip }));
   console.log(site.id.padEnd(14), `${placed.length} ramps:`, placed.map((p) => `${p.kind} L${p.L} lip ${(Math.atan(p.lip) * 180 / Math.PI).toFixed(0)}° @${Math.hypot(p.x - site.position.x, p.z - site.position.z).toFixed(0)} m (${p.share} of ${runs.length} throws, ${(p.speed * 3.6).toFixed(0)} km/h)`).join(' | '));
