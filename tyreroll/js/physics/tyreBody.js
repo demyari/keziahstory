@@ -207,6 +207,14 @@ export class TyreBody {
     this._sync();
   }
 
+  /** Move the wheel somewhere else in one go (down a cave, out the other end), standing up and rolling along (dx, dz). */
+  warp(x, y, z, dx, dz, speed) {
+    if (![x, y, z, dx, dz, speed].every(Number.isFinite)) return;
+    this.px = x; this.py = y; this.pz = z; this.vy = 0;
+    this.standUp(dx, dz, speed, y - this.R - 0.03);
+    this.acc = 0;
+  }
+
   /**
    * Put the wheel where a tyre simulated somewhere else is (the other player's, shown here from its stream), moving as
    * it moves, so that one step() lets the fences and animals here react to it. Contact memory is kept from frame to

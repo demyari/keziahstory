@@ -54,6 +54,7 @@ const KINDS = {
   pole: { pts: POINTS.pole, hit: 'Whacked a power pole', line: 'Power poles whacked', group: 'farm' },
   rock: { pts: POINTS.rock, hit: 'Glanced off a rock', line: 'Rocks glanced', group: 'nature' },
   water_tank: { pts: POINTS.water_tank, hit: 'Donged the water tank', line: 'Water tanks donged', group: 'farm' },
+  bush: { pts: 15, hit: 'Ploughed through a bush', line: 'Bushes ploughed', group: 'nature' },
   other: { pts: POINTS.other, hit: 'Hit something', line: 'Other whacks', group: 'other' },
   target: { pts: 300, hit: 'Through the hoop!', line: 'Hoops threaded', group: 'target' },
   ramp: { pts: 100, hit: 'Off the ramp!', line: 'Ramps sent', group: 'ramp' },
@@ -64,6 +65,8 @@ const DESTRUCTIVE = new Set(['wireBreak', 'postSnap', 'letterbox', 'woolshed', '
 const COMBO_WINDOW = 3.0; // s
 const COMBO_STEP = 0.25;
 const COMBO_MAX = 3;
+// events that only score when they carry their own award (see props: stuff, fire, flora, animals)
+const OWN_AWARD = new Set(['stuff', 'ignite', 'burn', 'treeDown', 'treeFelled', 'possum', 'roast', 'dogChase', 'animalHit']);
 const DEDUPE_WINDOW = 0.6; // s, same collider counted once within this window
 const PER_COLLIDER_LIMIT = 2; // a single object can only score twice per run
 
@@ -83,7 +86,8 @@ export function classifyKind(raw, data = {}) {
   if (/woolshed|shed|barn|corrugated|iron/.test(s)) return 'woolshed';
   if (/ute|truck|car|vehicle|tractor/.test(s)) return 'ute';
   if (/trig/.test(s)) return 'trig';
-  if (/tree|pine|macrocarpa|pohutukawa|cabbage|trunk|flax/.test(s)) return 'tree';
+  if (/gorse|bush|hebe|toetoe|flax/.test(s)) return 'bush';
+  if (/tree|pine|macrocarpa|pohutukawa|cabbage|trunk/.test(s)) return 'tree';
   if (/bale|hay|silage/.test(s)) return 'bale';
   if (/trough/.test(s)) return 'trough';
   if (/gate/.test(s)) return 'gate';
@@ -163,6 +167,7 @@ export class Scoring {
     this.max = { distance: 0, speed: 0, height: 0, air: 0, bounces: 0 };
     this._air = 0;
     this._colliderSeen = new Map(); // key -> { t, n }
+    this._dyn = new Map();          // awards that came with the thing that was hit: key -> { pts, hit, line, group, destructive }
     this.unknownEvents = 0;
     this.landed = false;
     this.carry = 0;
@@ -227,7 +232,10 @@ export class Scoring {
   /** Score a collision of a given KINDS key. Returns the award or null if deduped. */
   _hit(kind, data = {}) {
     if (!this.running) return null;
-    const info = KINDS[kind] || KINDS.other;
+    // a thing can bring its own award (the catalogue of stuff, the new animals, fire ...)
+    const own = data && data.award && typeof data.award === 'object' && data.award.key ? data.award : null;
+    if (own) { kind = own.key; this._dyn.set(kind, own); }
+    const info = own || KINDS[kind] || KINDS.other;
     // Dedupe: same collider within a short window, and at most N per collider.
     const key = this._colliderKey(kind, data) || kind + ':anon';
     const seen = this._colliderSeen.get(key);
@@ -244,12 +252,13 @@ export class Scoring {
     this.bestCombo = Math.max(this.bestCombo, this.comboCount);
 
     const combo = this.comboCount > 1 ? this.comboMultiplier : 1;
-    const heft = DESTRUCTIVE.has(kind) ? this.destructionMult : 1;
+    const heft = (own ? own.destructive : DESTRUCTIVE.has(kind)) ? this.destructionMult : 1;
     const base = info.pts;
     const points = Math.round(base * combo * heft * (this.boostMult || 1));
     const name = data && (data.name || (data.collider && data.collider.name));
     let label = kind === 'other' && name ? `Hit ${aOrAn(name)}` : info.hit;
     const award = { kind, label, base, combo, heft, points, time: this.time };
+    if (own) award.own = true;
     if (this.comboCount > 1) award.comboText = `Combo x${combo.toFixed(2).replace(/\.?0+$/, '')}`;
     this.hits.push(award);
     return this._award(award);
@@ -311,6 +320,8 @@ export class Scoring {
       case 'impact': {
         const c = data.collider || {};
         if (c.kind === 'ground' || c.type === 'ground') return null;
+        if (c.award === false) return null;             // scored through its own events instead
+        if (c.award) return this._hit(c.award.key, { collider: c, id: c.id, name: c.name, award: c.award });
         const raw = c.kind || c.type || c.name || data.kind || 'other';
         let kind = classifyKind(raw, c);
         // A plain cylinder/box with no recognisable kind and a tiny impulse: ignore (grass tufts etc.)
@@ -368,6 +379,8 @@ export class Scoring {
    */
   onPropEvent(type, data = {}) {
     data = data || {};
+    if (data.award) return this._hit(data.award.key, { ...data, id: data.id ?? (data.collider && data.collider.id), name: data.name || (data.collider && data.collider.name) });
+    if (OWN_AWARD.has(type)) return null;
     const raw = String(type || '') + ' ' + (data.kind || '');
     let kind = classifyKind(raw, data);
     if (kind === 'other') this.unknownEvents += 1;
@@ -450,7 +463,7 @@ export class Scoring {
       heftExtra += h.points - withCombo;
     }
     for (const [kind, e] of byKind) {
-      const info = KINDS[kind] || KINDS.other;
+      const info = KINDS[kind] || this._dyn.get(kind) || KINDS.other;
       add(info.line, `x${e.count}`, e.base);
     }
     if (comboExtra >= 1) add('Combo bonus', `best x${this.bestCombo} chain`, comboExtra);
@@ -525,7 +538,7 @@ export class Scoring {
     const m = this.max;
     const seed = Math.round(m.distance * 7 + total);
     const fenceHits = this._count('wireTwang') + this._count('wireBreak') + this._count('postHit') + this._count('postSnap');
-    const destruction = this.hits.filter((h) => DESTRUCTIVE.has(h.kind)).length;
+    const destruction = this.hits.filter((h) => DESTRUCTIVE.has(h.kind) || (this._dyn.get(h.kind) || {}).destructive).length;
     const gullyGround = /mud|scrub|gorse|bush|swamp|longgrass|stream|creek|gully/i.test(this.lastGround);
     let headline;
     if (this.splash && this.splash.harbour) headline = pick(HEADLINES.harbour, seed);

@@ -1,10 +1,10 @@
 // One pooled Points system for dust, grass clippings, mud and spray. Fixed size, no per-frame allocation.
 import * as THREE from '../../vendor/three.module.min.js';
 
-const MAX = 600;
 
 export class Particles {
-  constructor(scene) {
+  constructor(scene, max = 600, size = 0.35) {
+    const MAX = this.max = max;
     this.pos = new Float32Array(MAX * 3);
     this.col = new Float32Array(MAX * 3);
     this.vel = new Float32Array(MAX * 3);
@@ -20,7 +20,7 @@ export class Particles {
     const gr = c.createRadialGradient(16, 16, 0, 16, 16, 16);
     gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.5, 'rgba(255,255,255,0.6)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
     c.fillStyle = gr; c.fillRect(0, 0, 32, 32);
-    this.mat = new THREE.PointsMaterial({ size: 0.35, vertexColors: true, map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false, sizeAttenuation: true });
+    this.mat = new THREE.PointsMaterial({ size, vertexColors: true, map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false, sizeAttenuation: true });
     this.points = new THREE.Points(g, this.mat);
     this.points.frustumCulled = false;
     for (let i = 0; i < MAX; i++) this.pos[i * 3 + 1] = -9999;
@@ -32,7 +32,7 @@ export class Particles {
   emit(n, x, y, z, vx, vy, vz, spread, color, life = 1.2, gravity = 1, drag = 1.5) {
     this._c.set(color);
     for (let k = 0; k < n; k++) {
-      const i = this.next; this.next = (this.next + 1) % MAX;
+      const i = this.next; this.next = (this.next + 1) % this.max;
       const j = i * 3;
       this.pos[j] = x; this.pos[j + 1] = y; this.pos[j + 2] = z;
       this.vel[j] = vx + (Math.random() - 0.5) * spread;
@@ -47,6 +47,7 @@ export class Particles {
 
   update(dt) {
     let any = false;
+    const MAX = this.max;
     for (let i = 0; i < MAX; i++) {
       if (this.life[i] <= 0) continue;
       any = true;
@@ -64,5 +65,5 @@ export class Particles {
     this._wasAny = any;
   }
 
-  clear() { this.life.fill(0); for (let i = 0; i < MAX; i++) this.pos[i * 3 + 1] = -9999; this._wasAny = true; }
+  clear() { this.life.fill(0); for (let i = 0; i < this.max; i++) this.pos[i * 3 + 1] = -9999; this._wasAny = true; }
 }

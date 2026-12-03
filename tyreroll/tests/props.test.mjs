@@ -3,6 +3,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Props, WIRE } from '../js/world/props.js';
 
+// whole-map totals for everything that is not ground; what is on screen at once is far less (see the culling test)
+const TRI_BUDGET = 210000, CALL_BUDGET = 290;
+
 // ---------------------------------------------------------------- stand-in terrain (contract shape)
 function smooth(t) { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); }
 class StandInTerrain {
@@ -102,7 +105,7 @@ test('builds with a stand-in terrain', () => {
   assert.ok(s.wires >= s.spans * 7, 'at least 7 wires per span');
   assert.ok(s.sheep > 50 && s.sheep <= 130, `sheep ${s.sheep}`);
   assert.ok(s.cattle > 5 && s.cattle <= 30, `cattle ${s.cattle}`);
-  assert.ok(s.trees > 20 && s.trees <= 400, `trees ${s.trees}`);
+  assert.ok(s.trees > 20 && s.trees <= 900, `trees ${s.trees}`);
   assert.ok(s.gates > 0, 'gates placed');
   assert.ok(s.cattleStops >= 1, 'cattle stop at the farm entrance');
   assert.ok(s.letterboxes >= 1, 'letterbox on the road');
@@ -119,9 +122,10 @@ test('builds with a stand-in terrain', () => {
 
 test('triangle and draw-call budgets', () => {
   const s = props.stats();
-  assert.ok(s.triangles <= 80000, `triangles ${s.triangles}`);
-  assert.ok(s.drawCalls <= 40, `draw calls ${s.drawCalls}`);
-  assert.ok(s.spans <= 1200 && s.trees <= 400 && s.sheep <= 130 && s.cattle <= 30);
+  // (everything on the map at once: the junk, tents and so on are drawn in 384 m blocks and switched off out of sight)
+  assert.ok(s.triangles <= TRI_BUDGET, `triangles ${s.triangles}`);
+  assert.ok(s.drawCalls <= CALL_BUDGET, `draw calls ${s.drawCalls}`);
+  assert.ok(s.spans <= 6000 && s.trees <= 900 && s.sheep <= 130 && s.cattle <= 30);
 });
 
 test('deterministic from seed', () => {
@@ -362,7 +366,7 @@ test('degrades gracefully with no features', () => {
   const s = p.stats();
   assert.ok(s.spans > 50, `synth fences ${s.spans}`);
   assert.ok(s.sheep > 20);
-  assert.ok(s.triangles <= 80000 && s.drawCalls <= 40);
+  assert.ok(s.triangles <= TRI_BUDGET && s.drawCalls <= CALL_BUDGET);
   for (const c of p.colliders) for (const [x, z] of colliderPoints(c)) for (const site of bare.launchSites) {
     assert.ok(Math.hypot(x - site.position.x, z - site.position.z) >= 20, `${c.kind} in default clear zone`);
   }
@@ -379,8 +383,8 @@ test('builds on the real Terrain (skipped if terrain.js is not available)', asyn
   const p = new Props(terr, 1);
   const s = p.stats();
   assert.ok(s.spans > 200, `spans ${s.spans}`);
-  assert.ok(s.triangles <= 80000, `triangles ${s.triangles}`);
-  assert.ok(s.drawCalls <= 40, `draw calls ${s.drawCalls}`);
+  assert.ok(s.triangles <= TRI_BUDGET, `triangles ${s.triangles}`);
+  assert.ok(s.drawCalls <= CALL_BUDGET, `draw calls ${s.drawCalls}`);
   const zones = [];
   for (const f of terr.features) if (f.type === 'clearZone') zones.push(f);
   for (const c of p.colliders) for (const [x, z] of colliderPoints(c)) for (const cz of zones) {

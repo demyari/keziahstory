@@ -24,11 +24,19 @@ import {
 import { FenceSystem, WIRE } from './props/fences.js';
 import { AnimalSystem } from './props/animals.js';
 import { LooseSystem } from './props/loose.js';
-import { TreeSystem, StaticBuilder, buildPoles, instancedStatic, troughGeo, rockGeo, MATERIALS } from './props/scenery.js';
+import { StaticBuilder, buildPoles, instancedStatic, troughGeo, rockGeo, MATERIALS } from './props/scenery.js';
+import { TreeSystem } from './props/flora.js';
+import { FireSystem } from './props/fire.js';
+import { Debris } from './props/debris.js';
+import { StuffSystem } from './props/stuff.js';
+import { moreFlora, moreAnimals, layoutStuff, VENUES } from './props/layout.js';
 
 export { WIRE };
 
-const BUDGET = { spans: 1200, trees: 400, gorse: 90, sheep: 120, cattle: 25, poles: 70, troughs: 30, rocks: 24, bales: 26 };
+// steepest ground a fence is run over (rise / run)
+export const FENCE_MAX_SLOPE = 0.6;
+
+const BUDGET = { spans: 6000, trees: 400, moreTrees: 420, bushes: 240, gorse: 90, sheep: 120, cattle: 25, poles: 70, troughs: 30, rocks: 24, bales: 26 };
 
 // Segment index for roads (distance to the nearest road edge without scanning every segment)
 class SegIndex {
@@ -77,11 +85,15 @@ export class Props {
     this.dynamic = [];
     this.static = new SpatialGrid(16);
     this.dyn = new SpatialGrid(16);
+    this.slowList = []; this.slow = new SpatialGrid(16); this.slowDirty = false;
     this._stamp = 0;
     this._nextId = 1;
     this.events = [];
     this._pending = [];
     this.onEvent = null;
+    this.onFx = null;   // (kind, x, y, z, n, color, size, vx, vz): whoever draws particles
+    this.tyre = null;   // { x, y, z, r, vx, vz, speed, onFire }: set by the game each frame before update()
+    this.eye = null;    // { x, z }: where the camera is (far-off stuff is not drawn); null = draw everything
     this._qx = NaN; this._qz = NaN; this._threat = { x: 0, z: 0, speed: 0 }; this._tx = NaN; this._tz = NaN;
     this.mesh = new THREE.Group();
     this.mesh.name = 'props';
@@ -99,7 +111,8 @@ export class Props {
     if (c.damping === undefined && c.material) c.damping = c.material.damping;
     if (!c.onContact) c.onContact = noop;
     this.colliders.push(c);
-    if (dynamic) { this.dynamic.push(c); this._bounds(c); }
+    if (dynamic === 'slow') { this.slowList.push(c); this._bounds(c); this.slowDirty = true; }
+    else if (dynamic) { this.dynamic.push(c); this._bounds(c); }
     else {
       if (bounds) { c._minx = bounds.minx; c._minz = bounds.minz; c._maxx = bounds.maxx; c._maxz = bounds.maxz; }
       else this._bounds(c);
@@ -128,6 +141,15 @@ export class Props {
       this._bounds(c);
       this.dyn.insert(c, c._minx, c._minz, c._maxx, c._maxz);
     }
+    // things that mostly sit still (the junk, tents and so on): only when one of them has moved
+    if (this.slowDirty) {
+      this.slowDirty = false;
+      this.slow.clear();
+      for (const c of this.slowList) {
+        this._bounds(c);
+        this.slow.insert(c, c._minx, c._minz, c._maxx, c._maxz);
+      }
+    }
   }
 
   queryColliders(x, z, radius, out) {
@@ -135,8 +157,8 @@ export class Props {
     this._qx = x; this._qz = z;
     let n = 0;
     const x0 = x - radius, x1 = x + radius, z0 = z - radius, z1 = z + radius;
-    for (let g = 0; g < 2; g++) {
-      const grid = g ? this.dyn : this.static;
+    for (let g = 0; g < 3; g++) {
+      const grid = g === 0 ? this.static : g === 1 ? this.dyn : this.slow;
       const ix0 = grid.ci(x0), ix1 = grid.ci(x1), iz0 = grid.ci(z0), iz1 = grid.ci(z1);
       for (let iz = iz0; iz <= iz1; iz++) {
         for (let ix = ix0; ix <= ix1; ix++) {
@@ -170,6 +192,11 @@ export class Props {
     this._pending.length = 0;
   }
 
+  /** A puff of something (leaves, blood, sparks ...). Drawn by the game if it is listening; free otherwise. */
+  fx(kind, x, y, z, n = 8, color = 0xffffff, size = 1, vx = 0, vz = 0) {
+    if (this.onFx) this.onFx(kind, x, y, z, n, color, size, vx, vz);
+  }
+
   // ------------------------------------------------------------------ per frame
   update(dt, focus) {
     if (!(dt > 0)) { this._flushEvents(); return; }
@@ -187,6 +214,10 @@ export class Props {
     this.animals.update(dt, th.speed > 0 ? th : null);
     this.loose.update(dt);
     this.trees.update(dt);
+    this.stuff.update(dt, this.tyre);
+    if (this.eye && (this._cullT = (this._cullT || 0) + dt) > 0.3) { this._cullT = 0; this.stuff.cull(this.eye.x, this.eye.z, Number.isFinite(fx) ? fx : this.eye.x, Number.isFinite(fz) ? fz : this.eye.z); }
+    this.fire.update(dt, this.tyre);
+    this.debris.update(dt);
     this._rebuildDynamic();
     this._flushEvents();
   }
@@ -196,6 +227,11 @@ export class Props {
     this.animals.reset();
     this.loose.reset();
     this.trees.reset();
+    this.stuff.reset();
+    this.fire.reset();
+    this.stuff.afterReset();
+    this.debris.clear();
+    this.tyre = null;
     this._rebuildDynamic();
     this._pending.length = 0;
     this.events.length = 0;
@@ -219,7 +255,8 @@ export class Props {
     return {
       triangles: Math.round(triangles), drawCalls, colliders: this.colliders.length,
       spans: this.fences.spans.filter(s => s.type === 'wire').length, gates: this.fences.gates.length, cattleStops: this.fences.stops.length,
-      wires: this.fences.nW, posts: this.fences.posts.length, trees: this.trees.count(), gorse: this.trees.count('gorse'),
+      wires: this.fences.nW, posts: this.fences.posts.length, trees: this.trees.count(), gorse: this.trees.count('gorse'), bushes: this.trees.bushes(),
+      stuff: this.stuff.count(), stuffTypes: this.stuff.types.length, animals: this.animals.list.length, fires: this.fire.sources.length, flammable: this.fire.items.length,
       sheep: count('sheep'), cattle: count('cow'), bales: count('bale'), troughs: count('trough'), letterboxes: count('letterbox'),
       poles: count('pole'), buildMs: this.buildMs,
     };
@@ -329,6 +366,9 @@ export class Props {
     }
 
     this.fallLines = sites.map(s => this._fallLine(s));
+    this.debris = new Debris(this);
+    this.fire = new FireSystem(this);
+    this.stuff = new StuffSystem(this);
     this._buildings(feats);
     this._fences(feats);
     this._statics(feats);
@@ -337,9 +377,11 @@ export class Props {
     this._troughsRocks(feats);
     this._loose(feats);
     this._animals(feats);
+    this._stuff(feats);
+    this.stuff.build();
 
     // assemble
-    for (const g of [this.fences.group, this.trees.group, this.powerGroup, this.troughMesh, this.rockMesh, this.staticMesh, this.loose.group, this.animals.group]) {
+    for (const g of [this.fences.group, this.trees.group, this.powerGroup, this.troughMesh, this.rockMesh, this.staticMesh, this.loose.group, this.animals.group, this.stuff.group, this.debris.mesh]) {
       if (g) this.mesh.add(g);
     }
     this._rebuildDynamic();
@@ -516,7 +558,24 @@ export class Props {
       const p = fl[k], q = fl[k - 1];
       const dx = p.x - q.x, dz = p.z - q.z, l = Math.hypot(dx, dz) || 1;
       const nx = -dz / l, nz = dx / l;
-      merged.push({ pts: [{ x: p.x - nx * 60, z: p.z - nz * 60 }, { x: p.x + nx * 60, z: p.z + nz * 60 }], priority: -1, name: `Cross fence ${++crossN}`, type: 'std7', hot: rng.chance(0.5) });
+      // it runs from one existing fence to another (a paddock subdivision), not from nowhere to nowhere
+      const reach = (sgn) => {
+        let best = null;
+        const ex = p.x + nx * sgn * 220, ez = p.z + nz * sgn * 220;
+        for (const ln of merged) for (let j = 0; j < ln.pts.length - 1; j++) {
+          const c = ln.pts[j], d = ln.pts[j + 1];
+          if (!segsCross(p.x, p.z, ex, ez, c.x, c.z, d.x, d.z)) continue;
+          const den = (ex - p.x) * (d.z - c.z) - (ez - p.z) * (d.x - c.x);
+          const t = ((c.x - p.x) * (d.z - c.z) - (c.z - p.z) * (d.x - c.x)) / den;
+          if (!best || t < best.t) best = { t, ln, j, x: p.x + (ex - p.x) * t, z: p.z + (ez - p.z) * t };
+        }
+        // the fence it meets gets a post exactly there
+        if (best) best.ln.pts.splice(best.j + 1, 0, { x: best.x, z: best.z });
+        return best;
+      };
+      const e0 = reach(-1), e1 = reach(1);
+      if (!e0 || !e1) continue;
+      merged.push({ pts: [{ x: e0.x, z: e0.z }, { x: p.x, z: p.z }, { x: e1.x, z: e1.z }], priority: -1, name: `Cross fence ${++crossN}`, type: 'std7', hot: rng.chance(0.5) });
     }
 
     // gates / cattle stops from terrain features (cattle stop where the farm track meets the sealed road)
@@ -553,9 +612,13 @@ export class Props {
     }
     this.gateFeatures = gateFeatures || [];
     // remote fences (far from every popular line) use wider post spacing with more battens
-    for (const l of merged) this.fences.addLine(l.pts, { type: l.type, hot: l.hot, name: l.name, priority: l.priority, gates: l.pts.length > 1 ? 1 : 0, spacing: l.priority > 100 ? 7.5 : 5 });
+    for (const l of merged) this.fences.addLine(l.pts, { type: l.type, hot: l.hot, name: l.name, priority: l.priority, gates: l.pts.length > 1 ? 1 : 0, spacing: l.priority > 90 ? 7.5 : 5, remote: l.priority > 90 });
     const onRoadGate = this.gateFeatures.filter(g => g.onRoad);
+    // no farmer fences a bluff: too steep to stand on, and the stock will not go there anyway
+    const T = this.terrain;
+    const tooSteep = (x, z) => Math.hypot(T.heightAt(x + 3, z) - T.heightAt(x - 3, z), T.heightAt(x, z + 3) - T.heightAt(x, z - 3)) / 6 > FENCE_MAX_SLOPE;
     const blocked = (x, z) => {
+      if (tooSteep(x, z)) return true;
       if (this._inWater(x, z, 0.4) || this._inClear(x, z, 0.5) || this._inLaneStart(x, z, 0) || this._inBuilding(x, z, 0)) return true;
       if (this._roadClear(x, z, true) < 1.5) return true;
       if (this._roadClear(x, z) < 0.3) {
@@ -630,7 +693,16 @@ export class Props {
   _trees(feats) {
     const rng = this.rng;
     const ts = this.trees = new TreeSystem(this);
-    const ok = (x, z, pad = 3) => this._placeOk(x, z, pad) && !this._nearFenceLine(x, z, 1.2);
+    // (the themed stages keep a clear view, and a clear run, down to their mess: no trees between the launch and it)
+    const themed = this.sites.filter((st) => st.theme && VENUES[st.theme]).map((st) => ({ a: toXZ(st.position), b: VENUES[st.theme] }));
+    const onThemedLine = (x, z) => {
+      for (const { a, b } of themed) {
+        const L = Math.hypot(b.x - a.x, b.z - a.z), u = ((x - a.x) * (b.x - a.x) + (z - a.z) * (b.z - a.z)) / (L * L);
+        if (u > 0 && u < 1 && distToSeg(x, z, a.x, a.z, b.x, b.z) < 12 + u * L * 0.05) return true;
+      }
+      return false;
+    };
+    const ok = (x, z, pad = 3) => this._placeOk(x, z, pad) && !this._nearFenceLine(x, z, 1.2) && !onThemedLine(x, z);
     let budget = BUDGET.trees;
     // pōhutukawa: explicit tree lines first, else find the harbour bank
     const pohuPts = [];
@@ -717,6 +789,7 @@ export class Props {
       const s = Math.hypot(T.heightAt(x + 4, z) - T.heightAt(x - 4, z), T.heightAt(x, z + 4) - T.heightAt(x, z - 4)) / 8;
       if (s > 0.45) gorseAt(x, z);
     }
+    this.flora = moreFlora(this, feats, { trees: BUDGET.moreTrees, bushes: BUDGET.bushes });
     ts.build();
   }
 
@@ -947,9 +1020,12 @@ export class Props {
     const ns = place('sheep', sheepP.length ? sheepP : this.paddocks, BUDGET.sheep, () => rng.int(12, 20), () => (rng.chance(0.65) ? 'Romney' : 'Perendale'));
     if (ns < BUDGET.sheep * 0.5 && this.paddocks.length) place('sheep', this.paddocks, BUDGET.sheep - ns, () => 15, () => 'Romney');
     place('cow', cattleP.length ? cattleP : this.paddocks, BUDGET.cattle, () => rng.int(6, 10), () => (rng.chance(0.6) ? 'Angus' : 'Hereford'));
+    moreAnimals(this);
     A.build();
   }
 }
+
+Props.prototype._stuff = function (feats) { layoutStuff(this, feats); };
 
 function noop() {}
 function isSealed(s) { return s.sealed; }

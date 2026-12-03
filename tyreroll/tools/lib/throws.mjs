@@ -17,6 +17,7 @@ export function simulateThrows(terrain, props, site, { wheels = WHEELS, aims = [
   const runs = [];
   for (const aim of aims) {
     terrain.setRamps(new RampSet(terrain, [launchRampDef(site, aim), ...stage]));
+    if (props.stuff && props.stuff.keepOff) props.stuff.keepOff(stage);        // (as the game does: ramps clear their own ground)
     const stand = { x: site.position.x, y: terrain.heightAt(site.position.x, site.position.z), z: site.position.z };
     for (const [tid, rid, si] of wheels) for (const power of powers) {
       const spec = buildWheelSpec(tid, rid, si), lim = throwLimits(spec);
@@ -34,6 +35,7 @@ export function simulateThrows(terrain, props, site, { wheels = WHEELS, aims = [
     }
   }
   terrain.setRamps(null);
+  if (props.stuff && props.stuff.keepOff) { props.stuff.keepOff(null); props.reset(); }
   return runs;
 }
 

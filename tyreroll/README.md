@@ -114,6 +114,38 @@ solid: a tyre goes straight through and only the score changes (200 to 700 point
 They stand where tyres thrown from that spot's launch ramp really go: `tools/plan-targets.mjs` simulates about a
 hundred throws per spot and puts each hoop at the busiest point of a distance ring.
 
+## Things to hit
+
+The hill is covered in things that each do something of their own when a tyre arrives (80 kinds, about 1,500 of them):
+
+- **Knocked flying**: gnomes, wheelie bins, camp chairs, chilly bins, road cones, skittles, beach balls, kayaks, surfboards,
+  trolleys, toilets and couches all have real masses, so a bike wheel bounces off a fridge and a truck tyre sends it across
+  the yard. Stacks (tyres, cans, pallets, shipping containers, wrecked cars) come down when the bottom goes.
+- **Smashed**: glasshouse, TVs, pumpkins and watermelons, the long-drop, the lifeguard tower, garden sheds, the piano.
+- **Squashed or bounced on**: tents, sandcastles, cow pats and manure heaps; trampolines, the bouncy castle and mattresses
+  throw the tyre back into the air.
+- **Blown up**: red fuel drums, gas bottles (which take off first), fireworks crates, the barbecue. A blast kicks the tyre,
+  sets light to what is near it and sets off the next drum.
+- **Fire**: fire pits, campfires, bonfires and burning drums set the tyre alight. A burning tyre trails flame, scores as
+  it goes, and lights whatever it touches that can burn (hay, tents, gorse, dry trees, the wool bales), which then
+  spreads on its own. Water, a paddling pool, the sheep dip or the dunk tank puts it out.
+- **Trees and bushes**: about 750 trees of 13 kinds and 300 bushes. Every hit bends one away from the tyre and brings
+  leaves down (apples and pine cones too, and now and then a possum); a mānuka or a cabbage tree goes down to a car
+  tyre, a poplar to a truck tyre, a macrocarpa to nothing short of a haul-truck wheel.
+- **Animals**: sheep, cattle, chickens, pigs, goats, alpacas, ducks, pūkeko, seagulls and farm dogs (which chase the
+  tyre). A nudge bowls one over; a hard hit and it bursts.
+- **Caves**: seven tomo (sinkholes) on the hillsides. Roll into one and the tyre comes out of a cave mouth further down
+  the hill, with bats.
+- Speed cameras on Awhitu Road, blowholes on the shell bank, rugby posts to put it between, a slip-and-slide, mud wallows.
+
+Five launch spots are built around all this: **Hamiltons Gap** (down the western escarpment onto a busy beach),
+**Camp Chaos** (the campground under the lighthouse), **A&P Show Day** (skittles, stalls, a bouncy castle and prize
+pumpkins), **Homestead Run** (the farmhouse garden) and **The Wreckers** (a scrapyard, with fuel drums).
+
+Fences follow the paddock boundaries as before, but no longer run straight down faces steeper than about 30°: a
+fence stops at the top of a bluff with a strainer post and starts again at the bottom, and cross fences end on the
+fence they meet.
+
 ## Big Air
 
 The last launch spot is nothing but a ski jump: a taller start tower on the steepest clear face of the eastern
@@ -142,17 +174,20 @@ lip low enough that tyres arriving at the usual speed make it over. Flying off t
 | Turf | `js/physics/tuning.js` (`MAT`, `VEG`), `terrain.js` (`BUMP_FELT`) | Pasture is not bare ground. The tyre rides in a springy, lossy mat of grass (which keeps it in touch with the ground over small bumps and soaks up their kicks), feels only the part of each small bump that survives being run over, and pays for the grass it flattens. Without this a wheel skips down the hill touching the ground a tenth of the time, and can neither steer nor slow. `tests/feel.test.mjs` guards it. |
 | Throwing | `js/physics/throw.js` | What one adult can do with a wheel of that mass and size: speed, loft, release height, spin and tilt limits, all continuous in mass. |
 | Research | `docs/research/` | `dynamics.md` (rolling, impact, friction, soft ground, aerodynamics, throwing, with a gap analysis of the code) and `tyre-mechanics.md` (stiffness, damping, drop-test restitution, bare-tyre carcass, ring modes). |
-| Terrain | `js/world/terrain*.js`, `grounds.js` | 2 km² hill on a 2 m grid plus procedural micro-relief (tussocks, rabbit holes, hoof pocks, terracettes on steep faces, washboard gravel). An exact-detail patch (0.5 m cells near the tyre) keeps the drawn ground on the physics ground. One ground shader draws pasture, long grass, mud, gravel ruts, chip-seal, black sand, papa rock, shell bank and water. 8 launch sites. |
+| Terrain | `js/world/terrain*.js`, `grounds.js` | 2 km² hill on a 2 m grid plus procedural micro-relief (tussocks, rabbit holes, hoof pocks, terracettes on steep faces, washboard gravel). An exact-detail patch (0.5 m cells near the tyre) keeps the drawn ground on the physics ground. One ground shader draws pasture, long grass, mud, gravel ruts, chip-seal, black sand, papa rock, shell bank and water. 14 launch sites. |
 | Grass and tracks | `js/render/grass.js`, `tracks.js` | Instanced vegetation and clutter around the tyre, styled per ground type, swaying in the wind and flattened where the tyre has been; a ribbon of tyre tracks, ruts and skid marks. |
 | Wheel | `js/render/wheelMesh.js`, `wheel/` | Tread patterns, sidewall lettering, nine rim styles, hollow bare tyres. A vertex shader flattens the tyre against the ground with sidewall bulge and ovalises bare tyres. |
-| Props | `js/world/props*` | NZ post-and-batten No. 8 wire fences (tensioned-string wires that bulge, twang, snap; posts that lean or snap), gates, cattle stop, trees, gorse, 120 sheep, 25 cattle, bales, troughs, woolshed, ute, quad, letterboxes, power poles, trig, lighthouse. |
+| Props | `js/world/props*` | NZ post-and-batten No. 8 wire fences (tensioned-string wires that bulge, twang, snap; posts that lean or snap), gates, cattle stop, bales, troughs, woolshed, ute, quad, letterboxes, power poles, trig, lighthouse. |
+| Things to hit | `js/world/props/stuff.js`, `stuffData.js`, `layout.js` | 80 kinds of object described as data (shape, mass, what happens: knock, smash, squash, bounce, bend, spin, explode, burn, or a zone the tyre rolls through) and where they all stand. Drawn in 384 m blocks that are switched off out of sight. |
+| Trees, animals, fire | `js/world/props/flora.js`, `animals.js`, `fire.js`, `debris.js` | Trees that sway, shed and fall; ten kinds of animal; fire that spreads between anything flammable; flying bits. |
+| Mayhem | `js/game/mayhem.js` | The game's side of it: the burning tyre, explosions and bounces acting on the tyre, caves, blood and scorch marks on the ground, smoke, the sounds. |
 | UI, scoring, audio | `js/ui/`, `js/game/`, `js/audio/` | Garage with live 3D preview, site picker, throw controls, HUD, result card with carry distance, landing style and best scores. All sounds synthesised with WebAudio (no files). |
 | Glue | `js/main.js`, `js/render/` | Game loop, sky, particles, cameras. |
 | Two players | `js/net/`, `js/ui/lobby.js`, `tyreroll-android/…/NetBridge.kt` | The internet link (`internet.js`: room hand-shake over MQTT, encryption, WebRTC direct channel with relay fall-back; `mqtt.js`: a minimal client), the same-Wi-Fi TCP link, the session hand-shakes, and the lobby screens. |
 | Hoops | `js/game/targets.js`, `targetData.js` | Non-solid scoring hoops per launch spot. |
 | Ramps | `js/world/ramps.js`, `rampData.js` | The ski jump and kickers: surface maths (added to the terrain's height and normal), their 3D model, and where they stand for each spot. |
 
-Budget on a phone: ~265k triangles, ~45 draw calls, one small shadow map. `?lowres` lowers resolution, far-terrain detail and grass density.
+Budget on a phone: ~300k triangles and ~120 draw calls in view (the whole map holds ~190k triangles of props; the junk is culled by distance), one small shadow map. `?lowres` lowers resolution, far-terrain detail and grass density.
 
 ## Tuning and checking
 
@@ -166,7 +201,7 @@ Budget on a phone: ~265k triangles, ~45 draw calls, one small shadow map. `?lowr
 
 ## Tests
 
-`npm test`: physics, terrain, props, scoring, wheel, vegetation, hoops, ramps, boosts, taking turns, chat and the two-player link and session.
+`npm test`: physics, terrain, props, things to hit (junk, fire, trees, animals, caves), scoring, wheel, vegetation, hoops, ramps, boosts, taking turns, chat and the two-player link and session.
 
 ![Garage](docs/screenshots/game-garage.png)
 ![Throw](docs/screenshots/game-throw.png)

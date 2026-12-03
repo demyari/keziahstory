@@ -23,6 +23,7 @@ import { RampSet, launchRampDef } from './world/ramps.js';
 import { RAMP_DATA } from './world/rampData.js';
 import { Lobby } from './ui/lobby.js';
 import { Chat } from './ui/chat.js';
+import { Mayhem } from './game/mayhem.js';
 import { makeLink, hasNativeLink, isLanAddress, DEFAULT_PORT } from './net/transport.js';
 import { Session } from './net/session.js';
 
@@ -65,7 +66,8 @@ function resize() {
 }
 
 // ---------- world ----------
-let terrain, props, particles, rig, grass, tracks, targets;
+let terrain, props, particles, rig, grass, tracks, targets, mayhem;
+const tyreState = { x: 0, y: 0, z: 0, r: 0.4, vx: 0, vz: 0, speed: 0, onFire: false };   // what the hill knows about the tyre (props.tyre)
 let state = 'boot';
 let menu, hud, flick, sfx, lobby, chat;
 
@@ -92,6 +94,9 @@ async function boot() {
   rig = new CameraRig(camera, terrain);
   sfx = new Sfx();
   setupUi();
+  // fire, explosions, blood, caves: everything the hill does back (the score for it goes through the same ticker)
+  mayhem = new Mayhem({ scene, terrain, props, particles, sfx, hud, rig,
+    score: (aw, id) => { if (scoring && !puppetOn) award(scoring.onPropEvent('mayhem', { award: aw, id })); } });
   resize();
   window.addEventListener('resize', resize);
   document.getElementById('boot').classList.add('gone');
@@ -147,6 +152,7 @@ function setRamps(siteId, on, who) {
   rampSet = new RampSet(terrain, [...stands.map((w) => launchRampDef(w.site, w.aim, w.site.launch)), ...stage]);
   scene.add(rampSet.mesh);
   terrain.setRamps(rampSet);
+  if (props.stuff.keepOff(stage)) props.reset();        // whatever stood where a ramp now stands is put away
   // the grass and tracks were planted on the old surface
   grass.rebuild(focus);
   grassStale = 0;
@@ -290,13 +296,14 @@ function cleanupRun() {
   stopWatch();
   sfx.rolling(0, '', true); sfx.wind(0);
   particles.clear();
+  if (mayhem) mayhem.end();
   tracks.clear();
   grass.clearTrail();
   heldOff.set(0, 0, 0); heldTarget.set(0, 0, 0); releaseOff.set(0, 0, 0);
   targets.reset();
   mpThrow = null; mpResult = null;
   clearTimeout(mpGoTimer);
-  ghost.buf.length = 0; ghost.has = false; ghost.moving = false;
+  ghost.buf.length = 0; ghost.has = false; ghost.moving = false; ghost.fire = false;
 }
 
 /** Get the hill ready for a throw from sel's spot. keep = the round is already under way (the second turn): leave the hill as it is. */
@@ -449,6 +456,7 @@ function release(params) {
   props.onEvent = onPropEvent;
   runTime = 0; endTimer = -1; finished = false; lastGroundId = ''; wasOnGround = false;
   boostRun = new BoostRunner(body, { terrain, targets, scoring, onFx: boostFx });
+  mayhem.begin(body, spec);
   paid = false;
   state = 'run';
   hud.reset && hud.reset();
@@ -474,7 +482,7 @@ function spotterEye(h) {
 function award(a) {
   if (!a) return;
   hud.award(a);
-  sfx.forAward(a.kind);
+  if (!a.own) sfx.forAward(a.kind);      // (things that bring their own award make their own noise: see mayhem.js)
 }
 
 function onBodyEvent(type, data) {
@@ -509,6 +517,7 @@ function onPropEvent(type, data) {
     if (!scoring) return;
     award(scoring.onPropEvent(type, data));
   }
+  if (mayhem.onEvent(type, data, !puppetOn)) return;
   if (/sheep/i.test(type)) sfx.baa(); else if (/cow/i.test(type)) sfx.moo();
   else if (/wire/i.test(type)) sfx.twang(/break/i.test(type) ? 1 : 0.6);
   else if (/post|snap/i.test(type)) sfx.crack(0.8);
@@ -838,7 +847,7 @@ window.tyreResume = mpResume;
 function removeGhost() {
   if (ghost.wheel) { scene.remove(ghost.wheel); disposeWheel(ghost.wheel); ghost.wheel = null; }
   if (ghost.marker) ghost.marker.visible = false;
-  ghost.buf.length = 0; ghost.has = false; ghost.moving = false;
+  ghost.buf.length = 0; ghost.has = false; ghost.moving = false; ghost.fire = false;
   puppet = null;
   stopWatch();
 }
@@ -923,6 +932,7 @@ function ghostPush(m) {
   if (b.length > 40) b.shift();
   ghost.distance = +m.d || 0; ghost.score = +m.sc || 0; ghost.speed = Math.max(0, +m.v || 0); ghost.moving = ghost.speed > 0.3;
   if (Number.isFinite(m.a)) ghost.aim = Math.max(-0.7, Math.min(0.7, m.a));
+  ghost.fire = m.f === 1;
   // their launch ramp turns with their aim (until my own tyre is on its way: after that the hill must not change under it)
   if (Number.isFinite(m.a) && state === 'aim' && stands.length > 1) swivelRamp(1, ghost.aim);
   ghost.has = true;
@@ -943,6 +953,7 @@ function ghostUpdate(dt) {
     const f = s1.t > s0.t ? Math.min(1, Math.max(0, (at - s0.t) / (s1.t - s0.t))) : 1;
     tmpV.set(s0.p[0] + (s1.p[0] - s0.p[0]) * f, s0.p[1] + (s1.p[1] - s0.p[1]) * f, s0.p[2] + (s1.p[2] - s0.p[2]) * f);
     if (dt > 0) ghost.velocity.copy(tmpV).sub(ghost.position).multiplyScalar(1 / dt);
+    if (tmpV.distanceToSquared(ghost.position) > 900) ghost.velocity.set(0, 0, 0);      // it came out of a cave: a jump, not a 2000 km/h dash
     ghost.position.copy(tmpV);
     qA.set(s0.q[0], s0.q[1], s0.q[2], s0.q[3]); qB.set(s1.q[0], s1.q[1], s1.q[2], s1.q[3]);
     ghost.quaternion.copy(qA).slerp(qB, f).normalize();
@@ -971,7 +982,7 @@ function mpStream(dt) {
   const p = wheel.position, q = wheel.quaternion;
   const r = (v) => Math.round(v * 1000) / 1000;
   mp.sendState({ p: [r(p.x), r(p.y), r(p.z)], q: [r(q.x), r(q.y), r(q.z), r(q.w)],
-    d: body ? Math.round(body.stats.distance) : 0, v: body ? r(body.stats.speed) : 0, sc: scoring ? Math.round(scoring.liveScore) : 0, a: r(aimYaw) });
+    d: body ? Math.round(body.stats.distance) : 0, v: body ? r(body.stats.speed) : 0, sc: scoring ? Math.round(scoring.liveScore) : 0, a: r(aimYaw), f: mayhem.onFire ? 1 : 0 });
 }
 
 /** Scoring hoops: passing through one scores and nothing else (they are not solid). */
@@ -1078,6 +1089,7 @@ function frame(now) {
       if (dustAcc > 1) { dustBurst(Math.floor(dustAcc), body.ground); dustAcc %= 1; }
     }
     rig.follow(dt, body, spec.outerRadius);
+    if (mayhem.warped) { mayhem.warped = false; rig.follow(1, body, spec.outerRadius); tracks.breakLine(); wasOnGround = false; }   // out of a cave: the camera jumps too
     const stopped = body.state === 'stopped' || body.state === 'sunk';
     if ((stopped || runTime > 120 || (body.waterState === 'floating' && runTime > 8 && st.speed < 0.4)) && endTimer < 0) endTimer = 1.6;
     if (body.position.y < -50 || Math.abs(body.position.x) > 1100 || Math.abs(body.position.z) > 1100) if (endTimer < 0) endTimer = 0.5;
@@ -1124,6 +1136,12 @@ function frame(now) {
     focus.copy(s.position);
   }
 
+  if (lookCam) {
+    // test hook: look at any part of the hill from anywhere
+    camera.position.set(lookCam[0], lookCam[1], lookCam[2]); camera.lookAt(lookCam[3], lookCam[4], lookCam[5]);
+    if (camera.fov !== 55) { camera.fov = 55; camera.updateProjectionMatrix(); }
+    focus.set(lookCam[3], lookCam[4], lookCam[5]); shadowTarget.copy(focus);
+  }
   if (!(state === 'run' && body)) targets.update(dt, elapsed, null);
   if (chat.visible) chat.place(state === 'aim' ? 'aim' : state === 'run' || state === 'mpwait' || state === 'mpwatch' ? 'run' : state === 'result' ? 'result' : 'menu');
   if (mpOn() || ghost.wheel) {
@@ -1148,8 +1166,24 @@ function frame(now) {
   grass.update(dt, elapsed, focus, live || (state === 'aim' && wheel) ? tyreInfo : null, camera);
   tracks.update(dt, focus);
 
+  // what the hill knows about the tyre this frame: mine, or (watching) theirs
+  const tb = (state === 'run' || state === 'result' || state === 'mpwait') && body && !(watch === 'run' && ghost.has) ? body : null;
+  if (tb) {
+    tyreState.x = tb.position.x; tyreState.y = tb.position.y; tyreState.z = tb.position.z; tyreState.r = spec.outerRadius;
+    tyreState.vx = tb.velocity.x; tyreState.vz = tb.velocity.z; tyreState.speed = tb.stats.speed; tyreState.onFire = mayhem.onFire;
+    props.tyre = tyreState;
+  } else if (watch === 'run' && ghost.has && ghost.wheel) {
+    tyreState.x = ghost.position.x; tyreState.y = ghost.position.y; tyreState.z = ghost.position.z; tyreState.r = ghost.spec.outerRadius;
+    tyreState.vx = ghost.velocity.x; tyreState.vz = ghost.velocity.z; tyreState.speed = ghost.speed || 0; tyreState.onFire = !!ghost.fire;
+    props.tyre = tyreState;
+  } else props.tyre = null;
+  props.eye = camera.position;
+  puppetOn = props.tyre === tyreState && !tb;      // (what their tyre sets off here is seen and heard, not scored)
   props.update(dt);
+  puppetOn = false;
   particles.update(dt);
+  mayhem.update(dt);
+  if (ghost.fire && ghost.wheel && ghost.wheel.visible && ghost.has) mayhem.flames(ghost.position, ghost.spec.outerRadius, dt, ghost.velocity);
   if (terrain.update) terrain.update(elapsed);
   sky.update(dt, camera.position);
   sky.sun.position.copy(shadowTarget).addScaledVector(sky.sunDir, 300);
@@ -1182,13 +1216,15 @@ function frame(now) {
   }
 }
 
-let freezeCam = null;
+let freezeCam = null, lookCam = null;
 // test hook: advance the run without rendering (software GL in CI is far slower than real time)
 function fastForward(seconds) {
   const n = Math.round(seconds * 60);
   for (let i = 0; i < n && state === 'run' && body; i++) {
     if (boostRun) boostRun.update(1 / 60);
-    body.step(1 / 60, terrain, props); props.update(1 / 60); runTime += 1 / 60;
+    tyreState.x = body.position.x; tyreState.y = body.position.y; tyreState.z = body.position.z; tyreState.r = spec.outerRadius;
+    tyreState.vx = body.velocity.x; tyreState.vz = body.velocity.z; tyreState.speed = body.stats.speed; tyreState.onFire = mayhem.onFire; props.tyre = tyreState;
+    body.step(1 / 60, terrain, props); props.update(1 / 60); mayhem.update(1 / 60); runTime += 1 / 60;
     award(scoring.update(1 / 60, body.stats));
     trackAndDeform(1 / 60); tracks.update(1 / 60); hitTargets(1 / 60);
     wheel.position.copy(body.position); wheel.quaternion.copy(body.quaternion);
@@ -1196,7 +1232,7 @@ function fastForward(seconds) {
   }
 }
 
-window.__tyre = { wallet, useBoost, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, get boostRun() { return boostRun; }, setRamps, swivelRamp, get stands() { return stands; }, get rampSet() { return rampSet; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, launch, finishRun };
+window.__tyre = { get mayhem() { return mayhem; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, useBoost, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, get boostRun() { return boostRun; }, setRamps, swivelRamp, get stands() { return stands; }, get rampSet() { return rampSet; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, launch, finishRun };
 
 boot().catch(err => {
   console.error(err);

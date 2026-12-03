@@ -39,7 +39,9 @@ function clear(def, others, allowRoad = false) {
     if (gr.isWater) return 'water';
     if (!allowRoad && /Road/.test(gr.id) && Math.abs(u) <= hw + 1) return 'road';
     if (gr.id === 'scrub' && Math.abs(u) <= hw && s >= 0 && s <= def.L) return 'scrub';
-    if (props.queryColliders(x, z, 1.6, cols) > 0) return 'something in the way: ' + (cols[0].kind || '?');
+    // (junk, tents and the like are cleared away for a ramp; fences, trees, buildings and stock are not)
+    const nc = props.queryColliders(x, z, 1.6, cols);
+    for (let i = 0; i < nc; i++) if (cols[i]._sys !== props.stuff) return 'something in the way: ' + (cols[i].kind || '?');
     if (Math.abs(s) < 0.1) { const h = terrain.groundHeightAt(x, z); if (Math.abs(u) <= hw) { lo = Math.min(lo, h); hi = Math.max(hi, h); } }
   }
   if (hi - lo > def.W * 0.22) return 'too much side slope';

@@ -39,6 +39,8 @@ const NET_TOP = 6;          // netting verticals run from wire 0 to wire 6
 const NET_VERTS = 15;
 const HOT_H = 0.75, HOT_OFF = 0.22;
 const POST_H = 1.15, STRAINER_H = 1.25, EMBED = 0.35;
+const MAX_GRADE = 0.55;      // steepest a fence line climbs (rise / run)
+const MIN_RUN = 28;          // m: a shorter piece of fence joined to nothing is not built
 const SEGS = 6;             // segments per wire span
 const V_PER_WIRE = SEGS * 2;
 
@@ -71,7 +73,7 @@ export class FenceSystem {
   // points: [{x,z}], opts: { type:'std7'|'std8'|'netting', hot, name, gates (count), priority }
   addLine(points, opts = {}) {
     if (!points || points.length < 2) return;
-    this.lines.push({ points, type: opts.type || 'std7', hot: !!opts.hot, name: opts.name || 'Paddock fence', gates: opts.gates || 0, priority: opts.priority ?? 0, spacing: clamp(opts.spacing || 5, 3, 7.8) });
+    this.lines.push({ points, type: opts.type || 'std7', hot: !!opts.hot, name: opts.name || 'Paddock fence', gates: opts.gates || 0, priority: opts.priority ?? 0, spacing: clamp(opts.spacing || 5, 3, 7.8), remote: !!opts.remote });
   }
 
   _postAt(x, z) {
@@ -120,7 +122,8 @@ export class FenceSystem {
         if (this._spanKeys.has(key)) continue;
         const L = Math.hypot(pb.x - pa.x, pb.z - pa.z);
         if (L < 1.5 || L > 8) continue;
-        let ok = !blocked(pa.x, pa.z) && !blocked(pb.x, pb.z);
+        // (a fence does not run straight down a face much steeper than a staircase)
+        let ok = !blocked(pa.x, pa.z) && !blocked(pb.x, pb.z) && Math.abs(this.terrain.heightAt(pa.x, pa.z) - this.terrain.heightAt(pb.x, pb.z)) / L < MAX_GRADE;
         const ns = Math.ceil(L / 1.5);
         for (let k = 1; ok && k < ns; k++) {
           const t = k / ns;
@@ -164,7 +167,18 @@ export class FenceSystem {
         }
       }
     }
-    this._finalize(tmpSpans);
+    this._finalize(this._prune(tmpSpans));
+  }
+
+  /** Drop the scraps: pieces of fence shorter than MIN_RUN that join nothing (left between two bluffs, say). */
+  _prune(spans) {
+    const comp = new Map();
+    const find = (p) => { let r = p; while (comp.get(r) !== r) r = comp.get(r); let q = p; while (comp.get(q) !== r) { const n = comp.get(q); comp.set(q, r); q = n; } return r; };
+    for (const sp of spans) for (const p of [sp.a, sp.b]) if (!comp.has(p)) comp.set(p, p);
+    for (const sp of spans) { const a = find(sp.a), b = find(sp.b); if (a !== b) comp.set(a, b); }
+    const len = new Map(), keep = new Set();
+    for (const sp of spans) { const r = find(sp.a); len.set(r, (len.get(r) || 0) + sp.L); if (sp.type !== 'wire') keep.add(r); }
+    return spans.filter((sp) => { const r = find(sp.a); return keep.has(r) || len.get(r) >= MIN_RUN; });
   }
 
   _finalize(tmpSpans) {
@@ -225,7 +239,7 @@ export class FenceSystem {
       sp.w0 = nW; nW += sp.nWires;
       sp.netting = sp.line.type === 'netting';
       sp.v0 = nV; nV += sp.nWires * V_PER_WIRE + (sp.netting ? NET_VERTS * 2 : 0); sp.v1 = nV;
-      sp.nb = Math.max(1, Math.round(sp.L / 1.25) - 1);
+      sp.nb = Math.max(1, Math.round(sp.L / (sp.line.remote ? 2.5 : 1.25)) - 1);
       sp.b0 = nB; nB += sp.nb;
     }
     for (const p of posts) {
@@ -325,7 +339,7 @@ export class FenceSystem {
 
     // line post: 5-sided round with cap, unit diameter, unit height above base
     const gb = new GeoBuilder();
-    gb.add(new THREE.CylinderGeometry(0.5, 0.5, 1, 5, 1, true), mat(0, 0.5, 0), 0x8a7356);
+    gb.add(new THREE.CylinderGeometry(0.5, 0.5, 1, 4, 1, true), mat(0, 0.5, 0), 0x8a7356);
     const postGeo = gb.build();
     const linePosts = this.posts.filter(p => !p.strainer);
     const strainers = this.posts.filter(p => p.strainer);
@@ -335,11 +349,10 @@ export class FenceSystem {
     for (let i = 0; i < linePosts.length; i++) { col.setHex(0xffffff).multiplyScalar(0.85 + 0.25 * this.rng.next()); this.postMesh.setColorAt(i, col); }
 
     const sb = new GeoBuilder();
-    sb.add(new THREE.CylinderGeometry(0.1, 0.1, STRAINER_H + EMBED, 6, 1, false), mat(0, (STRAINER_H - EMBED) / 2, 0), 0x7d6748);
+    sb.add(new THREE.CylinderGeometry(0.1, 0.1, STRAINER_H + EMBED, 5, 1, true), mat(0, (STRAINER_H - EMBED) / 2, 0), 0x7d6748);
     // diagonal stay: from 0.85 m up the strainer down to a ground block 1.9 m along the fence
     const sl = Math.hypot(1.9, 0.85);
     sb.add(new THREE.BoxGeometry(sl, 0.09, 0.09), mat(0.95, 0.42, 0, 0, 0, -Math.atan2(0.85, 1.9)), 0x8a7356);
-    sb.add(new THREE.BoxGeometry(0.4, 0.12, 0.25), mat(1.9, 0.02, 0), 0x6e5a40);
     this.strainerMesh = instanced(sb.build(), M.lambert, strainers.length, 'strainerPosts');
     strainers.forEach((p, i) => { p.mesh = this.strainerMesh; p.inst = i; });
 
@@ -349,7 +362,7 @@ export class FenceSystem {
     this.nBattens = nB;
 
     const ig = new GeoBuilder();
-    ig.add(new THREE.OctahedronGeometry(0.05, 0), mat(-0.02, 0, 0, 0, 0, 0, 2.2, 1.3, 1), 0xf4f4ee);
+    ig.add(new THREE.TetrahedronGeometry(0.07, 0), mat(-0.02, 0, 0, 0, 0, 0, 1.8, 1.1, 1), 0xf4f4ee);
     this.insMesh = instanced(ig.build(), M.lambert, nIns, 'hotWireInsulators');
     this.nIns = nIns;
 

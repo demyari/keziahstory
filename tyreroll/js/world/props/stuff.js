@@ -1,0 +1,485 @@
+// Stuff: everything on the hill that is not a fence, a tree, an animal or a building. Each kind is one entry in
+// stuffData.js (its shape, how heavy it is, and what happens when a tyre gets to it); this file is the machinery.
+//
+// What a thing can do (an entry mixes these):
+//   knock    finite mass: it is shoved along the ground or sent flying and tumbling, and lies where it lands
+//   smash    it breaks into bits once it has taken smash.J of push (0 = at a touch); the tyre goes straight through
+//   squash   it folds flat (tents, gazebos, sandcastles)
+//   bounce   landing on it throws the tyre back up (trampoline, bouncy castle, mattress)
+//   bend     a pole that whips over and springs back
+//   spin     it whirls round (rotary washing line)
+//   boom     it explodes: throws the tyre, lights what is near
+//   rocket   it shoots off under its own steam, then goes bang (gas bottle)
+//   fire     it is alight: a tyre that goes through it catches
+//   flam     it burns if a burning tyre touches it, and is left a charred heap
+//   zone     no body at all, something happens when the tyre is on it (cow pat, mud, geyser, speed camera, cave mouth)
+//
+//   stuff.add(typeId, x, z, yaw, { y, tint, group, to }) -> object      stuff.build()      stuff.update(dt, tyre)
+//   stuff.reset()      stuff.count(typeId?)      stuff.types (ids in use)
+//
+// Events (through props, each carrying the award to score): 'stuff' { what: 'knock' | 'smash' | 'squash' | 'bounce' |
+// 'bend' | 'spin' | 'boom' | 'rocket' | 'zone', kind: typeId, snd, ... }. Effects for the tyre itself ride on the same event:
+// vy (throw it up), douse (put it out), slow, to (cave: where it comes out), boom (radius).
+import { THREE, GeoBuilder, materials, mat, clamp } from './util.js';
+import { STUFF } from './stuffData.js';
+
+const G = 9.81;
+const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _v = new THREE.Vector3(), _ax = new THREE.Vector3(), _s = new THREE.Vector3();
+const _m = new THREE.Matrix4(), _m2 = new THREE.Matrix4(), _up = new THREE.Vector3(0, 1, 0), _c = new THREE.Color();
+const SOFT = { mu: 0.8, restitution: 0.05, stiffness: 3.0e4, damping: 5.0e3 };
+const HARD = { mu: 0.5, restitution: 0.3, stiffness: 4.0e5, damping: 4.0e3 };
+const LIGHT = { mu: 0.4, restitution: 0.3, stiffness: 8.0e4, damping: 1.5e3 };
+
+function stuffOnContact(info) { this._sys._contact(this, info); }
+
+const SHAPES = {
+  box: () => new THREE.BoxGeometry(1, 1, 1),
+  cyl: () => new THREE.CylinderGeometry(0.5, 0.5, 1, 7, 1, false),
+  tube: () => new THREE.CylinderGeometry(0.5, 0.5, 1, 7, 1, true),
+  cone: () => new THREE.ConeGeometry(0.5, 1, 7, 1, false),
+  hat: () => new THREE.ConeGeometry(0.5, 1, 7, 1, true),
+  pyr: () => new THREE.ConeGeometry(Math.SQRT1_2, 1, 4, 1, true).rotateY(Math.PI / 4),
+  ico: () => new THREE.IcosahedronGeometry(0.5, 0),
+  oct: () => new THREE.OctahedronGeometry(0.5, 0),
+  disc: () => new THREE.CircleGeometry(0.5, 8).rotateX(-Math.PI / 2),
+  // a cylinder lying on its side along z (wheels, drums on their side)
+  wheel: () => new THREE.CylinderGeometry(0.5, 0.5, 1, 8, 1, false).rotateX(Math.PI / 2),
+};
+
+/** Build a type's mesh from its parts list: [shape, colour, x, y, z, sx, sy, sz, rx, ry, rz] (feet on y = 0). */
+export function stuffGeo(T) {
+  const g = new GeoBuilder();
+  for (const p of T.parts) {
+    const [shape, col, x = 0, y = 0, z = 0, sx = 1, sy = 1, sz = 1, rx = 0, ry = 0, rz = 0] = p;
+    const geo = SHAPES[shape]();
+    g.add(geo, mat(x, y, z, rx, ry, rz, sx, sy, sz), col);
+    geo.dispose();
+  }
+  return g.build();
+}
+
+export class StuffSystem {
+  constructor(props) {
+    this.props = props;
+    this.terrain = props.terrain;
+    this.rng = props.rng;
+    this.list = [];
+    this.zones = [];
+    this.active = [];
+    this.meshes = new Map();
+    this._id = 1;
+  }
+
+  get types() { return [...new Set(this.list.map((o) => o.type))]; }
+  count(type) { return type ? this.list.filter((o) => o.type === type).length : this.list.length; }
+
+  add(type, x, z, yaw = 0, opts = {}) {
+    const T = STUFF[type];
+    if (!T) throw new Error('unknown stuff: ' + type);
+    const P = this.props;
+    const base = opts.y != null ? opts.y : this.terrain.heightAt(x, z);
+    const b = T.body;
+    const hy = !b ? 0 : b[0] === 'box' ? b[2] : b[0] === 'cyl' ? b[2] / 2 : b[1];
+    const o = {
+      type, T, id: this._id++, x0: x, z0: z, y0: base + hy + (T.lift || 0), yaw0: yaw, hy, base,
+      x, z, y: 0, yaw, q: new THREE.Quaternion(), vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0,
+      Jx: 0, Jy: 0, Jz: 0, Jacc: 0, jAge: 9, state: 'rest', on: false, gone: false, sq: 0, sqTo: 0,
+      lx: 0, lz: 0, lwx: 0, lwz: 0, spin: 0, spinW: 0, evT: 0, fuse: 0, scored: '', charred: false, rocket: 0, hitVy: 0, top: false,
+      tint: opts.tint != null ? opts.tint : (T.tints ? T.tints[this.list.length % T.tints.length] : 0xffffff),
+      group: opts.group || null, to: opts.to || null, supported: opts.y != null, stacked: opts.y != null, cool: 0,
+    };
+    if (b) {
+      const m = T.soft ? SOFT : (T.mass < 40 ? LIGHT : HARD);
+      const material = { ...m, ...(T.mat || {}) };
+      const common = {
+        mass: Number.isFinite(T.mass) ? T.mass : Infinity, material, stiffness: material.stiffness, damping: material.damping,
+        kind: T.kind || type, name: T.name, broken: false, onContact: stuffOnContact, _sys: this, _o: o, award: false,
+      };
+      const c0 = b[0] === 'box' ? { type: 'box', cx: x, cy: o.y0, cz: z, hx: b[1], hy: b[2], hz: b[3], yaw }
+        : b[0] === 'cyl' ? { type: 'cylinder', x, z, y0: base + (T.lift || 0), y1: base + (T.lift || 0) + b[2], r: b[1] }
+          : { type: 'sphere', cx: x, cy: o.y0, cz: z, r: b[1] };
+      o.collider = P.addCollider({ ...c0, ...common }, 'slow');
+    }
+    if (T.zone) this.zones.push(o);
+    if (T.fire && P.fire) o.src = P.fire.addSource(x, base + (T.fire[2] || 0), z, T.fire[0], T.fire[1], T.name);
+    if (T.flam && P.fire) {
+      o.fl = P.fire.addFlammable({ x, y: base, z, r: T.flamR || (b ? (b[0] === 'box' ? Math.max(b[1], b[3]) : b[1]) : 1), h: Math.max(0.6, hy * 2), secs: T.flam, name: T.name, onBurnt: () => this._char(o) });
+    }
+    this._rest(o);
+    this.list.push(o);
+    return o;
+  }
+
+  _rest(o) {
+    o.x = o.x0; o.z = o.z0; o.y = o.y0; o.yaw = o.yaw0;
+    o.q.setFromAxisAngle(_up, o.yaw);
+    this._sync(o);
+  }
+
+  _sync(o) {
+    const c = o.collider;
+    if (!c) return;
+    if (c.type === 'cylinder') { const h = o.T.body[2]; c.x = o.x; c.z = o.z; c.y0 = o.y - h / 2; c.y1 = o.y + h / 2; }
+    else { c.cx = o.x; c.cy = o.y; c.cz = o.z; if (c.type === 'box') c.yaw = o.yaw; }
+    this.props.slowDirty = true;
+  }
+
+  build() {
+    const M = materials();
+    this.group = new THREE.Group();
+    this.group.name = 'stuff';
+    // one mesh per kind of thing per 384 m square of map: most of them are then off screen, or too far away to matter
+    const groups = new Map(), geos = new Map();
+    for (const o of this.list) {
+      const k = o.type + '|' + Math.floor(o.x0 / 384) + '|' + Math.floor(o.z0 / 384);
+      let a = groups.get(k); if (!a) groups.set(k, a = []);
+      a.push(o);
+    }
+    for (const [key, arr] of groups) {
+      const type = arr[0].type;
+      const T = STUFF[type];
+      if (!geos.has(type)) geos.set(type, stuffGeo(T));
+      const mesh = new THREE.InstancedMesh(geos.get(type), T.double ? M.lambertDouble : M.lambert, arr.length);
+      mesh.name = 'stuff_' + key;
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      arr.forEach((o, i) => { o.mesh = mesh; o.inst = i; mesh.setColorAt(i, _c.setHex(o.tint)); this._write(o); });
+      mesh.computeBoundingSphere();
+      mesh.userData.stale = false;
+      this.meshes.set(key, mesh);
+      this.group.add(mesh);
+    }
+    this._cullT = 0;
+  }
+
+  /** Hide the meshes that are far from both the eye and the tyre (called a few times a second). */
+  cull(ex, ez, tx, tz) {
+    for (const mesh of this.meshes.values()) {
+      const s = mesh.boundingSphere;
+      if (!s) continue;
+      const far = Math.hypot(s.center.x - ex, s.center.z - ez) > s.radius + 520 && !(Math.hypot(s.center.x - tx, s.center.z - tz) < s.radius + 320);
+      mesh.visible = !far;
+    }
+  }
+
+  _write(o) {
+    const mesh = o.mesh;
+    if (!mesh) return;
+    if (o.gone) { mesh.setMatrixAt(o.inst, _m.makeScale(0, 0, 0)); }
+    else {
+      const T = o.T;
+      _q.copy(o.q);
+      if (o.spin) _q.multiply(_q2.setFromAxisAngle(_up, o.spin));
+      const th = Math.hypot(o.lx, o.lz);
+      if (th > 1e-5) {
+        // a pole whipping over: pivot at its foot
+        _q2.setFromAxisAngle(_ax.set(o.lz / th, 0, -o.lx / th), th);
+        _m.compose(_v.set(o.x, o.y - o.hy, o.z), _q2.multiply(_q), _s.set(1, 1, 1));
+      } else {
+        _m.compose(_v.set(o.x, o.y, o.z), _q, _s.set(1, 1, 1));
+        _m.multiply(_m2.makeTranslation(0, -o.hy - (T.lift || 0), 0));
+        if (o.sq > 0) _m.multiply(_m2.makeScale(1 + o.sq * 0.15, 1 - o.sq * (T.flat || 0.88), 1 + o.sq * 0.15));
+      }
+      mesh.setMatrixAt(o.inst, _m);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.userData.stale = true;
+  }
+
+  _wake(o) { if (!o.on) { o.on = true; this.active.push(o); } }
+
+  _say(o, what, extra) {
+    const T = o.T, P = this.props;
+    const d = { collider: o.collider, kind: o.type, id: 'st' + o.id, name: T.name, what, snd: T.snd, x: o.x, y: o.y, z: o.z, ...extra };
+    const a = (T.awards && T.awards[what]) || (what !== 'clang' ? T.award : null);
+    if (a && !o.scored.includes(what)) { o.scored += what + ' '; d.award = a; }
+    P._event('stuff', d);
+  }
+
+  // called from the tyre physics every substep in contact: no allocation
+  _contact(c, info) {
+    const o = c._o, T = o.T;
+    if (o.gone) return;
+    const J = info.impulse > 0 ? info.impulse : (info.force > 0 ? info.force * (info.dt > 0 ? info.dt : 0.001) : 0);
+    if (!J) return;
+    const n = info.normal;
+    if (n) { o.Jx += n.x * J; o.Jy += n.y * J; o.Jz += n.z * J; if (n.y < -0.55) o.top = true; }
+    o.Jacc += J; o.jAge = 0;
+    if (info.tyreVelocity && info.tyreVelocity.y < o.hitVy) o.hitVy = info.tyreVelocity.y;
+    this._wake(o);
+    // things that give way must let the tyre through in this very step
+    if (T.smash && o.Jacc >= T.smash.J) this._smash(o);
+    else if (T.boom && o.Jacc >= (T.boom.J || 0)) this._boom(o);
+    else if (T.squash && !o.sqTo) { o.sqTo = 1; c.broken = true; this._say(o, 'squash'); this.props.fx(T.squash === true ? 'dust' : T.squash, o.x, o.y, o.z, 14, T.dust || 0xd8d0c0, o.hy + 0.5); }
+  }
+
+  _fxBurst(o, spec, n0) {
+    const P = this.props, T = o.T;
+    if (!spec) return;
+    const [n, colors, size, life] = spec;
+    if (P.debris) P.debris.spawn(n, o.x, o.y, o.z, o.vx * 0.5 + o.Jx * 0.002, 2.2, o.vz * 0.5 + o.Jz * 0.002, 3 + o.hy * 2, colors, size || 0.12, life || 3.5);
+    if (T.fx) P.fx(T.fx, o.x, o.y, o.z, n0 || 20, T.fxColor ?? o.tint, o.hy + 0.4);
+  }
+
+  _smash(o) {
+    const T = o.T;
+    o.gone = true; o.collider.broken = true;
+    this._fxBurst(o, T.smash.bits, 26);
+    if (o.src) o.src.on = false;
+    if (o.fl) o.fl.gone = true;
+    this._topple(o);
+    this._say(o, 'smash', T.douse ? { douse: true } : undefined);
+    this._write(o);
+  }
+
+  _boom(o) {
+    const T = o.T, P = this.props, B = T.boom;
+    if (o.gone) return;
+    o.gone = true; if (o.collider) o.collider.broken = true;
+    const r = B.r || 5;
+    P.fx('boom', o.x, o.y + 0.5, o.z, 50, 0xffa020, r);
+    if (P.debris) P.debris.spawn(14, o.x, o.y + 0.3, o.z, 0, 6, 0, 11, T.boom.bits || [0x3a3a3a, 0x8a2a1a, 0x222222], 0.18, 4);
+    if (P.fire) P.fire._near(o.x, o.z, r, (it) => { if (Math.hypot(it.x - o.x, it.z - o.z) < r) P.fire.ignite(it, false); });
+    // other stuff nearby is thrown about
+    for (const q of this.list) {
+      if (q === o || q.gone || !q.collider || !Number.isFinite(q.T.mass)) continue;
+      const dx = q.x - o.x, dz = q.z - o.z, d = Math.hypot(dx, dz);
+      if (d > r || d < 1e-3) continue;
+      const k = (1 - d / r) * Math.min(14, 900 / q.T.mass);
+      q.Jx += dx / d * k * q.T.mass; q.Jz += dz / d * k * q.T.mass; q.Jy += k * 0.5 * q.T.mass; this._wake(q);
+    }
+    // ... and anything else that can go bang goes bang a moment later
+    for (const q of this.list) {
+      if (q === o || q.gone || !q.T.boom || q.fuse > 0) continue;
+      if (Math.hypot(q.x - o.x, q.z - o.z) < r * 0.9) { q.fuse = 0.18 + Math.random() * 0.35; this._wake(q); }
+    }
+    if (o.src) o.src.on = false;
+    this._topple(o);
+    this._say(o, 'boom', { boom: r, vy: B.vy || 0, fire: B.fire !== false });
+    this._write(o);
+  }
+
+  /** Things stacked on this one (or beside it in the same stack) come down. */
+  _topple(o) {
+    if (!o.group) return;
+    for (const q of o.group) {
+      if (q === o || q.gone || q.state !== 'rest') continue;
+      q.state = 'fly'; q.supported = false;
+      q.vx = (Math.random() - 0.5) * 1.5; q.vz = (Math.random() - 0.5) * 1.5; q.vy = 0;
+      q.wx = (Math.random() - 0.5) * 4; q.wz = (Math.random() - 0.5) * 4;
+      this._wake(q);
+    }
+  }
+
+  _char(o) {
+    o.charred = true;
+    if (o.mesh) { o.mesh.setColorAt(o.inst, _c.setHex(0x1c1814)); if (o.mesh.instanceColor) o.mesh.instanceColor.needsUpdate = true; }
+    if (o.T.burnDown !== false) { o.sqTo = 1; o.sq = Math.max(o.sq, 0.01); if (o.collider) o.collider.broken = true; this._wake(o); }
+    if (o.src) o.src.on = false;
+  }
+
+  update(dt, tyre) {
+    if (!(dt > 0)) return;
+    dt = Math.min(dt, 0.05);
+    const P = this.props, T0 = this.terrain;
+    if (tyre && this.zones.length) this._zones(dt, tyre);
+    let w = 0;
+    for (const o of this.active) {
+      const T = o.T;
+      let busy = false;
+      if (o.evT > 0) o.evT -= dt;
+      if (o.fuse > 0) { o.fuse -= dt; busy = true; if (o.fuse <= 0 && !o.gone) this._boom(o); }
+      if ((o.jAge += dt) > 0.3) { o.Jacc = 0; o.hitVy = 0; o.top = false; }
+      const had = o.Jx || o.Jy || o.Jz;
+      if (had && !o.gone) {
+        const finite = Number.isFinite(T.mass);
+        const Jh = Math.hypot(o.Jx, o.Jz);
+        if (T.bounce && o.top && o.evT <= 0) {
+          // landed on top of it: back up you go
+          o.evT = 0.45;
+          this._say(o, 'bounce', { vy: T.bounce, down: -o.hitVy });
+          P.fx('dust', o.x, o.y + o.hy, o.z, 6, 0xffffff, 1);
+          o.sq = 0.35; busy = true;
+        }
+        if (T.bend) {
+          const om = 2 * Math.PI * 1.6, a = Math.min(1.3, Jh / (T.bend * 30)) * om;
+          if (Jh > 1e-6) { o.lwx += o.Jx / Jh * a; o.lwz += o.Jz / Jh * a; }
+          if (o.evT <= 0 && Jh > 3) { o.evT = 1.2; this._say(o, 'bend'); }
+        } else if (T.spin) {
+          o.spinW += clamp(Jh / (T.spin * 4), 0, 14) * (this.rng.chance(0.5) ? 1 : -1) * (o.spinW ? Math.sign(o.spinW) * (this.rng.chance(0.5) ? 1 : -1) || 1 : 1);
+          o.spinW = clamp(o.spinW, -16, 16);
+          if (o.evT <= 0) { o.evT = 1.5; this._say(o, 'spin'); this._fxBurst(o, T.spill, 0); }
+        } else if (finite && !o.sqTo) {
+          const dvx = o.Jx / T.mass, dvy = o.Jy / T.mass, dvz = o.Jz / T.mass, dvh = Math.hypot(dvx, dvz);
+          if (T.rocket && !o.rocket && dvh > 0.3) {
+            // whoosh: off it goes on its own
+            o.rocket = T.rocket; o.state = 'fly'; o.supported = false;
+            o.vx = dvx / dvh * 9; o.vz = dvz / dvh * 9; o.vy = 7;
+            o.wx = 6; o.wz = 4;
+            this._say(o, 'rocket');
+          } else if (dvh > (T.fly ?? 0.5) || (o.state === 'fly' && dvh > 0.05)) {
+            if (o.state !== 'fly') this._topple(o);
+            o.state = 'fly'; o.supported = false;
+            o.vx += dvx; o.vz += dvz;
+            o.vy += Math.max(0, dvy) + Math.min(T.pop ?? 5, 0.45 * dvh + 0.8);
+            // (a light thing is not shot off like a bullet by a two-tonne tyre)
+            const sp = Math.hypot(o.vx, o.vz), cap = T.vmax || 24;
+            if (sp > cap) { o.vx *= cap / sp; o.vz *= cap / sp; }
+            if (o.vy > 11) o.vy = 11;
+            const tum = Math.min(14, 2 + dvh * 1.5);
+            o.wx += (this.rng.next() - 0.5) * tum; o.wy += (this.rng.next() - 0.5) * tum * 0.6; o.wz += (this.rng.next() - 0.5) * tum;
+            if (o.evT <= 0) { o.evT = 0.8; this._say(o, 'knock'); this._fxBurst(o, T.spill, 10); }
+          } else if (dvh > 0.02) {
+            if (o.state === 'rest') { o.state = 'slide'; this._topple(o); if (o.evT <= 0) { o.evT = 0.8; this._say(o, 'knock'); this._fxBurst(o, T.spill, 6); } }
+            o.vx += dvx; o.vz += dvz; o.wy += (this.rng.next() - 0.5) * dvh * 0.8;
+          }
+          if (o.src && o.state !== 'rest') o.src.on = false;
+        } else if (!finite && !T.bounce && !T.squash && !T.spin && o.evT <= 0 && Jh > 8) {
+          // immovable (or not hit hard enough to break): it just rings
+          o.evT = 1; this._say(o, 'clang', T.awards && T.awards.clang ? undefined : { snd: 'thump' });
+        }
+        o.Jx = o.Jy = o.Jz = 0;
+      }
+      if (o.gone) { o.Jx = o.Jy = o.Jz = 0; }
+      else if (o.state === 'fly') {
+        busy = true;
+        if (o.rocket > 0) {
+          // a leaking gas bottle: thrust along its travel, flame out the back, then bang
+          o.rocket -= dt;
+          const sp = Math.hypot(o.vx, o.vz) || 1;
+          o.vx += o.vx / sp * 16 * dt; o.vz += o.vz / sp * 16 * dt; o.vy += 7 * dt;
+          P.fx('flame', o.x - o.vx / sp * 0.4, o.y, o.z - o.vz / sp * 0.4, 2, 0, 0.3);
+          if (o.rocket <= 0) { this._boom(o); }
+        }
+        o.vy -= G * (T.grav ?? 1) * dt;
+        if (T.drag) { const f = Math.exp(-T.drag * dt); o.vx *= f; o.vz *= f; if (o.vy < 0) o.vy *= f; }
+        o.x += o.vx * dt; o.y += o.vy * dt; o.z += o.vz * dt;
+        const wl = Math.hypot(o.wx, o.wy, o.wz);
+        if (wl > 1e-4) { _q.setFromAxisAngle(_ax.set(o.wx / wl, o.wy / wl, o.wz / wl), wl * dt); o.q.premultiply(_q); }
+        const b = T.body, lowest = b[0] === 'box' ? Math.min(b[1], b[2], b[3]) : b[0] === 'cyl' ? Math.min(b[1], b[2] / 2) : b[1];
+        const gy = Math.max(T0.heightAt(o.x, o.z), P.waterLevel || 0) + lowest;
+        if (o.y < gy && !o.gone) {
+          o.y = gy;
+          if (o.rocket > 0) { o.rocket = 0; this._boom(o); }
+          const e = T.rest ?? 0.3;
+          if (o.vy < 0) { if (o.vy < -3) P.fx('dust', o.x, gy, o.z, 4, 0xb8ab90, 0.5); o.vy = -o.vy * e; }
+          const f = Math.exp(-(T.roll ? 1.2 : 5) * dt);
+          o.vx *= f; o.vz *= f; o.wx *= f; o.wy *= f; o.wz *= f;
+          if (Math.hypot(o.vx, o.vz) < 0.3 && Math.abs(o.vy) < 0.9) { o.state = 'rest'; o.vx = o.vy = o.vz = o.wx = o.wy = o.wz = 0; }
+        }
+        o.yaw = Math.atan2(2 * (o.q.w * o.q.y + o.q.x * o.q.z), 1 - 2 * (o.q.y * o.q.y + o.q.x * o.q.x));
+        // (not hittable again while it is in the air: its box no longer matches the way it is lying)
+        if (o.collider && !o.gone) o.collider.broken = o.state === 'fly' && !T.keepSolid;
+        this._sync(o);
+      } else if (o.state === 'slide') {
+        busy = true;
+        const sp = Math.hypot(o.vx, o.vz), dec = (T.mu ?? 0.5) * G * dt;
+        if (sp <= dec) { o.vx = o.vz = 0; } else { o.vx *= (sp - dec) / sp; o.vz *= (sp - dec) / sp; }
+        o.x += o.vx * dt; o.z += o.vz * dt;
+        o.wy *= Math.exp(-3 * dt);
+        o.yaw += o.wy * dt;
+        o.q.setFromAxisAngle(_up, o.yaw);
+        if (!o.supported) o.y = T0.heightAt(o.x, o.z) + o.hy + (T.lift || 0);
+        if (o.vx === 0 && o.vz === 0 && Math.abs(o.wy) < 0.05) { o.state = 'rest'; o.wy = 0; }
+        this._sync(o);
+      }
+      if (T.bend && (o.lx || o.lz || o.lwx || o.lwz)) {
+        const om = 2 * Math.PI * 1.6;
+        o.lwx += (-om * om * o.lx - 2 * 0.18 * om * o.lwx) * dt; o.lwz += (-om * om * o.lz - 2 * 0.18 * om * o.lwz) * dt;
+        o.lx += o.lwx * dt; o.lz += o.lwz * dt;
+        const l = Math.hypot(o.lx, o.lz);
+        if (l > 1.35) { o.lx *= 1.35 / l; o.lz *= 1.35 / l; }
+        // flat on the ground it is out of the tyre's way; standing again it is back in it
+        if (o.collider) o.collider.broken = l > 0.6;
+        if (l < 0.004 && Math.hypot(o.lwx, o.lwz) < 0.02) { o.lx = o.lz = o.lwx = o.lwz = 0; } else busy = true;
+      }
+      if (o.spinW) {
+        o.spin += o.spinW * dt; o.spinW *= Math.exp(-0.5 * dt);
+        if (Math.abs(o.spinW) < 0.05) o.spinW = 0; else busy = true;
+      }
+      if (o.sq !== o.sqTo) {
+        o.sq += clamp(o.sqTo - o.sq, -2.5 * dt, 6 * dt); busy = true;
+      } else if (o.sq > 0 && o.sqTo === 0) { o.sq = 0; }
+      if (T.bounce && o.sq > 0 && o.sqTo === 0 && !busy) busy = true;
+      this._write(o);
+      if (busy || o.evT > 0 || o.jAge < 0.3) this.active[w++] = o; else o.on = false;
+    }
+    this.active.length = w;
+    for (const mesh of this.meshes.values()) if (mesh.userData.stale) { mesh.userData.stale = false; mesh.computeBoundingSphere(); }
+  }
+
+  // Things with no body: something happens while the tyre is on them.
+  _zones(dt, tyre) {
+    const P = this.props, foot = tyre.y - tyre.r;
+    for (const o of this.zones) {
+      const Z = o.T.zone;
+      if (o.cool > 0) { o.cool -= dt; continue; }
+      if (o.off || (o.gone && !Z.again)) continue;
+      const dx = tyre.x - o.x, dz = tyre.z - o.z;
+      if (Math.abs(dx) > 40 || Math.abs(dz) > 40) continue;
+      const d = Math.hypot(dx, dz);
+      if (d > Z.r + (Z.wide ? tyre.r : tyre.r * 0.3)) continue;
+      if (foot > o.base + (Z.h ?? 0.5) || tyre.y + tyre.r < o.base - 1) continue;
+      if (Z.hmin && foot < o.base + Z.hmin) continue;
+      if (Z.minSpeed && !(tyre.speed > Z.minSpeed)) continue;
+      o.cool = Z.cool ?? 1.5;
+      const extra = { zone: true };
+      if (Z.vy) extra.vy = Z.vy;
+      if (Z.douse) extra.douse = true;
+      if (Z.slow) extra.slow = Z.slow;
+      if (Z.camera) { extra.camera = true; extra.speed = tyre.speed; }
+      if (o.to) extra.to = o.to;
+      if (Z.fx) P.fx(Z.fx, o.x, o.base + 0.2, o.z, Z.n || 16, Z.color || 0xffffff, Z.r);
+      if (Z.bits && P.debris) P.debris.spawn(Z.bits[0], o.x, o.base + 0.3, o.z, (tyre.vx || 0) * 0.4, 3, (tyre.vz || 0) * 0.4, 5, Z.bits[1], Z.bits[2] || 0.14, 4);
+      if (Z.once) { o.gone = true; this._write(o); }
+      else if (Z.flatten) { o.sqTo = 1; o.sq = 0.5; this._wake(o); }
+      this._say(o, 'zone', extra);
+      if (Z.again) o.scored = '';
+    }
+  }
+
+  /**
+   * Ramps take the ground they stand on: whatever is in a ramp's way is put away until the ramps go.
+   * defs: the stage's ramps [{ x, z, dx, dz, L, W }] (not the launch ramp), or null. Takes effect at the next reset();
+   * returns true if anything changed.
+   */
+  keepOff(defs) {
+    const key = defs && defs.length ? defs.map((d) => `${d.x},${d.z},${d.dx},${d.dz},${d.L},${d.W}`).join('|') : '';
+    if (key === (this._offKey || '')) return false;
+    this._offKey = key;
+    for (const o of this.list) {
+      let off = false;
+      if (key) for (const d of defs) {
+        const l = Math.hypot(d.dx, d.dz) || 1, s = ((o.x0 - d.x) * d.dx + (o.z0 - d.z) * d.dz) / l, u = ((o.z0 - d.z) * d.dx - (o.x0 - d.x) * d.dz) / l;
+        if (s > -3 && s < d.L + 10 && Math.abs(u) < d.W / 2 + 5) { off = true; break; }
+      }
+      if (off !== !!o.off) { o.off = off; if (!off) o.gone = true; }      // (gone = dirty: reset() brings it back)
+    }
+    return true;
+  }
+
+  /** After the fire system's own reset: what is put away neither burns nor lights anything. */
+  afterReset() {
+    if (!this._offKey) return;
+    for (const o of this.list) if (o.off) { if (o.src) o.src.on = false; if (o.fl) o.fl.gone = true; }
+  }
+
+  reset() {
+    let col = false;
+    for (const o of this.list) {
+      const dirty = o.off || o.on || o.gone || o.fuse > 0 || o.state !== 'rest' || o.x !== o.x0 || o.z !== o.z0 || o.sq || o.charred || o.scored || o.spin || o.lx || o.lz;
+      o.cool = 0;
+      if (!dirty) continue;
+      o.vx = o.vy = o.vz = o.wx = o.wy = o.wz = 0; o.Jx = o.Jy = o.Jz = o.Jacc = 0; o.jAge = 9;
+      o.state = 'rest'; o.on = false; o.gone = false; o.sq = 0; o.sqTo = 0; o.lx = o.lz = o.lwx = o.lwz = 0; o.spin = 0; o.spinW = 0;
+      o.evT = 0; o.fuse = 0; o.scored = ''; o.rocket = 0; o.hitVy = 0; o.top = false; o.supported = o.stacked;
+      if (o.collider) o.collider.broken = false;
+      if (o.charred) { o.charred = false; col = true; if (o.mesh) { o.mesh.setColorAt(o.inst, _c.setHex(o.tint)); if (o.mesh.instanceColor) o.mesh.instanceColor.needsUpdate = true; } }
+      if (o.off) { o.gone = true; if (o.collider) o.collider.broken = true; }
+      this._rest(o);
+      this._write(o);
+    }
+    this.active.length = 0;
+    for (const mesh of this.meshes.values()) { mesh.userData.stale = false; mesh.computeBoundingSphere(); }
+    return col;
+  }
+}

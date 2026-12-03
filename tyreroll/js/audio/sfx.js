@@ -412,6 +412,70 @@ export class Sfx {
     });
   }
 
+  /**
+   * The sounds of the stuff on the hill (stuffData.js `snd`), animals and fire. Unknown names make a soft thud.
+   * Each is a few tones and bursts of noise: nothing is loaded.
+   */
+  play(name, k = 0.7) {
+    k = clamp(k, 0.1, 1);
+    const N = (t, d, o) => this._noise(t, d, o), T = (t, d, o) => this._tone(t, d, o);
+    const r = (a, b) => a + Math.random() * (b - a);
+    const S = {
+      boom: [0.25, (t) => { T(t, 0.9, { freq: 70, freqEnd: 24, peak: 0.9 }); N(t, 0.9, { type: 'lowpass', freq: 2500, freqEnd: 120, peak: 0.9, brown: true }); N(t, 0.25, { type: 'highpass', freq: 900, peak: 0.5 }); }],
+      glass: [0.1, (t) => { N(t, 0.2, { type: 'highpass', freq: 3500, peak: 0.6 * k }); for (let i = 0; i < 9; i++) T(t + r(0, 0.5), 0.12, { type: 'triangle', freq: r(2200, 6500), peak: 0.07 }); }],
+      china: [0.1, (t) => { N(t, 0.12, { type: 'highpass', freq: 2200, peak: 0.6 * k }); for (let i = 0; i < 5; i++) T(t + r(0, 0.3), 0.15, { type: 'triangle', freq: r(1200, 3200), peak: 0.09 }); }],
+      boing: [0.15, (t) => { T(t, 0.5, { type: 'sine', freq: 110, freqEnd: 420, peak: 0.5 }); T(t + 0.02, 0.5, { type: 'triangle', freq: 220, freqEnd: 760, peak: 0.15 }); }],
+      splat: [0.08, (t) => { N(t, 0.16, { type: 'lowpass', freq: 1400, freqEnd: 250, peak: 0.6 * k }); T(t, 0.1, { freq: 220, freqEnd: 70, peak: 0.3 }); }],
+      squelch: [0.15, (t) => { N(t, 0.3, { type: 'bandpass', freq: 500, freqEnd: 1500, q: 3, peak: 0.5 * k, attack: 0.03 }); T(t + 0.05, 0.18, { freq: 140, freqEnd: 60, peak: 0.25 }); }],
+      pop: [0.04, (t) => { for (let i = 0; i < 6; i++) { const tt = t + i * r(0.02, 0.06); T(tt, 0.05, { type: 'square', freq: r(500, 1300), freqEnd: 150, peak: 0.25 }); N(tt, 0.03, { type: 'highpass', freq: 2500, peak: 0.3 }); } }],
+      bop: [0.06, (t) => { T(t, 0.14, { freq: 330, freqEnd: 180, peak: 0.4 * k }); }],
+      wood: [0.08, (t) => { N(t, 0.08, { type: 'bandpass', freq: 1300, q: 2, peak: 0.6 * k }); for (let i = 0; i < 4; i++) T(t + r(0, 0.25), 0.08, { type: 'square', freq: r(160, 420), freqEnd: 90, peak: 0.12 }); }],
+      skittle: [0.05, (t) => { for (let i = 0; i < 3; i++) T(t + i * r(0.03, 0.09), 0.09, { type: 'triangle', freq: r(620, 900), freqEnd: 420, peak: 0.25 }); }],
+      tin: [0.1, (t) => { const b = r(180, 240); [1, 2.3, 3.9, 6.1].forEach((m, i) => T(t, 0.6 / (1 + i), { freq: b * m, peak: 0.22 * k / (1 + i * 0.5), attack: 0.001 })); N(t, 0.3, { type: 'bandpass', freq: 2400, q: 1, peak: 0.35 * k }); }],
+      bong: [0.15, (t) => { const b = r(62, 78); [1, 2.1, 3.6, 5.2].forEach((m, i) => T(t, 1.6 / (1 + i * 0.7), { freq: b * m, peak: 0.4 * k / (1 + i), attack: 0.002 })); }],
+      tank: [0.15, (t) => { [96, 151, 243].forEach((f, i) => T(t, 1.2 / (1 + i * 0.5), { freq: f, peak: 0.35 * k / (1 + i), attack: 0.002 })); }],
+      drum: [0.08, (t) => { [130, 212, 345, 520].forEach((f, i) => T(t, 0.7 / (1 + i * 0.6), { freq: f * r(0.97, 1.03), peak: 0.3 * k / (1 + i * 0.6), attack: 0.001 })); }],
+      clink: [0.05, (t) => { T(t, 0.2, { type: 'triangle', freq: r(1800, 2600), peak: 0.2 }); T(t + 0.03, 0.15, { type: 'triangle', freq: r(2600, 3400), peak: 0.1 }); }],
+      ting: [0.08, (t) => { T(t, 0.9, { freq: r(900, 1300), peak: 0.22, attack: 0.001 }); T(t, 0.5, { freq: r(2300, 2900), peak: 0.08, attack: 0.001 }); }],
+      rubber: [0.08, (t) => { T(t, 0.2, { freq: 150, freqEnd: 70, peak: 0.5 * k }); N(t, 0.08, { type: 'lowpass', freq: 600, peak: 0.25, brown: true }); }],
+      plastic: [0.08, (t) => { T(t, 0.12, { type: 'triangle', freq: 260, freqEnd: 140, peak: 0.35 * k }); N(t, 0.1, { type: 'bandpass', freq: 900, q: 1.5, peak: 0.3 * k }); }],
+      straw: [0.1, (t) => { N(t, 0.3, { type: 'highpass', freq: 2500, peak: 0.25 * k, attack: 0.03 }); }],
+      flap: [0.1, (t) => { N(t, 0.25, { type: 'bandpass', freq: 500, freqEnd: 1600, q: 0.8, peak: 0.4 * k, attack: 0.02 }); }],
+      swish: [0.1, (t) => { N(t, 0.3, { type: 'bandpass', freq: 1200, freqEnd: 3000, q: 2, peak: 0.25, attack: 0.05 }); }],
+      thump: [0.08, (t) => { T(t, 0.22, { freq: 100, freqEnd: 45, peak: 0.5 * k }); }],
+      crunch: [0.1, (t) => { for (let i = 0; i < 5; i++) N(t + i * 0.035, 0.06, { type: 'bandpass', freq: r(700, 2200), q: 2, peak: 0.4 * k }); T(t, 0.2, { freq: 120, freqEnd: 50, peak: 0.3 }); }],
+      rattle: [0.1, (t) => { for (let i = 0; i < 8; i++) T(t + i * 0.04, 0.05, { type: 'square', freq: r(1500, 3200), peak: 0.06 }); }],
+      cans: [0.1, (t) => { for (let i = 0; i < 9; i++) T(t + r(0, 0.5), 0.08, { type: 'triangle', freq: r(900, 2400), freqEnd: 700, peak: 0.12 }); }],
+      squeak: [0.1, (t) => { T(t, 0.18, { type: 'sine', freq: 900, freqEnd: 1700, peak: 0.25 }); T(t + 0.2, 0.2, { type: 'sine', freq: 1700, freqEnd: 800, peak: 0.2 }); }],
+      bees: [1.0, (t) => { for (let i = 0; i < 3; i++) T(t + i * 0.05, 2.2, { type: 'sawtooth', freq: r(190, 250), freqEnd: r(210, 290), peak: 0.07, attack: 0.3 }); }],
+      whistle: [0.5, (t) => { T(t, 0.7, { type: 'square', freq: 2300, freqEnd: 2250, peak: 0.12, attack: 0.02 }); T(t, 0.7, { type: 'square', freq: 2380, peak: 0.08, attack: 0.02 }); }],
+      camera: [0.5, (t) => { N(t, 0.03, { type: 'highpass', freq: 4000, peak: 0.7 }); N(t + 0.09, 0.03, { type: 'highpass', freq: 3000, peak: 0.5 }); T(t + 0.12, 0.3, { type: 'sawtooth', freq: 300, freqEnd: 900, peak: 0.05 }); }],
+      geyser: [0.4, (t) => { N(t, 1.3, { type: 'bandpass', freq: 800, freqEnd: 4500, q: 0.7, peak: 0.6, attack: 0.08 }); T(t, 0.4, { freq: 60, freqEnd: 140, peak: 0.4 }); }],
+      cave: [0.5, (t) => { T(t, 1.2, { freq: 55, freqEnd: 38, peak: 0.5, attack: 0.05 }); for (let i = 1; i < 5; i++) N(t + i * 0.16, 0.14, { type: 'bandpass', freq: 500, q: 2, peak: 0.3 / i }); }],
+      ignite: [0.3, (t) => { N(t, 0.7, { type: 'lowpass', freq: 300, freqEnd: 2600, peak: 0.6, attack: 0.12, brown: true }); T(t, 0.4, { freq: 60, freqEnd: 120, peak: 0.3, attack: 0.1 }); }],
+      douse: [0.3, (t) => { N(t, 0.9, { type: 'highpass', freq: 3000, freqEnd: 1200, peak: 0.45, attack: 0.01 }); }],
+      crackle: [0.25, (t) => { for (let i = 0; i < 6; i++) N(t + r(0, 0.4), 0.025, { type: 'highpass', freq: r(1500, 4000), peak: r(0.15, 0.4) }); }],
+      sizzle: [0.4, (t) => { N(t, 0.8, { type: 'highpass', freq: 5000, peak: 0.3, attack: 0.03 }); }],
+      timber: [0.3, (t) => { for (let i = 0; i < 7; i++) N(t + i * r(0.03, 0.09), 0.06, { type: 'bandpass', freq: r(700, 2600), q: 3, peak: 0.5 }); T(t + 0.5, 0.5, { freq: 80, freqEnd: 30, peak: 0.7 }); N(t + 0.5, 0.5, { type: 'lowpass', freq: 900, peak: 0.4, brown: true }); }],
+      leaves: [0.15, (t) => { N(t, 0.5, { type: 'highpass', freq: 3200, peak: 0.2 * k, attack: 0.05 }); }],
+      fireworks: [1.0, (t) => { for (let i = 0; i < 5; i++) { const tt = t + i * 0.42; T(tt, 0.35, { type: 'sine', freq: 500, freqEnd: 2600, peak: 0.1, attack: 0.05 }); N(tt + 0.38, 0.5, { type: 'lowpass', freq: 3000, freqEnd: 300, peak: 0.5 }); for (let j = 0; j < 6; j++) N(tt + 0.5 + r(0, 0.5), 0.02, { type: 'highpass', freq: 3500, peak: 0.2 }); } }],
+      // (Greensleeves, as played by every ice-cream van)
+      jingle: [2.5, (t) => { [[0, 9], [0.3, 12], [0.9, 14], [1.2, 16], [1.65, 17], [1.8, 16], [2.1, 14], [2.7, 11]].forEach(([d, n]) => T(t + d, 0.45, { type: 'triangle', freq: 440 * Math.pow(2, n / 12), peak: 0.14, attack: 0.005 })); }],
+      piano: [0.5, (t) => { [0, 1, 6, 11, 14, 17, 22].forEach((n) => T(t + r(0, 0.04), 1.6, { type: 'triangle', freq: 130.8 * Math.pow(2, n / 12), peak: 0.13, attack: 0.003 })); N(t, 0.1, { type: 'bandpass', freq: 800, peak: 0.4 }); }],
+      // animals
+      bark: [0.4, (t) => { for (let i = 0; i < 2; i++) { T(t + i * 0.22, 0.12, { type: 'sawtooth', freq: 420, freqEnd: 240, peak: 0.25 }); N(t + i * 0.22, 0.1, { type: 'bandpass', freq: 900, q: 1, peak: 0.3 }); } }],
+      oink: [0.4, (t) => { T(t, 0.25, { type: 'sawtooth', freq: 180, freqEnd: 420, peak: 0.2 }); T(t + 0.28, 0.3, { type: 'sawtooth', freq: 520, freqEnd: 900, peak: 0.16 }); }],
+      bleat: [0.4, (t) => { T(t, 0.45, { type: 'sawtooth', freq: 520, freqEnd: 470, peak: 0.2 }); T(t, 0.45, { type: 'square', freq: 14, peak: 0.01 }); }],
+      hum: [0.4, (t) => { T(t, 0.6, { type: 'triangle', freq: 300, freqEnd: 420, peak: 0.2, attack: 0.1 }); }],
+      cluck: [0.3, (t) => { for (let i = 0; i < 4; i++) T(t + i * 0.1, 0.06, { type: 'square', freq: r(700, 1000), freqEnd: 500, peak: 0.12 }); T(t + 0.45, 0.25, { type: 'square', freq: 900, freqEnd: 1500, peak: 0.12 }); }],
+      quack: [0.3, (t) => { for (let i = 0; i < 3; i++) T(t + i * 0.16, 0.11, { type: 'sawtooth', freq: 620, freqEnd: 420, peak: 0.16 }); }],
+      squawk: [0.3, (t) => { T(t, 0.35, { type: 'sawtooth', freq: 1500, freqEnd: 900, peak: 0.14 }); T(t + 0.1, 0.3, { type: 'square', freq: 1900, freqEnd: 1100, peak: 0.06 }); }],
+    };
+    const e = S[name];
+    if (!e) return this.thud(k * 0.6);
+    this._shot('p_' + name, e[0], e[1]);
+  }
+
   /** Map a scoring award kind to a sound. */
   forAward(kind, intensity = 0.7) {
     switch (kind) {

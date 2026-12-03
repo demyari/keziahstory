@@ -351,6 +351,10 @@ export function buildTerrainData(seed) {
     return best;
   };
   const launchSites = makeLaunchSites(h, gravel, fenceDist);
+  for (const st of EXTRA_SITES) {
+    launchSites.push({ id: st.id, name: st.name, description: st.description, difficulty: st.difficulty, theme: st.theme,
+      position: { x: st.position.x, y: Math.round(heightAtGrid(h, st.position.x, st.position.z) * 1000) / 1000, z: st.position.z }, heading: round3(st.heading) });
+  }
   const clearR = 26;
   for (const s of launchSites) {
     features.push({ type: 'clearZone', siteId: s.id, x: round1(s.position.x), z: round1(s.position.z), r: clearR });
@@ -494,6 +498,11 @@ export function buildTerrainData(seed) {
       const g = ground[idx];
       if (g === G.scrub || g === G.water || g === G.mud || g === G.rock) ground[idx] = G.pasture;
     });
+  }
+
+  // the campground below the lighthouse is mown
+  for (const [cx, cz] of [[-690, -478], [-660, -478]]) {
+    stampDisc(grid, cx, cz, 40, (idx) => { if (ground[idx] === G.longGrass) ground[idx] = G.pasture; });
   }
 
   const micro = buildMicroFields(h, ground, (i, j) => sampleCoarse(phaseC, X0 + i * CELL, X0 + j * CELL), launchSites, ponds);
@@ -738,6 +747,21 @@ function rasterPaddocks(paddocks, res) {
 }
 
 // ---------- launch sites ----------
+// Five more spots away from the hilltop, each with its own mess to make at the bottom (world/props/layout.js dresses
+// them by theme). Their places are fixed: each was picked by hand, well clear of the paddock fences.
+const EXTRA_SITES = [
+  { id: 'hamiltonsGap', name: 'Hamiltons Gap', difficulty: 4, theme: 'beach', position: { x: -430, y: 0, z: 850 }, heading: Math.PI / 2,
+    description: 'Off the western bluff, down 170 m of escarpment, through the dunes and onto the black sand. Mind the sunbathers\u2019 umbrellas.' },
+  { id: 'campChaos', name: 'Camp Chaos', difficulty: 1, theme: 'camp', position: { x: -800, y: 0, z: -490 }, heading: -Math.PI / 2,
+    description: 'From beside the lighthouse straight into the holiday campground. Tents, portaloos, a campfire and somebody\u2019s gas bottle.' },
+  { id: 'showDay', name: 'A&P Show Day', difficulty: 2, theme: 'show', position: { x: 432, y: 0, z: 132 }, heading: -Math.PI / 2,
+    description: 'The show is on in the paddock below the knoll: bouncy castle, sausage sizzle, prize pumpkins and giant skittles.' },
+  { id: 'homestead', name: 'Homestead Run', difficulty: 2, theme: 'home', position: { x: 384, y: 0, z: 62 }, heading: 0,
+    description: 'Down off the knoll into the farmhouse garden: glasshouse, washing line, trampoline, the lot. Then across Awhitu Road.' },
+  { id: 'wreckers', name: 'The Wreckers', difficulty: 3, theme: 'wreck', position: { x: -405, y: 0, z: 380 }, heading: Math.PI / 2,
+    description: 'Down the west face through the gorse and into the wrecker\u2019s yard. The red drums are full. Do not hit the red drums.' },
+];
+
 const SITE_DEFS = [
   { id: 'trig', name: 'Trig Hill above Matakawau', x: 0, z: 690, aim: { x: 0, z: 400 }, difficulty: 1,
     description: 'The top of the farm. A long, steady roll straight down the spine, over the woolshed bench and on toward the flats.' },

@@ -19,7 +19,7 @@
 //   done {result}
 //   next {action}  chat {text}  bye  p (keep-alive)
 
-export const PROTOCOL = 4;      // 4: taking turns, chat. 3: boosts. 2: launch ramps, the Big Air stage, pressure and wheel weights
+export const PROTOCOL = 5;      // 5: fire, caves, five more stages (the world changed). 4: taking turns, chat. 3: boosts. 2: launch ramps, the Big Air stage, pressure and wheel weights
 const PING_MS = 2000, DEAD_MS = 20000, GO_DELAY_MS = 1200;   // 20 s of silence before giving up (a glance at another app is fine)
 
 export const CHAT_MAX = 120;

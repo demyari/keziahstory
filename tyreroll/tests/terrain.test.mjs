@@ -122,15 +122,21 @@ test('pond holds water above sea level', () => {
 
 test('launch sites', () => {
   const sites = terrain.launchSites;
-  assert.ok(sites.length >= 6 && sites.length <= 9);
+  assert.ok(sites.length >= 6 && sites.length <= 16);
+  assert.equal(sites.filter((s) => s.theme).length, 5, 'five themed stages away from the hilltop');
   const ids = new Set();
   for (const s of sites) {
     assert.ok(s.id && s.name && s.description && s.difficulty >= 1 && s.difficulty <= 5, s.id);
     assert.ok(!ids.has(s.id)); ids.add(s.id);
     const p = s.position;
-    assert.ok(p.y > 120, `${s.id} height ${p.y}`);
     assert.ok(Math.abs(p.y - terrain.heightAt(p.x, p.z)) < 0.01, `${s.id} on ground`);
-    assert.ok(p.z > 450 && p.z < 850, `${s.id} near the top`);
+    if (s.theme) {
+      // the themed stages start wherever their mess is: on a rise of their own, well above whatever is below it
+      assert.ok(p.y > 50, `${s.id} height ${p.y}`);
+    } else {
+      assert.ok(p.y > 120, `${s.id} height ${p.y}`);
+      assert.ok(p.z > 450 && p.z < 850, `${s.id} near the top`);
+    }
     // heading points downhill: ground 30 m ahead is lower (and keeps falling)
     const fx = -Math.sin(s.heading), fz = -Math.cos(s.heading);
     const h30 = terrain.heightAt(p.x + fx * 30, p.z + fz * 30);
