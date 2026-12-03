@@ -151,13 +151,14 @@ for (const site of terrain.launchSites.filter((s) => s.id === onlySite)) {
   // ---- the ski jump: starts 24-40 m down the line, as long as the clear ground allows
   let ski = null;
   // (a spot that starts on a farm track may have nowhere off the road: then the jump is built on the track)
-  search: for (const allowRoad of [false, true]) for (const D of [32, 38, 28, 44, 50]) {
+  search: for (const allowRoad of [false, true]) for (const D of [32, 38, 28, 44, 50, 24]) {
     // (the launch ramp points wherever the throw is aimed, so the jump goes where a throw aimed dead ahead arrives)
     const { scored } = busiest(runs.filter((r) => r.aim === 0), site, D, 4);
     const use = scored.map((s) => s.c);
-    for (const item of scored.slice(0, 6)) for (const L of [34, 28, 22, 17]) {
+    for (const item of scored.slice(0, 6)) for (const L of [34, 28, 22, 17, 14]) {
       const c = candidate(item, use, 4, L, 9, 'ski');
       const why = clear(c, placed, allowRoad);
+      if (process.env.RAMP_WHY) console.error(`  ski @${D} L${L} at ${c.x.toFixed(0)}, ${c.z.toFixed(0)}${allowRoad ? ' (road allowed)' : ''}: ${why || 'clear'}`);
       if (!why) { ski = c; break search; }
     }
   }

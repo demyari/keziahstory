@@ -459,6 +459,14 @@ export class Props {
     this._loose(feats);
     this._animals(feats);
     this._stuff(feats);
+    // No paddock is cut in two across the first stretch below a launch spot: that is where the ski jump stands. (Done
+    // here, by taking the wire out once everything is placed, so that the rest of the farm is laid out exactly the same.)
+    this.fences.open((sp) => /cross fence$/i.test(sp.line.name || '') && this._nearFall((sp.a.x + sp.b.x) / 2, (sp.a.z + sp.b.z) / 2, 100) < 17);
+    // ... and no tree stands in it either (where a throw aimed dead ahead goes: 14 to 80 m out, 13 m either side)
+    for (const st of this.sites) {
+      const p = toXZ(st.position), h = Number.isFinite(st.heading) ? st.heading : 0, dx = -Math.sin(h), dz = -Math.cos(h);
+      this.trees.never((t) => { const rx = t.x - p.x, rz = t.z - p.z, al = rx * dx + rz * dz; return al > 14 && al < 80 && Math.abs(rx * dz - rz * dx) < 13 + (t.r || 0); });
+    }
     addRoamers(this);
     this.stuff.build();
     this.animals.buildMore(new Rng(this.seed * 7919 + 1141));

@@ -124,7 +124,7 @@ hundred throws per spot and puts each hoop at the busiest point of a distance ri
 
 The hill is covered in things that each do something of their own when a tyre arrives (110 kinds, about 2,100 of them):
 
-- **Somewhere new every roll**: about 280 loose things (explosive drums, gas bottles, boxes of fireworks, burning drums,
+- **Somewhere new every roll**: about 260 loose things (explosive drums, gas bottles, boxes of fireworks, burning drums,
   oil drums, trampolines, pumpkins, watermelons, hay bales, gnomes, wheelie bins, road cones, scarecrows, couches, beach
   balls, mattresses) are dealt out again each time you set up a roll: nearly half of them fanned out down the hill you
   are throwing from, the rest down the other spots' hills and anywhere else that is dry and open, drums and pumpkins
