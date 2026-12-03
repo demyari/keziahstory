@@ -44,7 +44,7 @@ test('every kind of thing has a name, a shape and something that happens to it',
   for (const id of STUFF_IDS) {
     const T = STUFF[id];
     assert.ok(T.name && Array.isArray(T.parts) && T.parts.length, id);
-    const does = Number.isFinite(T.mass) || T.smash || T.squash || T.bounce || T.bend || T.spin || T.boom || T.zone || T.fire || T.flam || (T.awards && T.awards.clang);
+    const does = Number.isFinite(T.mass) || T.smash || T.squash || T.bounce || T.bend || T.spin || T.boom || T.zone || T.fire || T.flam || T.topple || T.jack || (T.awards && T.awards.clang);
     assert.ok(does || id === 'caveMouth', `${id} does nothing`);     // (the cave mouth is where the tomo lets you out)
     for (const a of [T.award, ...(T.awards ? Object.values(T.awards) : [])]) if (a) assert.ok(a.key && a.pts > 0 && a.hit && a.line, `${id} award`);
   }

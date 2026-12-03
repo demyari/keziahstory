@@ -90,13 +90,14 @@ export class Hud {
     this.resLines = el('div.tr-res-lines');
     this.resMedals = el('div.tr-res-medals');
     this.resBest = el('div.tr-res-best');
+    this.resBill = el('div.tr-res-bill');
     this.resVersus = el('div.tr-res-versus', { hidden: true });
     this.resBtns = el('div.tr-res-btns');
     this.resultEl = el('div.tr-result', { role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Run result' },
       el('div.tr-res-card.tr-panel', {},
         el('div.tr-res-top', {}, this.resHeadline, this.resSub, this.resVersus),
         el('div.tr-res-score', {}, this.resTotal, el('div.tr-res-pts', { text: 'points' }), this.resPB, this.resCredits),
-        scrollBox(this.resScroll = el('div.tr-res-scroll', {}, this.resMedals, this.resLines, this.resBest)),
+        scrollBox(this.resScroll = el('div.tr-res-scroll', {}, this.resMedals, this.resLines, this.resBill, this.resBest)),
         this.resBtns));
     this._setResultButtons(null);
 
@@ -171,7 +172,7 @@ export class Hud {
 
   /** Ticker line. opts: { combo: 'Combo x1.5', big: bool } */
   hit(label, points = 0, opts = {}) {
-    const pts = points ? el('span.tr-tick-pts', { text: `+${Math.round(points)}` }) : null;
+    const pts = points ? el('span.tr-tick-pts', { class: points < 0 ? 'is-neg' : '', text: `${points > 0 ? '+' : '\u2212'}${Math.abs(Math.round(points))}` }) : null;
     const combo = opts.combo ? el('span.tr-tick-combo', { text: opts.combo }) : null;
     const node = el('div.tr-tick', { class: (opts.big || points >= 200) ? 'is-big' : '' }, el('span.tr-tick-t', { text: label }), pts, combo);
     this.tickerEl.prepend(node);
@@ -274,7 +275,7 @@ export class Hud {
   // ---------------- result card ----------------
   static loadBest() {
     const b = storeGet(BEST_KEY, null);
-    return b && typeof b === 'object' ? { overall: b.overall || null, byCombo: b.byCombo || {}, byTyre: b.byTyre || {} } : { overall: null, byCombo: {}, byTyre: {} };
+    return b && typeof b === 'object' ? { overall: b.overall || null, byCombo: b.byCombo || {}, byTyre: b.byTyre || {}, bill: b.bill || 0 } : { overall: null, byCombo: {}, byTyre: {}, bill: 0 };
   }
 
   showResult(result, ctx = {}) {
@@ -320,6 +321,20 @@ export class Hud {
       el('span.tr-res-p', { text: `${l.points >= 0 ? '+' : ''}${l.points}` }))));
     this.resMedals.replaceChildren(...(r.medals || []).map((m) => el('span.tr-medal', { title: m.desc || '' }, el('span.tr-medal-dot'), m.name || String(m))));
     this.resMedals.hidden = !(r.medals && r.medals.length);
+
+    // the damage bill: what all that will cost somebody, and the dearest run there has been
+    const bill = Math.round(r.bill || 0), prevBill = best.bill || 0;
+    const dearestRun = bill > 0 && bill > prevBill;
+    if (dearestRun) { best.bill = bill; storeSet(BEST_KEY, best); }
+    const money = (n) => '$' + Math.round(n).toLocaleString('en-NZ');
+    this.resBill.hidden = !(bill > 0);
+    if (bill > 0) {
+      this.resBill.replaceChildren(...[
+        el('div.tr-bill-row', {}, el('span', { text: 'Damage bill' }), el('b', { text: money(bill) })),
+        r.dearest ? el('div.tr-bill-note', { text: `Dearest: ${r.dearest.name} (${money(r.dearest.cost)})` }) : null,
+        el('div.tr-bill-note', { class: dearestRun ? 'is-new' : '', text: dearestRun ? (prevBill > 0 ? 'Your most expensive run yet!' : 'Somebody is going to have to pay for that') : `Most expensive run: ${money(Math.max(prevBill, bill))}` }),
+      ].filter(Boolean));
+    }
 
     const here = Math.max(prevCombo, total);
     const ever = best.overall ? best.overall.score : total;

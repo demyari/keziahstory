@@ -607,6 +607,7 @@ html, body { overscroll-behavior: none; }
 .tr-tick.is-big { font-size: 18px; border-left-color: var(--tr-accent-2); }
 .tr-tick.is-out { opacity: 0; transform: translateX(-20px); }
 .tr-tick-pts { color: var(--tr-accent); font-weight: 900; }
+.tr-tick-pts.is-neg { color: #ff6a5a; }
 .tr-tick-combo { font-size: 12px; color: var(--tr-accent-ink); background: var(--tr-accent); padding: 1px 8px; border-radius: 999px; }
 @keyframes tr-tick-in { from { opacity: 0; transform: translateX(-30px) scale(0.9); } to { opacity: 1; transform: none; } }
 
@@ -666,6 +667,11 @@ html, body { overscroll-behavior: none; }
 .tr-res-val { color: var(--tr-text-dim); font-size: 13px; white-space: nowrap; }
 .tr-res-p { text-align: right; font-weight: 900; font-variant-numeric: tabular-nums; }
 .tr-res-best { display: grid; gap: 4px; }
+.tr-res-bill { margin: 10px 0 8px; padding: 9px 11px; border: 1px dashed rgba(255, 255, 255, .28); border-radius: 10px; background: rgba(0, 0, 0, .22); }
+.tr-bill-row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 15px; }
+.tr-bill-row b { font-size: 19px; color: #ffd76a; font-variant-numeric: tabular-nums; }
+.tr-bill-note { font-size: 12.5px; color: var(--tr-text-dim); margin-top: 2px; }
+.tr-bill-note.is-new { color: #ffd76a; font-weight: 700; }
 .tr-best { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; color: var(--tr-text-dim); }
 .tr-best b { color: #fff; font-variant-numeric: tabular-nums; }
 .tr-res-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }

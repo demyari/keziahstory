@@ -198,7 +198,7 @@ export class StuffSystem {
     const T = o.T, P = this.props;
     const d = { collider: o.collider, kind: o.type, id: 'st' + o.id, name: T.name, what, snd: T.snd, x: o.x, y: o.y, z: o.z, ...extra };
     const a = (T.awards && T.awards[what]) || (what !== 'clang' && what !== 'thud' ? T.award : null);
-    if (a && !o.scored.includes(what)) { o.scored += what + ' '; d.award = a; }
+    if (a && !o.scored.includes(what)) { o.scored += what + ' '; d.award = a; if (T.cost != null && what !== 'clang') d.cost = T.cost; }
     P._event('stuff', d);
     // somebody was in there
     if (o.inside && !o.let && (what === 'knock' || what === 'smash' || what === 'squash')) { o.let = true; if (P.animals && P.animals.release) P.animals.release(o.inside, o.x, o.z, o.Jx, o.Jz); }

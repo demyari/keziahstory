@@ -223,7 +223,7 @@ function setupUi() {
       else if (s === 'title' || s === 'sites') { state = s; pvRect = null; }
       if (s === 'sites') previewSite = null;
     },
-    onSitePreview: (s) => { previewSite = s; setRamps(s.id, menu.selection.ramps); if (targets.site !== s) targets.setSite(s); },
+    onSitePreview: (s) => { previewSite = s; setNight(!!s.night); setRamps(s.id, menu.selection.ramps); if (targets.site !== s) targets.setSite(s); },
     onRamps: (on, s) => { if (s) setRamps(s.id, on); },
     onStart: (sel) => startAim(sel),
     onMultiplayer: () => { menu.hide(); state = 'lobby'; lobby.show('choose'); },
@@ -288,6 +288,17 @@ function setPreviewRect(r) {
   pvRect = r && r.width > 10 && r.height > 10 ? r : null;
 }
 
+/** Day or night: the night stage has its own sky, its own light (the tyre) and its own wildlife. */
+let night = false;
+function setNight(on) {
+  on = !!on;
+  if (on === night) return;
+  night = on;
+  sky.setNight(on);
+  props.setNight(on);
+  if (mayhem) mayhem.setNight(on);
+}
+
 function cleanupRun() {
   if (wheel) { scene.remove(wheel); disposeWheel(wheel); wheel = null; }
   if (aimArrow) aimArrow.visible = false;
@@ -314,6 +325,7 @@ function prepareRound(sel, keep = false) {
   menu.hide();
   spec = specFor(sel);
   const baseSite = siteById(sel.siteId);
+  setNight(!!baseSite.night);
   // two players throwing together stand side by side, each on their own launch ramp: host on the left, joiner on the right
   // (taking turns, they share the one ramp)
   const mine = sideBySide() ? sideStep(baseSite, mp.isHost ? -1 : 1) : { ...baseSite, position: { ...baseSite.position } };
@@ -457,6 +469,7 @@ function release(params) {
   runTime = 0; endTimer = -1; finished = false; lastGroundId = ''; wasOnGround = false;
   boostRun = new BoostRunner(body, { terrain, targets, scoring, onFx: boostFx });
   mayhem.begin(body, spec);
+  if (site.night) mayhem.ignite('night', true);          // (somebody has put a match to it: it is the only light there is)
   paid = false;
   state = 'run';
   hud.reset && hud.reset();

@@ -39,7 +39,7 @@ export const SPEC = {
     name: 'Bystander', award: { key: 'person', pts: 120, hit: 'Bowled a bystander! They are fine', line: 'Bystanders bowled', group: 'animal' } },
 };
 SPEC.sheep.burns = SPEC.alpaca.burns = SPEC.goat.burns = true;
-const MAX_ALIGHT = 14, MAX_STOCK_FIRE_AWARDS = 8;
+const MAX_ALIGHT = 14, MAX_STOCK_FIRE_AWARDS = 8, MAX_SWOOPS = 4;
 // a hard enough hit for an animal to burst rather than tumble (closing speed, m/s)
 const POP_SPEED = 7.5;
 const POP = {
@@ -577,7 +577,7 @@ export class AnimalSystem {
               award: { key: 'bullCharge', pts: 50, hit: 'The bull has seen you!', line: 'Bulls annoyed', group: 'animal' } });
           }
         } else if (S.swoop) {
-          if (a.cool2 <= 0 && a.swoops < 2) { a.state = 'swoop'; a.timer = 8; a.speed = 0; this.props._event('magpie', { kind: 'magpie', x: a.x, y: a.cy, z: a.z }); }
+          if (a.cool2 <= 0 && a.swoops < 2 && (this.swoopN || 0) < MAX_SWOOPS) { a.state = 'swoop'; a.timer = 8; a.speed = 0; this.props._event('magpie', { kind: 'magpie', x: a.x, y: a.cy, z: a.z }); }
         } else if (S.freeze) {
           a.state = 'freeze'; a.timer = this.rng.range(1.6, 2.6);
           this.props._event('possumStare', { kind: 'possum', x: a.x, y: a.cy, z: a.z });
@@ -669,6 +669,7 @@ export class AnimalSystem {
     a.q.setFromAxisAngle(_up, a.yaw);
     this._sync(a);
     if (Math.hypot(dx, t.y - a.cy, dz) < t.r + 0.9) {
+      this.swoopN = (this.swoopN || 0) + 1;
       a.swoops++; a.cool2 = 6; a.state = 'flee'; a.timer = 5; a.climb = 9; a.heading = a.yaw + this.rng.range(-0.6, 0.6);
       a.collider.broken = true; a.pass = 1;
       P.fx('feathers', a.x, a.cy, a.z, 4, 0x18181c, 0.3, 0, 0);
@@ -702,7 +703,7 @@ export class AnimalSystem {
       this._stand(a);
       this._write(a);
     }
-    this.alight = 0; this.stockFires = 0;
+    this.alight = 0; this.stockFires = 0; this.swoopN = 0;
     for (const m of this.meshes || []) m.instanceMatrix.needsUpdate = true;
   }
 }

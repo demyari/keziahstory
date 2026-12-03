@@ -462,7 +462,16 @@ export class Sfx {
       // (Greensleeves, as played by every ice-cream van)
       jingle: [2.5, (t) => { [[0, 9], [0.3, 12], [0.9, 14], [1.2, 16], [1.65, 17], [1.8, 16], [2.1, 14], [2.7, 11]].forEach(([d, n]) => T(t + d, 0.45, { type: 'triangle', freq: 440 * Math.pow(2, n / 12), peak: 0.14, attack: 0.005 })); }],
       piano: [0.5, (t) => { [0, 1, 6, 11, 14, 17, 22].forEach((n) => T(t + r(0, 0.04), 1.6, { type: 'triangle', freq: 130.8 * Math.pow(2, n / 12), peak: 0.13, attack: 0.003 })); N(t, 0.1, { type: 'bandpass', freq: 800, peak: 0.4 }); }],
-      // animals
+      strings: [0.4, (t) => { [0, 7, 12, 16].forEach((n, i) => T(t + i * 0.03, 0.9, { type: 'sawtooth', freq: 98 * Math.pow(2, n / 12), freqEnd: 98 * Math.pow(2, (n - 5 + i * 3) / 12), peak: 0.07, attack: 0.02 })); N(t, 0.12, { type: 'bandpass', freq: 700, q: 2, peak: 0.35 }); }],
+      zap: [0.15, (t) => { for (let i = 0; i < 7; i++) N(t + i * 0.03, 0.025, { type: 'highpass', freq: r(2500, 6000), peak: 0.6 }); T(t, 0.22, { type: 'sawtooth', freq: 110, freqEnd: 95, peak: 0.25 }); T(t, 0.22, { type: 'square', freq: 3100, freqEnd: 900, peak: 0.06 }); }],
+      creak: [0.5, (t) => { T(t, 0.8, { type: 'sawtooth', freq: 70, freqEnd: 180, peak: 0.16, attack: 0.1 }); N(t, 0.8, { type: 'bandpass', freq: 300, freqEnd: 900, q: 6, peak: 0.3, attack: 0.1 }); }],
+      horn: [0.8, (t) => { T(t, 0.7, { type: 'sawtooth', freq: 233, peak: 0.16, attack: 0.02 }); T(t, 0.7, { type: 'sawtooth', freq: 311, peak: 0.14, attack: 0.02 }); N(t + 0.1, 0.9, { type: 'bandpass', freq: 1800, freqEnd: 500, q: 3, peak: 0.4, attack: 0.05 }); }],
+      plane: [0.7, (t) => { T(t, 1.4, { type: 'sawtooth', freq: 92, freqEnd: 84, peak: 0.16 * k, attack: 0.3 }); T(t, 1.4, { type: 'square', freq: 46, peak: 0.1 * k, attack: 0.3 }); N(t, 1.4, { type: 'lowpass', freq: 500, peak: 0.25 * k, attack: 0.3, brown: true }); }],
+      zip: [0.5, (t) => { N(t, 1.6, { type: 'bandpass', freq: 900, freqEnd: 2600, q: 5, peak: 0.3, attack: 0.15 }); T(t, 1.6, { type: 'triangle', freq: 400, freqEnd: 950, peak: 0.05, attack: 0.2 }); }],
+      // animals and people
+      snort: [0.4, (t) => { N(t, 0.25, { type: 'bandpass', freq: 240, q: 2, peak: 0.7, attack: 0.02, brown: true }); N(t + 0.3, 0.3, { type: 'bandpass', freq: 200, q: 2, peak: 0.7, attack: 0.02, brown: true }); T(t, 0.6, { type: 'sawtooth', freq: 75, freqEnd: 60, peak: 0.2 }); }],
+      warble: [0.3, (t) => { [0, 0.09, 0.18, 0.3, 0.38].forEach((d, i) => T(t + d, 0.1, { type: 'sine', freq: [1300, 1900, 1500, 2200, 1700][i], freqEnd: [1800, 1400, 2100, 1600, 1200][i], peak: 0.12 })); }],
+      yell: [0.4, (t) => { T(t, 0.45, { type: 'sawtooth', freq: 320, freqEnd: 520, peak: 0.16, attack: 0.03 }); T(t, 0.45, { type: 'square', freq: 640, freqEnd: 900, peak: 0.04, attack: 0.03 }); N(t, 0.3, { type: 'bandpass', freq: 1400, q: 2, peak: 0.12 }); }],
       bark: [0.4, (t) => { for (let i = 0; i < 2; i++) { T(t + i * 0.22, 0.12, { type: 'sawtooth', freq: 420, freqEnd: 240, peak: 0.25 }); N(t + i * 0.22, 0.1, { type: 'bandpass', freq: 900, q: 1, peak: 0.3 }); } }],
       oink: [0.4, (t) => { T(t, 0.25, { type: 'sawtooth', freq: 180, freqEnd: 420, peak: 0.2 }); T(t + 0.28, 0.3, { type: 'sawtooth', freq: 520, freqEnd: 900, peak: 0.16 }); }],
       bleat: [0.4, (t) => { T(t, 0.45, { type: 'sawtooth', freq: 520, freqEnd: 470, peak: 0.2 }); T(t, 0.45, { type: 'square', freq: 14, peak: 0.01 }); }],

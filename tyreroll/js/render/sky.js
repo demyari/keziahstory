@@ -9,11 +9,15 @@ export function buildSky(scene, opts = {}) {
   const skyGeo = new THREE.SphereGeometry(5000, 24, 12);
   const skyMat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { top: { value: top }, horizon: { value: horizon }, sunDir: { value: sunDir } },
+    uniforms: { top: { value: top }, horizon: { value: horizon }, sunDir: { value: sunDir }, night: { value: 0 } },
     vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); gl_Position.z = gl_Position.w; }`,
-    fragmentShader: `uniform vec3 top; uniform vec3 horizon; uniform vec3 sunDir; varying vec3 vDir;
-      void main(){ float h = clamp(vDir.y, -0.1, 1.0); vec3 c = mix(horizon, top, pow(max(h,0.0), 0.55));
-        float s = max(dot(normalize(vDir), sunDir), 0.0); c += vec3(1.0,0.92,0.75) * (pow(s, 900.0) * 1.2 + pow(s, 12.0) * 0.18);
+    fragmentShader: `uniform vec3 top; uniform vec3 horizon; uniform vec3 sunDir; uniform float night; varying vec3 vDir;
+      void main(){ vec3 d = normalize(vDir); float h = clamp(d.y, -0.1, 1.0); vec3 c = mix(horizon, top, pow(max(h,0.0), 0.55));
+        float s = max(dot(d, sunDir), 0.0);
+        // by day the sun and its glow; by night the same spot is the moon, and there are stars
+        c += mix(vec3(1.0,0.92,0.75) * (pow(s, 900.0) * 1.2 + pow(s, 12.0) * 0.18), vec3(0.85,0.9,1.0) * (smoothstep(0.9992, 0.9995, s) * 0.9 + pow(s, 60.0) * 0.05), night);
+        if (night > 0.0) { vec3 g = floor(d * 190.0); float r = fract(sin(dot(g, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+          c += night * step(0.9965, r) * smoothstep(0.02, 0.25, d.y) * (0.45 + 0.55 * fract(r * 71.0)); }
         gl_FragColor = vec4(c, 1.0); }`,
   });
   const sky = new THREE.Mesh(skyGeo, skyMat);
@@ -55,8 +59,28 @@ export function buildSky(scene, opts = {}) {
   }
   scene.add(clouds);
 
+  const day = { top: top.clone(), horizon: horizon.clone(), sun: sun.color.clone(), sunI: sun.intensity, hemiSky: hemi.color.clone(), hemiGround: hemi.groundColor.clone(), hemiI: hemi.intensity,
+    fog: scene.fog.color.clone(), near: scene.fog.near, far: scene.fog.far };
   return {
-    sun, hemi, sky, clouds, sunDir,
+    sun, hemi, sky, clouds, sunDir, night: false,
+    /** Night: a dark sky with a moon and stars, a little moonlight, and the dark closing in at a few hundred metres. */
+    setNight(on) {
+      on = !!on;
+      this.night = on;
+      skyMat.uniforms.night.value = on ? 1 : 0;
+      if (on) {
+        top.set(0x03050c); horizon.set(0x0b1220);
+        sun.color.set(0x8ea6d8); sun.intensity = 0.2;
+        hemi.color.set(0x25304a); hemi.groundColor.set(0x07090c); hemi.intensity = 0.3;
+        scene.fog.color.set(0x05070d); scene.fog.near = 40; scene.fog.far = 700;
+      } else {
+        top.copy(day.top); horizon.copy(day.horizon);
+        sun.color.copy(day.sun); sun.intensity = day.sunI;
+        hemi.color.copy(day.hemiSky); hemi.groundColor.copy(day.hemiGround); hemi.intensity = day.hemiI;
+        scene.fog.color.copy(day.fog); scene.fog.near = day.near; scene.fog.far = day.far;
+      }
+      clouds.visible = !on;
+    },
     update(dt, focus) {
       clouds.rotation.y += dt * 0.002;
       sky.position.copy(focus); clouds.position.set(focus.x, 0, focus.z);

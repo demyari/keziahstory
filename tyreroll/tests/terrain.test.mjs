@@ -123,7 +123,7 @@ test('pond holds water above sea level', () => {
 test('launch sites', () => {
   const sites = terrain.launchSites;
   assert.ok(sites.length >= 6 && sites.length <= 16);
-  assert.equal(sites.filter((s) => s.theme).length, 5, 'five themed stages away from the hilltop');
+  assert.equal(sites.filter((s) => s.theme).length, 6, 'six themed stages away from the hilltop (one of them at night)');
   const ids = new Set();
   for (const s of sites) {
     assert.ok(s.id && s.name && s.description && s.difficulty >= 1 && s.difficulty <= 5, s.id);

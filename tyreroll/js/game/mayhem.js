@@ -14,9 +14,14 @@ import { Particles } from '../render/particles.js';
 
 const AWARD_FIRE = { key: 'tyreFire', pts: 150, hit: 'TYRE ON FIRE!', line: 'Tyre set alight', group: 'fire' };
 const AWARD_BURNING = { key: 'burning', pts: 40, hit: 'Still burning!', line: 'Kept it burning (per 5 s)', group: 'fire' };
-const ANIMAL_SND = { pig: 'oink', goat: 'bleat', alpaca: 'hum', dog: 'bark', chicken: 'cluck', pukeko: 'squawk', duck: 'quack', seagull: 'squawk' };
+const AWARD_TRAIL = { key: 'grassFire', pts: 30, hit: 'The paddock is alight!', line: 'Grass fire (per 40 m)', group: 'fire', cost: 450 };
+const ANIMAL_SND = { pig: 'oink', goat: 'bleat', alpaca: 'hum', dog: 'bark', chicken: 'cluck', pukeko: 'squawk', duck: 'quack', seagull: 'squawk',
+  person: 'yell', bull: 'snort', magpie: 'warble', possum: 'squeak' };
+// ground a burning tyre does not set alight
+const NO_BURN = /water|sand|road|rock|ramp|mud|seal|gravel|beach|shell/i;
+const TRAIL_MAX = 64;
 const PARTY = [0xe84a3a, 0x3a7ae8, 0xe8c21a, 0x3aa85a, 0xe87ab0, 0xf28a1a, 0xffffff];
-const SPLATS = 40;
+const SPLATS = 110;
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _n = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0), _c = new THREE.Color(), _sample = {};
@@ -47,6 +52,15 @@ export class Mayhem {
     this.body = null; this.spec = null;
     this.onFire = false; this.fireT = 0; this.fires = 0; this.ticks = 0; this.emitAcc = 0;
     this.bees = 0; this.later = []; this.warped = false;
+    // the grass a burning tyre leaves alight behind it (the world reads it too: stock that walks into it catches)
+    this.trail = props.hot || (props.hot = []);
+    this.trailD = 0; this.trailN = 0; this.trailM = 0; this.lastX = NaN; this.lastZ = NaN;
+    this.zip = null; this.zapT = 0; this.stared = false; this.planeT = 0;
+    // the night stage: the burning tyre is the lamp (always in the scene, so that lighting it up costs no recompile)
+    this.night = false;
+    this.lamp = new THREE.PointLight(0xff9a3a, 0, 75, 1.5);
+    this.lamp.position.set(0, -500, 0);
+    scene.add(this.lamp);
     props.onFx = (kind, x, y, z, n, color, size, vx, vz) => this.fx(kind, x, y, z, n, color, size, vx, vz);
   }
 
@@ -54,11 +68,17 @@ export class Mayhem {
     this.body = body; this.spec = spec;
     this.onFire = false; this.fireT = 0; this.fires = 0; this.ticks = 0; this.bees = 0; this.warped = false;
     this.later.length = 0;
+    this.trail.length = 0; this.trailD = 0; this.trailN = 0; this.trailM = 0; this.lastX = NaN; this.lastZ = NaN;
+    this.zip = null; this.zapT = 0; this.stared = false;
   }
+
+  /** Day or night (the night stage). */
+  setNight(on) { this.night = !!on; if (!on) this.lamp.intensity = 0; }
 
   /** The run is over or abandoned. keepMarks: leave the blood and scorch marks (the other player is about to see them). */
   end(keepMarks = false) {
     this.body = null; this.onFire = false; this.bees = 0; this.later.length = 0;
+    this.trail.length = 0; this.zip = null; this.lamp.intensity = 0;
     this.puffs.clear();
     if (!keepMarks && this.splatUsed) {
       _m.makeScale(0, 0, 0);
@@ -141,11 +161,12 @@ export class Mayhem {
   }
 
   // ------------------------------------------------------------------ the tyre's own fire
-  ignite(from) {
+  ignite(from, free = false) {
     const b = this.body;
     if (this.onFire || !b || b.submerged > 0.05) return false;
     this.onFire = true; this.fireT = 0; this.ticks = 0; this.fires++;
     this.sfx.play('ignite', 1);
+    if (free) return true;                 // (lit for you at the top of the night stage: no points for that)
     this.rig.addShake(0.3);
     if (this.hud && this.hud.toast) this.hud.toast('🔥 Tyre on fire!', 1500);
     if (this.score) this.score(AWARD_FIRE, 'fire' + this.fires);
@@ -186,7 +207,14 @@ export class Mayhem {
             if (b.velocity.y < want) b.kick(0, want - b.velocity.y, 0);
           }
         } else if (w === 'boom') {
-          sfx.play(d.snd === 'fireworks' ? 'fireworks' : 'boom', 1); rig.addShake(1);
+          sfx.play(d.snd === 'fireworks' ? 'fireworks' : 'boom', 1); rig.addShake(d.boom > 12 ? 2.2 : 1);
+          if (d.boom > 12) {
+            // the big one: a ring of fire, a column of smoke, bits of forecourt for the next few seconds
+            this.flash(0.95);
+            for (let k = 0; k < 14; k++) { const a = k / 14 * 6.283; this.puffs.emit(4, d.x + Math.cos(a) * d.boom * 0.5, d.y + 1, d.z + Math.sin(a) * d.boom * 0.5, Math.cos(a) * 5, 4, Math.sin(a) * 5, 3, k % 2 ? 0xff8a1e : 0xffd84a, 1.1, -0.1, 2.6); }
+            for (let k = 0; k < 6; k++) this.later.push({ t: 0.15 + k * 0.22, x: d.x + (Math.random() - 0.5) * 12, y: d.y + 4 + k * 3, z: d.z + (Math.random() - 0.5) * 12, c: k % 2 ? 0xff8a1e : 0x2c2a28, smoke: true });
+            if (this.hud && this.hud.toast) this.hud.toast('💥 There goes the servo', 2200);
+          }
           if (b) {
             const dx = b.position.x - d.x, dz = b.position.z - d.z, l = Math.hypot(dx, dz) || 1;
             const k = l < d.boom ? 1 - 0.6 * l / d.boom : 0;
@@ -202,16 +230,71 @@ export class Mayhem {
             if (d.vy && b.velocity.y < d.vy) b.kick(0, d.vy - b.velocity.y, 0);
             if (d.slow) b.kick(b.velocity.x * (d.slow - 1), 0, b.velocity.z * (d.slow - 1));
             if (d.douse) this.douse();
-            if (d.to) this.warp(d);
+            if (d.zip) this.zipOn(d.zip);
+            else if (d.to) this.warp(d);
             if (d.camera && this.hud && this.hud.toast) this.hud.toast(`📸 ${Math.round((d.speed || 0) * 3.6)} km/h in a 50 zone`, 1800);
           }
-        } else {
+        } else if (w === 'topple') { sfx.play('creak', 1); if (d.snd) sfx.play(d.snd, 0.8); }
+        else if (w === 'thud') { sfx.thud(1); sfx.play('crunch', 1); rig.addShake(d.shake || 0.6); }
+        else if (w === 'jack') {
+          sfx.play('horn', 1); sfx.play('tank', 1); rig.addShake(d.shake || 0.8);
+          if (mine && this.hud && this.hud.toast) this.hud.toast('🥛 Jack-knifed! That is a lot of milk', 2000);
+        } else if (w === 'set') { if (sfx.cheer) sfx.cheer(true); if (mine && this.hud && this.hud.toast) this.hud.toast('🏏 HOWZAT!!', 1800); }
+        else {
           if (d.snd) sfx.play(d.snd, w === 'smash' ? 1 : 0.7);
           if (w === 'smash') rig.addShake(0.3);
           if (w === 'smash' && d.douse && b) this.douse();
+          if (w === 'smash' && d.vy && b) {
+            // down the hole and back out through the roof
+            if (b.velocity.y < d.vy) b.kick(0, d.vy - b.velocity.y, 0);
+            sfx.play('geyser', 1); rig.addShake(0.5);
+            this.fx('mud', d.x, d.y + 1.5, d.z, 30, 0x5a4020, 1);
+            if (this.hud && this.hud.toast) this.hud.toast('🚽 Out through the roof!', 1600);
+          }
         }
         break;
       }
+      case 'wireHit':
+        if (!d.hot || this.zapT > 0) return false;
+        // the hot wire bites
+        this.zapT = 0.5;
+        this.fx('sparks', d.x, d.y, d.z, 26, 0xffffff, 1);
+        this.particles.emit(14, d.x, d.y, d.z, 0, 2, 0, 9, 0xbfe0ff, 0.35, 1, 0.4);
+        sfx.play('zap', 1); rig.addShake(0.35);
+        if (b) { b.kick(0, Math.max(0, 5.2 - Math.max(0, b.velocity.y)), 0); this.flash(0.22); }
+        return false;                                   // (and it twangs like any other wire)
+      case 'bullCharge': sfx.play('snort', 1); if (mine && this.hud && this.hud.toast) this.hud.toast('🐂 The bull has seen you', 1500); break;
+      case 'bullHit':
+        sfx.play('snort', 1); sfx.moo(); sfx.thud(1); rig.addShake(0.9);
+        this.fx('dust', d.x, d.y - 0.5, d.z, 16, 0xb8ab90, 1.2);
+        if (b) {
+          // up and back the way the bull was going
+          b.kick(d.hx * 11.5 - b.velocity.x, Math.max(0, 8 - b.velocity.y), d.hz * 11.5 - b.velocity.z);
+          if (this.hud && this.hud.toast) this.hud.toast('🐂 Tossed!', 1500);
+        }
+        break;
+      case 'magpie': sfx.play('warble', 0.7); break;
+      case 'swoop':
+        sfx.play('warble', 1); sfx.play('squawk', 0.8);
+        if (mine && this.hud && this.hud.toast) this.hud.toast('🐦 Swooped! The magpie took 75 points', 1700);
+        break;
+      case 'possumStare':
+        if (!this.stared) { this.stared = true; sfx.play('squeak', 0.7); if (mine && this.hud && this.hud.toast) this.hud.toast('👀 Possum in the headlights', 1600); }
+        break;
+      case 'looRun': sfx.play('yell', 1); if (mine && this.hud && this.hud.toast) this.hud.toast('🚽 Somebody was in there!', 1800); break;
+      case 'animalFire': sfx.play('ignite', 0.8); if (d.kind === 'sheep') sfx.baa(); else sfx.play(ANIMAL_SND[d.kind] || 'squeak', 1); break;
+      case 'bat':
+        sfx.play('bong', 1); sfx.play('swish', 1); rig.addShake(0.8);
+        if (b) { b.kick(d.kx, d.ky, d.kz); if (this.hud && this.hud.toast) this.hud.toast('🌬️ Batted by the turbine!', 1500); }
+        break;
+      case 'planeDown':
+        sfx.play('tin', 1); sfx.play('boom', 0.6); rig.addShake(1);
+        if (mine && this.hud && this.hud.toast) this.hud.toast('✈️ You shot down the top-dresser!!', 2400);
+        break;
+      case 'balloon':
+        if (d.what === 'pop') { sfx.play('pop', 1); sfx.play('flap', 1); rig.addShake(0.6); if (mine && this.hud && this.hud.toast) this.hud.toast('🎈 Popped it!', 1600); }
+        else { sfx.whoosh(0.8); sfx.play('yell', 0.8); if (mine && this.hud && this.hud.toast) this.hud.toast('🎈 And away it goes', 1600); }
+        break;
       case 'ignite': if (mine) this.ignite(d.name); break;
       case 'burn': sfx.play(d.byTyre ? 'ignite' : 'crackle', 0.6); break;
       case 'treeFelled': sfx.play('timber', 1); rig.addShake(0.5); break;
@@ -219,7 +302,7 @@ export class Mayhem {
       case 'possum': sfx.play('squeak', 1); break;
       case 'roast': sfx.play('sizzle', 1); break;
       case 'dogChase': sfx.play('bark', 1); break;
-      case 'animalHit': sfx.play(ANIMAL_SND[d.kind] || 'squeak', 1); break;
+      case 'animalHit': if (d.kind === 'shorn') sfx.baa(); else sfx.play(ANIMAL_SND[d.kind] || 'squeak', 1); break;
       default:
         if (/Pop$/.test(type)) {
           sfx.play('splat', 1); rig.addShake(0.4);
@@ -246,24 +329,111 @@ export class Mayhem {
     if (this.hud && this.hud.toast) this.hud.toast('🦇 Through the cave!', 1500);
   }
 
+  /** Hooked onto the flying fox: carried down the wire until it runs out. z: { x0, y0, z0, x1, y1, z1, sag, L } */
+  zipOn(z) {
+    const b = this.body;
+    if (!b || this.zip || !z) return;
+    const sp = Math.hypot(b.velocity.x, b.velocity.z);
+    this.zip = { z, u: 0.02, v: Math.min(16, Math.max(7, sp)), t: 0, fx: b.position.x, fy: b.position.y, fz: b.position.z };
+    this.sfx.play('zip', 1);
+    if (this.hud && this.hud.toast) this.hud.toast('🪢 Flying fox!', 1500);
+  }
+
+  _zip(dt) {
+    const K = this.zip, Z = K.z, b = this.body;
+    const R = this.spec ? this.spec.outerRadius : 0.4;
+    const hyp = Math.hypot(Z.L, Z.y0 - Z.y1) || 1, dx = (Z.x1 - Z.x0) / Z.L, dz = (Z.z1 - Z.z0) / Z.L;
+    // the wire's own slope where the tyre is (steeper at the top, because it sags)
+    const slope = ((Z.y0 - Z.y1) + 4 * Z.sag * (1 - 2 * K.u)) / Z.L;
+    K.v = Math.max(5, Math.min(27, K.v + (9.81 * slope / Math.hypot(1, slope) - 0.012 * K.v * K.v) * dt));
+    K.u += K.v * dt / hyp; K.t += dt;
+    const u = Math.min(1, K.u);
+    let x = Z.x0 + (Z.x1 - Z.x0) * u, z = Z.z0 + (Z.z1 - Z.z0) * u, y = Z.y0 + (Z.y1 - Z.y0) * u - 4 * Z.sag * u * (1 - u) - R - 0.75;
+    y = Math.max(y, this.terrain.heightAt(x, z) + R + 0.1);
+    // (swung up onto it over the first half second, not snapped)
+    const k = Math.min(1, K.t / 0.5);
+    if (k < 1) { x = K.fx + (x - K.fx) * k; y = K.fy + (y - K.fy) * k; z = K.fz + (z - K.fz) * k; }
+    b.warp(x, y, z, dx, dz, K.v);
+    if (Math.random() < dt * 30) this.particles.emit(1, x, y + R + 0.75, z, 0, 0.5, 0, 2, 0xffe060, 0.3, 1, 0.4);
+    if (K.u >= 0.975) {
+      // the stop at the bottom: off it comes, with a flick
+      this.zip = null;
+      b.kick(0, 4, 0);
+      this.sfx.play('ting', 1); this.rig.addShake(0.4);
+    }
+  }
+
+  // the grass the burning tyre has been over: flames for a few seconds, a black line for the rest of the run
+  _trail(dt, b) {
+    const T = this.terrain, R = this.spec.outerRadius, p = b.position;
+    if (Number.isFinite(this.lastX)) {
+      const step = Math.hypot(p.x - this.lastX, p.z - this.lastZ);
+      const gid = (b.ground && b.ground.id) || '';
+      const low = p.y - R - T.heightAt(p.x, p.z) < 0.3;
+      if (step < 4 && low && !NO_BURN.test(gid) && !this.zip) {
+        this.trailD += step; this.trailM += step;
+        if (this.trailD >= 1.7) {
+          this.trailD = 0;
+          if (this.trail.length >= TRAIL_MAX) this.trail.shift();
+          this.trail.push({ x: p.x + (Math.random() - 0.5) * 0.5, z: p.z + (Math.random() - 0.5) * 0.5, y: T.heightAt(p.x, p.z), t: 4.5 + Math.random() * 3.5 });
+          if ((this.trailN++ & 1) === 0) this.splat(p.x, p.z, 1.0 + Math.random() * 0.5, 0x15120f);
+        }
+        if (this.trailM >= 40) { this.trailM -= 40; if (this.score) this.score(AWARD_TRAIL, 'trail' + this.trailN); }
+      }
+    }
+    this.lastX = p.x; this.lastZ = p.z;
+  }
+
   update(dt) {
     const b = this.body;
+    if (this.zapT > 0) this.zapT -= dt;
     // fireworks going off overhead
     for (let i = this.later.length - 1; i >= 0; i--) {
       const f = this.later[i];
       if ((f.t -= dt) > 0) continue;
-      this.particles.emit(46, f.x, f.y, f.z, 0, 1, 0, 15, f.c, 1.5, 0.25, 1.4);
-      this.particles.emit(14, f.x, f.y, f.z, 0, 1, 0, 6, 0xffffff, 0.8, 0.2, 1.4);
+      if (f.smoke) this.puffs.emit(8, f.x, f.y, f.z, 0, 3, 0, 3.5, f.c, 2.4, -0.1, 1.2);
+      else {
+        this.particles.emit(46, f.x, f.y, f.z, 0, 1, 0, 15, f.c, 1.5, 0.25, 1.4);
+        this.particles.emit(14, f.x, f.y, f.z, 0, 1, 0, 6, 0xffffff, 0.8, 0.2, 1.4);
+      }
       this.later.splice(i, 1);
     }
+    // the grass fire burns on whether or not the tyre is still alight
+    if (this.trail.length) {
+      let w = 0;
+      for (const h of this.trail) { if ((h.t -= dt) > 0) this.trail[w++] = h; }
+      this.trail.length = w;
+      const n = Math.min(w, Math.ceil(dt * 75));
+      for (let i = 0; i < n; i++) {
+        const h = this.trail[(Math.random() * w) | 0];
+        this.puffs.emit(1, h.x + (Math.random() - 0.5) * 0.8, h.y + 0.15 + Math.random() * 0.35, h.z + (Math.random() - 0.5) * 0.8, 0, 1.3, 0, 0.5, Math.random() < 0.5 ? 0xff7a14 : 0xffc21e, 0.45, -0.25, 0.9 + Math.min(0.6, h.t * 0.15));
+        if (Math.random() < 0.12) this.puffs.emit(1, h.x, h.y + 0.6, h.z, 0.4, 1.4, 0.2, 0.5, 0x3c3a38, 1.8, -0.08, 0.5);
+      }
+    }
+    // the top-dresser's engine, when it is near
+    const pl = this.props.extras && this.props.extras.plane;
+    if (pl && pl.state === 'fly' && (this.planeT -= dt) <= 0) {
+      this.planeT = 1.1;
+      const c = this.rig && this.rig.camera ? this.rig.camera.position : (b ? b.position : null);
+      if (c) { const d = Math.hypot(pl.x - c.x, pl.y - c.y, pl.z - c.z); if (d < 260) this.sfx.play('plane', Math.max(0.12, 1 - d / 260)); }
+    }
+    if (this.night) {
+      // the only light on the hill
+      if (b && this.onFire) {
+        this.lamp.position.set(b.position.x, b.position.y + this.spec.outerRadius * 0.6 + 0.6, b.position.z);
+        this.lamp.intensity = 150 * (0.85 + 0.3 * Math.random());
+      } else this.lamp.intensity *= Math.max(0, 1 - dt * 4);
+    }
     if (b) {
+      if (this.zip) this._zip(dt);
       if (this.onFire) {
         this.fireT += dt;
         this.flames(b.position, this.spec.outerRadius, dt, b.velocity);
+        this._trail(dt, b);
         const gid = b.ground && b.ground.id;
         if (b.submerged > 0.08 || b.waterState || gid === 'water') this.douse();
         else if (this.score && Math.floor(this.fireT / 5) > this.ticks) { this.ticks++; this.score(AWARD_BURNING, `burn${this.fires}_${this.ticks}`); }
-      }
+      } else { this.lastX = NaN; }
       if (this.bees > 0) {
         // they follow the tyre for a while
         this.bees -= dt;

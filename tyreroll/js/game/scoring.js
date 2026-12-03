@@ -60,13 +60,25 @@ const KINDS = {
   ramp: { pts: 100, hit: 'Off the ramp!', line: 'Ramps sent', group: 'ramp' },
 };
 
+// What it will cost to put right, in dollars, by kind (things that bring their own award bring their own price, or get
+// a guess from how many points they are worth).
+const COSTS = { wireTwang: 0, wireBreak: 85, postHit: 0, postSnap: 140, sheep: 180, cow: 320, letterbox: 95, woolshed: 650, ute: 2800, tree: 0, trig: 4200, bale: 0,
+  trough: 380, gate: 460, pole: 3500, rock: 0, water_tank: 1200, bush: 0, other: 20, sheepPop: 260, cowPop: 2400, zap: 0, magpie: 0 };
+function guessCost(a) {
+  if (!a || !(a.pts > 0)) return 0;
+  if (Number.isFinite(a.cost)) return a.cost;
+  const k = a.destructive ? 9 : a.group === 'animal' ? (/Pop$/.test(a.key) ? 2.2 : 1) : a.group === 'fire' ? 3 : a.group === 'stuff' ? 1.2 : 0;
+  return Math.round(a.pts * k / 10) * 10;
+}
+
 const DESTRUCTIVE = new Set(['wireBreak', 'postSnap', 'letterbox', 'woolshed', 'ute', 'gate', 'trig', 'water_tank', 'pole']);
 
 const COMBO_WINDOW = 3.0; // s
 const COMBO_STEP = 0.25;
 const COMBO_MAX = 3;
 // events that only score when they carry their own award (see props: stuff, fire, flora, animals)
-const OWN_AWARD = new Set(['stuff', 'ignite', 'burn', 'treeDown', 'treeFelled', 'possum', 'roast', 'dogChase', 'animalHit']);
+const OWN_AWARD = new Set(['stuff', 'ignite', 'burn', 'treeDown', 'treeFelled', 'possum', 'roast', 'dogChase', 'animalHit',
+  'animalFire', 'bullCharge', 'bullHit', 'swoop', 'magpie', 'possumStare', 'looRun', 'bat', 'planeDown', 'balloon']);
 const DEDUPE_WINDOW = 0.6; // s, same collider counted once within this window
 const PER_COLLIDER_LIMIT = 2; // a single object can only score twice per run
 
@@ -167,6 +179,8 @@ export class Scoring {
     this.max = { distance: 0, speed: 0, height: 0, air: 0, bounces: 0 };
     this._air = 0;
     this._colliderSeen = new Map(); // key -> { t, n }
+    this.bill = 0;                  // dollars of damage so far
+    this.dearest = { cost: 0, name: '' };
     this._dyn = new Map();          // awards that came with the thing that was hit: key -> { pts, hit, line, group, destructive }
     this.unknownEvents = 0;
     this.landed = false;
@@ -245,6 +259,16 @@ export class Scoring {
     }
     this._colliderSeen.set(key, { t: this.time, n: (seen ? seen.n : 0) + 1 });
     // A snapped wire/post upgrades: if the same object twanged before, that's fine — both count.
+    const base = info.pts;
+    const cost = Number.isFinite(data.cost) ? data.cost : own ? guessCost(own) : (COSTS[kind] || 0);
+    this.bill += cost;
+    if (cost > this.dearest.cost) this.dearest = { cost, name: (data && (data.name || (data.collider && data.collider.name))) || info.line || kind };
+    if (base < 0) {
+      // points taken away (a magpie): no combo, no bonus, just the loss
+      const lost = { kind, label: info.hit, base, combo: 1, heft: 1, points: base, time: this.time, own: !!own };
+      this.hits.push(lost);
+      return this._award(lost);
+    }
 
     if (this.time - this.lastHitTime <= COMBO_WINDOW) this.comboCount += 1;
     else this.comboCount = 1;
@@ -253,11 +277,11 @@ export class Scoring {
 
     const combo = this.comboCount > 1 ? this.comboMultiplier : 1;
     const heft = (own ? own.destructive : DESTRUCTIVE.has(kind)) ? this.destructionMult : 1;
-    const base = info.pts;
     const points = Math.round(base * combo * heft * (this.boostMult || 1));
     const name = data && (data.name || (data.collider && data.collider.name));
     let label = kind === 'other' && name ? `Hit ${aOrAn(name)}` : info.hit;
     const award = { kind, label, base, combo, heft, points, time: this.time };
+    if (cost) award.cost = cost;
     if (own) award.own = true;
     if (this.comboCount > 1) award.comboText = `Combo x${combo.toFixed(2).replace(/\.?0+$/, '')}`;
     this.hits.push(award);
@@ -486,8 +510,13 @@ export class Scoring {
     const total = lines.reduce((a, l) => a + l.points, 0);
     const medals = this._medals(total);
     const { headline, subline } = this._headline(total);
+    const bill = Math.round(this.bill);
+    if (bill >= 1000000) medals.push({ id: 'million', name: 'Million-dollar roll', desc: 'A damage bill of $1,000,000 or more' });
+    else if (bill >= 100000) medals.push({ id: 'uninsurable', name: 'Uninsurable', desc: 'A damage bill of $100,000 or more' });
     return {
       total,
+      bill,
+      dearest: this.dearest.cost > 0 ? { ...this.dearest } : null,
       lines,
       medals,
       headline,
