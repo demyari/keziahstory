@@ -759,6 +759,17 @@ export class FenceSystem {
     sp.dirty = false;
     if (sp.type !== 'wire') return;
     const P = this.wirePos;
+    if (sp.open) {
+      // taken out for good: nothing to draw
+      const y = sp.a.y - 60;
+      for (let o = sp.v0 * 3, e = sp.v1 * 3; o < e; o += 3) { P[o] = sp.a.x; P[o + 1] = y; P[o + 2] = sp.a.z; }
+      _m.makeScale(0, 0, 0);
+      for (let k = 0; k < sp.nb; k++) this.battenMesh.setMatrixAt(sp.b0 + k, _m);
+      if (sp.v0 < this._vMin) this._vMin = sp.v0;
+      if (sp.v1 - 1 > this._vMax) this._vMax = sp.v1 - 1;
+      if (sp.nb) { if (sp.b0 < this._bMin) this._bMin = sp.b0; if (sp.b0 + sp.nb - 1 > this._bMax) this._bMax = sp.b0 + sp.nb - 1; }
+      return;
+    }
     const T = this.terrain;
     for (let j = 0; j < sp.nWires; j++) {
       const w = sp.w0 + j;
@@ -854,6 +865,12 @@ export class FenceSystem {
   }
 
   _writePost(p) {
+    if (p.open) {
+      _m.makeScale(0, 0, 0);
+      p.mesh.setMatrixAt(p.inst, _m); p.mesh.instanceMatrix.needsUpdate = true;
+      if (p.ins >= 0) { this.insMesh.setMatrixAt(p.ins, _m); this.insMesh.instanceMatrix.needsUpdate = true; }
+      return;
+    }
     const th = Math.hypot(p.lx, p.lz);
     if (th > 1e-7) _q.setFromAxisAngle(_ax.set(p.lz / th, 0, -p.lx / th), th); else _q.identity();
     if (p.strainer) {
@@ -930,8 +947,26 @@ export class FenceSystem {
       p.peakM = 0; p.snapped = false; p.collider.broken = false;
     }
     for (const g of this.gates) { g.ang = 0; g.w = 0; g.H = 0; g.latched = true; g.active = false; this._placeGate(g); }
+    if (this._hasOpen) {
+      for (const sp of this.spans) if (sp.open) for (let j = 0; j < sp.nWires; j++) this.wireColliders[sp.w0 + j].broken = true;
+      for (const p of this.posts) if (p.open) p.collider.broken = true;
+    }
     for (const sp of this.spans) sp.dirty = false;
     this._renderAll();
+  }
+
+  /**
+   * A way through, for good (a forecourt on the roadside): the wire spans fn(span) picks are taken out, along with any
+   * post left holding nothing. The posts either side stay, as gateposts. Returns how many spans went.
+   */
+  open(fn) {
+    let n = 0;
+    for (const sp of this.spans) if (sp.type === 'wire' && !sp.open && fn(sp)) { sp.open = true; n++; }
+    if (!n) return 0;
+    for (const p of this.posts) p.open = p.spans.length > 0 && p.spans.every((q) => q.open);
+    this._hasOpen = true;
+    this.reset();
+    return n;
   }
 
   // stats for tests / debugging

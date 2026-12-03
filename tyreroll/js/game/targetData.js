@@ -770,5 +770,59 @@ export const TARGET_DATA = {
    "air": true,
    "share": 6
   }
+ ],
+ "possumRun": [
+  {
+   "i": 0,
+   "name": "Warm-up hoop",
+   "x": -115.9,
+   "y": 84.1,
+   "z": 354.1,
+   "r": 2.6,
+   "points": 200,
+   "nx": 0.256,
+   "nz": -0.967,
+   "air": false,
+   "share": 15
+  },
+  {
+   "i": 1,
+   "name": "Paddock hoop",
+   "x": -132.4,
+   "y": 62.5,
+   "z": 279.6,
+   "r": 3.2,
+   "points": 350,
+   "nx": -0.029,
+   "nz": -1,
+   "air": false,
+   "share": 14
+  },
+  {
+   "i": 2,
+   "name": "Sky hoop",
+   "x": -136.7,
+   "y": 55.9,
+   "z": 204,
+   "r": 4.2,
+   "points": 700,
+   "nx": -0.089,
+   "nz": -0.996,
+   "air": true,
+   "share": 10
+  },
+  {
+   "i": 3,
+   "name": "Long shot",
+   "x": -180.9,
+   "y": 50.1,
+   "z": 132.7,
+   "r": 4.8,
+   "points": 500,
+   "nx": -0.171,
+   "nz": -0.985,
+   "air": false,
+   "share": 17
+  }
  ]
 };

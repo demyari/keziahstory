@@ -667,7 +667,7 @@ html, body { overscroll-behavior: none; }
 .tr-res-val { color: var(--tr-text-dim); font-size: 13px; white-space: nowrap; }
 .tr-res-p { text-align: right; font-weight: 900; font-variant-numeric: tabular-nums; }
 .tr-res-best { display: grid; gap: 4px; }
-.tr-res-bill { margin: 10px 0 8px; padding: 9px 11px; border: 1px dashed rgba(255, 255, 255, .28); border-radius: 10px; background: rgba(0, 0, 0, .22); }
+.tr-res-bill { margin: 0 0 9px; padding: 9px 11px; border: 1px dashed rgba(255, 255, 255, .28); border-radius: 10px; background: rgba(0, 0, 0, .22); }
 .tr-bill-row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 15px; }
 .tr-bill-row b { font-size: 19px; color: #ffd76a; font-variant-numeric: tabular-nums; }
 .tr-bill-note { font-size: 12.5px; color: var(--tr-text-dim); margin-top: 2px; }

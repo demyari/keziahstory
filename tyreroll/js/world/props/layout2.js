@@ -8,9 +8,21 @@
 //   a hot-air balloon at the show     flying foxes off the steep faces     somebody in half the portaloos
 //   warning signs on the electric fences     and the possums of the night stage
 import { distToSeg } from './util.js';
+import { RAMP_DATA } from '../rampData.js';
 
 const TAU = Math.PI * 2;
 const PASTEL = [0xf2a0a8, 0xa8c8f2, 0xf2e0a0, 0xb8e8b8, 0xe0b8f0, 0xf2c8a0, 0xa0e0e0, 0xf0f0f0];
+// (the ramps of every stage, when Ramps is on: nothing new stands where one goes)
+const RAMPS = Object.values(RAMP_DATA).flat();
+function onRamp(x, z, pad = 1) {
+  for (const d of RAMPS) {
+    const l = Math.hypot(d.dx, d.dz) || 1, dx = d.dx / l, dz = d.dz / l, rx = x - d.x, rz = z - d.z;
+    const al = rx * dx + rz * dz, ac = Math.abs(rx * dz - rz * dx);
+    if (al > -pad && al < d.L + pad && ac < d.W / 2 + pad) return true;
+  }
+  return false;
+}
+
 const A = (key, pts, hit, line) => ({ key, pts, hit, line, group: 'animal' });
 
 export function layoutMore(L) {
@@ -20,7 +32,7 @@ export function layoutMore(L) {
   const line = (id, s) => { const fl = fallOf(id); const a = fl && fl.length > 2 ? lineAt(fl, s) : null; return a && !a.end ? a : null; };
   const sideOf = (a, off) => [a.x - a.dz * off, a.z + a.dx * off];
   const look = (dx, dz) => Math.atan2(-dz, dx);                 // the yaw of an animal (or a person) facing along (dx, dz)
-  const person = (x, z, yaw, o, r = 26) => (P._animalOk(x, z, true) ? AN.add('person', x, z, yaw, { x, z, r }, null, o) : null);
+  const person = (x, z, yaw, o, r = 26) => (P._animalOk(x, z, true) && !onRamp(x, z, 1.2) ? AN.add('person', x, z, yaw, { x, z, r }, null, o) : null);
   const placed = {};
 
   // ------------------------------------------------------------------ hāngī pits, and long-drops that fire you out
@@ -37,7 +49,9 @@ export function layoutMore(L) {
 
   // ------------------------------------------------------------------ a wedding, below Harbour View
   {
-    const a = line('harbourView', 500) || line('woolshedRidge', 480);
+    let a = null;
+    for (const s of [500, 520, 480, 540, 460, 560]) { const q = line('harbourView', s); if (q && !onRamp(q.x, q.z, 22)) { a = q; break; } }
+    a = a || line('harbourView', 500) || line('woolshedRidge', 480);
     if (a) {
       const F = frame({ x: a.x, z: a.z, fx: a.dx, fz: a.dz }), at = F.at;
       const face = look(F.fx, F.fz), back = look(-F.fx, -F.fz);
@@ -80,7 +94,10 @@ export function layoutMore(L) {
 
   // ------------------------------------------------------------------ the cricket, below the trig
   {
-    const a = line('trig', 500) || line('damPaddock', 500);
+    // (on the trig's line, at the first place down it that is clear of the ramps)
+    let a = null;
+    for (const s of [500, 520, 480, 540, 460, 560, 440, 580, 420, 600]) { const q = line('trig', s); if (q && !onRamp(q.x, q.z, 17) && slopeAt(T, q.x, q.z, 8) < 0.1) { a = q; break; } }
+    a = a || line('trig', 500) || line('damPaddock', 500);
     if (a) {
       const F = frame({ x: a.x, z: a.z, fx: a.dx, fz: a.dz }), at = F.at;
       const face = look(F.fx, F.fz), back = look(-F.fx, -F.fz);
@@ -195,6 +212,11 @@ export function layoutMore(L) {
       for (let k = 0; k < 4; k++) { const [x, z] = sp(6.2 + (k % 2) * 0.5, 7.6 + Math.floor(k / 2) * 0.5); S.add('gasBottle', x, z, 0); }
       { const [x, z] = sp(-5.5, 6.2); S.add('wheelieBin', x, z, 0.3); }
       { const [x, z] = sp(8, 2); S.add('redDrum', x, z, 0); S.add('redDrum', x + 0.8, z + 0.3, 0); }
+      // the roadside fence is opened along the forecourt (the posts either side are left, as gateposts)
+      P.fences.open((q) => {
+        const rx = (q.a.x + q.b.x) / 2 - spot.x, rz = (q.a.z + q.b.z) / 2 - spot.z, al = rx * dx + rz * dz, ac = rx * mx + rz * mz;
+        return Math.abs(al) < 9.5 && ac > -13 && ac < 3;
+      });
       placed.servo = { x: spot.x, z: spot.z };
     }
     // the Big Things: one where each line comes to the road, on the side the tyres come from
@@ -217,7 +239,7 @@ export function layoutMore(L) {
     const a = line(id, s);
     if (!a) continue;
     const [x, z] = sideOf(a, off);
-    if (!P._animalOk(x, z) || P._nearFenceLine(x, z, 3)) continue;
+    if (!P._animalOk(x, z) || P._nearFenceLine(x, z, 3) || onRamp(x, z, 2.5)) continue;
     AN.add('bull', x, z, look(-a.dx, -a.dz), { x, z, r: 38 }, null);
     const b = line(id, s - 45);
     if (b) near('bullSign', ...sideOf(b, off * 0.4), { yaw: yawAlong(-b.dx, -b.dz), steep: 0.6 }, 3);
@@ -245,7 +267,7 @@ export function layoutMore(L) {
       for (const along of [0, 12, -12, 24, -24]) {
         const b = line(id, s + along) || a;
         const [x, z] = sideOf(b, off);
-        if (!can(x, z, 1.6, { steep: 0.35 }) || P._nearFall(x, z, 90) < 16) continue;
+        if (!can(x, z, 1.6, { steep: 0.35 }) || P._nearFall(x, z, 90) < 16 || onRamp(x, z, 4)) continue;
         X.addTurbine(x, z, yawAlong(-b.dx, -b.dz));
         occ.add(x, z, 1.6);
         done = true;
@@ -346,7 +368,7 @@ export function layoutMore(L) {
   {
     let k = 0, n = 0;
     for (const sp of P.fences.spans) {
-      if (sp.type !== 'wire' || !sp.line || !sp.line.hot || (k++ % 6) || n >= 140) continue;
+      if (sp.type !== 'wire' || sp.open || !sp.line || !sp.line.hot || (k++ % 6) || n >= 140) continue;
       const mx = (sp.a.x + sp.b.x) / 2, mz = (sp.a.z + sp.b.z) / 2;
       S.add('shockSign', mx, mz, yawAlong(sp.b.x - sp.a.x, sp.b.z - sp.a.z));
       n++;

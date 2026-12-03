@@ -97,7 +97,7 @@ export class Hud {
       el('div.tr-res-card.tr-panel', {},
         el('div.tr-res-top', {}, this.resHeadline, this.resSub, this.resVersus),
         el('div.tr-res-score', {}, this.resTotal, el('div.tr-res-pts', { text: 'points' }), this.resPB, this.resCredits),
-        scrollBox(this.resScroll = el('div.tr-res-scroll', {}, this.resMedals, this.resLines, this.resBill, this.resBest)),
+        scrollBox(this.resScroll = el('div.tr-res-scroll', {}, this.resBill, this.resMedals, this.resLines, this.resBest)),
         this.resBtns));
     this._setResultButtons(null);
 

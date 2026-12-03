@@ -45,7 +45,8 @@ test('every kind of thing has a name, a shape and something that happens to it',
     const T = STUFF[id];
     assert.ok(T.name && Array.isArray(T.parts) && T.parts.length, id);
     const does = Number.isFinite(T.mass) || T.smash || T.squash || T.bounce || T.bend || T.spin || T.boom || T.zone || T.fire || T.flam || T.topple || T.jack || (T.awards && T.awards.clang);
-    assert.ok(does || id === 'caveMouth', `${id} does nothing`);     // (the cave mouth is where the tomo lets you out)
+    // (the cave mouth is where the tomo lets you out; the pitch is mown grass; the yellow tag says which fences bite)
+    assert.ok(does || ['caveMouth', 'cricketPitch', 'shockSign'].includes(id), `${id} does nothing`);
     for (const a of [T.award, ...(T.awards ? Object.values(T.awards) : [])]) if (a) assert.ok(a.key && a.pts > 0 && a.hit && a.line, `${id} award`);
   }
 });
@@ -224,7 +225,8 @@ test('ramps take their own ground: what stood in a ramp\'s way is put away while
   assert.equal(props.keepOff(ramps), false, 'the same ramps again change nothing');
   assert.equal(props.keepOff(null), true);
   assert.ok(!o.off && !o.gone && !o.collider.broken && !tree.off && !tree.collider.broken, 'back when the ramps go');
-  assert.equal(props.stuff.list.filter((q) => q.off).length + props.trees.trees.filter((t) => t.off).length, 0);
+  // (what was taken away for good to make room for a stage added later stays away)
+  assert.equal(props.stuff.list.filter((q) => q.off && !q.never).length + props.trees.trees.filter((t) => t.off && !t.never).length, 0);
 });
 
 test('only what is near is drawn: the junk is switched off by distance', () => {

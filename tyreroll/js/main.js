@@ -295,6 +295,9 @@ function setNight(on) {
   if (on === night) return;
   night = on;
   sky.setNight(on);
+  // (the ranges across the harbour are painted, not lit: dim them by hand)
+  const far = scene.getObjectByName('distantSkyline');
+  if (far && far.material && far.material.color) far.material.color.set(on ? 0x0b111c : 0xffffff);
   props.setNight(on);
   if (mayhem) mayhem.setNight(on);
 }

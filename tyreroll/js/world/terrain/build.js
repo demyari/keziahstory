@@ -762,7 +762,7 @@ const EXTRA_SITES = [
   { id: 'wreckers', name: 'The Wreckers', difficulty: 3, theme: 'wreck', position: { x: -405, y: 0, z: 380 }, heading: Math.PI / 2,
     description: 'Down the west face through the gorse and into the wrecker\u2019s yard. The red drums are full. Do not hit the red drums.' },
   // (late: added after the hill was first laid out. The props leave everything else exactly where it was and fit this one in afterwards.)
-  { id: 'possumRun', name: 'Possum Run (night)', difficulty: 3, theme: 'night', night: true, late: true, position: { x: -264, y: 0, z: 490 }, heading: 5.7,
+  { id: 'possumRun', name: 'Possum Run (night)', difficulty: 3, theme: 'night', night: true, late: true, position: { x: -132, y: 0, z: 412 }, heading: 0,
     description: 'After dark, off the west spur. The tyre is lit before it goes: it is the only light there is, and every possum on the hill stops to stare at it.' },
 ];
 
