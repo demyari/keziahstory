@@ -11,6 +11,7 @@
 import { el, ensureUiRoot, storeGet, storeSet, clamp, tyreIcon, scrollBox } from './dom.js';
 
 const STORE_KEY = 'tyreroll.selection.v1';
+const TURNS_KEY = 'tyreroll.mp.turns';
 
 export const CATEGORIES = [
   { id: 'bike', label: 'Bike' },
@@ -194,11 +195,25 @@ export class Menu {
 
   /**
    * Re-route the garage and launch-spot screens (two-player games). flow = null for the normal single-player order, or
-   * { garageLabel, onGarageNext(selection), onGarageBack(), sitesLabel, onSitesNext(siteId), onSitesBack() }.
+   * { garageLabel, onGarageNext(selection), onGarageBack(), sitesLabel, onSitesNext(siteId), onSitesBack(),
+   *   turnsSwitch: true to offer the "Take turns" switch on the launch-spot screen (read it from menu.turns) }.
    */
   setFlow(flow) {
     this.flow = flow || null;
     this._applyFlowLabels();
+    this._renderTurns();
+  }
+
+  /** The two-player "Take turns" switch (on unless the player has switched it off). */
+  get turns() { return storeGet(TURNS_KEY, true) !== false; }
+
+  _renderTurns() {
+    if (!this.turnsToggle) return;
+    const on = this.turns;
+    this.turnsRow.hidden = !(this.flow && this.flow.turnsSwitch);
+    this.turnsToggle.setAttribute('aria-checked', String(on));
+    this.turnsToggle.classList.toggle('is-on', on);
+    this.turnsNote.textContent = on ? 'One throws, one watches' : 'Both throw together';
   }
 
   _applyFlowLabels() {
@@ -600,8 +615,16 @@ export class Menu {
       onclick: () => { this.sel.ramps = !this.sel.ramps; this._save(); this._renderRampToggle(); this._emitRamps(); },
     }, el('span.tr-toggle-label', { text: 'Ramps' }), el('span.tr-toggle-track', {}, el('span.tr-toggle-knob')));
     this.siteBody = this._scroller('', this.siteList);
+    // two players: one at a time, or both together
+    this.turnsToggle = el('button.tr-toggle.tr-turns-toggle', {
+      type: 'button', role: 'switch', 'aria-label': 'Take turns',
+      onclick: () => { storeSet(TURNS_KEY, !this.turns); this._renderTurns(); },
+    }, el('span.tr-toggle-label', { text: 'Take turns' }), el('span.tr-toggle-track', {}, el('span.tr-toggle-knob')));
+    this.turnsNote = el('span.tr-turns-note');
+    this.turnsRow = el('div.tr-turns-row', { hidden: true }, this.turnsNote, this.turnsToggle);
     const panel = el('div.tr-panel.tr-sites-panel', {},
       el('header.tr-panel-head', {}, this._backBtn(() => this._sitesBack()), el('h2.tr-panel-title', { text: 'Launch spot' }), this.rampToggle),
+      this.turnsRow,
       scrollBox(this.siteBody),
       el('footer.tr-panel-foot', {}, go));
     const node = el('section.tr-screen.tr-split.tr-sites', {}, this.siteWin, panel);
@@ -625,6 +648,7 @@ export class Menu {
 
   _renderSites() {
     this._renderRampToggle();
+    this._renderTurns();
     const tyre = this._tyre();
     const nm = this.siteWin.querySelector('.tr-preview-name');
     const sz = this.siteWin.querySelector('.tr-preview-size');

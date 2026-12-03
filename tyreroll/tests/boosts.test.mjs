@@ -265,7 +265,7 @@ test('two players: a fired boost is announced to the other phone during the run,
   const got = { host: [], join: [] };
   const host = new Session(ta, { onPeerBoost: (id) => got.host.push(id) }, noTimers);
   const join = new Session(tb, { onPeerBoost: (id) => got.join.push(id) }, noTimers);
-  assert.equal(PROTOCOL, 3);
+  assert.ok(PROTOCOL >= 3);
   await host.host(1); await join.join('10.0.0.1', 1); await tick();
   host.setSite('trig'); host.setReady({ tyreId: 'car', sizeIndex: 0, rimId: 'alloy' }); join.setReady({ tyreId: 'car', sizeIndex: 0, rimId: 'alloy' });
   await tick();

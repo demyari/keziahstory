@@ -22,6 +22,7 @@ import { Targets } from './game/targets.js';
 import { RampSet, launchRampDef } from './world/ramps.js';
 import { RAMP_DATA } from './world/rampData.js';
 import { Lobby } from './ui/lobby.js';
+import { Chat } from './ui/chat.js';
 import { makeLink, hasNativeLink, isLanAddress, DEFAULT_PORT } from './net/transport.js';
 import { Session } from './net/session.js';
 
@@ -66,7 +67,7 @@ function resize() {
 // ---------- world ----------
 let terrain, props, particles, rig, grass, tracks, targets;
 let state = 'boot';
-let menu, hud, flick, sfx, lobby;
+let menu, hud, flick, sfx, lobby, chat;
 
 async function boot() {
   bootText.textContent = 'Shaping the hills…';
@@ -178,6 +179,13 @@ const ghost = {
 const ghostDeform = { active: true, px: 0, py: 0, pz: 0, nx: 0, ny: 1, nz: 0, bulge: 1, oval: 0, ovalAxis: null };
 const qA = new THREE.Quaternion(), qB = new THREE.Quaternion();
 const mpOn = () => !!(mp && mp.active);
+// Taking turns: one player throws from the launch ramp while the other watches that tyre, then they swap.
+let mpTurns = false;           // this round is being played in turns
+let mpSel = null;              // my tyre and the spot for this round
+let watch = null;              // watching the other player: 'aim' (they are setting up) | 'run' (their tyre is away) | null
+let watchLimits = null;
+let puppet = null, puppetOn = false;   // a stand-in body that follows their tyre, so my fences and sheep react to it
+const sideBySide = () => mpOn() && !mpTurns;
 
 function siteById(id) { return terrain.launchSites.find(s => s.id === id) || terrain.launchSites[0]; }
 
@@ -224,6 +232,8 @@ function setupUi() {
     onLeave: () => mpLeave(''),
   });
 
+  chat = new Chat({ root, onSend: (text) => (mpOn() ? mp.sendChat(text) : '') });
+
   const cameras = ['hilltop', 'chase', 'drone'].map(id => ({ id, label: CAMERA_LABELS[id] }));
   hud = new Hud({
     root, cameras, camera: 'hilltop',
@@ -242,6 +252,7 @@ function setupUi() {
   flick.disable();
 
   window.tyreBack = () => {
+    if (chat.handleBack()) return true;
     if (lobby.handleBack()) return true;
     if (mpOn()) {
       // in a two-player game the menus have their own back routes; anywhere else, back twice leaves the game
@@ -276,6 +287,7 @@ function cleanupRun() {
   if (aimArrow) aimArrow.visible = false;
   body = null; scoring = null; boostRun = null;
   if (hud) hud.setBoosts(null);
+  stopWatch();
   sfx.rolling(0, '', true); sfx.wind(0);
   particles.clear();
   tracks.clear();
@@ -287,33 +299,40 @@ function cleanupRun() {
   ghost.buf.length = 0; ghost.has = false; ghost.moving = false;
 }
 
-function startAim(sel) {
-  cleanupRun();
+/** Get the hill ready for a throw from sel's spot. keep = the round is already under way (the second turn): leave the hill as it is. */
+function prepareRound(sel, keep = false) {
+  if (keep) { stopWatch(); mpThrow = null; } else { cleanupRun(); props.reset(); }
   selection = sel;
-  props.reset();
   hud.hideResult();
   menu.hide();
   spec = specFor(sel);
   const baseSite = siteById(sel.siteId);
-  // two players stand side by side, each on their own launch ramp: host on the left, joiner on the right
-  const mine = mpOn() ? sideStep(baseSite, mp.isHost ? -1 : 1) : { ...baseSite, position: { ...baseSite.position } };
+  // two players throwing together stand side by side, each on their own launch ramp: host on the left, joiner on the right
+  // (taking turns, they share the one ramp)
+  const mine = sideBySide() ? sideStep(baseSite, mp.isHost ? -1 : 1) : { ...baseSite, position: { ...baseSite.position } };
   const who = [{ site: mine, aim: 0 }];
-  if (mpOn()) who.push({ site: sideStep(baseSite, mp.isHost ? 1 : -1), aim: 0 });
+  if (sideBySide()) who.push({ site: sideStep(baseSite, mp.isHost ? 1 : -1), aim: 0 });
   setRamps(baseSite.id, !!sel.ramps, who);
   lastRampIndex = -1;
-  if (targets.site !== baseSite) targets.setSite(baseSite);
-  targets.reset();
+  if (!keep) {
+    if (targets.site !== baseSite) targets.setSite(baseSite);
+    targets.reset();
+  }
   // the thrower stands on the platform of the launch ramp
   site = mine;
   site.position.y = terrain.heightAt(site.position.x, site.position.z);
+  if (terrain.setAnchor) terrain.setAnchor(site.position.x, site.position.z);
+}
+
+function startAim(sel, keep = false) {
+  prepareRound(sel, keep);
   wheel = buildWheelMesh(spec);
   scene.add(wheel);
   aimYaw = 0;
   limits = throwLimits(spec);
-  if (terrain.setAnchor) terrain.setAnchor(site.position.x, site.position.z);
   rig.mode = rig.mode || 'hilltop';
-  // two players: stand further back so the tyre next to yours is in view
-  rig.setAim(site, site.heading, spec.outerRadius, limits.releaseHeight, mpOn() ? 4 : 0);
+  // two players side by side: stand further back so the tyre next to yours is in view
+  rig.setAim(site, site.heading, spec.outerRadius, limits.releaseHeight, sideBySide() ? 4 : 0);
   state = 'aim';
   hud.hide();
   flick.setLimits(limits, spec);
@@ -336,7 +355,7 @@ function specFor(sel) {
 function turnAim() {
   if (state === 'aim' && site) {
     swivelRamp(0, aimYaw);
-    rig.turnAim(site, site.heading + aimYaw, spec.outerRadius, limits.releaseHeight, mpOn() ? 4 : 0);
+    rig.turnAim(site, site.heading + aimYaw, spec.outerRadius, limits.releaseHeight, sideBySide() ? 4 : 0);
   }
   placeAimWheel();
 }
@@ -402,7 +421,11 @@ function launch(f) {
   if (mpOn()) {
     // two players: hold the tyre until the other player has thrown too, then both go together
     mpThrow = params;
-    mp.throwNow();
+    mp.throwNow();                 // (taking turns, this releases it straight away)
+    if (mpTurns) {
+      if (state === 'aim') { mpThrow = null; flick.enable(); }      // not my turn after all
+      return;
+    }
     if (state === 'aim' && mpThrow) {
       hud.toast('Locked in!', 1500);
       lobby.status('Waiting for their throw', true);
@@ -433,17 +456,19 @@ function release(params) {
   showBoosts();
   hud.setCamera(rig.mode);
   sfx.whoosh(params.power);
-  // the spotter stands at the front edge of the launch platform, where the whole run can be seen
-  {
-    const h = site.heading + (params.aimYaw || 0), r0 = rampSet && rampSet.ramps[0];
-    const d = (r0 && r0.launch ? r0.P : 0) + 0.6;
-    const ex = site.position.x - Math.sin(h) * d, ez = site.position.z - Math.cos(h) * d;
-    rig.hilltopEye = new THREE.Vector3(ex, terrain.heightAt(ex, ez) + 2.4, ez);
-  }
+  rig.hilltopEye = spotterEye(site.heading + (params.aimYaw || 0));
   const kmh = (info.speed * 3.6).toFixed(0), deg = Math.round(info.loft * 180 / Math.PI);
   const verb = !limits.canLift ? 'Shoved' : deg >= 20 ? 'Lobbed' : Math.abs(params.tilt || 0) > 1 ? 'Spun' : 'Bowled';
   hud.toast(`${verb}: ${kmh} km/h`, 1400);
   if (mpOn()) lobby.status(null);
+}
+
+/** Where the spotter stands once a tyre is away: the front edge of the launch platform, where the whole run can be seen. */
+function spotterEye(h) {
+  const r0 = rampSet && rampSet.ramps[0];
+  const d = (r0 && r0.launch ? r0.P : 0) + 0.6;
+  const ex = site.position.x - Math.sin(h) * d, ez = site.position.z - Math.cos(h) * d;
+  return new THREE.Vector3(ex, terrain.heightAt(ex, ez) + 2.4, ez);
 }
 
 function award(a) {
@@ -479,8 +504,11 @@ function onBodyEvent(type, data) {
 }
 
 function onPropEvent(type, data) {
-  if (!scoring) return;
-  award(scoring.onPropEvent(type, data));
+  // (hits by the stand-in for the other player's tyre are heard, not scored)
+  if (!puppetOn) {
+    if (!scoring) return;
+    award(scoring.onPropEvent(type, data));
+  }
   if (/sheep/i.test(type)) sfx.baa(); else if (/cow/i.test(type)) sfx.moo();
   else if (/wire/i.test(type)) sfx.twang(/break/i.test(type) ? 1 : 0.6);
   else if (/post|snap/i.test(type)) sfx.crack(0.8);
@@ -551,7 +579,7 @@ function peerBoost(id) {
   const b = boostById(id);
   if (!b || !ghost.wheel) return;
   if (ghost.has) boostBurst(id, ghost.position, ghost.velocity, ghost.spec.outerRadius);
-  if (state === 'run' || state === 'mpwait') hud.toast(`Them: ${b.icon} ${b.name}`, 1300);
+  if (state === 'run' || state === 'mpwait' || state === 'mpwatch') hud.toast(`Them: ${b.icon} ${b.name}`, 1300);
 }
 
 /** Credits for the run that just finished (once), shown on the result card. */
@@ -579,7 +607,7 @@ function finishRun() {
     mp.finish({ total: result.total, headline: result.headline, distance: body.stats.distance, topSpeed: body.stats.maxSpeed,
       targets: scoring.targetsHit || 0, tyreName: spec.name || tyre?.name || '' });
     if (state === 'mpwait') {
-      lobby.status(`You: ${Math.round(result.total)} pts · theirs is still rolling`);
+      lobby.status(`You: ${Math.round(result.total)} pts · ${mpTurns && watch ? 'their turn' : 'theirs is still rolling'}`);
     }
     return;
   }
@@ -615,19 +643,43 @@ async function mpSession() {
       lobby.hide();
       sfx.ding();
       hud.toast(mp.isHost ? 'They’re in!' : 'Connected!', 1800);
+      chat.clear(); chat.show();
       mpToSetup(mp.isHost ? 'sites' : 'garage');
     },
     onSite: () => { if (lobby.screen === 'wait') lobby.showWait('Host is picking a tyre…'); },
     onPeerReady: (sel) => { if (sel && lobby.screen === 'wait' && mp.isHost) lobby.showWait('Starting…', { leave: false }); },
-    onStartAim: ({ siteId, ramps, mine, theirs }) => {
+    onStartAim: ({ siteId, ramps, mine, theirs, turns, myTurn }) => {
       lobby.hide(); hud.hideToast && hud.hideToast();
       menu.hide();
-      startAim({ ...mine, siteId, ramps });
+      mpTurns = !!turns;
+      mpSel = { ...mine, siteId, ramps };
+      if (!mpTurns || myTurn) startAim(mpSel);
+      else { prepareRound(mpSel); state = 'mpwatch'; }
       setGhost(theirs, siteId);
       lobby.status(null);
+      if (mpTurns) { if (myTurn) hud.toast('You go first', 1800); else startWatch('They go first'); }
     },
-    onPeerThrown: () => { if (!mpThrow && state === 'aim') { hud.toast('Your throw!', 2000); lobby.status('They’re waiting for you', true); } },
+    onPeerThrown: () => {
+      if (mpTurns) {
+        // their tyre is away: follow it from the spotter's place at the front of the platform
+        if (watch) { watch = 'run'; hud.reset(); rig.hilltopEye = spotterEye(site.heading + (ghost.aim || 0)); sfx.whoosh(0.7); }
+        return;
+      }
+      if (!mpThrow && state === 'aim') { hud.toast('Your throw!', 2000); lobby.status('They’re waiting for you', true); }
+    },
+    // taking turns: the other player's tyre has stopped and it is my go (mine), or mine has and it is theirs
+    onTurn: (mine, r) => {
+      if (!mpTurns) return;
+      if (mine) {
+        startAim(mpSel, true);
+        lobby.status(null);
+        hud.toast(`Your turn · ${Math.round(r && r.total || 0)} to beat`, 2400);
+        sfx.ding();
+      } else startWatch();
+    },
+    onChat: (text) => { chat.add('them', text); sfx.ding(2); },
     onGo: (delay) => {
+      if (mpTurns) { if (mpThrow && state === 'aim') release(mpThrow); return; }
       hud.toast('GO!', Math.max(600, delay));
       sfx.ding();
       clearTimeout(mpGoTimer);
@@ -697,7 +749,8 @@ function mpToSetup(screen) {
     },
     onGarageBack: () => { if (host) menu.show('sites'); else mpLeave('You left the game'); },
     sitesLabel: 'Next: pick your tyre',
-    onSitesNext: (siteId) => { mp.setSite(siteId, menu.selection.ramps); menu.show('garage'); },
+    turnsSwitch: host,
+    onSitesNext: (siteId) => { mp.setSite(siteId, menu.selection.ramps, menu.turns); menu.show('garage'); },
     onSitesBack: () => mpLeave('You left the game'),
   });
   lobby.status(mpTag(), 'menu');
@@ -705,6 +758,7 @@ function mpToSetup(screen) {
 }
 
 function mpShowResults(mine, theirs) {
+  stopWatch();
   hud.hideToast && hud.hideToast();
   lobby.status(null);
   state = 'result';
@@ -740,6 +794,7 @@ function mpEnded(reason) {
     // carry on alone: the run in progress finishes as a normal single-player run
     mpBusy(false);
     removeGhost(); lobby.status(null); menu.setFlow(null);
+    chat.hide(); mpTurns = false;
     hud.toast(`Game ended: ${reason}`, 3000);
     if (state === 'mpwait' && mpResult) {
       state = 'result';
@@ -754,6 +809,7 @@ function mpEnded(reason) {
 function mpTidy(message) {
   mpBusy(false);
   removeGhost();
+  chat.hide(); chat.clear(); mpTurns = false;
   lobby.status(null); lobby.hide();
   menu.setFlow(null);
   flick.disable();
@@ -783,6 +839,57 @@ function removeGhost() {
   if (ghost.wheel) { scene.remove(ghost.wheel); disposeWheel(ghost.wheel); ghost.wheel = null; }
   if (ghost.marker) ghost.marker.visible = false;
   ghost.buf.length = 0; ghost.has = false; ghost.moving = false;
+  puppet = null;
+  stopWatch();
+}
+
+// ---- taking turns: watching the other player's go ----
+/** Their turn: stand behind the launch ramp while they set up, then follow their tyre down the hill. */
+function startWatch(message) {
+  flick.disable();
+  if (aimArrow) aimArrow.visible = false;
+  watch = 'aim';
+  if (state !== 'mpwait') state = 'mpwatch';          // (mpwait: my own tyre has had its go and is settling)
+  props.onEvent = onPropEvent;
+  hud.show(); hud.setWatching(true); hud.setBoosts(null); hud.setCamera(rig.mode);
+  watchLimits = throwLimits(ghost.spec);
+  rig.setAim(site, site.heading + (ghost.aim || 0), ghost.spec.outerRadius, watchLimits.releaseHeight, 0);
+  lobby.status('Their turn');
+  if (message) hud.toast(message, 1800);
+}
+
+function stopWatch() {
+  if (!watch) return;
+  watch = null;
+  if (hud) hud.setWatching(false);
+  sfx.rolling(0, '', true); sfx.wind(0);
+}
+
+function watchUpdate(dt) {
+  const R = ghost.spec.outerRadius, p = ghost.position;
+  if (watch === 'aim' || !ghost.has) {
+    // the launch ramp and the camera turn with their aim
+    const a = ghost.aim || 0;
+    swivelRamp(0, a);
+    rig.turnAim(site, site.heading + a, R, watchLimits.releaseHeight, 0);
+    rig.aim(dt);
+    if (grassStale > 0 && (grassStale -= dt) <= 0) grass.rebuild(focus);
+    if (ghost.has) { shadowTarget.copy(p); focus.copy(p); }
+    else { shadowTarget.set(site.position.x, site.position.y, site.position.z); focus.copy(shadowTarget); }
+    return;
+  }
+  // my fences and animals react to their tyre (roughly: the scoring is all done on their phone)
+  if (puppet) {
+    puppet.puppet(p, ghost.quaternion, ghost.velocity);
+    puppetOn = true;
+    try { puppet.step(dt, terrain, props); } catch (e) { console.error(e); puppet = null; }
+    puppetOn = false;
+  }
+  rig.follow(dt, ghost, R);
+  const up = Math.max(0, p.y - R - terrain.heightAt(p.x, p.z)), air = up > 0.3;
+  hud.update({ speed: ghost.speed || 0, distance: ghost.distance, height: up, airTime: 0, airborne: false, ground: '', score: ghost.score });
+  sfx.rolling(ghost.speed || 0, 'pasture', air, R);
+  shadowTarget.copy(p); focus.copy(p);
 }
 
 function setGhost(sel, siteId) {
@@ -798,10 +905,11 @@ function setGhost(sel, siteId) {
   }
   ghost.marker.visible = true;
   // until their first update arrives, stand it where they stand
-  const theirSite = sideStep(siteById(siteId), mp.isHost ? 1 : -1);
+  const theirSite = mpTurns ? site : sideStep(siteById(siteId), mp.isHost ? 1 : -1);
   throwPose(ghost.spec, { power: 0.7, aimYaw: 0, loft: 0, tilt: 0, yawOffset: 0, spin: 0 }, theirSite, terrain, ghost.wheel);
   ghost.position.copy(ghost.wheel.position); ghost.quaternion.copy(ghost.wheel.quaternion); ghost.velocity.set(0, 0, 0);
-  ghost.distance = 0; ghost.score = 0;
+  ghost.distance = 0; ghost.score = 0; ghost.speed = 0; ghost.aim = 0;
+  if (mpTurns) { try { puppet = new TyreBody(ghost.spec); } catch (e) { puppet = null; } }
 }
 
 function ghostPush(m) {
@@ -813,14 +921,18 @@ function ghostPush(m) {
   if (b.length) { const gap = Math.min(1000, now - b[b.length - 1].t); ghost.gap = ghost.gap ? ghost.gap * 0.9 + gap * 0.1 : gap; }
   b.push({ t: now, p: m.p, q: m.q });
   if (b.length > 40) b.shift();
-  ghost.distance = +m.d || 0; ghost.score = +m.sc || 0; ghost.moving = (+m.v || 0) > 0.3;
+  ghost.distance = +m.d || 0; ghost.score = +m.sc || 0; ghost.speed = Math.max(0, +m.v || 0); ghost.moving = ghost.speed > 0.3;
+  if (Number.isFinite(m.a)) ghost.aim = Math.max(-0.7, Math.min(0.7, m.a));
   // their launch ramp turns with their aim (until my own tyre is on its way: after that the hill must not change under it)
-  if (Number.isFinite(m.a) && state === 'aim' && stands.length > 1) swivelRamp(1, Math.max(-0.7, Math.min(0.7, m.a)));
+  if (Number.isFinite(m.a) && state === 'aim' && stands.length > 1) swivelRamp(1, ghost.aim);
   ghost.has = true;
 }
 
 function ghostUpdate(dt) {
   if (!ghost.wheel) return;
+  // taking turns: their tyre is only there once they have one in hand
+  const vis = !mpTurns || ghost.has;
+  ghost.wheel.visible = vis; ghost.marker.visible = vis && !watch;      // (watching, theirs is the only tyre in view: no marker needed)
   const b = ghost.buf;
   if (b.length) {
     // draw it a little in the past so there are always two samples to blend between
@@ -971,6 +1083,14 @@ function frame(now) {
     if (body.position.y < -50 || Math.abs(body.position.x) > 1100 || Math.abs(body.position.z) > 1100) if (endTimer < 0) endTimer = 0.5;
     if (endTimer >= 0) { endTimer -= dt; if (endTimer < 0) finishRun(); }
     shadowTarget.copy(body.position);
+  } else if (watch && ghost.wheel && (state === 'mpwatch' || state === 'mpwait')) {
+    // taking turns, and it is theirs: my own tyre (if it has had its go) settles where it is
+    if (body) {
+      body.step(dt, terrain, props);
+      wheel.position.copy(body.position); wheel.quaternion.copy(body.quaternion);
+      trackAndDeform(dt);
+    }
+    watchUpdate(dt);
   } else if ((state === 'result' || state === 'mpwait') && body) {
     // keep simulating so it settles naturally behind the result card
     body.step(dt, terrain, props);
@@ -1005,6 +1125,7 @@ function frame(now) {
   }
 
   if (!(state === 'run' && body)) targets.update(dt, elapsed, null);
+  if (chat.visible) chat.place(state === 'aim' ? 'aim' : state === 'run' || state === 'mpwait' || state === 'mpwatch' ? 'run' : state === 'result' ? 'result' : 'menu');
   if (mpOn() || ghost.wheel) {
     mpStream(dt);
     ghostUpdate(dt);
@@ -1075,7 +1196,7 @@ function fastForward(seconds) {
   }
 }
 
-window.__tyre = { wallet, useBoost, get boostRun() { return boostRun; }, setRamps, swivelRamp, get stands() { return stands; }, get rampSet() { return rampSet; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, launch, finishRun };
+window.__tyre = { wallet, useBoost, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, get boostRun() { return boostRun; }, setRamps, swivelRamp, get stands() { return stands; }, get rampSet() { return rampSet; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, launch, finishRun };
 
 boot().catch(err => {
   console.error(err);

@@ -207,6 +207,30 @@ export class TyreBody {
     this._sync();
   }
 
+  /**
+   * Put the wheel where a tyre simulated somewhere else is (the other player's, shown here from its stream), moving as
+   * it moves, so that one step() lets the fences and animals here react to it. Contact memory is kept from frame to
+   * frame; nothing this body then does matters, as the next call overrides it.
+   */
+  puppet(p, q, v) {
+    const ql = Math.hypot(q.x, q.y, q.z, q.w);
+    if (!(ql > 0) || ![p.x, p.y, p.z, v.x, v.y, v.z].every(Number.isFinite)) return;
+    this.px = p.x; this.py = p.y; this.pz = p.z;
+    this.qx = q.x / ql; this.qy = q.y / ql; this.qz = q.z / ql; this.qw = q.w / ql;
+    // (a stream that jumps must not turn into a cannonball)
+    const sp = Math.hypot(v.x, v.y, v.z), k = sp > 80 ? 80 / sp : 1;
+    this.vx = v.x * k; this.vy = v.y * k; this.vz = v.z * k;
+    this._axis();
+    // spinning as a rolling wheel would: about the axle, sense from up x v
+    const om = (this.vz * this.ux - this.vx * this.uz) / this.R;
+    this.Lx = this.Ia * om * this.ux; this.Ly = this.Ia * om * this.uy; this.Lz = this.Ia * om * this.uz;
+    this._omega();
+    this.acc = 0;
+    this._stoppedTimer = 0; this._stoppedFired = false;
+    if (this.state === 'stopped') this.state = 'rolling';
+    this._sync();
+  }
+
   /** Place the body. quaternion default: upright, axle along +X (rolling toward -Z). */
   reset(position, quaternion, linearVelocity, angularVelocity) {
     const p = position || { x: 0, y: this.R, z: 0 };

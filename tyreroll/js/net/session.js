@@ -9,14 +9,25 @@
 //   each game simulates its own tyre and streams it to the other, which shows it as a ghost
 //   both tyres stopped -> both see both scores -> the host chooses what's next
 //
+// Taking turns (the host's switch): one player throws while the other watches, then they swap.
+//   start says who goes first (it alternates each round). A throw goes straight away; when that tyre stops ('done')
+//   the turn passes; when the second tyre stops both see the scores.
+//
 // Messages (JSON objects, field t = type):
 //   hello {v,name}  site {siteId}  ready {sel}  unready  start {siteId, sels:{host,join}, round}
 //   throw  go {delay}  s {p,q,...} (state, ~12 Hz)  hit {id} (a target was hit)  boost {id} (a boost was fired)
 //   done {result}
-//   next {action}  bye  p (keep-alive)
+//   next {action}  chat {text}  bye  p (keep-alive)
 
-export const PROTOCOL = 3;      // 3: boosts. 2: launch ramps, the Big Air stage, pressure and wheel weights
+export const PROTOCOL = 4;      // 4: taking turns, chat. 3: boosts. 2: launch ramps, the Big Air stage, pressure and wheel weights
 const PING_MS = 2000, DEAD_MS = 20000, GO_DELAY_MS = 1200;   // 20 s of silence before giving up (a glance at another app is fine)
+
+export const CHAT_MAX = 120;
+/** A chat message as it travels: one line of plain text, or '' if there is nothing to say. */
+export function cleanChat(text) {
+  if (typeof text !== 'string') return '';
+  return text.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, CHAT_MAX);
+}
 
 /** A tyre choice as it travels between phones: only known fields, with sane values. */
 export function cleanSel(sel) {
@@ -31,6 +42,7 @@ export class Session {
   /**
    * @param transport from createTransport()
    * @param cb callbacks: onPeer(joined:boolean), onPhase(phase), onSite(siteId), onStartAim({siteId, mine, theirs, round}),
+   *   (onStartAim also gets turns and myTurn; onTurn(mine:boolean, theirResult|null) when the turn passes; onChat(text))
    *   onPeerReady(sel|null), onPeerThrown(), onGo(delayMs), onPeerState(s), onPeerHit(id), onPeerBoost(id), onPeerDone(result),
    *   onBothDone({mine, theirs}), onNext(action), onClosed(reason)
    */
@@ -47,6 +59,8 @@ export class Session {
     this.phase = 'idle';         // idle | waiting | setup | aim | run | results
     this.siteId = null;
     this.ramps = false;          // the host's "Ramps" switch for this spot
+    this.turns = false;          // the host's "Take turns" switch (the game's own switch starts switched on)
+    this.turn = null;            // taking turns: 'mine' | 'theirs' (null when both throw together)
     this.round = 0;
     this.mine = { sel: null, thrown: false, done: null };
     this.theirs = { sel: null, thrown: false, done: null, name: '' };
@@ -74,11 +88,12 @@ export class Session {
   }
 
   /** Host only: the launch spot for this round. */
-  setSite(siteId, ramps = false) {
+  setSite(siteId, ramps = false, turns = this.turns) {
     if (!this.isHost) return;
     this.siteId = siteId;
     this.ramps = !!ramps;
-    this._send({ t: 'site', siteId, ramps: this.ramps });
+    this.turns = !!turns;
+    this._send({ t: 'site', siteId, ramps: this.ramps, turns: this.turns });
     this._maybeStart();
   }
 
@@ -97,10 +112,27 @@ export class Session {
 
   /** I have thrown: my tyre is held until the other player throws too. */
   throwNow() {
-    if (this.phase !== 'aim' || this.mine.thrown) return;
+    if (this.mine.thrown) return;
+    if (this.turns) {
+      // taking turns: it goes straight away, if it is my turn
+      if (this.turn !== 'mine' || (this.phase !== 'aim' && this.phase !== 'run')) return;
+      this.mine.thrown = true;
+      this._send({ t: 'throw' });
+      this._go(0);
+      return;
+    }
+    if (this.phase !== 'aim') return;
     this.mine.thrown = true;
     this._send({ t: 'throw' });
     this._maybeGo();
+  }
+
+  /** Say something to the other player (any time while connected). Returns what was sent ('' if nothing). */
+  sendChat(text) {
+    const clean = cleanChat(text);
+    if (!clean || !this.connected) return '';
+    this._send({ t: 'chat', text: clean });
+    return clean;
   }
 
   sendState(s) { if (this.phase === 'aim' || this.phase === 'run' || this.phase === 'results') this._send({ t: 's', ...s }); }
@@ -113,6 +145,7 @@ export class Session {
     if (this.mine.done) return;
     this.mine.done = result || { total: 0 };
     this._send({ t: 'done', result: this.mine.done });
+    if (this.turns && this.turn === 'mine' && !this.theirs.thrown) { this.turn = 'theirs'; this._call('onTurn', false, null); }
     this._maybeResults();
   }
 
@@ -166,6 +199,7 @@ export class Session {
     this.mine.thrown = false; this.mine.done = null;
     this.theirs.thrown = false; this.theirs.done = null;
     this._goSent = false;
+    this.turn = null;
     if (all) { this.mine.sel = null; this.theirs.sel = null; }
   }
 
@@ -173,7 +207,9 @@ export class Session {
     if (!this.isHost || !this.connected || this.phase !== 'setup') return;
     if (!this.siteId || !this.mine.sel || !this.theirs.sel) return;
     this.round += 1;
-    const msg = { t: 'start', siteId: this.siteId, ramps: this.ramps, sels: { host: this.mine.sel, join: this.theirs.sel }, round: this.round };
+    // taking turns: the host goes first in the first round, then they alternate
+    const msg = { t: 'start', siteId: this.siteId, ramps: this.ramps, sels: { host: this.mine.sel, join: this.theirs.sel }, round: this.round,
+      turns: this.turns, first: this.round % 2 ? 'host' : 'join' };
     this._send(msg);
     this._startAim(msg);
   }
@@ -183,11 +219,13 @@ export class Session {
     this.ramps = !!msg.ramps;
     this.round = msg.round | 0;
     this._resetRound(false);
+    this.turns = !!msg.turns;
+    this.turn = this.turns ? ((msg.first === 'join' ? 'join' : 'host') === this.role ? 'mine' : 'theirs') : null;
     const mine = this.isHost ? msg.sels.host : msg.sels.join;
     const theirs = this.isHost ? msg.sels.join : msg.sels.host;
     this.mine.sel = mine; this.theirs.sel = theirs;
     this._setPhase('aim');
-    this._call('onStartAim', { siteId: msg.siteId, ramps: this.ramps, mine, theirs, round: this.round });
+    this._call('onStartAim', { siteId: msg.siteId, ramps: this.ramps, mine, theirs, round: this.round, turns: this.turns, myTurn: this.turn === 'mine' });
   }
 
   _maybeGo() {
@@ -233,7 +271,7 @@ export class Session {
         if ((m.v | 0) !== PROTOCOL) this._call('onVersionMismatch', m.v);
         break;
       case 'site':
-        if (!this.isHost && typeof m.siteId === 'string') { this.siteId = m.siteId; this.ramps = !!m.ramps; this._call('onSite', m.siteId, this.ramps); }
+        if (!this.isHost && typeof m.siteId === 'string') { this.siteId = m.siteId; this.ramps = !!m.ramps; this.turns = !!m.turns; this._call('onSite', m.siteId, this.ramps); }
         break;
       case 'ready':
         if (m.sel && typeof m.sel.tyreId === 'string') {
@@ -250,7 +288,13 @@ export class Session {
         if (!this.isHost && m.sels && m.sels.host && m.sels.join && typeof m.siteId === 'string') this._startAim(m);
         break;
       case 'throw':
-        if (this.phase === 'aim' && !this.theirs.thrown) { this.theirs.thrown = true; this._call('onPeerThrown'); this._maybeGo(); }
+        if (this.turns) {
+          if (this.turn === 'theirs' && !this.theirs.thrown && (this.phase === 'aim' || this.phase === 'run')) {
+            this.theirs.thrown = true;
+            this._setPhase('run');
+            this._call('onPeerThrown');
+          }
+        } else if (this.phase === 'aim' && !this.theirs.thrown) { this.theirs.thrown = true; this._call('onPeerThrown'); this._maybeGo(); }
         break;
       case 'go':
         if (!this.isHost && this.phase === 'aim') this._go(m.delay);
@@ -264,12 +308,18 @@ export class Session {
       case 'boost':
         if (typeof m.id === 'string' && m.id.length <= 16 && (this.phase === 'run' || this.phase === 'results')) this._call('onPeerBoost', m.id);
         break;
+      case 'chat': {
+        const text = cleanChat(m.text);
+        if (text) this._call('onChat', text);
+        break;
+      }
       case 'done':
-        if (!this.theirs.done) {
+        if (!this.theirs.done && !(this.turns && !this.theirs.thrown)) {
           const r = m.result && typeof m.result === 'object' ? m.result : {};
           this.theirs.done = { total: Math.round(+r.total || 0), headline: String(r.headline || '').slice(0, 80), distance: +r.distance || 0,
             topSpeed: +r.topSpeed || 0, targets: r.targets | 0, tyreName: String(r.tyreName || '').slice(0, 60) };
           this._call('onPeerDone', this.theirs.done);
+          if (this.turns && this.turn === 'theirs' && !this.mine.thrown) { this.turn = 'mine'; this._call('onTurn', true, this.theirs.done); }
           this._maybeResults();
         }
         break;

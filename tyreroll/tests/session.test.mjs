@@ -119,3 +119,144 @@ test('leaving or losing the connection ends the session on both sides', async ()
   assert.equal(host.phase, 'idle');
   assert.ok(A.ev.some((e) => e[0] === 'onClosed'));
 });
+
+// ---- taking turns ----
+async function connected() {
+  const [ta, tb] = pair();
+  const A = log(), B = log();
+  const host = new Session(ta, A.cb, noTimers), join = new Session(tb, B.cb, noTimers);
+  await host.host(1); await join.join('10.0.0.1', 1); await tick();
+  return { host, join, A, B, ta, tb };
+}
+const names = (L) => L.ev.map((e) => e[0]);
+const last = (L, name) => [...L.ev].reverse().find((e) => e[0] === name);
+
+test('taking turns: the host throws while the joiner watches, then they swap, then both see the scores', async () => {
+  const { host, join, A, B } = await connected();
+  host.setSite('trig', false, true);
+  host.setReady({ tyreId: 'truck', sizeIndex: 0, rimId: 'truckSteel' }); join.setReady({ tyreId: 'car', sizeIndex: 0, rimId: 'alloy' });
+  await tick();
+  const sa = last(A, 'onStartAim')[1], sb = last(B, 'onStartAim')[1];
+  assert.equal(sa.turns, true); assert.equal(sb.turns, true);
+  assert.equal(sa.myTurn, true, 'the host goes first in round one'); assert.equal(sb.myTurn, false);
+  assert.equal(host.turn, 'mine'); assert.equal(join.turn, 'theirs');
+
+  // the one whose turn it is not cannot throw
+  join.throwNow(); await tick();
+  assert.equal(join.mine.thrown, false);
+  assert.ok(!names(A).includes('onPeerThrown'));
+
+  // the host throws: it goes straight away, no waiting for the other
+  host.throwNow();
+  assert.equal(host.phase, 'run');
+  assert.deepEqual(last(A, 'onGo').slice(1), [0]);
+  await tick();
+  assert.ok(names(B).includes('onPeerThrown'));
+  assert.equal(join.phase, 'run');
+  assert.ok(!names(B).includes('onGo'), 'the watcher is not launched');
+
+  // stream, hits and boosts reach the watcher during the turn
+  host.sendState({ p: [1, 2, 3], q: [0, 0, 0, 1], v: 5 }); host.sendHit('t1'); host.sendBoost('hop');
+  await tick();
+  assert.ok(names(B).includes('onPeerState') && names(B).includes('onPeerHit') && names(B).includes('onPeerBoost'));
+
+  // the host's tyre stops: the turn passes
+  host.finish({ total: 1500, headline: 'Good', distance: 300 });
+  assert.equal(host.turn, 'theirs');
+  assert.deepEqual(last(A, 'onTurn').slice(1), [false, null]);
+  await tick();
+  assert.equal(join.turn, 'mine');
+  const t = last(B, 'onTurn');
+  assert.equal(t[1], true); assert.equal(t[2].total, 1500);
+  assert.ok(!names(A).includes('onBothDone') && !names(B).includes('onBothDone'));
+  host.throwNow(); await tick();                       // the host has had their go
+  assert.equal(names(B).filter((n) => n === 'onPeerThrown').length, 1);
+
+  // the joiner throws and finishes
+  join.throwNow();
+  assert.deepEqual(last(B, 'onGo').slice(1), [0]);
+  await tick();
+  assert.equal(names(A).filter((n) => n === 'onPeerThrown').length, 1);
+  join.sendBoost('rocket'); await tick();
+  assert.deepEqual(last(A, 'onPeerBoost').slice(1), ['rocket']);
+  join.finish({ total: 900 });
+  await tick();
+  assert.equal(host.phase, 'results'); assert.equal(join.phase, 'results');
+  assert.equal(last(A, 'onBothDone')[1].theirs.total, 900); assert.equal(last(B, 'onBothDone')[1].theirs.total, 1500);
+
+  // rematch: the other player goes first this time
+  host.next('again'); await tick();
+  assert.equal(host.phase, 'aim'); assert.equal(join.phase, 'aim');
+  assert.equal(last(A, 'onStartAim')[1].myTurn, false); assert.equal(last(B, 'onStartAim')[1].myTurn, true);
+  assert.equal(host.turn, 'theirs'); assert.equal(join.turn, 'mine');
+  host.throwNow(); await tick();
+  assert.equal(host.mine.thrown, false);
+  join.throwNow(); await tick();
+  assert.equal(host.phase, 'run');
+  join.finish({ total: 10 }); await tick();
+  assert.equal(host.turn, 'mine');
+  host.throwNow(); host.finish({ total: 20 }); await tick();
+  assert.equal(join.phase, 'results');
+});
+
+test('taking turns: out-of-turn messages from the other phone are ignored; the switch travels with the spot', async () => {
+  const { host, join, A, B, tb } = await connected();
+  host.setSite('trig', true, true); await tick();
+  assert.equal(join.turns, true); assert.equal(join.ramps, true);
+  host.setSite('trig', true, false); await tick();
+  assert.equal(join.turns, false);
+  host.setSite('trig', false, true);
+  host.setReady({ tyreId: 'car', sizeIndex: 0, rimId: 'alloy' }); join.setReady({ tyreId: 'car', sizeIndex: 0, rimId: 'alloy' });
+  await tick();
+  // it is the host's turn: a 'throw' or 'done' from the joiner does nothing
+  tb.send({ t: 'throw' }); tb.send({ t: 'done', result: { total: 99999 } });
+  await tick();
+  assert.equal(host.theirs.thrown, false); assert.equal(host.theirs.done, null);
+  assert.ok(!names(A).includes('onPeerThrown') && !names(A).includes('onTurn'));
+  assert.equal(host.phase, 'aim');
+});
+
+test('both at once still works when the switch is off, in the same game as a turns round', async () => {
+  const { host, join, A, B } = await connected();
+  host.setSite('trig', false, false);
+  host.setReady({ tyreId: 'car', sizeIndex: 0, rimId: 'alloy' }); join.setReady({ tyreId: 'car', sizeIndex: 0, rimId: 'alloy' });
+  await tick();
+  assert.equal(last(A, 'onStartAim')[1].turns, false);
+  assert.equal(host.turn, null); assert.equal(join.turn, null);
+  join.throwNow(); await tick();
+  assert.equal(join.phase, 'aim', 'held until both have thrown');
+  host.throwNow(); await tick();
+  assert.equal(host.phase, 'run'); assert.equal(join.phase, 'run');
+  host.finish({ total: 1 }); await tick();
+  assert.ok(!names(A).includes('onTurn') && !names(B).includes('onTurn'));
+  join.finish({ total: 2 }); await tick();
+  assert.equal(host.phase, 'results');
+});
+
+test('chat: a line of text reaches the other player at any point in the game, cleaned up', async () => {
+  const { host, join, A, B, tb } = await connected();
+  assert.equal(host.sendChat('  hello\n there  '), 'hello there');
+  await tick();
+  assert.deepEqual(last(B, 'onChat').slice(1), ['hello there']);
+  assert.equal(join.sendChat(''), ''); assert.equal(join.sendChat('   '), ''); assert.equal(join.sendChat(42), '');
+  assert.equal(join.sendChat('x'.repeat(500)).length, 120);
+  await tick();
+  assert.equal(last(A, 'onChat')[1].length, 120);
+  // junk from the wire
+  const n = names(A).filter((x) => x === 'onChat').length;
+  tb.send({ t: 'chat', text: { a: 1 } }); tb.send({ t: 'chat' }); tb.send({ t: 'chat', text: '\u0000\u0007' });
+  tb.send({ t: 'chat', text: '<b>hi</b>' + 'y'.repeat(300) });
+  await tick();
+  assert.equal(names(A).filter((x) => x === 'onChat').length, n + 1);
+  assert.equal(last(A, 'onChat')[1].length, 120);
+  // during a run and on the results
+  host.setSite('trig', false, true);
+  host.setReady({ tyreId: 'car', sizeIndex: 0, rimId: 'alloy' }); join.setReady({ tyreId: 'car', sizeIndex: 0, rimId: 'alloy' });
+  await tick();
+  join.sendChat('go on then'); host.throwNow(); host.sendChat('watch this');
+  await tick();
+  assert.equal(last(A, 'onChat')[1], 'go on then'); assert.equal(last(B, 'onChat')[1], 'watch this');
+  // nothing is sent once the game is over
+  host.leave();
+  assert.equal(host.sendChat('anyone?'), '');
+});

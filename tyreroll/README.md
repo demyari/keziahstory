@@ -85,10 +85,24 @@ find its public address, the host is shown a six-digit game code instead, which 
 On the same Wi-Fi (or a phone hotspot) the host's screen also shows a home-network address (`192.168…`); joining with
 that connects the two phones directly with no internet at all (Android app only).
 
-The host picks the launch spot, then both pick a tyre. Each player sets up and flings; the tyre is held until both have
-thrown, then both are released together. Each phone simulates its own tyre and shows the other as a ghost with a blue
-marker (the tyres do not collide, and your fences and sheep only react to your tyre). When both tyres have stopped,
-both scores are shown and the host chooses a rematch, new tyres or a new spot.
+The host picks the launch spot, then both pick a tyre. The host's launch-spot screen has a **Take turns** switch:
+
+- **On (the default): one at a time.** One player throws from the launch ramp while the other watches that tyre all
+  the way down: the same camera choices and read-outs, with the ramp turning as the thrower aims. When it stops, the
+  turn passes ("Your turn · 3219 to beat") and the first player watches in the same way. The hill is shared: the
+  fences the first tyre broke are broken for the second. The host throws first in the first round, and the order
+  swaps on every rematch.
+- **Off: both together.** Each player sets up and flings; the tyre is held until both have thrown, then both are
+  released side by side, each from their own launch ramp. The other tyre is drawn with a blue marker, the tyres do not
+  collide, and your fences and sheep only react to your own tyre.
+
+Either way each phone simulates its own tyre and sends it to the other about twelve times a second. When both tyres
+have stopped, both scores are shown and the host chooses a rematch, new tyres or a new spot.
+
+**Chat.** While a two-player game is on there is a round 💬 button on every screen. It opens a small box (quick
+replies and a text field) and pressing it again puts the box away. A message that arrives while the box is closed
+shows beside the button for a few seconds, and the button counts the unread ones. Chat travels the same way as the
+rest of the game, so it is encrypted on the message service too.
 
 It also works between two desktop browsers. `tools/dev-broker.mjs` is a small stand-in message service for testing
 (open the game with `?brokers=ws://localhost:8091`), or for running your own relay.
@@ -152,7 +166,7 @@ Budget on a phone: ~265k triangles, ~45 draw calls, one small shadow map. `?lowr
 
 ## Tests
 
-`npm test`: physics, terrain, props, scoring, wheel, vegetation, hoops, ramps, boosts and the two-player link and session.
+`npm test`: physics, terrain, props, scoring, wheel, vegetation, hoops, ramps, boosts, taking turns, chat and the two-player link and session.
 
 ![Garage](docs/screenshots/game-garage.png)
 ![Throw](docs/screenshots/game-throw.png)

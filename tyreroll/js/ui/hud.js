@@ -249,6 +249,9 @@ export class Hud {
     this.boostTray.replaceChildren(...kids);
   }
 
+  /** Watching the other player's tyre (two players, taking turns): the same read-outs, no Skip. */
+  setWatching(on) { this.hudEl.classList.toggle('is-watching', !!on); }
+
   /** Mark the boosts that are running: active = [{ id, left }] (seconds or bounces). */
   boostTick(active) {
     if (!this._boostBtns) return;
