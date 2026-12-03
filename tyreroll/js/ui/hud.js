@@ -76,7 +76,8 @@ export class Hud {
       el('div.tr-hud-btns', {}, this.camBtn, this.skipBtn));
     this.sub = el('div.tr-hud-sub', {}, this.groundPill, this.airPill);
     this.tickerEl = el('div.tr-ticker', { 'aria-live': 'polite' });
-    this.hudEl = el('div.tr-hud', {}, this.bar, this.sub, this.tickerEl);
+    this.boostTray = el('div.tr-boosts', { hidden: true });
+    this.hudEl = el('div.tr-hud', {}, this.bar, this.sub, this.tickerEl, this.boostTray);
 
     this.toastEl = el('div.tr-toast', { role: 'status' });
 
@@ -85,6 +86,7 @@ export class Hud {
     this.resSub = el('div.tr-res-sub');
     this.resTotal = el('div.tr-res-total');
     this.resPB = el('div.tr-res-pb', { text: 'Personal best!' });
+    this.resCredits = el('div.tr-res-credits', { hidden: true });
     this.resLines = el('div.tr-res-lines');
     this.resMedals = el('div.tr-res-medals');
     this.resBest = el('div.tr-res-best');
@@ -93,7 +95,7 @@ export class Hud {
     this.resultEl = el('div.tr-result', { role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Run result' },
       el('div.tr-res-card.tr-panel', {},
         el('div.tr-res-top', {}, this.resHeadline, this.resSub, this.resVersus),
-        el('div.tr-res-score', {}, this.resTotal, el('div.tr-res-pts', { text: 'points' }), this.resPB),
+        el('div.tr-res-score', {}, this.resTotal, el('div.tr-res-pts', { text: 'points' }), this.resPB, this.resCredits),
         scrollBox(this.resScroll = el('div.tr-res-scroll', {}, this.resMedals, this.resLines, this.resBest)),
         this.resBtns));
     this._setResultButtons(null);
@@ -220,6 +222,52 @@ export class Hud {
     this.camBtn.setAttribute('aria-label', `Camera: ${cam.label}. Tap to change.`);
   }
 
+  // ---------------- boosts ----------------
+  /**
+   * The boost buttons for this run. list = [{ id, icon, name, count }] (only the ones in hand), left = how many may
+   * still be fired this run, onUse(id). An empty list or left = 0 hides the tray.
+   */
+  setBoosts(list, left, onUse) {
+    const show = !!(list && list.length);
+    this.boostTray.hidden = !show;
+    this.hudEl.classList.toggle('has-boosts', show);
+    this._boostBtns = {};
+    if (!show) { this.boostTray.replaceChildren(); return; }
+    this.hudEl.style.setProperty('--tr-n', String(list.length));
+    this.boostTray.classList.toggle('is-many', list.length > 5);
+    const kids = list.map((b) => {
+      const live = el('span.tr-boost-live');
+      const spent = !(b.count > 0);            // used up, but still running: shown with its countdown, not pressable
+      const btn = el('button.tr-boost' + (spent ? '.is-spent' : ''), { type: 'button', 'data-id': b.id, 'aria-label': spent ? `${b.name}, running` : `${b.name}, ${b.count} left`, title: b.name,
+        onclick: () => { if (spent) return; try { onUse(b.id); } catch (e) { console.error(e); } } },
+        el('span.tr-boost-ico', { text: b.icon }), spent ? null : el('span.tr-boost-n', { text: String(b.count) }), live);
+      if (spent) btn.disabled = true;
+      this._boostBtns[b.id] = { btn, live };
+      return btn;
+    });
+    if (left > 0) kids.push(el('span.tr-boost-left', { text: `${left} left` }));
+    this.boostTray.replaceChildren(...kids);
+  }
+
+  /** Mark the boosts that are running: active = [{ id, left }] (seconds or bounces). */
+  boostTick(active) {
+    if (!this._boostBtns) return;
+    for (const [id, o] of Object.entries(this._boostBtns)) {
+      const a = active && active.find((x) => x.id === id);
+      const text = a ? String(Math.ceil(a.left)) : '';
+      if (o.live.textContent !== text) { o.live.textContent = text; o.btn.classList.toggle('is-live', !!a); }
+    }
+  }
+
+  /** Credits on the result card: earned this run, and what is in the wallet now. */
+  setCredits(earned, total) {
+    this.resCredits.hidden = false;
+    this.resCredits.replaceChildren(
+      el('span.tr-coin', { 'aria-hidden': 'true' }),
+      el('b', { text: `+${earned}` }),
+      el('span', { text: `${total} credits` }));
+  }
+
   // ---------------- result card ----------------
   static loadBest() {
     const b = storeGet(BEST_KEY, null);
@@ -260,6 +308,7 @@ export class Hud {
     this.resSub.textContent = '';
     this.resPB.textContent = overallBest && prevOverall > 0 ? 'New all-time record!' : 'Personal best!';
     this.resPB.hidden = !personalBest;
+    this.resCredits.hidden = true;
     this.resultEl.classList.toggle('is-pb', personalBest);
 
     this.resLines.replaceChildren(...(r.lines || []).map((l) => el('div.tr-res-line', { class: l.points >= 300 ? 'is-big' : '' },

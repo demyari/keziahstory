@@ -11,10 +11,11 @@
 //
 // Messages (JSON objects, field t = type):
 //   hello {v,name}  site {siteId}  ready {sel}  unready  start {siteId, sels:{host,join}, round}
-//   throw  go {delay}  s {p,q,...} (state, ~12 Hz)  hit {id} (a target was hit)  done {result}
+//   throw  go {delay}  s {p,q,...} (state, ~12 Hz)  hit {id} (a target was hit)  boost {id} (a boost was fired)
+//   done {result}
 //   next {action}  bye  p (keep-alive)
 
-export const PROTOCOL = 2;      // 2: launch ramps, the Big Air stage, pressure and wheel weights
+export const PROTOCOL = 3;      // 3: boosts. 2: launch ramps, the Big Air stage, pressure and wheel weights
 const PING_MS = 2000, DEAD_MS = 20000, GO_DELAY_MS = 1200;   // 20 s of silence before giving up (a glance at another app is fine)
 
 /** A tyre choice as it travels between phones: only known fields, with sane values. */
@@ -30,7 +31,7 @@ export class Session {
   /**
    * @param transport from createTransport()
    * @param cb callbacks: onPeer(joined:boolean), onPhase(phase), onSite(siteId), onStartAim({siteId, mine, theirs, round}),
-   *   onPeerReady(sel|null), onPeerThrown(), onGo(delayMs), onPeerState(s), onPeerHit(id), onPeerDone(result),
+   *   onPeerReady(sel|null), onPeerThrown(), onGo(delayMs), onPeerState(s), onPeerHit(id), onPeerBoost(id), onPeerDone(result),
    *   onBothDone({mine, theirs}), onNext(action), onClosed(reason)
    */
   constructor(transport, cb = {}, opts = {}) {
@@ -104,6 +105,8 @@ export class Session {
 
   sendState(s) { if (this.phase === 'aim' || this.phase === 'run' || this.phase === 'results') this._send({ t: 's', ...s }); }
   sendHit(id) { this._send({ t: 'hit', id }); }
+  /** I fired a boost (the other phone shows it on my tyre; the effect itself is already in my tyre's stream). */
+  sendBoost(id) { if (this.phase === 'run') this._send({ t: 'boost', id: String(id) }); }
 
   /** My tyre has stopped. result = { total, headline, distance, ... } (small, plain data). */
   finish(result) {
@@ -257,6 +260,9 @@ export class Session {
         break;
       case 'hit':
         this._call('onPeerHit', m.id);
+        break;
+      case 'boost':
+        if (typeof m.id === 'string' && m.id.length <= 16 && (this.phase === 'run' || this.phase === 'results')) this._call('onPeerBoost', m.id);
         break;
       case 'done':
         if (!this.theirs.done) {

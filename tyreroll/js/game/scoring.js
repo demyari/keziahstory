@@ -149,6 +149,7 @@ export class Scoring {
     this.finished = false;
     this.hits = []; // { kind, base, combo, mult, points, time, label }
     this.comboCount = 0;
+    this.boostMult = 1;            // a Gold rush boost doubles what hits and hoops pay while it runs
     this.lastHitTime = -Infinity;
     this.bestCombo = 0;
     this.bounceCount = 0;
@@ -245,7 +246,7 @@ export class Scoring {
     const combo = this.comboCount > 1 ? this.comboMultiplier : 1;
     const heft = DESTRUCTIVE.has(kind) ? this.destructionMult : 1;
     const base = info.pts;
-    const points = Math.round(base * combo * heft);
+    const points = Math.round(base * combo * heft * (this.boostMult || 1));
     const name = data && (data.name || (data.collider && data.collider.name));
     let label = kind === 'other' && name ? `Hit ${aOrAn(name)}` : info.hit;
     const award = { kind, label, base, combo, heft, points, time: this.time };
@@ -277,7 +278,7 @@ export class Scoring {
     const key = 'target:' + (target.id ?? target.name ?? 'anon');
     if (this._colliderSeen.has(key)) return null;
     this._colliderSeen.set(key, { t: this.time, n: 1 });
-    const points = Math.round(num(target.points, KINDS.target.pts));
+    const points = Math.round(num(target.points, KINDS.target.pts) * (this.boostMult || 1));
     const label = target.air ? `Sky hoop! ${target.name || ''}`.trim() : `Through the ${String(target.name || 'hoop').toLowerCase()}!`;
     const award = { kind: 'target', label, base: points, combo: 1, heft: 1, points, time: this.time };
     this.hits.push(award);

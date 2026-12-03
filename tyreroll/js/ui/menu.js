@@ -38,7 +38,7 @@ export function categoryOf(tyre) {
 
 const fmt1 = (v) => (Math.round(v * 10) / 10).toString();
 
-const GARAGE_TABS = [['tyre', 'Tyre'], ['rim', 'Rim'], ['air', 'Air'], ['weights', 'Weights']];
+const GARAGE_TABS = [['tyre', 'Tyre'], ['rim', 'Rim'], ['air', 'Air'], ['weights', 'Weights'], ['boosts', 'Boosts']];
 const WEIGHT_KINDS = [
   ['none', 'None', 'No lead on it'],
   ['balanced', 'Balanced', 'Lead all the way round: heavier, harder to stop'],
@@ -55,6 +55,7 @@ export class Menu {
     root = null, tyres = [], rims = [], rimsFor = null, sites = [], buildWheelSpec = null,
     onStart = () => {}, onPreview = () => {}, initial = null,
     onScreenChange = null, onSitePreview = null, onSound = null, muted = false, onMultiplayer = null, onRamps = null,
+    wallet = null, boosts = [], boostsPerRun = 3, onBuy = null,
   } = {}) {
     this.root = root || ensureUiRoot();
     this.tyres = tyres || [];
@@ -69,6 +70,11 @@ export class Menu {
     this.onSound = onSound;
     this.onMultiplayer = onMultiplayer;
     this.onRamps = onRamps;
+    this.wallet = wallet;      // credits and boosts in hand (js/game/boosts.js); the Boosts tab is its shop
+    this.boosts = wallet ? boosts || [] : [];
+    this.boostsPerRun = boostsPerRun;
+    this.onBuy = onBuy;
+    this.tabs = GARAGE_TABS.filter(([id]) => id !== 'boosts' || this.boosts.length);
     this.flow = null;          // two-player games re-route the Next/Back buttons (see setFlow)
     this.muted = muted;
     this.screen = null;
@@ -299,7 +305,7 @@ export class Menu {
     // four pages, one tab each: nothing scrolls sideways and each tab shows what is currently picked
     this.tab = 'tyre';
     this.tabBtns = {}; this.tabVals = {}; this.pages = {};
-    const tabBar = el('div.tr-tabs', { role: 'tablist', 'aria-label': 'Garage' }, ...GARAGE_TABS.map(([id, label]) => {
+    const tabBar = el('div.tr-tabs', { role: 'tablist', 'aria-label': 'Garage', 'data-n': String(this.tabs.length) }, ...this.tabs.map(([id, label]) => {
       this.tabVals[id] = el('span.tr-tab-v');
       return (this.tabBtns[id] = el('button.tr-tab', { type: 'button', role: 'tab', onclick: () => this._setTab(id) },
         el('span.tr-tab-k', { text: label }), this.tabVals[id]));
@@ -345,12 +351,30 @@ export class Menu {
     this.weightAmtField = el('div.tr-field', {}, el('div.tr-label', { text: 'How much' }), this.weightAmt);
     this.pages.weights = this._scroller('.tr-page', this.weightRow, this.weightAmtField);
 
+    // boosts: the shop. One tap buys one; they are fired with the buttons that show during a run.
+    if (this.boosts.length) {
+      this.creditRead = el('span.tr-credit-read');
+      this.shopCards = {};
+      this.boostGrid = el('div.tr-shopgrid', {}, ...this.boosts.map((b) => {
+        const own = el('span.tr-shop-own'), price = el('span.tr-shop-price', {}, el('span.tr-coin', { 'aria-hidden': 'true' }), String(b.price));
+        const card = el('button.tr-shopcard', { type: 'button', 'data-id': b.id, onclick: () => this._buy(b.id) },
+          el('span.tr-shop-ico', { text: b.icon }),
+          el('span.tr-shop-txt', {}, el('span.tr-shop-name', { text: b.name }), el('span.tr-shop-blurb', { text: b.blurb })),
+          price, own);
+        this.shopCards[b.id] = { card, own };
+        return card;
+      }));
+      this.pages.boosts = this._scroller('.tr-page',
+        el('div.tr-label-row', {}, this.creditRead, el('span.tr-shop-note', { text: `Use ${this.boostsPerRun} per run` })), this.boostGrid);
+      this.wallet.onChange = () => { this._renderShop(); this._renderTabs(); };
+    }
+
     const next = el('button.tr-btn.tr-btn-primary.tr-btn-wide', { type: 'button', onclick: () => this._garageNext() }, 'Pick a launch spot');
     this.garageNextBtn = next;
 
     const panel = el('div.tr-panel.tr-garage-panel', {},
       el('header.tr-panel-head.tr-garage-head', {}, this._backBtn(() => this._garageBack()), tabBar),
-      ...GARAGE_TABS.map(([id]) => {
+      ...this.tabs.map(([id]) => {
         const box = scrollBox(this.pages[id]);
         box.setAttribute('role', 'tabpanel');
         this.pages[id]._box = box;
@@ -426,8 +450,29 @@ export class Menu {
     for (const b of this.weightAmt.children) b.disabled = S.weightKind === 'none';
     this._renderStats();
     this._renderPsi();
+    this._renderShop();
     this._renderTabs();
     this._restoreScroll();
+  }
+
+  _buy(id) {
+    const ok = this.wallet.buy(id);              // (re-renders through wallet.onChange)
+    const c = this.shopCards[id];
+    if (c) { c.card.classList.remove('is-bought', 'is-no'); void c.card.offsetWidth; c.card.classList.add(ok ? 'is-bought' : 'is-no'); }
+    if (this.onBuy) try { this.onBuy(id, ok); } catch (e) { console.error(e); }
+  }
+
+  _renderShop() {
+    if (!this.boosts.length) return;
+    const w = this.wallet;
+    this.creditRead.replaceChildren(el('span.tr-coin', { 'aria-hidden': 'true' }), `${w.credits} credits`);
+    for (const b of this.boosts) {
+      const c = this.shopCards[b.id], n = w.count(b.id);
+      c.own.textContent = n ? `×${n}` : '';
+      c.card.classList.toggle('is-owned', n > 0);
+      c.card.classList.toggle('is-poor', !w.canBuy(b.id));
+      c.card.setAttribute('aria-label', `${b.name}: ${b.blurb}. ${b.price} credits. You have ${n}.`);
+    }
   }
 
   _renderTabs() {
@@ -437,6 +482,7 @@ export class Menu {
     this.tabVals.rim.textContent = rim ? rim.name || rim.id : 'None';
     this.tabVals.air.textContent = spec && spec.pressureRange ? `${Math.round(spec.airPressureKPa * 0.145038)} psi` : '–';
     this.tabVals.weights.textContent = (WEIGHT_KINDS.find((k) => k[0] === S.weightKind) || WEIGHT_KINDS[0])[1];
+    if (this.tabVals.boosts) this.tabVals.boosts.textContent = `${this.wallet.credits} cr`;
   }
 
   _renderPsi() {

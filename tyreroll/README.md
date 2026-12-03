@@ -42,6 +42,28 @@ sideways, and changing something leaves the page where it was.
   heavier flywheel that is harder to stop. *Lopsided* is one lump: the wheel gallops, worse the faster it goes.
   *Wobbly* is two lumps on opposite sides and opposite faces: it shimmies.
 
+## Boosts
+
+A finished run pays **credits**: one for every 300 points (20 at most), two more for a personal best, and two more
+for beating the other player. The garage's **Boosts** tab is the shop; you start with 6 credits. A boost is used up
+when fired. During a run the ones you hold are buttons at the edge of the screen (keys 1 to 8 on a keyboard), and up
+to three can be fired per run.
+
+| Boost | Credits | What it does |
+| --- | --- | --- |
+| 💨 Shove | 2 | A push the way the tyre is going (also gets a stopped tyre moving again) |
+| 🦘 Hop | 2 | A jump, on the ground or in mid-air |
+| 🙃 Get up | 2 | Stands a fallen tyre back on its tread, rolling |
+| 🌀 Springs | 3 | The next three landings throw it back up |
+| 🪶 Feather | 3 | A quarter of normal gravity for 5 s |
+| 🧲 Hoop magnet | 3 | Steers toward the next hoop for 6 s |
+| 🪙 Gold rush | 3 | Hits and hoops pay double for 10 s |
+| 🚀 Rocket | 4 | 3 s of thrust |
+
+In a two-player game each player has their own credits and boosts and fires them on their own tyre; the other phone
+shows the boosted tyre doing it, with a burst of sparks and a "Them: 🚀 Rocket" note. Both players need the same
+version of the game.
+
 ## Two players
 
 Tap **Two players** on the title screen. One player hosts: the screen shows an address (normally their public internet
@@ -130,7 +152,7 @@ Budget on a phone: ~265k triangles, ~45 draw calls, one small shadow map. `?lowr
 
 ## Tests
 
-`npm test`: physics, terrain, props, scoring, wheel, vegetation, hoops, ramps and the two-player link and session.
+`npm test`: physics, terrain, props, scoring, wheel, vegetation, hoops, ramps, boosts and the two-player link and session.
 
 ![Garage](docs/screenshots/game-garage.png)
 ![Throw](docs/screenshots/game-throw.png)

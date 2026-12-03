@@ -16,6 +16,7 @@ import { Hud } from './ui/hud.js';
 import { FlickInput } from './ui/flick.js';
 import { ensureUiRoot } from './ui/dom.js';
 import { Scoring } from './game/scoring.js';
+import { BOOSTS, MAX_PER_RUN, Wallet, BoostRunner, boostById, creditsFor } from './game/boosts.js';
 import { Sfx } from './audio/sfx.js';
 import { Targets } from './game/targets.js';
 import { RampSet, launchRampDef } from './world/ramps.js';
@@ -101,6 +102,9 @@ async function boot() {
 let selection = null;        // { tyreId, sizeIndex, rimId, siteId }
 let spec = null, body = null, wheel = null, site = null, scoring = null;
 let aimYaw = 0, runTime = 0, endTimer = -1, lastGroundId = '', finished = false;
+// boosts: credits and the boosts in hand, and the ones fired in this run
+const wallet = new Wallet();
+let boostRun = null, paid = false, boostHudAcc = 0;
 const tmpV = new THREE.Vector3(), tmpQ = new THREE.Quaternion(), qUpright = new THREE.Quaternion();
 const qAxleX = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -Math.PI / 2);
 const yAxis = new THREE.Vector3(0, 1, 0);
@@ -209,6 +213,8 @@ function setupUi() {
     onRamps: (on, s) => { if (s) setRamps(s.id, on); },
     onStart: (sel) => startAim(sel),
     onMultiplayer: () => { menu.hide(); state = 'lobby'; lobby.show('choose'); },
+    wallet, boosts: BOOSTS, boostsPerRun: MAX_PER_RUN,
+    onBuy: (id, ok) => { if (ok) sfx.ding(); },
   });
 
   lobby = new Lobby({
@@ -250,6 +256,12 @@ function setupUi() {
     return hud.handleBack() || menu.handleBack();
   };
   window.tyrePause = () => sfx.silence && sfx.silence();
+  // keyboard: 1-8 fire the boost buttons, left to right
+  window.addEventListener('keydown', (e) => {
+    if (state !== 'run' || e.repeat || !/^[1-8]$/.test(e.key)) return;
+    const have = BOOSTS.filter((b) => wallet.count(b.id) > 0)[+e.key - 1];
+    if (have) useBoost(have.id);
+  });
   menu.show('title');
   state = 'title';
 }
@@ -262,7 +274,8 @@ function setPreviewRect(r) {
 function cleanupRun() {
   if (wheel) { scene.remove(wheel); disposeWheel(wheel); wheel = null; }
   if (aimArrow) aimArrow.visible = false;
-  body = null; scoring = null;
+  body = null; scoring = null; boostRun = null;
+  if (hud) hud.setBoosts(null);
   sfx.rolling(0, '', true); sfx.wind(0);
   particles.clear();
   tracks.clear();
@@ -412,9 +425,12 @@ function release(params) {
   body.onEvent = onBodyEvent;
   props.onEvent = onPropEvent;
   runTime = 0; endTimer = -1; finished = false; lastGroundId = ''; wasOnGround = false;
+  boostRun = new BoostRunner(body, { terrain, targets, scoring, onFx: boostFx });
+  paid = false;
   state = 'run';
   hud.reset && hud.reset();
   hud.show();
+  showBoosts();
   hud.setCamera(rig.mode);
   sfx.whoosh(params.power);
   // the spotter stands at the front edge of the launch platform, where the whole run can be seen
@@ -459,6 +475,7 @@ function onBodyEvent(type, data) {
     hud.toast('Down she goes…', 1200);
   }
   award(scoring.onBodyEvent(type, data));
+  if (boostRun && state === 'run') boostRun.onBodyEvent(type, data);
 }
 
 function onPropEvent(type, data) {
@@ -478,10 +495,80 @@ function dustBurst(n, ground) {
   particles.emit(Math.round(n), p.x, y, p.z, body.velocity.x * 0.25, 1.2, body.velocity.z * 0.25, 1.6 + spec.outerRadius, col, 1.0, 0.6, 2);
 }
 
+// ---------- boosts ----------
+/** The boost buttons for this run: the ones in hand, while any uses are left. */
+function showBoosts() {
+  if (!boostRun || state !== 'run') { hud.setBoosts(null); return; }
+  // the ones in hand (while any uses are left), then any still running that were the last of their kind
+  const live = boostRun.active().map((a) => a.id), left = boostRun.left;
+  const list = BOOSTS.filter((b) => (left > 0 && wallet.count(b.id) > 0) || live.includes(b.id))
+    .map((b) => ({ id: b.id, icon: b.icon, name: b.name, count: left > 0 ? wallet.count(b.id) : 0 }));
+  hud.setBoosts(list, left, useBoost);
+  hud.boostTick(boostRun.active());
+}
+
+/** Fire one of my boosts. It is used up whether or not it helps. */
+function useBoost(id) {
+  if (state !== 'run' || finished || !boostRun || !body || wallet.count(id) <= 0) return false;
+  if (!boostRun.use(id)) return false;
+  wallet.take(id);
+  endTimer = -1;                 // a tyre that had stopped is off again
+  showBoosts();
+  if (mpOn()) mp.sendBoost(id);
+  return true;
+}
+
+const BOOST_COLOR = { shove: 0xffffff, hop: 0xbfe6ff, standup: 0xffe08a, spring: 0x9df09a, feather: 0xffffff, magnet: 0xff5a4a, gold: 0xffd21e, rocket: 0xff8a1e };
+
+/** Sparks and sounds for a boost, at a tyre (mine, or the other player's ghost). */
+function boostBurst(id, pos, vel, radius) {
+  particles.emit(46, pos.x, pos.y, pos.z, vel.x * 0.3, 2.5, vel.z * 0.3, 3 + radius * 2, BOOST_COLOR[id] ?? 0xffffff, 0.9, 0.3, 1.5);
+}
+
+function boostFx(kind, data) {
+  if (!body) return;
+  if (kind === 'use') {
+    const b = boostById(data.id);
+    boostBurst(data.id, body.position, body.velocity, spec.outerRadius);
+    hud.toast(`${b.icon} ${b.name}!`, 1100);
+    if (data.id === 'gold') sfx.ding(1); else sfx.whoosh(data.id === 'rocket' ? 1 : 0.6);
+    rig.addShake(data.id === 'rocket' || data.id === 'shove' ? 0.4 : 0.2);
+  } else if (kind === 'thrust') {
+    // rocket flame out the back
+    const p = body.position, R = spec.outerRadius;
+    particles.emit(3, p.x - data.dx * R, p.y, p.z - data.dz * R, body.velocity.x - data.dx * 9, 0.5, body.velocity.z - data.dz * 9, 1.2, Math.random() < 0.5 ? 0xff8a1e : 0xffd21e, 0.45, 0.1, 2);
+  } else if (kind === 'spring') {
+    sfx.ding(1);
+    boostBurst('spring', body.position, body.velocity, spec.outerRadius);
+    showBoosts();
+  } else if (kind === 'end') {
+    showBoosts();
+  }
+}
+
+/** The other player fired a boost: show it on their tyre. */
+function peerBoost(id) {
+  const b = boostById(id);
+  if (!b || !ghost.wheel) return;
+  if (ghost.has) boostBurst(id, ghost.position, ghost.velocity, ghost.spec.outerRadius);
+  if (state === 'run' || state === 'mpwait') hud.toast(`Them: ${b.icon} ${b.name}`, 1300);
+}
+
+/** Credits for the run that just finished (once), shown on the result card. */
+function payout(total, opts) {
+  if (paid) return;
+  paid = true;
+  const n = creditsFor(total, opts);
+  wallet.earn(n);
+  hud.setCredits(n, wallet.credits);
+}
+
 function finishRun() {
   if (state !== 'run' || finished) return;
   finished = true;
   state = 'result';
+  if (boostRun) boostRun.stop();
+  hud.setBoosts(null);
   sfx.rolling(0, '', true); sfx.wind(0);
   const result = scoring.finish(body.stats);
   const tyre = TYRES.find(t => t.id === selection.tyreId);
@@ -497,6 +584,7 @@ function finishRun() {
     return;
   }
   const res = hud.showResult(result, { tyreId: selection.tyreId, siteId: selection.siteId, tyreName: spec.name || tyre?.name, siteName: site.name });
+  payout(result.total, { personalBest: !!(res && res.personalBest) });
   if (res && (res.personalBest || res.overallBest)) sfx.cheer(); else sfx.ding();
 }
 
@@ -547,6 +635,7 @@ async function mpSession() {
     },
     onPeerState: (m) => ghostPush(m),
     onPeerHit: (id) => targets.markTaken(id, true),
+    onPeerBoost: (id) => peerBoost(id),
     onPeerDone: (r) => { if (state === 'run') hud.toast(`${r.total} to beat`, 2200); },
     onBothDone: ({ mine, theirs }) => mpShowResults(mine, theirs),
     onNext: (action) => { removeGhost(); cleanupRun(); hud.hide(); hud.hideResult(); mpToSetup(mp.isHost && action === 'sites' ? 'sites' : 'garage'); },
@@ -627,9 +716,10 @@ function mpShowResults(mine, theirs) {
        { label: 'New spot', onClick: () => mp.next('sites') },
        { label: 'Leave game', full: true, onClick: () => mpLeave('You left the game') }]
     : [{ label: 'Leave game', full: true, onClick: () => mpLeave('You left the game') }];
-  hud.showResult(result, { tyreId: selection.tyreId, siteId: selection.siteId, tyreName: spec.name || tyre?.name, siteName: site.name,
+  const res = hud.showResult(result, { tyreId: selection.tyreId, siteId: selection.siteId, tyreName: spec.name || tyre?.name, siteName: site.name,
     versus: { total: theirs.total, tyreName: theirs.tyreName, who: 'Them' }, buttons,
     note: mp.isHost ? '' : 'Host picks next' });
+  payout(result.total, { personalBest: !!(res && res.personalBest), won: mine.total > theirs.total });
   if (mine.total >= theirs.total) sfx.cheer(); else sfx.ding();
 }
 
@@ -653,7 +743,8 @@ function mpEnded(reason) {
     hud.toast(`Game ended: ${reason}`, 3000);
     if (state === 'mpwait' && mpResult) {
       state = 'result';
-      hud.showResult(mpResult, { tyreId: selection.tyreId, siteId: selection.siteId, tyreName: spec.name, siteName: site.name });
+      const res = hud.showResult(mpResult, { tyreId: selection.tyreId, siteId: selection.siteId, tyreName: spec.name, siteName: site.name });
+      payout(mpResult.total, { personalBest: !!(res && res.personalBest) });
     }
     return;
   }
@@ -851,6 +942,10 @@ function frame(now) {
     if (camera.fov !== 45) { camera.fov = 45; camera.updateProjectionMatrix(); }
     shadowTarget.copy(body.position); focus.copy(body.position);
   } else if (state === 'run' && body) {
+    if (boostRun) {
+      boostRun.update(dt);
+      if ((boostHudAcc += dt) > 0.2) { boostHudAcc = 0; hud.boostTick(boostRun.active()); }
+    }
     body.step(dt, terrain, props);
     runTime += dt;
     releaseOff.multiplyScalar(Math.exp(-dt * 14));
@@ -971,6 +1066,7 @@ let freezeCam = null;
 function fastForward(seconds) {
   const n = Math.round(seconds * 60);
   for (let i = 0; i < n && state === 'run' && body; i++) {
+    if (boostRun) boostRun.update(1 / 60);
     body.step(1 / 60, terrain, props); props.update(1 / 60); runTime += 1 / 60;
     award(scoring.update(1 / 60, body.stats));
     trackAndDeform(1 / 60); tracks.update(1 / 60); hitTargets(1 / 60);
@@ -979,7 +1075,7 @@ function fastForward(seconds) {
   }
 }
 
-window.__tyre = { setRamps, swivelRamp, get stands() { return stands; }, get rampSet() { return rampSet; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, launch, finishRun };
+window.__tyre = { wallet, useBoost, get boostRun() { return boostRun; }, setRamps, swivelRamp, get stands() { return stands; }, get rampSet() { return rampSet; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, launch, finishRun };
 
 boot().catch(err => {
   console.error(err);

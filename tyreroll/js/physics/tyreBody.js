@@ -117,6 +117,9 @@ export class TyreBody {
     this.state = 'stopped';
     this.onEvent = null;
     this.stats = {};
+    // boosts (js/game/boosts.js): an extra acceleration on the whole wheel (m/s^2) and a scale on gravity
+    this.boostAx = 0; this.boostAy = 0; this.boostAz = 0;
+    this.gScale = 1;
     // live extras (handy for audio / camera / HUD)
     this.groundContact = false;
     this.ground = null;
@@ -171,6 +174,39 @@ export class TyreBody {
   }
 
   // ------------------------------------------------------------------------------------------------
+  /** A sudden change of velocity (m/s), as from a shove or a hop. Wakes a wheel that had stopped. */
+  kick(dvx, dvy, dvz) {
+    this.vx += dvx; this.vy += dvy; this.vz += dvz;
+    this._stoppedTimer = 0; this._stoppedFired = false;
+    if (this.state === 'stopped') this.state = 'rolling';
+    this._sync();
+  }
+
+  /**
+   * Stand the wheel back up on its tread, rolling along (dx, dz) at `speed` with a small hop to clear the ground.
+   * groundY = terrain height under it. Keeps the run's stats and origin (unlike reset).
+   */
+  standUp(dx, dz, speed, groundY) {
+    const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
+    const yaw = Math.atan2(-dx, -dz);
+    const th = -Math.PI / 2, qz = Math.sin(th / 2), qwz = Math.cos(th / 2), sy = Math.sin(yaw / 2), cy = Math.cos(yaw / 2);
+    this.qx = sy * qz; this.qy = sy * qwz; this.qz = cy * qz; this.qw = cy * qwz;
+    this._axis();
+    if (Number.isFinite(groundY)) this.py = Math.max(this.py, groundY + this.R + 0.03);
+    this.vx = dx * speed; this.vz = dz * speed; this.vy = Math.max(this.vy, 1.5);
+    // rolling without slipping: spin about the axle, sense from up x v
+    const sgn = (dz * speed) * this.ux - (dx * speed) * this.uz >= 0 ? 1 : -1;
+    const om = sgn * speed / this.R;
+    this.Lx = this.Ia * om * this.ux; this.Ly = this.Ia * om * this.uy; this.Lz = this.Ia * om * this.uz;
+    this._omega();
+    this.nX = 0; this.nY = 1; this.nZ = 0;
+    this._stoppedTimer = 0; this._stoppedFired = false;
+    this._penMain = 0; this._nyRef = 0; this._sticking = false; this._fine = false;
+    if (this._stOn) this._stOn.fill(0);
+    this.state = 'rolling';
+    this._sync();
+  }
+
   /** Place the body. quaternion default: upright, axle along +X (rolling toward -Z). */
   reset(position, quaternion, linearVelocity, angularVelocity) {
     const p = position || { x: 0, y: this.R, z: 0 };
@@ -431,7 +467,7 @@ export class TyreBody {
     const wx = this.wx, wy = this.wy, wz = this.wz;
     const a = this.a, b = this.b, rs = this.rs;
 
-    let Fx = 0, Fy = -m * G, Fz = 0, Tx = 0, Ty = 0, Tz = 0;
+    let Fx = m * this.boostAx, Fy = m * (this.boostAy - G * this.gScale), Fz = m * this.boostAz, Tx = 0, Ty = 0, Tz = 0;
 
     // ==== GROUND CONTACT (docs/research/dynamics.md 7.4/7.5, tyre-mechanics.md 12.3) ==========================
     // Continuous penetration everywhere: pen = rs - nbar_y * (q_y - h(q_x, q_z)), the vertical gap under a core
