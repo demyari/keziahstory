@@ -19,7 +19,7 @@
 import * as THREE from '../../vendor/three.module.min.js';
 import {
   Rng, SpatialGrid, featurePoints, featurePos, featureYaw, featureRadius, toXZ,
-  pointInPoly, distToSeg, distToPolyline, segsCross, polyArea, polyCentroid, clamp,
+  materials, pointInPoly, distToSeg, distToPolyline, segsCross, polyArea, polyCentroid, clamp,
 } from './props/util.js';
 import { FenceSystem, WIRE } from './props/fences.js';
 import { AnimalSystem } from './props/animals.js';
@@ -287,6 +287,10 @@ export class Props {
     if (on === this.night) return;
     this.night = on;
     this.animals.setNight();
+    // (fence wire and power lines are drawn unlit: by night they would glow)
+    const M = materials();
+    M.wire.color.setScalar(on ? 0.1 : 1);
+    if (this.shade) this.shade.mesh.visible = !on;
   }
 
   reset() {
