@@ -1199,7 +1199,7 @@ function frame(now) {
   puppetOn = false;
   particles.update(dt);
   mayhem.update(dt);
-  if (ghost.fire && ghost.wheel && ghost.wheel.visible && ghost.has) mayhem.flames(ghost.position, ghost.spec.outerRadius, dt, ghost.velocity);
+  if (ghost.fire && ghost.wheel && ghost.wheel.visible && ghost.has) { mayhem.flames(ghost.position, ghost.spec.outerRadius, dt, ghost.velocity); mayhem.lampAt(ghost.position, ghost.spec.outerRadius); }
   if (terrain.update) terrain.update(elapsed);
   sky.update(dt, camera.position);
   sky.sun.position.copy(shadowTarget).addScaledVector(sky.sunDir, 300);

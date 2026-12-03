@@ -36,8 +36,8 @@ function start(x, z, dx = 0, dz = -1, speed = 8) {
 }
 const run = (b, secs, each) => { for (let i = 0; i < secs * 60; i++) { b.step(1 / 60, terrain, props); props.update(1 / 60); mayhem.update(1 / 60); if (each && each(i) === false) break; } };
 
-test('the lamp is in the scene from the start, and dark by day', () => {
-  assert.ok(mayhem.lamp.isPointLight && mayhem.lamp.parent === scene);
+test('the lamp is not in the scene by day (so daytime does not pay for it)', () => {
+  assert.ok(mayhem.lamp.isPointLight && mayhem.lamp.parent === null);
   assert.equal(mayhem.lamp.intensity, 0);
   assert.equal(mayhem.trail, props.hot, 'the grass fire is the world\'s too');
 });
@@ -94,6 +94,7 @@ test('a burning tyre leaves the grass alight behind it, scores for it, and the p
 test('the night stage: lit for free, and the lamp follows the burning tyre', () => {
   const b = start(0, 520);
   mayhem.setNight(true);
+  assert.equal(mayhem.lamp.parent, scene, 'the lamp goes up at night');
   assert.ok(mayhem.ignite('night', true));
   assert.equal(scored.length, 0, 'no points for being handed a burning tyre');
   assert.equal(toasts.length, 0);
@@ -105,6 +106,7 @@ test('the night stage: lit for free, and the lamp follows the burning tyre', () 
   assert.ok(mayhem.lamp.intensity < 1, 'and out goes the light');
   mayhem.setNight(false);
   assert.equal(mayhem.lamp.intensity, 0);
+  assert.equal(mayhem.lamp.parent, null, 'and comes down by day');
   mayhem.end();
 });
 

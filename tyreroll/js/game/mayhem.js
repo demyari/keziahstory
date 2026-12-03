@@ -55,12 +55,11 @@ export class Mayhem {
     // the grass a burning tyre leaves alight behind it (the world reads it too: stock that walks into it catches)
     this.trail = props.hot || (props.hot = []);
     this.trailD = 0; this.trailN = 0; this.trailM = 0; this.lastX = NaN; this.lastZ = NaN;
-    this.zip = null; this.zapT = 0; this.stared = false; this.planeT = 0;
-    // the night stage: the burning tyre is the lamp (always in the scene, so that lighting it up costs no recompile)
+    this.zip = null; this.zapT = 0; this.stared = false; this.planeT = 0; this.lampHold = 0;
+    // the night stage: the burning tyre is the lamp (in the scene only at night, so that daytime pays nothing for it)
     this.night = false;
     this.lamp = new THREE.PointLight(0xff9a3a, 0, 75, 1.5);
     this.lamp.position.set(0, -500, 0);
-    scene.add(this.lamp);
     props.onFx = (kind, x, y, z, n, color, size, vx, vz) => this.fx(kind, x, y, z, n, color, size, vx, vz);
   }
 
@@ -72,8 +71,21 @@ export class Mayhem {
     this.zip = null; this.zapT = 0; this.stared = false;
   }
 
+  /** At night, somebody else's burning tyre is a lamp too (called each frame it is alight, with where it is). */
+  lampAt(pos, R = 0.4) {
+    if (!this.night || this.onFire) return;
+    this.lamp.position.set(pos.x, pos.y + R * 0.6 + 0.6, pos.z);
+    this.lampHold = 0.25;
+  }
+
   /** Day or night (the night stage). */
-  setNight(on) { this.night = !!on; if (!on) this.lamp.intensity = 0; }
+  setNight(on) {
+    on = !!on;
+    if (on === this.night) return;
+    this.night = on;
+    this.lamp.intensity = 0;
+    if (on) this.scene.add(this.lamp); else this.scene.remove(this.lamp);
+  }
 
   /** The run is over or abandoned. keepMarks: leave the blood and scorch marks (the other player is about to see them). */
   end(keepMarks = false) {
@@ -421,6 +433,9 @@ export class Mayhem {
       // the only light on the hill
       if (b && this.onFire) {
         this.lamp.position.set(b.position.x, b.position.y + this.spec.outerRadius * 0.6 + 0.6, b.position.z);
+        this.lamp.intensity = 150 * (0.85 + 0.3 * Math.random());
+      } else if (this.lampHold > 0) {
+        this.lampHold -= dt;
         this.lamp.intensity = 150 * (0.85 + 0.3 * Math.random());
       } else this.lamp.intensity *= Math.max(0, 1 - dt * 4);
     }
