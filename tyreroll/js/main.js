@@ -32,6 +32,7 @@ import { brokenOn } from './net/propState.js';
 import { ContactTap, replayContacts, outcomeOf, applyOutcome, nearbyAnimals, steerAnimals, REC, MAX_RECS } from './net/propSync.js';
 import { Diag } from './ui/diag.js';
 import { patchLog } from './render/shaderPatch.js';
+import { loadSettings, setSetting } from './game/settings.js';
 
 const bootText = document.getElementById('bootText');
 const params = new URLSearchParams(location.search);
@@ -162,6 +163,14 @@ function resize() {
 
 // ---------- world ----------
 let terrain, props, particles, rig, grass, tracks, targets, mayhem;
+let settings = null;
+// (reading localStorage can itself throw in a locked-down WebView: the settings code expects that)
+const safeStore = { getItem(k) { return localStorage.getItem(k); }, setItem(k, v) { localStorage.setItem(k, v); } };
+function setShake(v) {
+  rig.shakeScale = setSetting(safeStore, settings, 'shake', Number(v));
+  if (menu) menu.setShake(settings.shake);
+  return settings.shake;
+}
 const tyreState = { x: 0, y: 0, z: 0, r: 0.4, vx: 0, vz: 0, speed: 0, onFire: false };   // what the hill knows about the tyre (props.tyre)
 let state = 'boot';
 let menu, hud, flick, sfx, lobby, chat, diag;
@@ -188,6 +197,13 @@ async function boot() {
   scene.add(targets.mesh);
   particles = new Particles(scene);
   rig = new CameraRig(camera, terrain);
+  // The player's settings. A phone that asks for reduced motion starts with the shake off; ?shake=0..1 is for checks
+  // (it is not stored).
+  let calm = false;
+  try { calm = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) {}
+  settings = loadSettings(safeStore, { reducedMotion: calm });
+  if (params.has('shake')) { const v = Number(params.get('shake')); if (Number.isFinite(v)) settings.shake = Math.max(0, Math.min(1, v)); }
+  rig.shakeScale = settings.shake;
   sfx = new Sfx();
   setupUi();
   // fire, explosions, blood, caves: everything the hill does back (the score for it goes through the same ticker)
@@ -320,6 +336,8 @@ function setupUi() {
     root, tyres: TYRES, rims: RIMS, rimsFor, sites: terrain.launchSites, buildWheelSpec,
     muted,
     onSound: (m) => { sfx.setMuted(m); try { localStorage.setItem('tyreroll.muted', m ? '1' : '0'); } catch (e) {} },
+    shake: settings.shake,
+    onShake: (v) => { setShake(v); rig.addTrauma(0.6); sfx.thud(0.5); },     // (show and sound what was just chosen)
     onDiag: () => diag.show(),
     onPreview: (p) => {
       const key = `${p.tyreId}/${p.sizeIndex}/${p.rimId}/${p.spec && p.spec.weights ? p.spec.weights.kind + p.spec.weights.amount : ''}`;
@@ -1111,14 +1129,14 @@ function watchUpdate(dt) {
     const a = ghost.aim || 0;
     swivelRamp(0, a);
     rig.turnAim(site, site.heading + a, R, watchLimits.releaseHeight, 0);
-    rig.aim(dt);
+    rig.aim(dt, realDt);
     if (grassStale > 0 && (grassStale -= dt) <= 0) grass.rebuild(focus);
     if (ghost.has) { shadowTarget.copy(p); focus.copy(p); }
     else { shadowTarget.set(site.position.x, site.position.y, site.position.z); focus.copy(shadowTarget); }
     return;
   }
-  if (ghost.jumped) { ghost.jumped = false; rig.follow(1, ghost, R); }
-  rig.follow(dt, ghost, R);
+  if (ghost.jumped) { ghost.jumped = false; rig.snap(ghost, R); }
+  rig.follow(dt, ghost, R, realDt);
   const up = Math.max(0, p.y - R - terrain.heightAt(p.x, p.z)), air = ghost.air;
   hud.update({ speed: ghost.speed || 0, distance: ghost.distance, height: up, airTime: 0, airborne: false, ground: '', score: ghost.score });
   sfx.tyreAt(p.x, p.y, p.z);
@@ -1329,6 +1347,7 @@ function frame(now) {
   if (sfx) sfx.tick(dt);
   watchFrameRate(dt);
   dt = Math.min(dt, 0.05);
+  realDt = dt;             // (wall-clock time: what camera shake fades in, whatever happens to the game's clock)
   if (holdSim) dt = 0;     // test hook: time stands still between fastForward calls, so a scripted run is repeatable
   elapsed += dt;
 
@@ -1365,8 +1384,8 @@ function frame(now) {
       dustAcc += dt * st.speed * 0.6;
       if (dustAcc > 1) { dustBurst(Math.floor(dustAcc), body.ground); dustAcc %= 1; }
     }
-    rig.follow(dt, body, spec.outerRadius);
-    if (mayhem.warped) { mayhem.warped = false; mpFlag |= FL.JUMP; rig.follow(1, body, spec.outerRadius); tracks.breakLine(); wasOnGround = false; }   // out of a cave: the camera jumps too
+    rig.follow(dt, body, spec.outerRadius, realDt);
+    if (mayhem.warped) { mayhem.warped = false; mpFlag |= FL.JUMP; rig.snap(body, spec.outerRadius); tracks.breakLine(); wasOnGround = false; }   // out of a cave: the camera jumps too
     const stopped = body.state === 'stopped' || body.state === 'sunk';
     if ((stopped || runTime > 120 || (body.waterState === 'floating' && runTime > 8 && st.speed < 0.4)) && endTimer < 0) endTimer = 1.6;
     if (body.position.y < -50 || Math.abs(body.position.x) > 1100 || Math.abs(body.position.z) > 1100) if (endTimer < 0) endTimer = 0.5;
@@ -1392,14 +1411,14 @@ function frame(now) {
     if (watch) {
       // (their tyre first, then the camera that follows it; and the camera jumps with it out of a cave)
       ghostUpdate(dt); ghostMoved = true;
-      if (ghost.jumped) rig.follow(1, ghost, ghost.spec.outerRadius);
+      if (ghost.jumped) rig.snap(ghost, ghost.spec.outerRadius);
     }
     ghost.jumped = false;
-    rig.follow(dt, watch ? ghost : body, watch ? ghost.spec.outerRadius : spec.outerRadius);
+    rig.follow(dt, watch ? ghost : body, watch ? ghost.spec.outerRadius : spec.outerRadius, realDt);
     shadowTarget.copy(watch ? ghost.position : body.position);
     if (watch) focus.copy(ghost.position);
   } else if (state === 'aim') {
-    rig.aim(dt);
+    rig.aim(dt, realDt);
     if (aimPath) aimPath.update(dt, camera);
     if (grassStale > 0 && (grassStale -= dt) <= 0) grass.rebuild(focus);
     placeAimWheel();          // (the camera may still be turning: keep the finger target on the tyre)
@@ -1417,7 +1436,7 @@ function frame(now) {
   } else {
     // menus: slow orbit over the chosen (or first) site
     const s = previewSite || (selection && siteById(selection.siteId)) || terrain.launchSites[0];
-    rig.idle(dt, elapsed, s.position);
+    rig.idle(realDt, elapsed, s.position);
     shadowTarget.copy(s.position);
     focus.copy(s.position);
   }
@@ -1517,6 +1536,7 @@ function frame(now) {
 }
 
 let freezeCam = null, lookCam = null, holdSim = false;
+let realDt = 1 / 60;      // this frame's wall-clock time (set at the top of frame())
 
 // The state of the game as plain data, for scripted checks and the diagnostics panel. Nothing here reads a mesh
 // to find out what the game is doing: it reports what the simulation, the renderer and the audio say themselves.
@@ -1561,7 +1581,7 @@ function fastForward(seconds) {
   }
 }
 
-window.__tyre = { hill() { return { colliders: props.colliders.length, puppet: props.puppet, broken: brokenOn(props) }; }, get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, useBoost, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, get boostRun() { return boostRun; }, setRamps, swivelRamp, get stands() { return stands; }, get rampSet() { return rampSet; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, launch, finishRun, snapshot, hold(on = true) { holdSim = !!on; }, get perf() { return perf; }, get sfx() { return sfx; }, get wheel() { return wheel; }, get diag() { return diag; } };
+window.__tyre = { hill() { return { colliders: props.colliders.length, puppet: props.puppet, broken: brokenOn(props) }; }, get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, useBoost, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, get boostRun() { return boostRun; }, setRamps, swivelRamp, get stands() { return stands; }, get rampSet() { return rampSet; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get settings() { return settings; }, setShake, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, launch, finishRun, snapshot, hold(on = true) { holdSim = !!on; }, get perf() { return perf; }, get sfx() { return sfx; }, get wheel() { return wheel; }, get diag() { return diag; } };
 
 boot().catch(err => {
   console.error(err);

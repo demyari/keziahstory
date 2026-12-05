@@ -161,6 +161,22 @@ Player feedback driving this pass: the tyre clips into the ground; ground types 
 grass and visible deformation); rolling/bouncing and rubber behaviour (with/without rim) don't feel right yet; and the
 tyre should be *thrown*, with the player choosing its orientation.
 
+## Camera and settings: `js/render/cameraRig.js`, `js/game/settings.js`
+
+- `CameraRig` has three follow modes (hilltop, chase, drone) and the aim pose. Every eased value goes through
+  `ease(x, from, to, rate, dt)`: the exact answer of `x' = rate * (target - x)` for a target that moved in a straight
+  line during the frame. That makes the trail behind a rolling tyre the same at any frame rate and steady when frame
+  times are uneven (`tests/camera.test.mjs`). `RATE` holds the per-second rates.
+- A teleport calls `rig.snap(body, radius)`: the camera cuts to where it would settle and nothing is left to ease out.
+  Never use a large `dt` to fake a cut.
+- Shake is "trauma": `addTrauma(0..1)` (or `addShake(a)` on the game's older scale); it drains at `SHAKE.decay` per
+  second of wall-clock time (`follow(dt, body, radius, realDt)`), and the shake is trauma squared times the player's
+  setting. It only turns the camera, after the follow has placed it, by summed sines (no randomness), sized as a share
+  of the field of view so it reads the same zoomed in. It never reads or writes anything but the camera.
+- `settings.js` keeps the player's settings as one versioned record (`tyreroll.settings`); every value read from
+  storage is range-checked, and a phone that asks for reduced motion starts with shake off. Add a setting by adding a
+  line to `FIELDS`. Hooks: `?shake=0..1`, `__tyre.settings`, `__tyre.setShake(v)`.
+
 ## Two-player — `js/net/*`, and the `mp*` / `ghost*` functions in `js/main.js`
 
 Single-player never touches any of this. Every message carries `pv` (`PROTOCOL` in `session.js`) and every field read
