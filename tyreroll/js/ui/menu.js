@@ -55,7 +55,7 @@ export class Menu {
   constructor({
     root = null, tyres = [], rims = [], rimsFor = null, sites = [], buildWheelSpec = null,
     onStart = () => {}, onPreview = () => {}, initial = null,
-    onScreenChange = null, onSitePreview = null, onSound = null, muted = false, onMultiplayer = null, onRamps = null,
+    onScreenChange = null, onSitePreview = null, onSound = null, muted = false, onDiag = null, onMultiplayer = null, onRamps = null,
     wallet = null, boosts = [], boostsPerRun = 3, onBuy = null,
   } = {}) {
     this.root = root || ensureUiRoot();
@@ -68,7 +68,7 @@ export class Menu {
     this.onPreview = onPreview;
     this.onScreenChange = onScreenChange;
     this.onSitePreview = onSitePreview;
-    this.onSound = onSound;
+    this.onSound = onSound; this.onDiag = onDiag;
     this.onMultiplayer = onMultiplayer;
     this.onRamps = onRamps;
     this.wallet = wallet;      // credits and boosts in hand (js/game/boosts.js); the Boosts tab is its shop
@@ -275,7 +275,8 @@ export class Menu {
         el('h1.tr-title', {}, el('span.tr-title-a', { text: 'Tyre Roll' }), el('span.tr-title-b', { text: 'Awhitu' })),
         el('button.tr-btn.tr-btn-primary.tr-btn-xl', { type: 'button', onclick: () => this.show('garage') }, 'Play'),
         this.onMultiplayer ? el('button.tr-btn.tr-btn-ghost.tr-btn-2p', { type: 'button', onclick: () => { try { this.onMultiplayer(); } catch (e) { console.error(e); } } }, 'Two players') : null,
-        el('div.tr-title-row', {}, this.soundBtn),
+        el('div.tr-title-row', {}, this.soundBtn,
+          this.onDiag ? el('button.tr-btn.tr-btn-ghost.tr-btn-sm', { type: 'button', onclick: () => { try { this.onDiag(); } catch (e) { console.error(e); } } }, 'Diagnostics') : null),
       ));
     this.screens = { title: node };
     this.el.appendChild(node);

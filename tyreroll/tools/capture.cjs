@@ -8,6 +8,7 @@
 //   run        a fixed throw from a fixed spot with a fixed seed: shots and state at set times
 //   sizes      title, garage, aim and run HUD at each phone size (clipped and overlapping UI shows up here)
 //   closeups   one close picture of each kind of model on the hill
+//   diag       the diagnostics panel, its test-sound button, and the one-line readout during a run
 //   look=x,y,z,tx,ty,tz   one picture from a camera at x,y,z looking at tx,ty,tz
 //
 // Options
@@ -126,6 +127,23 @@ const PHONE_SIZES = [[915, 412], [780, 360], [960, 432], [1280, 720], [640, 360]
       await page.evaluate(() => window.__tyre.fastForward(200));
       await page.waitForFunction(() => window.__tyre.state === 'result', null, { timeout: 120000 });
       await settle(page, 1500); await shot(page, dir, '6-result'); await checkTargets(page, 'result');
+      await page.close();
+    },
+    async diag() {
+      const dir = outDir('diag');
+      let page = await open(opt.size, 'diag');
+      await settle(page, 2500); await shot(page, dir, '1-diag-title', 'the panel, opened by ?diag'); await checkTargets(page, 'diagnostics');
+      await page.getByText('Test sound', { exact: true }).click();
+      await settle(page, 1200);
+      const a = await page.evaluate(() => window.__tyre.snapshot().audio);
+      console.log(`  test sound: engine ${a.state}, played ${a.played}, lost ${a.dropped}, errors ${a.errors}`);
+      if (!(a.played >= 2)) report.errors.push(`test sound: only ${a.played} sounds played`);
+      await page.close();
+      page = await open(opt.size, `diag=live&go=run&site=${opt.site}&tyre=${opt.tyre}&seed=${opt.seed}`);
+      await settle(page, 4000); await shot(page, dir, '2-diag-live-run', 'the one-line readout during a run');
+      await page.close();
+      page = await open('640x360', 'diag');
+      await settle(page, 2500); await shot(page, dir, '3-diag-small', 'the panel on the smallest phone'); await checkTargets(page, 'diagnostics 640x360');
       await page.close();
     },
     async run() {

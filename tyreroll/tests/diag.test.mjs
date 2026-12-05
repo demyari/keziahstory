@@ -1,0 +1,56 @@
+// The diagnostics panel's wording, from the game's own snapshot. Run: node --test tests/diag.test.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { diagRows, diagLine, diagText } from '../js/ui/diag.js';
+
+const base = () => ({
+  v: 1, three: '170', state: 'run', gfx: 1, site: 'trig', seed: 7,
+  run: { speed: 10, distance: 123.4, ground: 'pasture' },
+  render: { calls: 150, triangles: 400000, dpr: 1.5, canvas: [1200, 540], gl: 'Some GPU' },
+  perf: { fps: 58, worstMs: 21, frameMs: 17, updateMs: 3.2, renderMs: 4.1 },
+  audio: { ok: true, state: 'running', muted: false, sampleRate: 48000, outputLatencyMs: 40, played: 12, late: 1, dropped: 0, errors: 0, resumes: 2, resumeFails: 0, lastError: '' },
+  mp: null,
+});
+const find = (rows, title, label) => rows.find((s) => s.title === title).rows.find((r) => r[0] === label);
+
+test('a healthy single-player snapshot has no warnings and says the plain facts', () => {
+  const rows = diagRows(base());
+  assert.deepEqual(rows.map((s) => s.title), ['Picture', 'Sound', 'Game']);
+  assert.ok(rows.every((s) => s.rows.every((r) => !r[2])), 'nothing flagged');
+  assert.match(find(rows, 'Picture', 'Frames a second')[1], /^58 /);
+  assert.equal(find(rows, 'Picture', '3D library')[1], 'three.js r170');
+  assert.match(find(rows, 'Game', 'Tyre')[1], /36 km\/h, 123 m, on pasture/);
+});
+
+test('what is wrong is flagged: slow frames, a stopped sound engine, lost sounds, a relayed link, a failed direct link', () => {
+  const s = base();
+  s.perf.fps = 24; s.audio.state = 'suspended'; s.audio.dropped = 3; s.audio.resumeFails = 1;
+  s.mp = { active: true, mode: 'relay', playout: { delayMs: 520, received: 100, late: 4, duplicate: 0, jitterMs: 80, peakLateMs: 420, starvedFrames: 90, frames: 600 }, events: { received: 5, played: 4, dropped: 1 },
+    link: { net: { brokers: 2, brokersTotal: 3, rtc: { state: 'failed', reason: 'the other phone did not answer the offer', attempt: 3 } } } };
+  const rows = diagRows(s);
+  assert.equal(find(rows, 'Picture', 'Frames a second')[2], true);
+  assert.equal(find(rows, 'Sound', 'Sound engine')[2], true);
+  assert.equal(find(rows, 'Sound', 'Sounds played / late / lost')[2], true);
+  assert.equal(find(rows, 'Sound', 'Restarts / failed restarts')[2], true);
+  assert.equal(find(rows, 'Two players', 'Link')[2], true);
+  assert.equal(find(rows, 'Two players', 'Their picture is behind by')[2], true);
+  assert.equal(find(rows, 'Two players', 'Frames spent waiting for an update')[2], true);
+  assert.match(find(rows, 'Two players', 'Direct link')[1], /failed: the other phone did not answer the offer \(try 3\)/);
+  assert.match(diagText(s), /Sound engine: suspended {2}<-- look at this/);
+});
+
+test('a muted game with a suspended engine is not a fault; missing numbers never print NaN or undefined', () => {
+  const s = base(); s.audio.muted = true; s.audio.state = 'suspended';
+  assert.ok(!find(diagRows(s), 'Sound', 'Sound engine')[2]);
+  const bare = { state: 'title', three: '170', gfx: 0, perf: {}, render: {}, audio: { ok: false }, mp: { active: true, mode: '' } };
+  const text = diagText(bare) + diagLine(bare);
+  assert.ok(!/NaN|undefined|null/.test(text), text);
+  assert.equal(diagRows(null).length, 0); assert.equal(diagLine(null), '');
+});
+
+test('the one-line readout names frame rate, draws, sound and, in a two-player game, the link', () => {
+  const s = base();
+  assert.equal(diagLine(s), '58 fps · worst 21 ms · 150 draws · sound running');
+  s.audio.dropped = 2; s.mp = { active: true, mode: 'direct', playout: { delayMs: 140, starvedFrames: 3 } };
+  assert.equal(diagLine(s), '58 fps · worst 21 ms · 150 draws · sound running (2 lost) · direct 140 ms behind, waited 3');
+});

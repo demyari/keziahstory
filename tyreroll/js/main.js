@@ -27,6 +27,8 @@ import { PathPredictor } from './game/predict.js';
 import { Mayhem } from './game/mayhem.js';
 import { makeLink, hasNativeLink, isLanAddress, DEFAULT_PORT } from './net/transport.js';
 import { Session } from './net/session.js';
+import { Playout, EventQueue, LINK, FL } from './net/playout.js';
+import { Diag } from './ui/diag.js';
 
 const bootText = document.getElementById('bootText');
 const params = new URLSearchParams(location.search);
@@ -36,6 +38,7 @@ const nextFrame = () => new Promise(r => requestAnimationFrame(() => setTimeout(
 const canvas = document.getElementById('game');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: window.devicePixelRatio < 2, powerPreference: 'high-performance' });
 const lowSpec = params.has('lowres');
+const noDraw = params.has('nodraw');          // tests only: everything runs but the picture is not drawn (headless drawing is slow)
 const maxDpr = lowSpec ? 1 : 1.75;
 // How much is drawn: 0 = everything (shadows from the whole world round the tyre), 1 = only the tyre throws a shadow,
 // 2 = that and a coarser picture. It starts at 0 and steps down by itself if the phone cannot keep up (watchFrameRate),
@@ -158,7 +161,7 @@ function resize() {
 let terrain, props, particles, rig, grass, tracks, targets, mayhem;
 const tyreState = { x: 0, y: 0, z: 0, r: 0.4, vx: 0, vz: 0, speed: 0, onFire: false };   // what the hill knows about the tyre (props.tyre)
 let state = 'boot';
-let menu, hud, flick, sfx, lobby, chat;
+let menu, hud, flick, sfx, lobby, chat, diag;
 
 async function boot() {
   bootText.textContent = 'Shaping the hills…';
@@ -266,15 +269,15 @@ let mp = null;                 // Session while a two-player game is on
 let mpThrow = null;            // my throw, held until both players have thrown
 let mpResult = null;           // my finished result, waiting for theirs
 let mpGoTimer = 0, mpSendAcc = 0, mpPillAcc = 0, backArmedAt = 0;
+let mpClock = 0, mpFlag = 0;     // my game clock (ms), stamped on everything sent; flags for the next update (an impact, a jump)
 let mpMode = '';               // 'lan' (same Wi-Fi) | 'direct' (internet, phone to phone) | 'relay' (internet, passed along)
 const MODE_LABEL = { lan: 'same Wi-Fi', direct: 'direct link', relay: 'relayed' };
 const mpTag = () => (mpMode && MODE_LABEL[mpMode] ? `2P ${MODE_LABEL[mpMode]}` : '2P');
 const ghost = {
-  wheel: null, spec: null, buf: [], has: false, moving: false, distance: 0, score: 0, marker: null,
+  wheel: null, spec: null, po: new Playout(LINK.lan), events: new EventQueue(64), has: false, moving: false, air: false, distance: 0, score: 0, marker: null,
   position: new THREE.Vector3(), velocity: new THREE.Vector3(), quaternion: new THREE.Quaternion(),
 };
 const ghostDeform = { active: true, px: 0, py: 0, pz: 0, nx: 0, ny: 1, nz: 0, bulge: 1, oval: 0, ovalAxis: null };
-const qA = new THREE.Quaternion(), qB = new THREE.Quaternion();
 const mpOn = () => !!(mp && mp.active);
 // Taking turns: one player throws from the launch ramp while the other watches that tyre, then they swap.
 let mpTurns = false;           // this round is being played in turns
@@ -302,6 +305,7 @@ function setupUi() {
     root, tyres: TYRES, rims: RIMS, rimsFor, sites: terrain.launchSites, buildWheelSpec,
     muted,
     onSound: (m) => { sfx.setMuted(m); try { localStorage.setItem('tyreroll.muted', m ? '1' : '0'); } catch (e) {} },
+    onDiag: () => diag.show(),
     onPreview: (p) => {
       const key = `${p.tyreId}/${p.sizeIndex}/${p.rimId}/${p.spec && p.spec.weights ? p.spec.weights.kind + p.spec.weights.amount : ''}`;
       if (!pvWheel || pvWheel.userData.key !== key) {
@@ -353,7 +357,12 @@ function setupUi() {
   });
   flick.disable();
 
+  // what the game knows about itself, readable on the phone (?diag opens it; it is also on the title screen)
+  diag = new Diag({ root, getSnapshot: snapshot, onTestSound: () => { sfx.unlock(); sfx.ding(1); setTimeout(() => sfx.thud(0.9), 350); } });
+  if (params.has('diag')) { if (params.get('diag') === 'live') diag.setLive(true); else diag.show(); }
+
   window.tyreBack = () => {
+    if (diag.handleBack()) return true;
     if (chat.handleBack()) return true;
     if (lobby.handleBack()) return true;
     if (mpOn()) {
@@ -423,7 +432,7 @@ function cleanupRun() {
   targets.reset();
   mpThrow = null; mpResult = null;
   clearTimeout(mpGoTimer);
-  ghost.buf.length = 0; ghost.has = false; ghost.moving = false; ghost.fire = false;
+  ghost.po.reset(); ghost.events.reset(); ghost.has = false; ghost.moving = false; ghost.fire = false;
 }
 
 /** Get the hill ready for a throw from sel's spot. keep = the round is already under way (the second turn): leave the hill as it is. */
@@ -553,6 +562,9 @@ function launch(f) {
 function release(params) {
   if (state !== 'aim') return;
   mpThrow = null;
+  // the other phone is told where the tyre is at the moment it leaves the hand (held updates are 250 ms apart: without
+  // this the watcher would see it start to move before it was thrown), and again on the first frame of the run
+  if (mpOn()) { mpSendAcc = 1e9; mpStream(0); mpSendAcc = 1e9; }
   body = new TyreBody(spec);
   const info = body.applyThrow({ ...params, position: site.position, heading: site.heading, terrain });
   // hand over from where the finger had it to where the physics starts, without a visible pop
@@ -592,25 +604,52 @@ function award(a) {
   if (!a) return;
   hud.award(a);
   if (!a.own) sfx.forAward(a.kind);      // (things that bring their own award make their own noise: see mayhem.js)
+  mpEvent({ e: 'a', kind: String(a.kind || '').slice(0, 24), label: String(a.label || '').slice(0, 60), pts: Math.round(+a.points || 0), combo: a.comboText ? String(a.comboText).slice(0, 24) : '', own: a.own ? 1 : 0 });
+}
+
+/** Tell the other phone something happened to my tyre, stamped with my clock so it plays at the right moment there. */
+function mpEvent(ev) {
+  if (!mpOn() || state !== 'run') return;
+  ev.k = Math.round(mpClock);
+  mp.sendEvent(ev);
+}
+
+/** Play their events that the picture has now reached. Watching (their turn), they are seen and heard in full. */
+function ghostPlayEvent(ev) {
+  if (!watch) return;                                // side by side, their noises would be mistaken for mine
+  if (ev.e === 'b') {
+    sfx.thud(ev.i);
+    if (ev.h > 0.5) rig.addShake(Math.min(0.5, ev.h * 0.04));
+    const p = ghost.position, g = ev.g;
+    const col = g === 'mud' ? 0x5a4630 : g === 'sand' ? 0x2e2b2a : g === 'gravelRoad' ? 0xb8ab90 : g === 'sealedRoad' ? 0x9a9a9a : g === 'water' ? 0xe6f4ff : 0x6f9a3c;
+    particles.emit(Math.round(Math.min(40, 6 + ev.h * 8)), p.x, terrain.heightAt(p.x, p.z) + 0.05, p.z, ghost.velocity.x * 0.25, 1.2, ghost.velocity.z * 0.25, 1.6 + ghost.spec.outerRadius, col, 1.0, 0.6, 2);
+  } else if (ev.e === 's') { sfx.splash(ev.i); hud.toast('Splash!', 1200); }
+  else if (ev.e === 'r') { sfx.clang(ev.i); rig.addShake(0.4); }
+  else if (ev.e === 'a') { hud.hit(ev.label, ev.pts, { combo: ev.combo }); if (!ev.own) sfx.forAward(ev.kind); }
 }
 
 function onBodyEvent(type, data) {
   if (!scoring) return;
+  if (type === 'bounce' || type === 'impact') mpFlag |= FL.IMPACT;      // the next update says so, and goes at once
   if (type === 'bounce') {
     const h = data.height || 0;
-    sfx.thud(Math.min(1, 0.2 + h / 3) * Math.min(1.5, Math.sqrt(spec.mass / 15)));
+    const thud = Math.min(1, 0.2 + h / 3) * Math.min(1.5, Math.sqrt(spec.mass / 15));
+    sfx.thud(thud);
+    mpEvent({ e: 'b', i: +thud.toFixed(2), h: +Math.min(50, h).toFixed(1), g: data.ground && data.ground.id || '' });
     if (h > 0.5) rig.addShake(Math.min(0.6, h * 0.05 * Math.sqrt(spec.mass / 20)));
     dustBurst(Math.min(40, 6 + h * 8), data.ground);
   } else if (type === 'impact') {
     rig.addShake(Math.min(0.8, (data.speed || 1) * 0.06));
   } else if (type === 'splash') {
     sfx.splash(Math.min(1, (data.speed || 3) / 10));
+    mpEvent({ e: 's', i: +Math.min(1, (data.speed || 3) / 10).toFixed(2) });
     const p = body.position;
     particles.emit(80, p.x, terrain.waterLevel + 0.1, p.z, body.velocity.x * 0.2, 3 + (data.speed || 3) * 0.5, body.velocity.z * 0.2, 4, 0xe6f4ff, 1.4, 1, 0.8);
     hud.toast('Splash!', 1200);
   } else if (type === 'rimStrike') {
     // the tyre bottomed out on its rim: a hard metallic hit
     sfx.clang(Math.min(1, 0.4 + (data.speed || 3) / 12));
+    mpEvent({ e: 'r', i: +Math.min(1, 0.4 + (data.speed || 3) / 12).toFixed(2) });
     rig.addShake(0.5);
     hud.toast('Rim strike!', 900);
   } else if (type === 'toppled') {
@@ -745,8 +784,11 @@ function sideStep(base, side) {
 async function mpSession() {
   const transport = await makeLink();
   if (!transport) return null;
-  mpMode = '';
-  transport.onMode = (m) => { mpMode = m || ''; };
+  // (tests: ?mp=tab&mpmode=direct|relay makes the two tabs behave as if they were on that kind of link)
+  const pretend = transport.kind === 'tab' ? params.get('mpmode') : null;
+  mpMode = pretend && LINK[pretend] ? pretend : '';
+  ghost.po.configure(LINK[mpMode] || LINK.lan);
+  transport.onMode = (m) => { mpMode = m || ''; ghost.po.configure(LINK[mpMode] || LINK.lan); };
   let lastService = null;
   transport.onStatus = (st) => {
     lastService = st;
@@ -804,6 +846,7 @@ async function mpSession() {
       mpGoTimer = setTimeout(() => { if (mpThrow && state === 'aim') release(mpThrow); }, delay);
     },
     onPeerState: (m) => { sfx.ensureRunning('net'); ghostPush(m); },   // the watcher never touches the screen
+    onPeerEvent: (m) => { ghost.events.push(m); },
     onPeerHit: (id) => targets.markTaken(id, true),
     onPeerBoost: (id) => peerBoost(id),
     onPeerDone: (r) => { if (state === 'run') hud.toast(`${r.total} to beat`, 2200); },
@@ -956,7 +999,7 @@ window.tyreResume = () => { if (sfx) sfx.setVisible(true); mpResume(); };
 function removeGhost() {
   if (ghost.wheel) { scene.remove(ghost.wheel); disposeWheel(ghost.wheel); ghost.wheel = null; }
   if (ghost.marker) ghost.marker.visible = false;
-  ghost.buf.length = 0; ghost.has = false; ghost.moving = false; ghost.fire = false;
+  ghost.po.reset(); ghost.events.reset(); ghost.has = false; ghost.moving = false; ghost.fire = false;
   puppet = null;
   stopWatch();
 }
@@ -1004,9 +1047,10 @@ function watchUpdate(dt) {
     puppetOn = false;
   }
   rig.follow(dt, ghost, R);
-  const up = Math.max(0, p.y - R - terrain.heightAt(p.x, p.z)), air = up > 0.3;
+  const up = Math.max(0, p.y - R - terrain.heightAt(p.x, p.z)), air = ghost.air;
   hud.update({ speed: ghost.speed || 0, distance: ghost.distance, height: up, airTime: 0, airborne: false, ground: '', score: ghost.score });
-  sfx.rolling(ghost.speed || 0, 'pasture', air, R);
+  sfx.rolling(ghost.speed || 0, ghost.groundId || 'pasture', air, R);
+  sfx.wind(air ? ghost.speed || 0 : 0);
   shadowTarget.copy(p); focus.copy(p);
 }
 
@@ -1031,17 +1075,13 @@ function setGhost(sel, siteId) {
 }
 
 function ghostPush(m) {
-  if (!ghost.wheel || !Array.isArray(m.p) || !Array.isArray(m.q) || m.p.length < 3 || m.q.length < 4) return;
-  if (![...m.p, ...m.q].every(Number.isFinite)) return;
-  const b = ghost.buf;
-  const now = performance.now();
-  // typical gap between updates, to choose how far in the past to draw the ghost
-  if (b.length) { const gap = Math.min(1000, now - b[b.length - 1].t); ghost.gap = ghost.gap ? ghost.gap * 0.9 + gap * 0.1 : gap; }
-  b.push({ t: now, p: m.p, q: m.q });
-  if (b.length > 40) b.shift();
-  ghost.distance = +m.d || 0; ghost.score = +m.sc || 0; ghost.speed = Math.max(0, +m.v || 0); ghost.moving = ghost.speed > 0.3;
+  if (!ghost.wheel) return;
+  // (the playout checks every number before it uses any)
+  if (!ghost.po.push(m, performance.now())) return;
+  ghost.distance = Number.isFinite(m.d) ? Math.max(0, Math.min(1e5, m.d)) : 0;
+  ghost.score = Number.isFinite(m.sc) ? Math.max(-1e6, Math.min(1e7, m.sc)) : 0;
   if (Number.isFinite(m.a)) ghost.aim = Math.max(-0.7, Math.min(0.7, m.a));
-  ghost.fire = m.f === 1;
+  ghost.groundId = typeof m.g === 'string' ? m.g.slice(0, 20).replace(/[^\w]/g, '') : '';
   // their launch ramp turns with their aim (until my own tyre is on its way: after that the hill must not change under it)
   if (Number.isFinite(m.a) && state === 'aim' && stands.length > 1) swivelRamp(1, ghost.aim);
   ghost.has = true;
@@ -1052,21 +1092,21 @@ function ghostUpdate(dt) {
   // taking turns: their tyre is only there once they have one in hand
   const vis = !mpTurns || ghost.has;
   ghost.wheel.visible = vis; ghost.marker.visible = vis && !watch;      // (watching, theirs is the only tyre in view: no marker needed)
-  const b = ghost.buf;
-  if (b.length) {
-    // draw it a little in the past so there are always two samples to blend between
-    const at = performance.now() - Math.min(600, Math.max(150, (ghost.gap || 90) * 1.9));
-    let i = b.length - 1;
-    while (i > 0 && b[i - 1].t > at) i--;
-    const s1 = b[i], s0 = b[Math.max(0, i - 1)];
-    const f = s1.t > s0.t ? Math.min(1, Math.max(0, (at - s0.t) / (s1.t - s0.t))) : 1;
-    tmpV.set(s0.p[0] + (s1.p[0] - s0.p[0]) * f, s0.p[1] + (s1.p[1] - s0.p[1]) * f, s0.p[2] + (s1.p[2] - s0.p[2]) * f);
-    if (dt > 0) ghost.velocity.copy(tmpV).sub(ghost.position).multiplyScalar(1 / dt);
-    if (tmpV.distanceToSquared(ghost.position) > 900) ghost.velocity.set(0, 0, 0);      // it came out of a cave: a jump, not a 2000 km/h dash
-    ghost.position.copy(tmpV);
-    qA.set(s0.q[0], s0.q[1], s0.q[2], s0.q[3]); qB.set(s1.q[0], s1.q[1], s1.q[2], s1.q[3]);
-    ghost.quaternion.copy(qA).slerp(qB, f).normalize();
+  const o = ghost.po.update(performance.now());
+  if (o.ok) {
+    // where their tyre was a moment ago, on a curve through what they sent (see net/playout.js)
+    const R0 = ghost.spec.outerRadius;
+    let y = o.p[1];
+    if (!(o.fl & FL.AIM)) y = Math.max(y, terrain.heightAt(o.p[0], o.p[2]) + Math.min(R0, ghost.spec.width * 0.5) * 0.6);   // never under the hill
+    ghost.position.set(o.p[0], y, o.p[2]);
+    ghost.velocity.set(o.v[0], o.v[1], o.v[2]);
+    ghost.quaternion.set(o.q[0], o.q[1], o.q[2], o.q[3]);
+    ghost.speed = Math.hypot(o.v[0], o.v[1], o.v[2]);
+    ghost.moving = ghost.speed > 0.3;
+    ghost.air = (o.fl & FL.AIR) !== 0;
+    ghost.fire = (o.fl & FL.FIRE) !== 0;
     ghost.wheel.position.copy(ghost.position); ghost.wheel.quaternion.copy(ghost.quaternion);
+    ghost.events.play(o.k, 400, ghostPlayEvent);
   }
   terrain.sample(ghost.position.x, ghost.position.z, tSample);
   ghostDeform.px = ghost.position.x; ghostDeform.py = tSample.h; ghostDeform.pz = ghost.position.z;
@@ -1080,18 +1120,31 @@ function ghostUpdate(dt) {
   ghost.marker.position.set(ghost.position.x, ghost.position.y + R + 0.5 + k * 0.6, ghost.position.z);
 }
 
-/** Send my tyre to the other player (about 12 times a second; less often while it is just being held). */
+/** Send my tyre to the other player: about 30 times a second while it is moving (15 through the relay), 4 while held. */
 function mpStream(dt) {
   if (!mpOn() || !wheel) return;
-  mpSendAcc += dt;
-  // a relayed link gets fewer, larger gaps: send a little less often and let the ghost smooth over more time
-  const every = state === 'aim' ? 0.25 : (mpMode === 'relay' ? 0.12 : 0.08);
-  if (mpSendAcc < every) return;
+  mpClock += dt * 1000;
+  mpSendAcc += dt * 1000;
+  const moving = state === 'run' && body && !finished;
+  const every = moving ? (LINK[mpMode] || LINK.lan).sendMs : 250;
+  // (a few ms early is "this frame": on a 60 Hz screen every 33 ms has to mean every second frame, not every third)
+  if (mpSendAcc < every - 5 && !(mpFlag && moving)) return;
   mpSendAcc = 0;
   const p = wheel.position, q = wheel.quaternion;
-  const r = (v) => Math.round(v * 1000) / 1000;
-  mp.sendState({ p: [r(p.x), r(p.y), r(p.z)], q: [r(q.x), r(q.y), r(q.z), r(q.w)],
-    d: body ? Math.round(body.stats.distance) : 0, v: body ? r(body.stats.speed) : 0, sc: scoring ? Math.round(scoring.liveScore) : 0, a: r(aimYaw), f: mayhem.onFire ? 1 : 0 });
+  const r3 = (v) => Math.round(v * 1000) / 1000, r2 = (v) => Math.round(v * 100) / 100, r4 = (v) => Math.round(v * 10000) / 10000;
+  let fl = mpFlag; mpFlag = 0;
+  const m = { k: Math.round(mpClock), p: [r3(p.x), r3(p.y), r3(p.z)], q: [r4(q.x), r4(q.y), r4(q.z), r4(q.w)], v: [0, 0, 0], w: [0, 0, 0], fl: 0,
+    d: body ? Math.round(body.stats.distance) : 0, sc: scoring ? Math.round(scoring.liveScore) : 0, a: r3(aimYaw) };
+  if (moving) {
+    const v = body.velocity, w = body.angularVelocity;
+    m.v = [r2(v.x), r2(v.y), r2(v.z)]; m.w = [r2(w.x), r2(w.y), r2(w.z)];
+    if (body.stats.airborne) fl |= FL.AIR;
+    if (body.state === 'stopped' || body.state === 'sunk') fl |= FL.REST;
+    m.g = body.ground ? body.ground.id : '';
+  } else fl = state === 'aim' ? FL.AIM : FL.REST;
+  if (mayhem.onFire) fl |= FL.FIRE;
+  m.fl = fl;
+  mp.sendState(m);
 }
 
 /** Scoring hoops: passing through one scores and nothing else (they are not solid). */
@@ -1178,7 +1231,7 @@ function watchFrameRate(rawDt) {
 // ---------- frame loop ----------
 let last = 0, elapsed = 0, dustAcc = 0;
 // running averages of what a frame costs on the CPU (milliseconds), and what the last frame drew
-const perf = { frameMs: 16.7, updateMs: 0, renderMs: 0, calls: 0, triangles: 0, gl: '' };
+const perf = { frameMs: 16.7, updateMs: 0, renderMs: 0, calls: 0, triangles: 0, gl: '', fps: 0, worstMs: 0, _n: 0, _t: 0, _worst: 0 };
 try {
   const gl = renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info');
   perf.gl = String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
@@ -1190,6 +1243,7 @@ function frame(now) {
   const tFrame0 = performance.now();
   let dt = (now - last) / 1000; last = now;
   if (!(dt > 0)) dt = 0.016;
+  const rawDt = dt;        // (the real time since the last frame, for the frame-rate readout)
   if (sfx) sfx.tick(dt);
   watchFrameRate(dt);
   dt = Math.min(dt, 0.05);
@@ -1229,7 +1283,7 @@ function frame(now) {
       if (dustAcc > 1) { dustBurst(Math.floor(dustAcc), body.ground); dustAcc %= 1; }
     }
     rig.follow(dt, body, spec.outerRadius);
-    if (mayhem.warped) { mayhem.warped = false; rig.follow(1, body, spec.outerRadius); tracks.breakLine(); wasOnGround = false; }   // out of a cave: the camera jumps too
+    if (mayhem.warped) { mayhem.warped = false; mpFlag |= FL.JUMP; rig.follow(1, body, spec.outerRadius); tracks.breakLine(); wasOnGround = false; }   // out of a cave: the camera jumps too
     const stopped = body.state === 'stopped' || body.state === 'sunk';
     if ((stopped || runTime > 120 || (body.waterState === 'floating' && runTime > 8 && st.speed < 0.4)) && endTimer < 0) endTimer = 1.6;
     if (body.position.y < -50 || Math.abs(body.position.x) > 1100 || Math.abs(body.position.z) > 1100) if (endTimer < 0) endTimer = 0.5;
@@ -1334,12 +1388,16 @@ function frame(now) {
   renderer.setScissorTest(false);
   renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
   const tRender0 = performance.now();
-  renderer.render(scene, camera);
+  if (!noDraw) renderer.render(scene, camera);
   // what the frame cost on the CPU, and what the main view drew (read before the garage preview resets the counters)
   const tRender1 = performance.now();
   perf.updateMs += ((tRender0 - tFrame0) - perf.updateMs) * 0.1;
   perf.renderMs += ((tRender1 - tRender0) - perf.renderMs) * 0.1;
   perf.frameMs += (dt * 1000 - perf.frameMs) * 0.1;
+  // frames counted over each whole second, and the longest one in it (a smoothed average hides a stutter)
+  perf._n++; perf._t += rawDt; if (rawDt * 1000 > perf._worst) perf._worst = rawDt * 1000;
+  if (perf._t >= 1) { perf.fps = perf._n / perf._t; perf.worstMs = perf._worst; perf._n = 0; perf._t = 0; perf._worst = 0; }
+  if (diag) diag.tick(tRender1);
   perf.calls = renderer.info.render.calls; perf.triangles = renderer.info.render.triangles;
 
   if (state === 'garage' && pvRect && pvWheel) {
@@ -1387,10 +1445,10 @@ function snapshot() {
       programs: renderer.info.programs ? renderer.info.programs.length : 0,
       dpr: renderer.getPixelRatio(), canvas: [canvas.width, canvas.height], gl: perf.gl,
     },
-    perf: { frameMs: +perf.frameMs.toFixed(2), updateMs: +perf.updateMs.toFixed(2), renderMs: +perf.renderMs.toFixed(2) },
+    perf: { fps: +perf.fps.toFixed(1), worstMs: +perf.worstMs.toFixed(1), frameMs: +perf.frameMs.toFixed(2), updateMs: +perf.updateMs.toFixed(2), renderMs: +perf.renderMs.toFixed(2), gfxAuto: !gfxPinned },
     audio: sfx ? sfx.report() : null,
     mp: mp ? {
-      active: mpOn(), mode: mpMode, turns: mpTurns, watch, ghostSamples: ghost.buf.length, ghostHas: ghost.has,
+      active: mpOn(), mode: mpMode, turns: mpTurns, watch, ghostHas: ghost.has, playout: ghost.po.report(), events: ghost.events.stats, link: mp.t && mp.t.report ? mp.t.report() : null,
       ghostPos: r3(ghost.position),
     } : null,
   };
@@ -1410,7 +1468,7 @@ function fastForward(seconds) {
   }
 }
 
-window.__tyre = { get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, useBoost, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, get boostRun() { return boostRun; }, setRamps, swivelRamp, get stands() { return stands; }, get rampSet() { return rampSet; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, launch, finishRun, snapshot, hold(on = true) { holdSim = !!on; }, get perf() { return perf; }, get sfx() { return sfx; } };
+window.__tyre = { get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, useBoost, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, get boostRun() { return boostRun; }, setRamps, swivelRamp, get stands() { return stands; }, get rampSet() { return rampSet; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, launch, finishRun, snapshot, hold(on = true) { holdSim = !!on; }, get perf() { return perf; }, get sfx() { return sfx; }, get wheel() { return wheel; }, get diag() { return diag; } };
 
 boot().catch(err => {
   console.error(err);

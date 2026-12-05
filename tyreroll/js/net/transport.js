@@ -73,7 +73,14 @@ export class NativeTransport extends Base {
 
 /** Browser stand-in: two tabs of the same browser on the same page origin. */
 export class TabTransport extends Base {
-  constructor() { super(); this.kind = 'tab'; this.ch = null; this.role = null; this.id = Math.random().toString(36).slice(2); this.peer = null; }
+  /** bad: { delay, jitter, loss } (ms, ms, 0..1): a worse link for tests. Positions can be late, out of order or lost; the rest only late. */
+  constructor(bad = null) {
+    super(); this.kind = 'tab'; this.ch = null; this.role = null; this.id = Math.random().toString(36).slice(2); this.peer = null;
+    this.bad = bad; this._seed = 12345; this._due = 0;
+  }
+
+  _rand() { this._seed = (this._seed * 1664525 + 1013904223) >>> 0; return this._seed / 4294967296; }
+  report() { return { kind: 'tab', bad: this.bad }; }
 
   localIps() { return ['this browser (open a second tab)']; }
 
@@ -124,7 +131,22 @@ export class TabTransport extends Base {
     }
   }
 
-  send(obj) { if (this.open && this.ch) this.ch.postMessage({ k: 'msg', from: this.id, to: this.peer, d: obj }); }
+  send(obj) {
+    if (!this.open || !this.ch) return;
+    const post = () => { if (this.open && this.ch) this.ch.postMessage({ k: 'msg', from: this.id, to: this.peer, d: obj }); };
+    if (!this.bad) { post(); return; }
+    const b = this.bad;
+    if (obj && obj.t === 's') {
+      if (this._rand() < b.loss) return;
+      // mostly a little late, now and then a lot (a burst)
+      setTimeout(post, b.delay + this._rand() * b.jitter + (this._rand() < 0.03 ? b.jitter * 4 : 0));
+    } else {
+      // must arrive, and in order: never before the one sent before it
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      this._due = Math.max(this._due + 1, now + b.delay + this._rand() * b.jitter);
+      setTimeout(post, this._due - now);
+    }
+  }
 
   close() {
     clearTimeout(this._knock);
@@ -219,6 +241,12 @@ export class LinkTransport extends Base {
   /** The app is back in the foreground: check the internet connections now. */
   poke() { if (this.net && this.net.poke) this.net.poke(); }
 
+  /** For the diagnostics panel: which link is in use and how the direct link is doing. */
+  report() {
+    const a = this.active;
+    return { kind: 'link', mode: this.mode, via: a ? a.kind : null, net: a && a.report ? a.report() : (this.net && this.net.report ? this.net.report() : null) };
+  }
+
   close() {
     const a = this.active; this.active = null; this.open = false; this.mode = null;
     if (a) a.close();
@@ -236,7 +264,12 @@ export class LinkTransport extends Base {
  */
 export async function makeLink() {
   const params = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams('');
-  if (params.get('mp') === 'tab' && typeof BroadcastChannel !== 'undefined') return new TabTransport();
+  if (params.get('mp') === 'tab' && typeof BroadcastChannel !== 'undefined') {
+    // ?mplink=delay,jitter,loss%  e.g. 80,60,5: a worse link between the two tabs
+    const n = (params.get('mplink') || '').split(',').map(Number);
+    const bad = n.length === 3 && n.every((v) => Number.isFinite(v) && v >= 0) ? { delay: Math.min(2000, n[0]), jitter: Math.min(2000, n[1]), loss: Math.min(0.9, n[2] / 100) } : null;
+    return new TabTransport(bad);
+  }
   const net = await import('./internet.js');
   const custom = (params.get('brokers') || '').split(',').map((s) => s.trim()).filter((s) => /^wss?:\/\//.test(s));
   const brokers = custom.length ? custom : net.PUBLIC_BROKERS;

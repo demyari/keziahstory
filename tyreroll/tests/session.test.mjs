@@ -260,3 +260,24 @@ test('chat: a line of text reaches the other player at any point in the game, cl
   host.leave();
   assert.equal(host.sendChat('anyone?'), '');
 });
+
+test('events (a bounce, an award) reach the other player during a run, in order, and not before a round', async () => {
+  const [ta, tb] = pair();
+  const A = log(), B = log();
+  const host = new Session(ta, A.cb, noTimers), join = new Session(tb, B.cb, noTimers);
+  await host.host(1); await join.join('10.0.0.1', 1); await tick();
+  host.sendEvent({ k: 10, e: 'b', i: 0.5 });          // nobody is rolling yet: nothing is sent
+  await tick();
+  assert.ok(!B.ev.some((e) => e[0] === 'onPeerEvent'));
+  host.setSite('trig'); join.setReady({ tyreId: 'car', sizeIndex: 1, rimId: 'none' }); host.setReady({ tyreId: 'car', sizeIndex: 1, rimId: 'none' });
+  await tick();
+  join.throwNow(); host.throwNow(); await tick();
+  assert.equal(host.phase, 'run');
+  host.sendEvent({ k: 1200, e: 'b', i: 0.7, h: 2.5, g: 'pasture' });
+  host.sendEvent({ k: 1300, e: 'a', kind: 'fence', label: 'Twanged a fence wire!', pts: 25 });
+  await tick();
+  const got = B.ev.filter((e) => e[0] === 'onPeerEvent').map((e) => e[1]);
+  assert.equal(got.length, 2);
+  assert.deepEqual([got[0].k, got[0].e, got[1].k, got[1].e], [1200, 'b', 1300, 'a']);
+  assert.equal(got[1].label, 'Twanged a fence wire!');
+});

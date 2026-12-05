@@ -104,6 +104,10 @@ export class InternetTransport {
     this.seq = 0; this.seen = new Set(); this.seenOrder = [];
     this.peerVia = new Set();          // broker indexes the other player's messages have arrived through
     this.pc = null; this.dc = null;
+    this.sdc = null;                   // the second direct channel: positions only, never waits for a lost packet
+    // the direct link: which attempt this is, how far it got and why it failed (shown in the diagnostics panel)
+    this.rtc = { attempt: 0, fails: 0, state: rtc ? 'not started' : 'off', reason: '', skipped: 0 };
+    this._rtcTimer = null; this._rtcAgain = null; this._offer = null; this._answer = null;
     this._knock = null; this._closed = false; this._pendingJoin = null; this._ice = [];
     // encryption is asynchronous: these chains keep messages in the order they were sent and received
     this._outChain = Promise.resolve(); this._inChain = Promise.resolve();
@@ -115,6 +119,17 @@ export class InternetTransport {
   }
 
   get relayed() { return this.mode !== 'direct'; }
+
+  /** For the diagnostics panel and tests: plain data, nothing secret. */
+  report() {
+    const st = (c) => (c ? c.readyState : 'none');
+    return {
+      kind: 'internet', mode: this.mode, role: this.role, open: this.open,
+      brokers: this.clients.filter(Boolean).length, brokersTotal: this.brokers.length,
+      rtc: { ...this.rtc, game: st(this.dc), state2: st(this.sdc), ice: this.pc ? this.pc.iceConnectionState : 'none' },
+      pending: this._pending.size,
+    };
+  }
 
   // ------------------------------------------------------------------ public
   async host(code) {
@@ -145,6 +160,11 @@ export class InternetTransport {
 
   send(obj) {
     if (!this.open) return;
+    if (obj && obj.t === 's' && this.sdc && this.sdc.readyState === 'open') {
+      // positions: if the channel is backing up, this one is skipped (the next replaces it) rather than queued
+      if (this.sdc.bufferedAmount > 16384) { this.rtc.skipped++; return; }
+      try { this.sdc.send(JSON.stringify(obj)); return; } catch (e) { /* fall through */ }
+    }
     if (this.dc && this.dc.readyState === 'open') {
       try { this.dc.send(JSON.stringify(obj)); return; } catch (e) { /* fall through to the relay */ }
     }
@@ -362,20 +382,40 @@ export class InternetTransport {
 
   _makePc() {
     const PC = globalThis.RTCPeerConnection;
-    if (!PC || !this.useRtc) return null;
+    if (!PC || !this.useRtc) { this.rtc.state = 'unavailable'; this.rtc.reason = PC ? 'switched off' : 'this device has no WebRTC'; return null; }
     try {
       const pc = new PC({ iceServers: [{ urls: this.stun }] });
-      pc.onicecandidate = (ev) => { if (ev.candidate) this._publish({ k: 'rtc', d: { ice: ev.candidate.toJSON ? ev.candidate.toJSON() : ev.candidate } }, false); };
-      pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed' || pc.connectionState === 'closed') this._setMode('relay'); };
+      const a = this.rtc.attempt;
+      // the set-up messages go through every broker (one lost message used to leave the game relayed for good)
+      pc.onicecandidate = (ev) => { if (ev.candidate && this.pc === pc) this._publish({ k: 'rtc', d: { a, ice: ev.candidate.toJSON ? ev.candidate.toJSON() : ev.candidate } }, true); };
+      pc.onconnectionstatechange = () => {
+        if (this.pc !== pc) return;
+        if (pc.connectionState === 'failed' || pc.connectionState === 'closed') this._rtcLost('the phones could not reach each other directly (' + pc.connectionState + ')');
+      };
       this.pc = pc;
       return pc;
-    } catch (e) { return null; }
+    } catch (e) { this.rtc.state = 'unavailable'; this.rtc.reason = String(e && e.message || e); return null; }
+  }
+
+  /** Both channels are agreed by number on both sides, so neither depends on a message arriving to exist. */
+  _channels(pc) {
+    this._wire(pc.createDataChannel('game', { ordered: true, negotiated: true, id: 0 }));
+    const sdc = pc.createDataChannel('state', { ordered: false, maxRetransmits: 0, negotiated: true, id: 1 });
+    this.sdc = sdc;
+    sdc.onclose = () => { if (this.sdc === sdc) this.sdc = null; };
+    sdc.onerror = () => {};
+    sdc.onmessage = (ev) => {
+      if (typeof ev.data !== 'string') return;
+      let obj = null;
+      try { obj = JSON.parse(ev.data); } catch (e) { return; }
+      if (obj && obj.t === 's') this._deliver(obj);       // positions only on this channel
+    };
   }
 
   _wire(dc) {
     this.dc = dc;
-    dc.onopen = () => this._setMode('direct');
-    dc.onclose = () => { if (this.dc === dc) { this.dc = null; this._setMode('relay'); } };
+    dc.onopen = () => { this.rtc.state = 'connected'; this.rtc.reason = ''; this.rtc.fails = 0; clearInterval(this._rtcTimer); this._setMode('direct'); };
+    dc.onclose = () => { if (this.dc === dc) { this.dc = null; this._rtcLost('the direct link closed'); } };
     dc.onerror = () => {};
     dc.onmessage = (ev) => {
       if (typeof ev.data !== 'string') return;
@@ -385,41 +425,84 @@ export class InternetTransport {
     };
   }
 
-  /** Host side: offer a direct channel. The relay keeps working while (and whether or not) this succeeds. */
+  /** The direct link failed or dropped: carry on through the relay, and (host) try again a few times. */
+  _rtcLost(reason) {
+    if (this._closed) return;
+    this.rtc.state = 'failed'; this.rtc.reason = reason;
+    this._setMode('relay');
+    if (this.debug) this.debug('rtc lost', reason);
+    if (this.role !== 'host' || !this.open) return;
+    clearInterval(this._rtcTimer); clearTimeout(this._rtcAgain);
+    // four tries in a row, counted from the last time it worked (a link that drops once a minute is still worth having)
+    this.rtc.fails++;
+    if (this.rtc.fails <= 4) this._rtcAgain = setTimeout(() => this._startRtc(), 1500 * this.rtc.fails);
+    else this.rtc.reason = reason + '; gave up after 4 tries';
+  }
+
+  /** Host side: offer a direct link. The relay keeps working while (and whether or not) this succeeds. */
   _startRtc() {
+    if (this._closed || this.role !== 'host') return;
+    this._dropRtc();
+    this.rtc.attempt++; this.rtc.state = 'offering'; this.rtc.reason = '';
+    const attempt = this.rtc.attempt;
     const pc = this._makePc();
     if (!pc) return;
     try {
-      this._wire(pc.createDataChannel('game', { ordered: true }));
+      this._channels(pc);
       pc.createOffer().then((o) => pc.setLocalDescription(o)).then(() => {
-        this._publish({ k: 'rtc', d: { sdp: { type: pc.localDescription.type, sdp: pc.localDescription.sdp } } }, false);
-      }).catch(() => {});
-    } catch (e) { /* stay on the relay */ }
+        if (this.pc !== pc) return;
+        this._offer = { a: attempt, sdp: { type: pc.localDescription.type, sdp: pc.localDescription.sdp } };
+        this._publish({ k: 'rtc', d: this._offer }, true);
+      }).catch((e) => this._rtcLost('could not make an offer: ' + (e && e.message || e)));
+    } catch (e) { this._rtcLost('could not start: ' + (e && e.message || e)); return; }
+    // The offer is repeated until it is answered; an attempt that has not connected in 15 s is abandoned.
+    let n = 0;
+    this._rtcTimer = setInterval(() => {
+      if (this._closed || this.pc !== pc || this.mode === 'direct') { clearInterval(this._rtcTimer); return; }
+      n++;
+      if (!pc.remoteDescription && this._offer && n <= 6) this._publish({ k: 'rtc', d: this._offer }, true);
+      if (n >= 10) { clearInterval(this._rtcTimer); this._rtcLost(pc.remoteDescription ? 'answered, but no path between the phones was found' : 'the other phone did not answer the offer'); }
+    }, 1500);
   }
 
   _onRtc(d) {
     if (!d || typeof d !== 'object') return;
+    const a = d.a | 0;
     try {
       if (d.sdp && d.sdp.type === 'offer' && this.role === 'join') {
+        if (typeof d.sdp.sdp !== 'string' || d.sdp.sdp.length > 20000) return;
+        // a repeat of the offer we already answered: our answer was lost on the way, send it again
+        if (a === this.rtc.attempt && this._answer) { this._publish({ k: 'rtc', d: this._answer }, true); return; }
+        if (a < this.rtc.attempt) return;                 // an old attempt
+        this._dropRtc();
+        this.rtc.attempt = a; this.rtc.state = 'answering'; this.rtc.reason = '';
         const pc = this._makePc();
         if (!pc) return;
-        pc.ondatachannel = (ev) => this._wire(ev.channel);
-        pc.setRemoteDescription(d.sdp).then(() => pc.createAnswer()).then((a) => pc.setLocalDescription(a)).then(() => {
-          this._publish({ k: 'rtc', d: { sdp: { type: pc.localDescription.type, sdp: pc.localDescription.sdp } } }, false);
-          for (const c of this._ice.splice(0)) pc.addIceCandidate(c).catch(() => {});
-        }).catch(() => {});
+        this._channels(pc);
+        pc.setRemoteDescription(d.sdp).then(() => pc.createAnswer()).then((ans) => pc.setLocalDescription(ans)).then(() => {
+          if (this.pc !== pc) return;
+          this._answer = { a, sdp: { type: pc.localDescription.type, sdp: pc.localDescription.sdp } };
+          this._publish({ k: 'rtc', d: this._answer }, true);
+          for (const c of this._ice.splice(0)) if (c.a === a) pc.addIceCandidate(c.ice).catch(() => {});
+        }).catch((e) => { this.rtc.state = 'failed'; this.rtc.reason = 'could not answer: ' + (e && e.message || e); });
       } else if (d.sdp && d.sdp.type === 'answer' && this.role === 'host' && this.pc) {
-        this.pc.setRemoteDescription(d.sdp).then(() => { for (const c of this._ice.splice(0)) this.pc.addIceCandidate(c).catch(() => {}); }).catch(() => {});
-      } else if (d.ice) {
-        if (this.pc && this.pc.remoteDescription) this.pc.addIceCandidate(d.ice).catch(() => {});
-        else this._ice.push(d.ice);
+        if (a !== this.rtc.attempt || this.pc.remoteDescription || typeof d.sdp.sdp !== 'string' || d.sdp.sdp.length > 20000) return;
+        const pc = this.pc;
+        pc.setRemoteDescription(d.sdp).then(() => { for (const c of this._ice.splice(0)) if (c.a === a) pc.addIceCandidate(c.ice).catch(() => {}); })
+          .catch((e) => this._rtcLost('could not use the answer: ' + (e && e.message || e)));
+      } else if (d.ice && typeof d.ice === 'object') {
+        if (a < this.rtc.attempt) return;                 // left over from an attempt that was dropped
+        if (this.pc && this.pc.remoteDescription && a === this.rtc.attempt) this.pc.addIceCandidate(d.ice).catch(() => {});
+        else if (this._ice.length < 64) this._ice.push({ a, ice: d.ice });
       }
-    } catch (e) { /* stay on the relay */ }
+    } catch (e) { this.rtc.state = 'failed'; this.rtc.reason = String(e && e.message || e); }
   }
 
   _dropRtc() {
-    const dc = this.dc, pc = this.pc;
-    this.dc = null; this.pc = null;
+    const dc = this.dc, pc = this.pc, sdc = this.sdc;
+    this.dc = null; this.pc = null; this.sdc = null; this._offer = null; this._answer = null;
+    clearInterval(this._rtcTimer); clearTimeout(this._rtcAgain);
+    try { if (sdc) { sdc.onclose = null; sdc.close(); } } catch (e) { /* ignore */ }
     try { if (dc) { dc.onclose = null; dc.close(); } } catch (e) { /* ignore */ }
     try { if (pc) pc.close(); } catch (e) { /* ignore */ }
   }

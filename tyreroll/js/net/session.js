@@ -15,11 +15,11 @@
 //
 // Messages (JSON objects, field t = type):
 //   hello {v,name}  site {siteId}  ready {sel}  unready  start {siteId, sels:{host,join}, round}
-//   throw  go {delay}  s {p,q,...} (state, ~12 Hz)  hit {id} (a target was hit)  boost {id} (a boost was fired)
+//   throw  go {delay}  s {k,p,v,q,w,fl,...} (state: see playout.js)  ev {k,e,...} (something happened)  hit {id} (a target was hit)  boost {id} (a boost was fired)
 //   done {result}
 //   next {action}  chat {text}  bye  p (keep-alive)
 
-export const PROTOCOL = 7;      // 7: loose stuff dealt out again each roll (the seed comes with the round), more fences and trees. 6: the night stage, bulls, turbines and the rest (the world changed). 5: fire, caves, five more stages. 4: taking turns, chat. 3: boosts. 2: launch ramps, the Big Air stage, pressure and wheel weights
+export const PROTOCOL = 8;      // 8: updates carry the sender's clock, velocity and spin; events (bounces, awards) travel too. 7: loose stuff dealt out again each roll (the seed comes with the round), more fences and trees. 6: the night stage, bulls, turbines and the rest (the world changed). 5: fire, caves, five more stages. 4: taking turns, chat. 3: boosts. 2: launch ramps, the Big Air stage, pressure and wheel weights
 const PING_MS = 2000, DEAD_MS = 20000, GO_DELAY_MS = 1200;   // 20 s of silence before giving up (a glance at another app is fine)
 
 export const CHAT_MAX = 120;
@@ -136,6 +136,8 @@ export class Session {
   }
 
   sendState(s) { if (this.phase === 'aim' || this.phase === 'run' || this.phase === 'results') this._send({ t: 's', ...s }); }
+  /** Something happened to my tyre (a bounce, an award...): must arrive, and carries my clock. */
+  sendEvent(ev) { if (this.phase === 'run' || this.phase === 'results') this._send({ t: 'ev', ...ev }); }
   sendHit(id) { this._send({ t: 'hit', id }); }
   /** I fired a boost (the other phone shows it on my tyre; the effect itself is already in my tyre's stream). */
   sendBoost(id) { if (this.phase === 'run') this._send({ t: 'boost', id: String(id) }); }
@@ -301,6 +303,9 @@ export class Session {
         break;
       case 's':
         this._call('onPeerState', m);
+        break;
+      case 'ev':
+        if (this.phase === 'run' || this.phase === 'results' || this.phase === 'aim') this._call('onPeerEvent', m);
         break;
       case 'hit':
         this._call('onPeerHit', m.id);

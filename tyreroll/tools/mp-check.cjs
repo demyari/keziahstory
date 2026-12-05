@@ -1,0 +1,206 @@
+#!/usr/bin/env node
+// Two real pages of the game play each other (taking turns) over a deliberately bad link, and the watched tyre is
+// measured from the watcher's side against the thrower's real tyre.
+//
+//   node tools/mp-check.cjs [--link delay,jitter,loss%] [--root DIR] [--secs 12] [--shots DIR]
+//
+//   --link   what the link does to position updates: base delay ms, extra random delay ms, percent lost
+//            (now and then one is 4x later: a burst). Default 80,60,5. Other messages arrive late but in order.
+//   --mode   lan | direct | relay: which kind of link the game is told it is on (sets send rate and buffer). Default direct
+//   --root   serve another copy of the game (for example the last release, unpacked with git archive) to compare
+//   --trace  FILE: one line per watcher frame (ms since the throw, frame ms, picture ms, speed, lurch m, off path m)
+//   --raw    FILE: every frame both pages wrote down (wall-clock ms, x, y, z[, speed]), as JSON
+//   --shots  save a picture of the watcher's screen every second (the pages then draw, at a few frames a second:
+//            use it to look, not to measure)
+//
+// What the numbers mean
+//   behind       how far in the past the watcher's picture is (ms)
+//   off path     how far the drawn tyre is from where the real one went (m): typical and worst
+//   lurch        the worst single-frame jump along its path beyond the tyre's own movement (m), and the level
+//                99 frames in 100 stay under. Where the game itself moves the tyre (a cave) is left out.
+//   stalls       times the picture stood still for 100 ms or more while the real tyre was moving
+//   sounds       sounds the watcher's phone played during the run
+//
+// Headless Chromium draws in software, about two frames a second for two pages, so for measuring the pages run
+// with ?nodraw: the whole game runs each frame but the picture is not drawn. These are real pages and real
+// messages, not phones on a real network.
+
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+
+const args = process.argv.slice(2);
+const opt = { link: '80,60,5', secs: '12', mode: 'direct', root: path.resolve(__dirname, '..'), shots: '' };
+for (let i = 0; i < args.length; i++) if (args[i] === '--json') opt.json = true; else if (args[i].startsWith('--')) opt[args[i].slice(2)] = args[++i];
+const ROOT = path.resolve(opt.root);
+const LINK = opt.link.split(',').map(Number);
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg' };
+
+function serve() {
+  return new Promise((resolve) => {
+    const srv = http.createServer((req, res) => {
+      const rel = decodeURIComponent(req.url.split('?')[0]);
+      const file = path.join(ROOT, rel === '/' ? 'index.html' : rel);
+      if (!file.startsWith(ROOT)) { res.writeHead(403); res.end(); return; }
+      fs.readFile(file, (err, data) => {
+        if (err) { res.writeHead(404); res.end('not found'); return; }
+        res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
+        res.end(data);
+      });
+    });
+    srv.listen(0, '127.0.0.1', () => resolve({ srv, url: `http://127.0.0.1:${srv.address().port}` }));
+  });
+}
+
+// runs in each page before the game: makes the link between the two tabs bad, the same way for any build
+function badLink(delay, jitter, loss) {
+  let seed = 4242, due = 0;
+  const rand = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+  const real = BroadcastChannel.prototype.postMessage;
+  window.__link = { sent: 0, lost: 0 };
+  BroadcastChannel.prototype.postMessage = function (m) {
+    const post = () => { try { real.call(this, m); } catch (e) { /* closed */ } };
+    if (!m || m.k !== 'msg') { post(); return; }
+    if (m.d && m.d.t === 's') {
+      window.__link.sent++;
+      if (rand() < loss) { window.__link.lost++; return; }
+      setTimeout(post, delay + rand() * jitter + (rand() < 0.03 ? jitter * 4 : 0));
+    } else {
+      const now = performance.now();
+      due = Math.max(due + 1, now + delay + rand() * jitter);
+      setTimeout(post, due - now);
+    }
+  };
+}
+
+// runs in a page: write down one line per frame
+function record(which) {
+  const rows = [];
+  window.__rows = rows;
+  const wall = () => performance.timeOrigin + performance.now();
+  const tick = () => {
+    const t = window.__tyre;
+    if (which === 'truth') {
+      const b = t.body, w = t.wheel || b;      // (what is sent is the wheel as drawn; an older build only shows its body)
+      if (b && t.state === 'run') rows.push([wall(), w.position.x, w.position.y, w.position.z, Math.hypot(b.velocity.x, b.velocity.y, b.velocity.z), t.snapshot ? t.snapshot().run.t * 1000 : 0, b.stats.airborne ? 1 : 0]);
+    } else {
+      const g = t.ghost;
+      if (g && g.has && t.watch === 'run') rows.push([wall(), g.position.x, g.position.y, g.position.z, g.po ? g.po.out.k : 0, g.po ? g.po.out.fl : 0, g.po && g.po.out.starved ? 1 : 0]);
+    }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
+function analyse(truth, seen) {
+  // for each frame the watcher drew, the place on the real path nearest to it, searching forward from the last one
+  const out = { frames: 0, behind: [], off: [], lurch: 0, stalls: 0, back: 0, teleports: 0, trace: [] };
+  const t00 = truth.length ? truth[0][0] : 0;
+  if (truth.length < 10 || seen.length < 10) return out;
+  let i = 0, lastTau = NaN, lastW = NaN, still = 0, last = null, away = false;
+  for (const g of seen) {
+    let best = Infinity, bi = i, bu = 0;
+    for (let j = Math.max(0, i - 3); j < Math.min(truth.length - 1, i + 400); j++) {
+      const a = truth[j], b = truth[j + 1];
+      const dx = b[1] - a[1], dy = b[2] - a[2], dz = b[3] - a[3];
+      const len2 = dx * dx + dy * dy + dz * dz;
+      let u = len2 > 1e-9 ? ((g[1] - a[1]) * dx + (g[2] - a[2]) * dy + (g[3] - a[3]) * dz) / len2 : 0;
+      u = Math.max(0, Math.min(1, u));
+      const d = Math.hypot(g[1] - a[1] - dx * u, g[2] - a[2] - dy * u, g[3] - a[3] - dz * u);
+      if (d < best - 1e-6) { best = d; bi = j; bu = u; }
+    }
+    i = bi;
+    const a = truth[bi], b = truth[bi + 1];
+    const tau = a[0] + (b[0] - a[0]) * bu, speed = a[4];
+    // the game itself moves the tyre somewhere else now and then (into a cave and out of another): the frames either
+    // side of that are not a fault of the link. Counted, not judged.
+    let jump = false;
+    for (let j = Math.max(0, bi - 4); j < Math.min(truth.length - 1, bi + 5); j++) if (Math.hypot(truth[j + 1][1] - truth[j][1], truth[j + 1][2] - truth[j][2], truth[j + 1][3] - truth[j][3]) > 5) jump = true;
+    if (jump) { if (!out._inJump) out.teleports++; out._inJump = true; lastTau = NaN; last = null; still = 0; continue; }
+    out._inJump = false;
+    if (speed < 3 || g[0] > truth[truth.length - 1][0]) { lastTau = NaN; last = null; still = 0; continue; }   // only while the real tyre is properly moving
+    // The watcher is told "thrown" at once, but its picture runs a little behind: until the drawn tyre has left the
+    // hand there is nothing to judge (it is rightly still while the real one is already away).
+    if (!away) { if (tau - truth[0][0] < 5) continue; away = true; }
+    out.frames++;
+    out.behind.push(g[0] - tau); out.off.push(best);
+    if (Number.isFinite(lastTau)) {
+      const dW = g[0] - lastW, dTau = tau - lastTau;
+      if (dTau < -5) out.back++;
+      if (dTau < dW * 0.2) { still += dW; if (still >= 100 && still - dW < 100) out.stalls++; } else still = 0;
+      // how much further (or less far) along its path the tyre was drawn to move than a steady picture would have
+      const lurch = Math.abs(dTau - dW) / 1000 * speed;
+      if (lurch > out.lurch) out.lurch = lurch;
+      out.trace.push([Math.round(g[0] - t00), +dW.toFixed(1), +dTau.toFixed(1), +speed.toFixed(1), +lurch.toFixed(3), +best.toFixed(3)]);
+    }
+    lastTau = tau; lastW = g[0]; last = g;
+  }
+  return out;
+}
+
+const med = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : NaN; };
+const pct = (a, q) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.min(s.length - 1, Math.floor(s.length * q))] : NaN; };
+const p95 = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.floor(s.length * 0.95)] : NaN; };
+
+(async () => {
+  const { chromium } = require('playwright');
+  const { srv, url } = await serve();
+  const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'] });
+  const ctx = await browser.newContext({ viewport: { width: 640, height: 360 } });
+  await ctx.addInitScript(`(${badLink.toString()})(${LINK[0]}, ${LINK[1]}, ${LINK[2] / 100})`);
+  const errs = [];
+  const open = async (name) => {
+    const page = await ctx.newPage();
+    page.on('pageerror', (e) => errs.push(`${name}: ${e.message}`));
+    page.on('console', (m) => { if (m.type() === 'error') errs.push(`${name}: ${m.text()}`); });
+    await page.goto(`${url}/?mp=tab&mpmode=${opt.mode}&gfx=2&lowres${opt.shots ? '' : '&nodraw'}`);
+    await page.waitForFunction(() => window.__tyre && window.__tyre.state === 'title', null, { timeout: 90000 });
+    return page;
+  };
+  const A = await open('thrower'), B = await open('watcher');
+  await A.evaluate(() => window.__tyre.lobby.onHost());
+  await A.waitForFunction(() => window.__tyre.mp && window.__tyre.mp.phase === 'waiting');
+  await B.evaluate(() => window.__tyre.lobby.onJoin('tab'));
+  await Promise.all([A, B].map((p) => p.waitForFunction(() => window.__tyre.mp && window.__tyre.mp.phase === 'setup', null, { timeout: 20000 })));
+  await A.evaluate(() => window.__tyre.mp.setSite('trig', false, true));
+  await B.waitForFunction(() => window.__tyre.mp.siteId === 'trig');
+  const sel = { tyreId: 'car', sizeIndex: 1, rimId: 'none' };
+  await B.evaluate((s) => window.__tyre.mp.setReady(s), sel);
+  await A.evaluate((s) => window.__tyre.mp.setReady(s), sel);
+  await A.waitForFunction(() => window.__tyre.state === 'aim', null, { timeout: 30000 });
+  await B.waitForFunction(() => window.__tyre.watch === 'aim', null, { timeout: 30000 });
+  await A.evaluate(`(${record.toString()})('truth')`);
+  await B.evaluate(`(${record.toString()})('seen')`);
+  const sounds0 = await B.evaluate(() => { const s = window.__tyre.sfx; return s && s.stats ? s.stats.played : null; });
+  await B.waitForTimeout(1200);          // let the watcher's clock settle on the aim updates
+  await A.evaluate(() => window.__tyre.launch({ power: 0.92, aimYaw: 0, loft: 0.2 }));
+  const secs = +opt.secs;
+  if (opt.shots) fs.mkdirSync(opt.shots, { recursive: true });
+  for (let s = 1; s <= secs; s++) {
+    await B.waitForTimeout(1000);
+    if (opt.shots) await B.screenshot({ path: path.join(opt.shots, `watcher-${String(s).padStart(2, '0')}.png`) });
+  }
+  const truth = await A.evaluate(() => window.__rows);
+  const seen = await B.evaluate(() => window.__rows);
+  const link = await A.evaluate(() => window.__link);
+  const snapB = await B.evaluate(() => { const t = window.__tyre; return { snap: t.snapshot ? t.snapshot() : null, played: t.sfx && t.sfx.stats ? t.sfx.stats.played : null, audio: t.sfx && t.sfx.ctx ? t.sfx.ctx.state : null }; });
+  const three = await A.evaluate(() => (window.__tyre.snapshot ? window.__tyre.snapshot().three : null));
+  await browser.close(); srv.close();
+
+  if (opt.raw) fs.writeFileSync(opt.raw, JSON.stringify({ truth, seen }));
+  const r = analyse(truth, seen);
+  const fps = (rows) => (rows.length > 1 ? (rows.length - 1) / ((rows[rows.length - 1][0] - rows[0][0]) / 1000) : 0);
+  const res = {
+    build: ROOT, mode: opt.mode, link: { delayMs: LINK[0], jitterMs: LINK[1], lossPct: LINK[2], sent: link.sent, lost: link.lost },
+    throwerFrames: truth.length, throwerFps: +fps(truth).toFixed(1), watcherFrames: seen.length, watcherFps: +fps(seen).toFixed(1),
+    measuredFrames: r.frames,
+    behindMs: Math.round(med(r.behind)), offPathTypicalM: +med(r.off).toFixed(3), offPath95M: +p95(r.off).toFixed(3), offPathWorstM: +Math.max(0, ...r.off).toFixed(3),
+    worstLurchM: +r.lurch.toFixed(3), lurch99M: +pct(r.trace.map((x) => x[4]), 0.99).toFixed(3), stalls: r.stalls, wentBackwards: r.back, teleportsInRun: r.teleports,
+    watcherSoundsPlayed: snapB.played === null || sounds0 === null ? null : snapB.played - sounds0, watcherAudio: snapB.audio,
+    playout: snapB.snap && snapB.snap.mp ? snapB.snap.mp.playout : null, events: snapB.snap && snapB.snap.mp ? snapB.snap.mp.events : null,
+    three, errors: errs,
+  };
+  if (opt.trace) fs.writeFileSync(opt.trace, r.trace.map((x) => x.join('\t')).join('\n'));
+  console.log(opt.json ? JSON.stringify(res) : JSON.stringify(res, null, 1));
+  process.exit(errs.length || r.frames < 20 ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });

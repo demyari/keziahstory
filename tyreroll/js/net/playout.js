@@ -1,0 +1,326 @@
+// Tyre Roll: Awhitu — drawing the other player's tyre smoothly from updates that arrive late, bunched or not at all.
+//
+// The sender stamps each update with its own game clock (milliseconds) and sends position, velocity, orientation
+// and spin. This module keeps a steady playback clock a little behind the sender's, and for any moment on that
+// clock gives the tyre's position and orientation along a curve through the updates, so that:
+//   - network jitter moves nothing: an update is placed by when it was made, never by when it arrived;
+//   - the playback clock never jumps: it runs slightly fast or slow to stay the chosen distance behind;
+//   - bounces keep their tops and the path has no corners (a cubic through position and velocity);
+//   - the wheel turns at its true rate at any speed (it is turned from the spin rate, then nudged to the sample).
+//
+// Pure logic: no rendering, no DOM, no allocation while running. Positions in metres, time in milliseconds.
+//
+//   const po = new Playout(LINK.direct);
+//   po.push({ k, p: [x, y, z], v: [x, y, z], q: [x, y, z, w], w: [x, y, z], fl }, performance.now());
+//   const out = po.update(performance.now());      // out.ok, out.p, out.v, out.q, out.k, out.fl, out.starved
+//
+// Sources for the method: G. Fiedler, "Snapshot Interpolation" and "State Synchronization" (gafferongames.com);
+// RFC 3550 section 6.4.1 (the jitter estimate); Mirror's snapshot interpolation (the catch-up and slow-down rates).
+
+/** Flags carried in a sample's `fl`. */
+export const FL = { AIR: 1, IMPACT: 2, FIRE: 4, REST: 8, JUMP: 16, AIM: 32 };
+
+/** How far behind to play, by kind of link. sendMs is how often the sender sends while the tyre is moving. */
+export const LINK = {
+  lan: { sendMs: 33, startDelay: 100, minDelay: 70, maxDelay: 250 },
+  direct: { sendMs: 33, startDelay: 150, minDelay: 100, maxDelay: 300 },
+  relay: { sendMs: 66, startDelay: 400, minDelay: 250, maxDelay: 1000 },
+};
+
+const G = -9.81;
+const KEEP = 64;            // samples kept (about 2 s at 30 a second)
+const EXTRAPOLATE_MS = 100; // how long to coast on the last velocity when updates stop, before holding still
+const JUMP_M = 30;          // further than this between two updates is a teleport (a cave), not a dash
+
+function quatMul(a, b, out) {
+  const ax = a[0], ay = a[1], az = a[2], aw = a[3], bx = b[0], by = b[1], bz = b[2], bw = b[3];
+  out[0] = aw * bx + ax * bw + ay * bz - az * by;
+  out[1] = aw * by - ax * bz + ay * bw + az * bx;
+  out[2] = aw * bz + ax * by - ay * bx + az * bw;
+  out[3] = aw * bw - ax * bx - ay * by - az * bz;
+  return out;
+}
+/** The rotation made by turning at (wx, wy, wz) rad/s for t seconds, as a quaternion. */
+function quatFromSpin(wx, wy, wz, t, out) {
+  const rate = Math.sqrt(wx * wx + wy * wy + wz * wz), half = rate * t * 0.5;
+  if (rate < 1e-9) { out[0] = 0; out[1] = 0; out[2] = 0; out[3] = 1; return out; }
+  const s = Math.sin(half) / rate;
+  out[0] = wx * s; out[1] = wy * s; out[2] = wz * s; out[3] = Math.cos(half);
+  return out;
+}
+/** A fraction f of the (small) rotation c. */
+function quatFraction(c, f, out) {
+  let x = c[0], y = c[1], z = c[2], w = c[3];
+  if (w < 0) { x = -x; y = -y; z = -z; w = -w; }
+  const s = Math.sqrt(x * x + y * y + z * z);
+  if (s < 1e-9) { out[0] = 0; out[1] = 0; out[2] = 0; out[3] = 1; return out; }
+  const half = Math.atan2(s, w) * f, k = Math.sin(half) / s;
+  out[0] = x * k; out[1] = y * k; out[2] = z * k; out[3] = Math.cos(half);
+  return out;
+}
+function quatNormalize(q) {
+  const l = Math.sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]) || 1;
+  q[0] /= l; q[1] /= l; q[2] /= l; q[3] /= l;
+  return q;
+}
+
+const finite3 = (a) => Array.isArray(a) && a.length >= 3 && Number.isFinite(a[0]) && Number.isFinite(a[1]) && Number.isFinite(a[2]);
+
+/**
+ * Check an update that came over the network and copy it into a clean sample, or return null.
+ * Nothing from the network is used without passing through here.
+ */
+export function cleanSample(m, into = null) {
+  if (!m || !Number.isFinite(m.k) || m.k < 0 || m.k > 4e9) return null;
+  if (!finite3(m.p) || !finite3(m.v) || !finite3(m.w)) return null;
+  if (!Array.isArray(m.q) || m.q.length < 4 || !m.q.every(Number.isFinite)) return null;
+  for (let i = 0; i < 3; i++) if (Math.abs(m.p[i]) > 5000 || Math.abs(m.v[i]) > 400 || Math.abs(m.w[i]) > 2000) return null;
+  const ql = Math.sqrt(m.q[0] * m.q[0] + m.q[1] * m.q[1] + m.q[2] * m.q[2] + m.q[3] * m.q[3]);
+  if (!(ql > 0.5 && ql < 1.5)) return null;
+  const s = into || { k: 0, p: [0, 0, 0], v: [0, 0, 0], q: [0, 0, 0, 1], w: [0, 0, 0], fl: 0 };
+  s.k = m.k;
+  for (let i = 0; i < 3; i++) { s.p[i] = m.p[i]; s.v[i] = m.v[i]; s.w[i] = m.w[i]; }
+  for (let i = 0; i < 4; i++) s.q[i] = m.q[i] / ql;
+  s.fl = (m.fl | 0) & 63;
+  return s;
+}
+
+export class Playout {
+  constructor(link = LINK.direct) {
+    this.out = { ok: false, starved: false, k: 0, fl: 0, p: [0, 0, 0], v: [0, 0, 0], q: [0, 0, 0, 1] };
+    this._pool = [];
+    this._qa = [0, 0, 0, 1]; this._qb = [0, 0, 0, 1]; this._qc = [0, 0, 0, 1]; this._qd = [0, 0, 0, 1];
+    this._fix = [0, 0, 0];
+    this.stats = { received: 0, late: 0, duplicate: 0, starvedFrames: 0, frames: 0, snaps: 0, delayMs: 0, jitterMs: 0, aheadMs: 0, rate: 1 };
+    this.configure(link);
+    this.reset();
+  }
+
+  configure(link) {
+    this.sendMs = link.sendMs; this.minDelay = link.minDelay; this.maxDelay = link.maxDelay; this.startDelay = link.startDelay;
+    if (!(this.delay >= this.minDelay && this.delay <= this.maxDelay)) this.delay = this.startDelay;
+  }
+
+  reset() {
+    if (this.buf) for (const s of this.buf) this._pool.push(s);
+    this.buf = [];
+    this.playK = NaN;          // the sender's clock time being drawn
+    this.lastNow = NaN;
+    this.base = NaN;           // the smallest (arrival time - sender time) seen lately: the link at its quickest
+    this._minA = Infinity; this._minB = Infinity; this._minAt = 0;
+    this._lastOffset = NaN; this._slow = 0;
+    this.jitter = 0;
+    this.peak = 0; this._peakAt = 0;
+    this.delay = this.startDelay;
+    this._fix[0] = 0; this._fix[1] = 0; this._fix[2] = 0;
+    this._wasStarved = false;
+    this.out.ok = false; this.out.starved = false;
+  }
+
+  /** An update has arrived. recvMs is the local clock (performance.now()). Returns false if it was not used. */
+  push(m, recvMs) {
+    const spare = this._pool.pop() || null;
+    const s = cleanSample(m, spare);
+    if (!s) { if (spare) this._pool.push(spare); return false; }
+    this.stats.received++;
+    const b = this.buf;
+
+    // the clock: how late did this one arrive, compared with the quickest lately?
+    const offset = recvMs - s.k;
+    if (!Number.isFinite(this.base)) { this.base = offset; this._minA = offset; this._minB = Infinity; this._minAt = recvMs; }
+    if (recvMs - this._minAt > 5000) { this._minB = this._minA; this._minA = Infinity; this._minAt = recvMs; }   // two 5 s windows
+    if (offset < this._minA) this._minA = offset;
+    let base = Math.min(this._minA, this._minB);
+    // the sender stopped for a while (their app was in the background): everything is later from now on
+    if (offset - base > 500) { if (++this._slow >= 3) { this._minA = offset; this._minB = Infinity; this._minAt = recvMs; base = offset; this._slow = 0; } }
+    else this._slow = 0;
+    this.base = base;
+    if (Number.isFinite(this._lastOffset)) this.jitter += (Math.min(500, Math.abs(offset - this._lastOffset)) - this.jitter) / 16;
+    this._lastOffset = offset;
+    // the latest any update has been lately (it fades over about ten seconds): the buffer must cover this
+    const lateBy = Math.min(2000, offset - base);
+    this.peak *= Math.exp(-Math.max(0, recvMs - this._peakAt) / 10000);
+    this._peakAt = recvMs;
+    if (lateBy > this.peak) this.peak = lateBy;
+
+    // into its place by the sender's clock
+    if (Number.isFinite(this.playK) && s.k < this.playK - 1000) { this.stats.late++; this._pool.push(s); return false; }
+    let i = b.length;
+    while (i > 0 && b[i - 1].k > s.k) i--;
+    if (i > 0 && b[i - 1].k === s.k) { this.stats.duplicate++; this._pool.push(s); return false; }
+    if (i < b.length && Number.isFinite(this.playK) && s.k < this.playK) this.stats.late++;      // (still kept: it may help the curve)
+    b.splice(i, 0, s);
+    if (b.length > KEEP) this._pool.push(b.shift());
+    return true;
+  }
+
+  /** Advance the playback clock to the local time nowMs and work out where the tyre is. Returns this.out. */
+  update(nowMs) {
+    const o = this.out, b = this.buf, st = this.stats;
+    if (!b.length || !Number.isFinite(this.base)) { o.ok = false; return o; }
+    st.frames++;
+
+    // how far behind to play: far enough that the latest update lately would still have been in time, plus one
+    // send interval (so there is always a sample ahead to curve towards) and a frame. It moves gently.
+    const want = Math.min(this.maxDelay, Math.max(this.minDelay, this.sendMs + this.peak * 1.15 + 2 * this.jitter + 17));
+    const dtMs = Number.isFinite(this.lastNow) ? Math.max(0, Math.min(250, nowMs - this.lastNow)) : 0;
+    this.lastNow = nowMs;
+    this.delay += Math.max(-dtMs * 0.1, Math.min(dtMs * 0.1, want - this.delay));      // at most 100 ms a second
+    const target = nowMs - this.base - this.delay;
+    if (!Number.isFinite(this.playK) || Math.abs(target - this.playK) > 2500) {
+      if (Number.isFinite(this.playK)) st.snaps++;       // seconds adrift: give up and be where we should be
+      this.playK = target;
+    } else {
+      // run a little fast or slow to close the gap: never a jump, never backwards. A small gap is closed too
+      // gently to notice (8% at most); after a stall on the link, up to half as fast again until caught up.
+      const gap = target - (this.playK + dtMs);
+      let rate = 1 + Math.max(-0.08, Math.min(0.08, gap / 500));
+      if (gap > 100) rate += Math.min(0.5, (gap - 100) / 600);
+      this.playK += dtMs * rate;
+      st.rate = rate;
+    }
+    st.delayMs = this.delay; st.jitterMs = this.jitter;
+    const lastS = b[b.length - 1];
+    // Out of updates: the clock waits just past the last one instead of running on. When they come, playback
+    // carries on from where it stopped and catches up a little fast, so nothing is skipped and nothing lurches.
+    if (this.playK > lastS.k + EXTRAPOLATE_MS) this.playK = lastS.k + EXTRAPOLATE_MS;
+    const k = this.playK;
+    st.aheadMs = lastS.k - k;
+
+    let i = b.length - 1;
+    while (i > 0 && b[i].k > k) i--;
+    const s0 = b[i], s1 = b[i + 1] || null;
+    let starved = false;
+
+    if (k <= s0.k || !s1) {
+      // before the first sample, or past the last one: coast briefly on its velocity, then hold
+      let e = (k - s0.k) / 1000;
+      if (e < 0) e = 0;
+      if (e > 0) { starved = true; if (e > EXTRAPOLATE_MS / 1000) e = EXTRAPOLATE_MS / 1000; }
+      const still = (s0.fl & (FL.REST | FL.AIM)) !== 0;
+      if (still) e = 0;
+      const air = (s0.fl & FL.AIR) !== 0;
+      for (let a = 0; a < 3; a++) { o.p[a] = s0.p[a] + s0.v[a] * e; o.v[a] = still ? 0 : s0.v[a]; }
+      if (air) { o.p[1] += 0.5 * G * e * e; o.v[1] += G * e; }
+      quatMul(quatFromSpin(s0.w[0], s0.w[1], s0.w[2], e, this._qa), s0.q, o.q);
+      o.fl = s0.fl;
+    } else {
+      const T = (s1.k - s0.k) / 1000, t = (k - s0.k) / 1000, u = t / T;
+      const dx = s1.p[0] - s0.p[0], dy = s1.p[1] - s0.p[1], dz = s1.p[2] - s0.p[2];
+      if ((s1.fl & FL.JUMP) || dx * dx + dy * dy + dz * dz > JUMP_M * JUMP_M) {
+        // out of a cave: stay, then be there
+        for (let a = 0; a < 3; a++) { o.p[a] = s0.p[a]; o.v[a] = 0; }
+        o.q[0] = s0.q[0]; o.q[1] = s0.q[1]; o.q[2] = s0.q[2]; o.q[3] = s0.q[3];
+        this._fix[0] = 0; this._fix[1] = 0; this._fix[2] = 0;
+      } else {
+        if (s1.fl & FL.IMPACT) {
+          // s1 was taken just after a bounce, so its velocity belongs to the way out, not the way in.
+          // A parabola from s0 with s0's velocity that ends at s1: exact for a tyre in the air.
+          for (let a = 0; a < 3; a++) {
+            const d = s1.p[a] - s0.p[a], c = d - s0.v[a] * T;
+            o.p[a] = s0.p[a] + s0.v[a] * T * u + c * u * u;
+            o.v[a] = s0.v[a] + 2 * c * u / T;
+          }
+        } else {
+          // cubic through both positions and both velocities
+          const u2 = u * u, u3 = u2 * u;
+          const h00 = 2 * u3 - 3 * u2 + 1, h10 = u3 - 2 * u2 + u, h01 = -2 * u3 + 3 * u2, h11 = u3 - u2;
+          const d00 = 6 * u2 - 6 * u, d10 = 3 * u2 - 4 * u + 1, d01 = -d00, d11 = 3 * u2 - 2 * u;
+          for (let a = 0; a < 3; a++) {
+            o.p[a] = h00 * s0.p[a] + h10 * T * s0.v[a] + h01 * s1.p[a] + h11 * T * s1.v[a];
+            o.v[a] = (d00 * s0.p[a] + d01 * s1.p[a]) / T + d10 * s0.v[a] + d11 * s1.v[a];
+          }
+        }
+        // orientation: turn s0 at the measured spin (which changes evenly from s0's to s1's), then close
+        // whatever small difference is left by the time we reach s1
+        const w0 = s0.w, w1 = (s1.fl & FL.IMPACT) ? s0.w : s1.w;
+        const a1 = t - t * t / (2 * T), a2 = t * t / (2 * T);                       // integral of the blend up to t
+        const sx = w0[0] * a1 + w1[0] * a2, sy = w0[1] * a1 + w1[1] * a2, sz = w0[2] * a1 + w1[2] * a2;
+        const ex = (w0[0] + w1[0]) * T / 2, ey = (w0[1] + w1[1]) * T / 2, ez = (w0[2] + w1[2]) * T / 2;
+        const qa = quatMul(quatFromSpin(sx, sy, sz, 1, this._qa), s0.q, this._qb);     // where spin alone has taken it
+        const qe = quatMul(quatFromSpin(ex, ey, ez, 1, this._qa), s0.q, this._qc);     // where spin alone would end
+        // what is left over at the end: c = s1.q * inverse(qe)
+        this._qd[0] = -qe[0]; this._qd[1] = -qe[1]; this._qd[2] = -qe[2]; this._qd[3] = qe[3];
+        const c = quatMul(s1.q, this._qd, this._qa);
+        quatNormalize(quatMul(quatFraction(c, u, this._qd), qa, o.q));
+      }
+      o.fl = u < 1 ? (s0.fl & ~FL.IMPACT) : s1.fl;
+    }
+
+    // After a gap the truth can be a little way from where we coasted to: close that distance over a few frames
+    // instead of in one.
+    if (this._wasStarved && !starved && o.ok) {
+      // (where coasting would have put it now, less where it really is)
+      const adv = (k - this._lastK) / 1000;
+      const fx = this._lastP0 + this._lastV0 * adv - o.p[0], fy = this._lastP1 + this._lastV1 * adv - o.p[1], fz = this._lastP2 + this._lastV2 * adv - o.p[2];
+      if (fx * fx + fy * fy + fz * fz < 25) { this._fix[0] = fx; this._fix[1] = fy; this._fix[2] = fz; }
+    }
+    const keep = Math.exp(-dtMs * 0.012);
+    for (let a = 0; a < 3; a++) { this._fix[a] *= keep; o.p[a] += this._fix[a]; }
+    this._lastP0 = o.p[0]; this._lastP1 = o.p[1]; this._lastP2 = o.p[2];
+    this._lastV0 = o.v[0]; this._lastV1 = o.v[1]; this._lastV2 = o.v[2]; this._lastK = k;
+    this._wasStarved = starved;
+    if (starved) st.starvedFrames++;
+    o.starved = starved; o.k = k; o.ok = true;
+    return o;
+  }
+
+  /** For the diagnostics panel. */
+  report() {
+    const s = this.stats;
+    return { samples: this.buf.length, delayMs: Math.round(s.delayMs), jitterMs: +s.jitterMs.toFixed(1), peakLateMs: Math.round(this.peak), aheadMs: Math.round(s.aheadMs),
+      rate: +s.rate.toFixed(3), received: s.received, late: s.late, duplicate: s.duplicate, starvedFrames: s.starvedFrames, frames: s.frames, snaps: s.snaps };
+  }
+}
+
+// ------------------------------------------------------------------ things that happened (a bounce, a splash, an award)
+// These travel on the path that must arrive, stamped with the sender's clock, and are played when the picture
+// (which runs a little behind) reaches that moment: the thud is heard as the tyre is seen to land.
+
+const EVENT_KINDS = { b: 1, s: 1, r: 1, a: 1 };      // bounce, splash, rim strike, award
+const word = (v, max) => (typeof v === 'string' ? v.slice(0, max).replace(/[^\w]/g, '') : '');
+const range = (v, lo, hi, or) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : or);
+
+/** An event from the network, with every field checked. Returns a new plain object, or null. */
+export function cleanEvent(m) {
+  if (!m || typeof m !== 'object' || !EVENT_KINDS[m.e]) return null;
+  if (typeof m.k !== 'number' || !Number.isFinite(m.k) || m.k < 0 || m.k > 4e9) return null;
+  const ev = { e: m.e, k: m.k };
+  if (m.e === 'a') {
+    ev.kind = word(m.kind, 24);
+    ev.label = typeof m.label === 'string' ? m.label.slice(0, 60) : '';
+    ev.pts = Math.round(range(m.pts, -100000, 100000, 0));
+    ev.combo = typeof m.combo === 'string' ? m.combo.slice(0, 24) : '';
+    ev.own = m.own === 1 || m.own === true;
+    return ev;
+  }
+  ev.i = range(m.i, 0, 1.5, 0.5);
+  if (m.e === 'b') { ev.h = range(m.h, 0, 50, 0); ev.g = word(m.g, 20); }
+  return ev;
+}
+
+export class EventQueue {
+  constructor(max = 64) { this.max = max; this.q = []; this.stats = { received: 0, played: 0, dropped: 0, refused: 0 }; }
+  get length() { return this.q.length; }
+  reset() { this.q.length = 0; }
+  /** From the network. Returns false if it was not kept. */
+  push(m) {
+    const ev = this.q.length < this.max ? cleanEvent(m) : null;
+    if (!ev) { this.stats.refused++; return false; }
+    this.stats.received++;
+    this.q.push(ev);
+    return true;
+  }
+  /** Call fn(ev, lateMs) for each event whose moment (k) the picture has reached. Older than tooLateMs: dropped unplayed. */
+  play(k, tooLateMs, fn) {
+    const q = this.q;
+    for (let i = 0; i < q.length; i++) {
+      const ev = q[i];
+      if (ev.k > k) continue;
+      q.splice(i--, 1);
+      if (k - ev.k > tooLateMs) { this.stats.dropped++; continue; }
+      this.stats.played++;
+      fn(ev, k - ev.k);
+    }
+  }
+}
