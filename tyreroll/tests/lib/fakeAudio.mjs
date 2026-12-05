@@ -3,9 +3,9 @@
 // 'suspended' | 'running' | 'interrupted' | 'closed', and resume() returns a promise.
 
 class Param {
-  constructor(v = 0) { this.value = v; this.events = 0; }
+  constructor(v = 0) { this.value = v; this.last = v; this.events = 0; }
   _chk(...vals) { for (const v of vals) if (!Number.isFinite(v)) throw new TypeError('non-finite AudioParam value'); this.events++; return this; }
-  setValueAtTime(v, t) { return this._chk(v, t); }
+  setValueAtTime(v, t) { this.last = v; return this._chk(v, t); }
   linearRampToValueAtTime(v, t) { return this._chk(v, t); }
   exponentialRampToValueAtTime(v, t) { if (v === 0) throw new RangeError('zero target'); return this._chk(v, t); }
   setTargetAtTime(v, t, c) { this.target = v; return this._chk(v, t, c); }
@@ -46,7 +46,7 @@ export class FakeAudioContext {
   createBiquadFilter() { const n = new Node(this, 'biquad'); n.type = 'lowpass'; n.frequency = new Param(350); n.Q = new Param(1); n.gain = new Param(0); return n; }
   createStereoPanner() { const n = new Node(this, 'panner'); n.pan = new Param(0); return n; }
   createWaveShaper() { const n = new Node(this, 'shaper'); n.curve = null; return n; }
-  createBuffer(ch, len, rate) { const data = Array.from({ length: ch }, () => new Float32Array(len)); return { length: len, sampleRate: rate, numberOfChannels: ch, duration: len / rate, getChannelData: (c) => data[c] }; }
+  createBuffer(ch, len, rate) { this.buffersMade = (this.buffersMade || 0) + 1; const data = Array.from({ length: ch }, () => new Float32Array(len)); return { length: len, sampleRate: rate, numberOfChannels: ch, duration: len / rate, getChannelData: (c) => data[c] }; }
   _source(kind) {
     const n = new Node(this, kind);
     n.start = (t = 0) => { if (!Number.isFinite(t)) throw new TypeError('non-finite start'); n.startedAt = t; this.started.push(n); };
@@ -57,4 +57,23 @@ export class FakeAudioContext {
   createOscillator() { const n = this._source('osc'); n.type = 'sine'; n.frequency = new Param(440); n.detune = new Param(0); return n; }
   /** sources started since the last call (the loops started at build time are skipped by calling this once first) */
   takeStarted() { const s = this.started; this.started = []; return s; }
+}
+
+/** Offline rendering: the same node factories; startRendering() hands back a buffer of the asked-for length. */
+export class FakeOfflineAudioContext extends FakeAudioContext {
+  static rendered = 0;
+  static mode = 'ok';           // 'ok' | 'reject' | 'throw' (the constructor throws)
+  constructor(channels, length, sampleRate) {
+    if (FakeOfflineAudioContext.mode === 'throw') throw new Error('offline rendering is not supported');
+    super({});
+    FakeAudioContext.made--;
+    this.state = 'suspended'; this.length = length; this.sampleRate = sampleRate; this.channels = channels;
+  }
+  startRendering() {
+    if (FakeOfflineAudioContext.mode === 'reject') return Promise.reject(new Error('render failed'));
+    FakeOfflineAudioContext.rendered++;
+    const buf = this.createBuffer(this.channels, this.length, this.sampleRate);
+    buf.sources = this.started.length;       // what the recipe started, for the tests
+    return Promise.resolve(buf);
+  }
 }

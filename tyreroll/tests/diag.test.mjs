@@ -97,3 +97,23 @@ test('taking turns: what their tyre did to the hill is shown, and anything refus
   delete s.mp.props;
   assert.equal(find(diagRows(s), 'Two players', label), undefined);
 });
+
+test('sound: what is kept in memory is shown, and a phone that cannot, or a sound that failed to render, is flagged', () => {
+  const s = base();
+  assert.equal(diagRows(s).find((x) => x.title === 'Sound').rows.some((r) => /memory/.test(r[0])), false, 'an older sound report has no such rows');
+  s.audio.bank = { can: true, ready: 30, failed: 0, buffers: 51, mb: 5.8, ms: 190, busy: false };
+  Object.assign(s.audio, { live: 2, merged: 7, culled: 1, stolen: 0, voices: 3, maxVoices: 16 });
+  let rows = diagRows(s);
+  assert.equal(find(rows, 'Sound', 'Sounds kept in memory')[1], '30 (5.8 MB, 190 ms to make)');
+  assert.ok(!find(rows, 'Sound', 'Sounds kept in memory')[2]);
+  assert.equal(find(rows, 'Sound', 'Played the slow way / folded together / too far / cut short')[1], '2 / 7 / 1 / 0');
+  assert.equal(find(rows, 'Sound', 'Sounds at once')[1], '3 of 16');
+  s.audio.bank.failed = 2; s.audio.bank.busy = true;
+  rows = diagRows(s);
+  assert.equal(find(rows, 'Sound', 'Sounds kept in memory')[1], '30 (5.8 MB, still making), 2 FAILED');
+  assert.equal(find(rows, 'Sound', 'Sounds kept in memory')[2], true);
+  s.audio.bank = { can: false, ready: 0, failed: 0, mb: 0, ms: 0 };
+  rows = diagRows(s);
+  assert.match(find(rows, 'Sound', 'Sounds kept in memory')[1], /cannot/);
+  assert.equal(find(rows, 'Sound', 'Sounds kept in memory')[2], true);
+});

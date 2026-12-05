@@ -670,6 +670,7 @@ function ghostPlayEvent(ev) {
   if (ev.e === 'o') { applyOutcome(props, ev, propSync); return; }
   if (ev.e === 'n') { if (watch === 'run') steerAnimals(props, ev.a, propSync); return; }
   if (!watch) return;                                // side by side, their noises would be mistaken for mine
+  sfx.at(ghost.position.x, ghost.position.y, ghost.position.z);      // (heard from where their tyre is)
   if (ev.e === 'b') {
     sfx.thud(ev.i);
     if (ev.h > 0.5) rig.addShake(Math.min(0.5, ev.h * 0.04));
@@ -679,11 +680,13 @@ function ghostPlayEvent(ev) {
   } else if (ev.e === 's') { sfx.splash(ev.i); hud.toast('Splash!', 1200); }
   else if (ev.e === 'r') { sfx.clang(ev.i); rig.addShake(0.4); }
   else if (ev.e === 'a') { hud.hit(ev.label, ev.pts, { combo: ev.combo }); if (!ev.own) sfx.forAward(ev.kind); }
+  sfx.here();
 }
 
 function onBodyEvent(type, data) {
   if (!scoring) return;
   if (type === 'bounce' || type === 'impact') mpFlag |= FL.IMPACT;      // the next update says so, and goes at once
+  if (body) sfx.at(body.position.x, body.position.y, body.position.z);
   if (type === 'bounce') {
     const h = data.height || 0;
     const thud = Math.min(1, 0.2 + h / 3) * Math.min(1.5, Math.sqrt(spec.mass / 15));
@@ -710,9 +713,29 @@ function onBodyEvent(type, data) {
   }
   award(scoring.onBodyEvent(type, data));
   if (boostRun && state === 'run') boostRun.onBodyEvent(type, data);
+  sfx.here();
+}
+
+// Where sounds are heard from: on the line from what is being looked at to the camera, never more than EAR metres
+// from it. The hilltop camera can be half a kilometre from the tyre; the tyre's own sounds must not fade with it.
+const EAR = 8;
+function placeEar() {
+  camera.updateMatrixWorld();
+  const c = camera.position, e = camera.matrixWorld.elements;
+  const dx = c.x - focus.x, dy = c.y - focus.y, dz = c.z - focus.z;
+  const d = Math.hypot(dx, dy, dz), k = d > EAR ? EAR / d : 1;
+  let rx = e[0], rz = e[2];
+  const rl = Math.hypot(rx, rz);
+  if (rl > 1e-4) { rx /= rl; rz /= rl; } else { rx = 1; rz = 0; }
+  sfx.listener(focus.x + dx * k, focus.y + dy * k, focus.z + dz * k, rx, rz);
 }
 
 function onPropEvent(type, data) {
+  sfx.at(data.x, data.y, data.z);            // (heard from where it happened; no place given: heard in the middle)
+  try { propEvent(type, data); } finally { sfx.here(); }
+}
+
+function propEvent(type, data) {
   // (hits by the stand-in for the other player's tyre are heard, not scored)
   const mine = !puppetOn && !data.told;      // (told: the other phone said it happened; it is theirs)
   if (mine) {
@@ -1098,6 +1121,7 @@ function watchUpdate(dt) {
   rig.follow(dt, ghost, R);
   const up = Math.max(0, p.y - R - terrain.heightAt(p.x, p.z)), air = ghost.air;
   hud.update({ speed: ghost.speed || 0, distance: ghost.distance, height: up, airTime: 0, airborne: false, ground: '', score: ghost.score });
+  sfx.tyreAt(p.x, p.y, p.z);
   sfx.rolling(ghost.speed || 0, ghost.groundId || 'pasture', air, R);
   sfx.wind(air ? ghost.speed || 0 : 0);
   shadowTarget.copy(p); focus.copy(p);
@@ -1333,6 +1357,7 @@ function frame(now) {
     hitTargets(dt);
     const gid = body.ground && body.ground.id || '';
     if (gid !== lastGroundId) { lastGroundId = gid; }
+    sfx.tyreAt(body.position.x, body.position.y, body.position.z);
     sfx.rolling(st.speed, gid, st.airborne || body.waterState === 'floating', spec.outerRadius);
     sfx.wind(st.airborne ? st.speed : 0);
     // a little dust/grass while rolling fast on the ground
@@ -1440,6 +1465,7 @@ function frame(now) {
     props.tyre = tyreState;
   } else props.tyre = null;
   props.eye = camera.position;
+  if (sfx) placeEar();
   puppetOn = props.tyre === tyreState && !tb;      // (what their tyre sets off here is seen and heard, not scored)
   props.update(dt);
   puppetOn = false;

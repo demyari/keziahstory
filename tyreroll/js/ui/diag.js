@@ -46,6 +46,11 @@ export function diagRows(s) {
       ['Sound engine', a.ok ? a.state : 'not available', !a.ok || (a.state !== 'running' && !a.muted)],
       ['Muted', a.muted ? 'yes' : 'no'],
       ['Sounds played / late / lost', `${a.played || 0} / ${a.late || 0} / ${a.dropped || 0}`, a.dropped > 0],
+      ...(a.bank ? [
+        ['Sounds kept in memory', !a.bank.can ? 'this phone cannot (played the slow way)' : `${a.bank.ready} (${a.bank.mb} MB, ${a.bank.busy ? 'still making' : `${a.bank.ms} ms to make`})${a.bank.failed ? `, ${a.bank.failed} FAILED` : ''}`, !a.bank.can || a.bank.failed > 0],
+        ['Played the slow way / folded together / too far / cut short', `${a.live || 0} / ${a.merged || 0} / ${a.culled || 0} / ${a.stolen || 0}`],
+        ['Sounds at once', `${a.voices || 0} of ${a.maxVoices || 0}`],
+      ] : []),
       ['Restarts / failed restarts', `${a.resumes || 0} / ${a.resumeFails || 0}`, a.resumeFails > 0],
       ['Errors', a.errors ? `${a.errors}: ${String(a.lastError || '').slice(0, 80)}` : 'none', a.errors > 0],
       ['Delay to the speaker', a.outputLatencyMs == null ? 'not reported' : `${a.outputLatencyMs} ms`],

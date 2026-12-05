@@ -134,8 +134,22 @@ a heavy rimmed truck wheel sinks), and believable responses to fences/posts/tree
 - `js/game/scoring.js`: `class Scoring` — consumes body events/stats + impacts → points: distance, max height, longest air, bounces,
   things hit (fence wire twang, post snapped, sheep bowled, woolshed, ute, letterbox…), splash into harbour bonus,
   multipliers for heavier/odd choices. Pure logic, unit-testable in Node.
-- `js/audio/sfx.js`: WebAudio-synthesised sounds only (no files): rolling rumble tied to speed + ground, thud on bounce,
-  wire twang, wood crack, baa, splash, wind rush when airborne. Starts on first user gesture.
+- `js/audio/sfx.js`: WebAudio-synthesised sounds only (no files). Two kinds:
+  - *Loops* (rolling, tread, wind) are real-time: `rolling(speed, groundId, airborne, radius)` and `wind(speed)` each frame,
+    placed by `tyreAt(x, y, z)`.
+  - *One-shots* are recipes in the `RECIPES` table (a few tones and noise bursts each, with `gap`, `poly`, `prio`, the
+    intensities to render and how many variants). Each is rendered once into an `AudioBuffer` by an
+    `OfflineAudioContext` (`warm('core')` at start-up, the rest on first use) and played through one of 16 voices
+    (gain + stereo panner). A sound not yet in memory, or on a WebView that cannot render offline, is played as the live
+    recipe instead, so nothing is ever silent for that reason. When all voices are busy the oldest of the least
+    important is cut; a more important sound is never cut for a lesser one.
+  - *Place*: `listener(x, y, z, rightX, rightZ)` each frame (main.js `placeEar()`: on the line from the tyre to the
+    camera, at most 8 m from the tyre), then `sfx.at(x, y, z)` before the sounds of an event and `sfx.here()` after.
+    Full volume within 10 m, half per doubling of distance, not started beyond about 250 m (big bangs always are).
+  - *Staying alive*: `ensureRunning()` on every gesture, visibility change, network message and a 1 s watchdog; a
+    sound asked for while the context is suspended waits 0.3 s. `report()` and `stats` feed the diagnostics panel:
+    nothing is dropped silently.
+  - `tools/audio-check.cjs` measures every sound in real Chromium (`--bank` for the rendered ones).
 
 All DOM/CSS: mobile-first, portrait and landscape, safe-area insets, big touch targets, 16 px min gutters.
 
@@ -146,6 +160,36 @@ All DOM/CSS: mobile-first, portrait and landscape, safe-area insets, big touch t
 Player feedback driving this pass: the tyre clips into the ground; ground types are hard to tell apart (wants proper
 grass and visible deformation); rolling/bouncing and rubber behaviour (with/without rim) don't feel right yet; and the
 tyre should be *thrown*, with the player choosing its orientation.
+
+## Two-player — `js/net/*`, and the `mp*` / `ghost*` functions in `js/main.js`
+
+Single-player never touches any of this. Every message carries `pv` (`PROTOCOL` in `session.js`) and every field read
+from the network is range-checked before use (`playout.js` `cleanEvent`, `propSync.js` `clean*`).
+
+- `session.js`: lobby, turns, the reliable and unreliable paths (`sendEvent`, `sendState`); transports under it
+  (`transport.js`, `internet.js`, `mqtt.js`).
+- `playout.js`: the watcher's side of a tyre. `Playout` takes sender-stamped position samples and draws a Hermite
+  curve through them a little in the past (the delay follows how uneven the link has been). `EventQueue` holds
+  time-stamped events and plays each when the delayed picture reaches its moment; kinds `h x c o` must happen even if
+  late, the rest are dropped when stale.
+- `propSync.js` (taking turns only): what the thrower's tyre did to the hill.
+  - `ContactTap` (thrower): `TyreBody.onPropContact` feeds it every 1 ms substep in contact; per collider it adds up
+    impulse, peak force, deepest dent, last point; `take()` once per send tick gives flat 16-number records.
+  - `replayContacts` (watcher): each record goes through that collider's own `onContact` as one square pulse, so wires
+    twang and drums rock, after checking the point is within 3 m of the local collider.
+  - Outcomes: `outcomeOf(type, data)` turns the thrower's prop events (wire break, post snap, gate burst, tree
+    felled, animal burst, stuff smash/boom/squash/topple/zone/jack) into `{e:'o'}` messages; `applyOutcome` calls the
+    matching `force*` method on the watcher's hill.
+  - `props.puppet` is true only while watching a run. While it is true **nothing on the hill decides a breakage by
+    itself**: it waits to be told. Events caused by a told outcome carry `data.told` and are heard and seen but never
+    scored.
+  - Animal positions ride on position updates (`m.an`) and lead the watcher's animals (`animals.steer`).
+  - Collider ids are the build order of the hill (`props.colliders[id - 1]`), identical on both phones for the same
+    deal. `propState.js` `brokenOn(props)` lists what is broken, for tests and `__tyre.hill()`.
+- Not synced (decided locally on the watcher from the replayed contacts): knocks, bends and bounces of loose things,
+  fire spreading, the plane and balloon, animal behaviour other than position. The both-at-once mode does not sync
+  the hill at all.
+- `tools/mp-check.cjs` plays two real pages against each other over a simulated bad link and compares the two hills.
 
 ## Throwing (physics agent owns `js/physics/throw.js` + TyreBody; UI agent owns `js/ui/flick.js`)
 
