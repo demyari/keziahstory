@@ -29,6 +29,7 @@ import { makeLink, hasNativeLink, isLanAddress, DEFAULT_PORT } from './net/trans
 import { Session } from './net/session.js';
 import { Playout, EventQueue, LINK, FL } from './net/playout.js';
 import { Diag } from './ui/diag.js';
+import { patchLog } from './render/shaderPatch.js';
 
 const bootText = document.getElementById('bootText');
 const params = new URLSearchParams(location.search);
@@ -440,7 +441,7 @@ function cleanupRun() {
   targets.reset();
   mpThrow = null; mpResult = null;
   clearTimeout(mpGoTimer);
-  ghost.po.reset(); ghost.events.flush(ghostLeftOver); ghost.events.reset(); ghost.whooshDue = false; ghost.has = false; ghost.moving = false; ghost.fire = false;
+  ghost.po.reset(); ghost.events.flush(ghostLeftOver); ghost.events.reset(); ghost.whooshDue = false; ghost.jumped = false; ghost.has = false; ghost.moving = false; ghost.fire = false;
 }
 
 /** Get the hill ready for a throw from sel's spot. keep = the round is already under way (the second turn): leave the hill as it is. */
@@ -1018,7 +1019,7 @@ window.tyreResume = () => { if (sfx) sfx.setVisible(true); mpResume(); };
 function removeGhost() {
   if (ghost.wheel) { scene.remove(ghost.wheel); disposeWheel(ghost.wheel); ghost.wheel = null; }
   if (ghost.marker) ghost.marker.visible = false;
-  ghost.po.reset(); ghost.events.flush(ghostLeftOver); ghost.events.reset(); ghost.whooshDue = false; ghost.has = false; ghost.moving = false; ghost.fire = false;
+  ghost.po.reset(); ghost.events.flush(ghostLeftOver); ghost.events.reset(); ghost.whooshDue = false; ghost.jumped = false; ghost.has = false; ghost.moving = false; ghost.fire = false;
   puppet = null;
   stopWatch();
 }
@@ -1120,7 +1121,7 @@ function ghostUpdate(dt) {
     if (!(o.fl & FL.AIM)) y = Math.max(y, terrain.heightAt(o.p[0], o.p[2]) + Math.min(R0, ghost.spec.width * 0.5) * 0.6);   // never under the hill
     // moved somewhere else in one step (out of a cave): the watching camera jumps with it, as the thrower's does
     const jx = o.p[0] - ghost.position.x, jy = y - ghost.position.y, jz = o.p[2] - ghost.position.z;
-    if (jx * jx + jy * jy + jz * jz > 400) ghost.jumped = true;
+    ghost.jumped = jx * jx + jy * jy + jz * jz > 400;      // (true for this frame only: whoever follows it looks right after this)
     ghost.position.set(o.p[0], y, o.p[2]);
     ghost.velocity.set(o.v[0], o.v[1], o.v[2]);
     ghost.quaternion.set(o.q[0], o.q[1], o.q[2], o.q[3]);
@@ -1269,7 +1270,8 @@ function frame(now) {
   let dt = (now - last) / 1000; last = now;
   if (!(dt > 0)) dt = 0.016;
   const rawDt = dt;        // (the real time since the last frame, for the frame-rate readout)
-  mpClock = tFrame0;       // (real time, never the clamped step: see mpClock)
+  mpClock = now;           // (real time, never the clamped step: see mpClock. The frame's own timestamp, which is what
+                           // the game is stepped by: the moment this callback happened to start wobbles by milliseconds)
   if (sfx) sfx.tick(dt);
   watchFrameRate(dt);
   dt = Math.min(dt, 0.05);
@@ -1332,6 +1334,12 @@ function frame(now) {
     trackAndDeform(dt);
     // while waiting for the other player's tyre, watch it
     const watch = state === 'mpwait' && ghost.wheel && ghost.has;
+    if (watch) {
+      // (their tyre first, then the camera that follows it; and the camera jumps with it out of a cave)
+      ghostUpdate(dt); ghostMoved = true;
+      if (ghost.jumped) rig.follow(1, ghost, ghost.spec.outerRadius);
+    }
+    ghost.jumped = false;
     rig.follow(dt, watch ? ghost : body, watch ? ghost.spec.outerRadius : spec.outerRadius);
     shadowTarget.copy(watch ? ghost.position : body.position);
     if (watch) focus.copy(ghost.position);
@@ -1461,7 +1469,7 @@ function snapshot() {
   const st = body && body.stats;
   const mem = renderer.info.memory;
   return {
-    v: 1, three: THREE.REVISION, state, gfx, night,
+    v: 1, three: THREE.REVISION, shaders: { patched: patchLog.applied, failed: patchLog.failed }, state, gfx, night,
     site: site ? site.id : null, seed: props ? props.seed : null,
     run: body && st ? {
       t: +runTime.toFixed(3), pos: r3(body.position), vel: r3(body.velocity), speed: +st.speed.toFixed(3),

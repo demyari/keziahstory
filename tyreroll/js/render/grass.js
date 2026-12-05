@@ -43,6 +43,7 @@
 //     texels, wrapping in world space, sampled per blade in the vertex shader) remembers where the tyre has been so
 //     the lane stays pressed down and paler, standing back up over ~80 s.
 import * as THREE from '../../vendor/three.module.min.js';
+import { patching } from './shaderPatch.js';
 import { GROUNDS, GROUND_LIST } from '../world/grounds.js';
 import { Noise2, hashSeed } from '../world/terrain/noise.js';
 
@@ -253,17 +254,17 @@ const CLUTTER_VERTEX = /* glsl */`
 function patchMaterial(material, uniforms, vertexPars, vertexBody, fragmentPars, fragmentColour, key) {
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\n' + COMMON_PARS + vertexPars)
-      .replace('#include <beginnormal_vertex>', vertexBody)
-      .replace('#include <begin_vertex>', 'vec3 transformed = gPos;');
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vGCol;\n' + fragmentPars)
-      .replace('vec4 diffuseColor = vec4( diffuse, opacity );', fragmentColour);
+    shader.vertexShader = patching(shader.vertexShader, `${key} vertex`)
+      .after('#include <common>', COMMON_PARS + vertexPars)
+      .put('#include <beginnormal_vertex>', vertexBody)
+      .put('#include <begin_vertex>', 'vec3 transformed = gPos;').src;
+    shader.fragmentShader = patching(shader.fragmentShader, `${key} fragment`)
+      .after('#include <common>', 'varying vec3 vGCol;\n' + fragmentPars)
+      .put('vec4 diffuseColor = vec4( diffuse, opacity );', fragmentColour).src;
     if (!material.flatShading) {
       // blades are lit as if they all faced up-and-out; never flip the normal for back faces
-      shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>',
-        'vec3 normal = normalize( vNormal );\nvec3 nonPerturbedNormal = normal;');
+      shader.fragmentShader = patching(shader.fragmentShader, `${key} fragment normal`).put('#include <normal_fragment_begin>',
+        'vec3 normal = normalize( vNormal );\nvec3 nonPerturbedNormal = normal;').src;
     }
   };
   material.customProgramCacheKey = () => key;

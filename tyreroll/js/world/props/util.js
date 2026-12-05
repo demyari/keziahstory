@@ -2,6 +2,7 @@
 // a vertex-coloured geometry builder (merges low-poly parts without BufferGeometryUtils) and
 // the spatial hash grid used by Props.queryColliders.
 import * as THREE from '../../../vendor/three.module.min.js';
+import { patching } from '../../render/shaderPatch.js';
 
 export { THREE };
 
@@ -196,7 +197,7 @@ let _mats = null;
 function wireMaterial() {
   const m = new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false });
   m.onBeforeCompile = (sh) => {
-    sh.fragmentShader = sh.fragmentShader.replace('#include <fog_fragment>', '#ifdef USE_FOG\n  gl_FragColor.a *= clamp(14.0 / vFogDepth, 0.025, 1.0);\n#endif\n#include <fog_fragment>');
+    sh.fragmentShader = patching(sh.fragmentShader, 'fence wire fragment').before('#include <fog_fragment>', '#ifdef USE_FOG\n  gl_FragColor.a *= clamp(14.0 / vFogDepth, 0.025, 1.0);\n#endif').src;
   };
   return m;
 }

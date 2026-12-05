@@ -71,3 +71,13 @@ test('updates that were thrown away as unusable are shown and flagged (a build t
   assert.ok(!find(ok, 'Two players', 'Updates received / late / repeated / unusable')[2]);
   assert.ok(!find(ok, 'Two players', 'Messages in another version of the game')[2]);
 });
+
+test('a shader patch that did not apply (after a three.js upgrade) is shown and flagged', () => {
+  const s = base();
+  s.shaders = { patched: 31, failed: [] };
+  let r = find(diagRows(s), 'Picture', 'Shader changes');
+  assert.equal(r[1], '31 applied'); assert.ok(!r[2]);
+  s.shaders.failed = ['grass vertex: "#include <begin_vertex>"'];
+  r = find(diagRows(s), 'Picture', 'Shader changes');
+  assert.match(r[1], /1 FAILED: grass vertex/); assert.equal(r[2], true);
+});

@@ -27,6 +27,7 @@
 // the 2 m lattice (heightAt at lattice vertices, interpolated) and the shader picks by distance from the focus, so the
 // ribbon lies on the facets that are actually drawn (+ lift, + a small toward-the-eye depth bias, + polygonOffset).
 import * as THREE from '../../vendor/three.module.min.js';
+import { patching } from './shaderPatch.js';
 
 const srgb = (c) => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
 const lin = (h) => [srgb(((h >> 16) & 255) / 255), srgb(((h >> 8) & 255) / 255), srgb((h & 255) / 255)];
@@ -101,19 +102,19 @@ export class Tracks {
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uTrackNow = this._uNow;
       shader.uniforms.uTrackFine = this._uFine;
-      shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute vec3 aAge;\nuniform float uTrackNow;\nuniform vec4 uTrackFine;')
-        .replace('#include <color_vertex>', `#include <color_vertex>
+      shader.vertexShader = patching(shader.vertexShader, 'tyre tracks vertex')
+        .after('#include <common>', 'attribute vec3 aAge;\nuniform float uTrackNow;\nuniform vec4 uTrackFine;')
+        .after('#include <color_vertex>', `
           if (aAge.y > 0.0) vColor.a *= 1.0 - smoothstep(aAge.y * 0.45, aAge.y, uTrackNow - aAge.x);`)
         // sit on whichever lattice the terrain is drawing here (0.5 m near the tyre, 2 m beyond)
-        .replace('#include <begin_vertex>', `#include <begin_vertex>
+        .after('#include <begin_vertex>', `
           vec2 tfd = abs(position.xz - uTrackFine.xy);
           transformed.y += aAge.z * smoothstep(uTrackFine.z - uTrackFine.w, uTrackFine.z, max(tfd.x, tfd.y));`)
         // decal bias: slide the vertex a little toward the eye (same pixel, nearer depth) so facets of the ground
         // that poke a few cm through the ribbon do not cut it up
-        .replace('#include <project_vertex>', `#include <project_vertex>
+        .after('#include <project_vertex>', `
           mvPosition.xyz -= normalize(mvPosition.xyz) * min(0.25, 0.07 + 0.002 * length(mvPosition.xyz));
-          gl_Position = projectionMatrix * mvPosition;`);
+          gl_Position = projectionMatrix * mvPosition;`).src;
     };
     mat.customProgramCacheKey = () => 'tyreroll-tracks';
     this.material = mat;

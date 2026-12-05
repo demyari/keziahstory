@@ -9,6 +9,7 @@
 // It also fakes small-scale relief away from the detail patch: a detail normal from a bump texture, plus contour-
 // aligned terracette shading on steep faces (the same 0.6 m step spacing as the physics micro-relief).
 import * as THREE from '../../../vendor/three.module.min.js';
+import { patching } from '../../render/shaderPatch.js';
 import { mulberry32, clamp } from './noise.js';
 import { PALETTE, linRGB } from './surface.js';
 
@@ -316,15 +317,15 @@ export function createGroundMaterials() {
     mat.defines = { [kind === 'land' ? 'TERRAIN_LAND' : 'TERRAIN_PATCH']: '' };
     mat.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, uniforms);
-      sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\n' + VERT_PARS)
-        .replace('#include <project_vertex>', '#include <project_vertex>\n' + VERT_MAIN);
-      sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\n' + FRAG_PARS)
-        .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n' + FRAG_CLIP)
-        .replace('#include <map_fragment>', FRAG_ALBEDO)
-        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + FRAG_NORMAL)
-        .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + FRAG_SHEEN);
+      sh.vertexShader = patching(sh.vertexShader, `ground (${kind}) vertex`)
+        .after('#include <common>', VERT_PARS)
+        .after('#include <project_vertex>', VERT_MAIN).src;
+      sh.fragmentShader = patching(sh.fragmentShader, `ground (${kind}) fragment`)
+        .after('#include <common>', FRAG_PARS)
+        .after('#include <clipping_planes_fragment>', FRAG_CLIP)
+        .put('#include <map_fragment>', FRAG_ALBEDO)
+        .after('#include <normal_fragment_maps>', FRAG_NORMAL)
+        .after('#include <lights_fragment_end>', FRAG_SHEEN).src;
     };
     mat.customProgramCacheKey = () => 'awhituGround-' + kind;
     return mat;

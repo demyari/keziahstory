@@ -8,6 +8,7 @@
 //    let through, having lost that much momentum, and the tree goes over in the direction it was pushed;
 //  * bushes and the scrubbier trees burn (see fire.js) and are left charred.
 import { THREE, Rng } from './util.js';
+import { patch, patching } from '../../render/shaderPatch.js';
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3();
 const _v = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0), _c = new THREE.Color();
@@ -63,11 +64,10 @@ function leafMaterials() {
   const foliage = (m, amp, bob, wrap, dapple) => {
     m.onBeforeCompile = (sh) => {
       sh.uniforms.uWind = WIND;
-      sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', `uniform float uWind;
-          ${dapple ? 'attribute vec4 aFlower; attribute vec3 aSpeck; varying vec4 vFlower; varying vec3 vSpeck;' : ''}
-          #include <common>`)
-        .replace('#include <begin_vertex>', `#include <begin_vertex>
+      sh.vertexShader = patching(sh.vertexShader, 'foliage vertex')
+        .before('#include <common>', `uniform float uWind;
+          ${dapple ? 'attribute vec4 aFlower; attribute vec3 aSpeck; varying vec4 vFlower; varying vec3 vSpeck;' : ''}`)
+        .after('#include <begin_vertex>', `
           #ifdef USE_INSTANCING
             float fph = instanceMatrix[3][0] * 0.31 + instanceMatrix[3][2] * 0.47;
           #else
@@ -85,19 +85,17 @@ function leafMaterials() {
           ${dapple ? `vFlower = aFlower; vSpeck = aSpeck;
           #ifdef USE_INSTANCING_COLOR
             vFlower.rgb *= instanceColor.rgb;
-          #endif` : ''}`);
+          #endif` : ''}`).src;
+      // light reaches a little way round the shaded side of a tree: the lighting chunk itself, with one line changed
       const lit = 'float dotNL = saturate( dot( geometryNormal, directLight.direction ) );';
-      const chunk = THREE.ShaderChunk.lights_lambert_pars_fragment;
-      if (chunk && chunk.includes(lit)) {
-        sh.fragmentShader = sh.fragmentShader.replace('#include <lights_lambert_pars_fragment>',
-          chunk.replace(lit, `float dotNL = saturate( ( dot( geometryNormal, directLight.direction ) + ${wrap.toFixed(2)} ) / ${(1 + wrap).toFixed(2)} );`));
-      }
+      const wrapped = patch(THREE.ShaderChunk.lights_lambert_pars_fragment, lit,
+        `float dotNL = saturate( ( dot( geometryNormal, directLight.direction ) + ${wrap.toFixed(2)} ) / ${(1 + wrap).toFixed(2)} );`, 'foliage light wrap (lights_lambert_pars_fragment)');
+      if (wrapped) sh.fragmentShader = patch(sh.fragmentShader, '#include <lights_lambert_pars_fragment>', wrapped, 'foliage fragment');
       if (dapple) {
-        sh.fragmentShader = sh.fragmentShader
-          .replace('#include <common>', `varying vec4 vFlower; varying vec3 vSpeck;
-            float floraHash( vec3 c ) { return fract( sin( dot( c, vec3( 12.9898, 78.233, 37.719 ) ) ) * 43758.5453 ); }
-            #include <common>`)
-          .replace('#include <color_fragment>', `#include <color_fragment>
+        sh.fragmentShader = patching(sh.fragmentShader, 'foliage dapple fragment')
+          .before('#include <common>', `varying vec4 vFlower; varying vec3 vSpeck;
+            float floraHash( vec3 c ) { return fract( sin( dot( c, vec3( 12.9898, 78.233, 37.719 ) ) ) * 43758.5453 ); }`)
+          .after('#include <color_fragment>', `
             {
               float fpx = length( fwidth( vSpeck ) );                       // speckle cells per pixel
               float fnear = clamp( 1.5 - fpx, 0.0, 1.0 );
@@ -108,7 +106,7 @@ function leafMaterials() {
                 float fon = mix( vFlower.a * 0.8, step( fh, vFlower.a ), fnear );
                 diffuseColor.rgb = mix( diffuseColor.rgb, vFlower.rgb * ( 0.82 + 0.36 * fract( fh * 57.3 ) ), fon );
               }
-            }`);
+            }`).src;
       }
     };
     m.customProgramCacheKey = () => `flora${amp}:${bob}:${wrap}:${dapple}`;

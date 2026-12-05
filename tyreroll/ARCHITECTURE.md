@@ -3,7 +3,7 @@
 A mobile-first 3D web game (also wrapped as an Android APK). Pick a tyre, pick a rim (or none),
 pick a launch spot on an Awhitu Peninsula hill, flick it, and watch it go.
 
-Plain ES modules, no build step, no network at runtime. Three.js r170 is vendored at
+Plain ES modules, no build step, no network at runtime. Three.js r187 is vendored at
 `vendor/three.module.min.js`; import it as `import * as THREE from '../vendor/three.module.min.js'`
 (adjust relative path). No other dependencies.
 

@@ -15,6 +15,7 @@
 //  2. Ovalisation (bare tyres): an in-plane squash by (1 - oval) along ovalAxis and stretch by (1 + oval) across it.
 //     The flattening is done against the pre-image of the plane, so the patch stays flat on the ground after it.
 import * as THREE from '../../../vendor/three.module.min.js';
+import { patching } from '../shaderPatch.js';
 
 export const GROUND_LIFT = 0.005;      // m: flattened vertices sit this far above the plane
 export const BULGE_GAIN = 0.6;         // sidewall bulge per metre of deflection at aDef.y = 1
@@ -96,9 +97,9 @@ export function makeDeformUniforms(spec, shape) {
 export function applyDeform(material, uniforms, keySuffix = '', extra = null) {
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\n' + PARS)
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + BODY);
+    shader.vertexShader = patching(shader.vertexShader, 'tyre squash vertex' + keySuffix)
+      .after('#include <common>', PARS)
+      .after('#include <begin_vertex>', BODY).src;
     if (extra) extra(shader);
   };
   material.customProgramCacheKey = () => 'tyreDeform2' + keySuffix;

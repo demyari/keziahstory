@@ -216,7 +216,9 @@ test('a hoop taken or a boost used waits for the picture like any event, but is 
   assert.deepEqual(cleanEvent({ e: 'x', k: 500, id: 'rocket' }), { e: 'x', k: 500, id: 'rocket' });
   assert.equal(cleanEvent({ e: 'h', k: 500, id: 7 }), null, 'an id is a short word');
   assert.equal(cleanEvent({ e: 'h', k: 500, id: '' }), null);
-  assert.equal(cleanEvent({ e: 'x', k: 500, id: 'x'.repeat(17) }), null);
+  assert.equal(cleanEvent({ e: 'x', k: 500, id: 'x'.repeat(25) }), null);
+  assert.equal(cleanEvent({ e: 'h', k: 500, id: 'trig t1<b>' }), null, 'only letters, digits, _ and -');
+  assert.deepEqual(cleanEvent({ e: 'h', k: 500, id: 'woolshedRidge-t4' }), { e: 'h', k: 500, id: 'woolshedRidge-t4' });
   assert.equal(cleanEvent({ e: 'h', id: 't2' }), null, 'no time: the caller acts at once instead');
   const q = new EventQueue(8), played = [];
   q.push({ e: 'h', k: 1000, id: 't1' }); q.push({ e: 'b', k: 1000, i: 1, h: 1, g: 'mud' }); q.push({ e: 'x', k: 3000, id: 'hop' });
@@ -230,4 +232,86 @@ test('a hoop taken or a boost used waits for the picture like any event, but is 
   q.flush((ev) => left.push(ev.e + ev.id));
   assert.deepEqual(left, ['xhop']);
   assert.equal(q.length, 0);
+});
+
+test('game time from the network is checked like everything else: nonsense is taken as "the game kept up"', async () => {
+  const { cleanSample } = await import('../js/net/playout.js');
+  const base = { k: 1000, p: [0, 0, 0], v: [1, 0, 0], q: [0, 0, 0, 1], w: [0, 5, 0], fl: 0 };
+  for (const sk of ['900', NaN, -1, 1e12, null, {}, Infinity]) assert.equal(cleanSample({ ...base, sk }).sk, 1000, `sk ${String(sk)}`);
+  assert.equal(cleanSample({ ...base, sk: 900 }).sk, 900);
+  // and through the playout: a sender whose game time is text, runs backwards, stands still or races ahead
+  for (const [name, skOf] of [['text', () => 'soon'], ['backwards', (k) => 5000 - k], ['standing still', () => 700], ['racing ahead', (k) => k * 10]]) {
+    const po = new Playout(FIXED(33, 100));
+    const list = []; for (let k = 0; k <= 3000; k += 33) list.push({ at: 5000 + k + 20, s: { k, sk: skOf(k), p: [k * 0.02, 10, 0], v: [20, 0, 0], q: [0, 0, 0, 1], w: [0, 0, -60], fl: 0 } });
+    let n = 0, lastX = -Infinity;
+    play(po, list, 5000, 8000, (o) => {
+      if (o.starved || o.k < 100) return;                   // (before the first update's moment the tyre stands on it)
+      n++;
+      for (const v of [...o.p, ...o.v, ...o.q]) assert.ok(Number.isFinite(v), `${name}: a drawn number is not a number`);
+      assert.ok(Math.abs(Math.hypot(...o.q) - 1) < 1e-6, `${name}: the orientation is a proper rotation`);
+      // game time can only ever stretch or still the motion between two updates, never fling the tyre past them
+      assert.ok(o.p[0] >= lastX - 1e-9, `${name}: drawn going backwards`);
+      assert.ok(o.p[0] <= o.k * 0.02 + 0.7 && o.p[0] >= o.k * 0.02 - 0.7, `${name}: ${(o.p[0] - o.k * 0.02).toFixed(2)} m from the updates either side`);
+      lastX = o.p[0];
+    });
+    assert.ok(n > 100, name);
+  }
+});
+
+test('after a bounce on a slow sender, the velocity handed out is still how fast the drawn tyre moves', () => {
+  // 66 ms of clock between the two updates but only 33 ms of game time (the sender's frames are long)
+  const s0 = { k: 1000, sk: 500, p: [0, 10.3, 0], v: [10, -8, 0], q: [0, 0, 0, 1], w: [0, 0, 0], fl: FL.AIR };
+  const s1 = { k: 1066, sk: 533, p: [0.33, 10.06, 0], v: [10, 5, 0], q: [0, 0, 0, 1], w: [0, 0, 0], fl: FL.AIR | FL.IMPACT };
+  const po = new Playout(FIXED(66, 100));
+  po.push({ ...s0, k: 934, sk: 467, p: [-0.33, 10.55, 0] }, 2934); po.push(s0, 3000); po.push(s1, 3066); po.push({ ...s1, k: 1132, sk: 566, p: [0.66, 10.22, 0], fl: FL.AIR }, 3132);
+  let prev = null, checked = 0;
+  for (let now = 3100; now < 3170; now += 2) {
+    const o = po.update(now); if (!o.ok || o.k <= 1002 || o.k >= 1064) { prev = null; continue; }
+    const cur = { k: o.k, p: [...o.p], v: [...o.v] };
+    if (prev) {
+      const dt = (cur.k - prev.k) / 1000;
+      for (const a of [0, 1]) {
+        const drawn = (cur.p[a] - prev.p[a]) / dt, said = (cur.v[a] + prev.v[a]) / 2;
+        assert.ok(Math.abs(drawn - said) < 0.25, `axis ${a} at ${o.k.toFixed(0)} ms: drawn moving ${drawn.toFixed(2)} m/s, velocity says ${said.toFixed(2)}`);
+      }
+      checked++;
+    }
+    prev = cur;
+  }
+  assert.ok(checked >= 10, `checked ${checked}`);
+});
+
+test('a sender whose clock jumps seconds ahead: two updates are refused as "from the future", the third starts afresh', () => {
+  // from 3 s on, every update is stamped 5 s later than it should be; they keep arriving at the usual pace
+  const list = steady(33, 7).map((d) => (d.s.k >= 3000 ? { at: d.at, s: { ...d.s, k: d.s.k + 5000 } } : d));
+  const po = new Playout(FIXED(33, 150));
+  let refusedBefore = -1, n = 0, starved = 0, behind = 0, worst = 0;
+  play(po, list, 5000, 5000 + 6900, (o, now) => {
+    if (now < 5000 + 2900) { refusedBefore = po.stats.refused; return; }
+    if (now < 5000 + 4500) return;                             // (the changeover itself)
+    n++; if (o.starved) starved++;
+    behind = po.buf[po.buf.length - 1].k - o.k;
+    if (!o.starved) worst = Math.max(worst, dist(o.p, truth((o.k - 5000) / 1000).p));
+  });
+  assert.equal(refusedBefore, 0);
+  assert.equal(po.stats.refused, 2, 'two refused, then believed');
+  assert.ok(n > 100); assert.ok(starved < 5, `${starved} of ${n} frames waiting`);
+  assert.ok(behind > 50 && behind < 300, `drawing ${behind.toFixed(0)} ms behind`);
+  assert.ok(worst < 0.3, `${worst.toFixed(2)} m off the path after starting afresh`);
+});
+
+test('updates stamped far ahead that do not agree with each other never take over the clock', () => {
+  const po = new Playout(FIXED(33, 150));
+  const list = steady(33, 2);
+  let i = 0;
+  for (; i < list.length; i++) { po.push(list[i].s, list[i].at); po.update(list[i].at); }
+  const now = list[list.length - 1].at;
+  // three in a row, each "from the future", but years apart from one another: noise, not a clock that moved
+  for (const k of [3.9e9, 1.2e9, 2.5e9, 3.1e9, 9e8]) po.push({ ...sample(2, k) }, now + 1);
+  assert.equal(po.stats.refused, 5, 'all refused');
+  assert.ok(po.buf[po.buf.length - 1].k <= 2000, 'the newest update in the buffer is still a real one');
+  // real ones carry on as if nothing had happened
+  assert.equal(po.push(sample(2.033, 2033), now + 34), true);
+  const o = po.update(now + 34);
+  assert.ok(o.ok && Math.abs((now + 34 - 5000) - o.k - 170) < 60, `still about 170 ms behind (${((now + 34 - 5000) - o.k).toFixed(0)})`);
 });

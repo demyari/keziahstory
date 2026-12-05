@@ -30,6 +30,8 @@ const subtle = () => (globalThis.crypto && globalThis.crypto.subtle) || null;
 export function normaliseCode(code) { return String(code || '').trim().toLowerCase().replace(/\s+/g, ''); }
 
 /** A code to share when the public IP cannot be found: six digits, easy to read out. */
+const AHEAD_MAX = 256;      // how far ahead of the next expected number a must-arrive message may be
+
 export function randomCode() {
   const r = new Uint32Array(1);
   (globalThis.crypto || { getRandomValues: (x) => { x[0] = Math.random() * 2 ** 32; return x; } }).getRandomValues(r);
@@ -116,6 +118,7 @@ export class InternetTransport {
     // next one replaces it), but game events (ready, thrown, stopped…) must arrive, once and in order. Those are
     // numbered, acknowledged and re-sent until acknowledged.
     this._rid = 0; this._pending = new Map(); this._expect = 1; this._held = new Map(); this._resend = null;
+    this.maxTries = 40;          // re-sends of one must-arrive message, half a second apart, before the game is given up
   }
 
   get relayed() { return this.mode !== 'direct'; }
@@ -192,7 +195,9 @@ export class InternetTransport {
   _resendPending() {
     if (this._closed || !this._pending.size) { clearInterval(this._resend); this._resend = null; return; }
     for (const [r, p] of this._pending) {
-      if (++p.tries > 40) { this._pending.delete(r); continue; }      // 20 s: the session's own time-out takes over
+      // 20 s without an answer. Forgetting the message quietly would leave the other side waiting for its number for
+      // ever, with everything after it held back: the game is over, and says so.
+      if (++p.tries > this.maxTries) { this._fail('the other player is not answering'); return; }
       // not acknowledged in half a second: say it again, down the direct link and (it may have died quietly) the relay
       this._direct({ k: 'g', d: p.d, r });
       this._publish({ k: 'g', d: p.d, r }, true);
@@ -201,6 +206,8 @@ export class InternetTransport {
 
   /** A numbered game message arrived: acknowledge it, and hand messages on strictly in order, each once. */
   _reliableIn(m, direct = false) {
+    // (numbered far ahead of anything a real sender could have outstanding: not acknowledged, not kept)
+    if (m.r > this._expect + AHEAD_MAX) return;
     if (!(direct && this._direct({ k: 'ga', r: m.r }))) this._publish({ k: 'ga', r: m.r }, true);
     if (m.r < this._expect || this._held.has(m.r)) return;             // a repeat
     this._held.set(m.r, m.d);
@@ -352,7 +359,7 @@ export class InternetTransport {
     if (m.f !== this.peer || m.t !== this.id) return;
     this.peerVia.add(brokerIndex);
     if (m.k !== 'ack') this._estOk = true;   // anything else from the other side means the hand-shake got through
-    if (m.k === 'g') { if (Number.isInteger(m.r) && m.r > 0) this._reliableIn(m); else this._deliver(m.d); }
+    if (m.k === 'g') { if (m.r === undefined) this._deliver(m.d); else if (Number.isInteger(m.r) && m.r > 0) this._reliableIn(m); }   // (a number that is not one: dropped)
     else if (m.k === 'ga') this._pending.delete(m.r);
     else if (m.k === 'rtc') this._onRtc(m.d);
     else if (m.k === 'ack' || m.k === 'est') { /* repeats of the hand-shake */ }
@@ -450,7 +457,7 @@ export class InternetTransport {
       let m = null;
       try { m = JSON.parse(ev.data); } catch (e) { return; }
       if (!m || typeof m !== 'object') return;
-      if (m.k === 'g') { if (Number.isInteger(m.r) && m.r > 0) this._reliableIn(m, true); else this._deliver(m.d); }
+      if (m.k === 'g') { if (m.r === undefined) this._deliver(m.d); else if (Number.isInteger(m.r) && m.r > 0) this._reliableIn(m, true); }
       else if (m.k === 'ga') this._pending.delete(m.r);
     };
   }

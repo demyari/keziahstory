@@ -18,6 +18,7 @@ with the reason. Nothing here has been seen on a real phone.
 | Two-player: hearing and seeing (5.1 C, first part) | Bounces, splashes, rim strikes and score awards are sent on the must-arrive path with the sender's clock and played when the watcher's picture reaches that moment: thud and dust at the landing, the score line, the award sound. The rolling sound uses the real surface; wind in the air. | In two pages over a bad link: every event the thrower sent was played by the watcher (22 of 22 on every link, none refused or too late), 29 sounds in a 12 s run where v1.15 played only the rolling loop. | What it sounds like. Fences, drums and animals still do their own thing on the watcher's phone (5.1 C, second part, not built). |
 | Two-player: direct link (5.1 B) | Set-up messages are repeated until answered and go through every broker; a failed or dropped link is tried again (four tries, counted from the last time it worked); positions travel on a second channel that never waits for a lost packet. | See "Direct link" below. | Whether two phones on two mobile networks can reach each other directly at all. Often they cannot without a relay server (5.1 E, needs your decision). |
 | Diagnostics (5.8) | A panel on the title screen (also `?diag`): frames a second and the worst frame, game and drawing time, draw calls, detail level, graphics chip, sound engine state and lost sounds, link type, how far behind the watched picture is, direct-link state and the reason if it failed. A **Test sound** button, **Copy** (so you can paste it to me), and a one-line readout while playing. | See "Diagnostics" below. | This is the tool for everything else in this column: open it on the phone and tell me what it says. |
+| 3D library (5.4 G1) | three.js upgraded from r170 to r187 (17 releases). Every one of the game's 43 shader changes now goes through a helper that reports, on screen and in the diagnostics panel, if the text it changes is no longer there; a test fails if any shader is patched without it. | Same fixed run, same seed, before and after: 0 errors, 0 warnings, every shader change applied; pictures differ by 0.0 to 0.2% of pixels except where grass and clouds move (the same as two runs of r170). 8 screens and 135 model close-ups looked at in pairs: same look. Real WebGL draw calls per frame counted underneath three.js: 277 on both. Losing and restoring the graphics context (what Android can do to a backgrounded app): the game draws again. | Speed on a phone. r187 changed how shadows are filtered (fewer samples a pixel); whether that is measurably faster on your phone needs the diagnostics panel's "Sending the picture to the chip" figure before and after. |
 | Touch targets | Every button under 48 px raised to 48 (small buttons, back arrow, tabs, chips, toggles, sliders, chat). | The size sweep (below). | That they are comfortable to hit. |
 
 **The watched tyre, old against new, in two real pages.** Two pages of the game play a turns game; the link between
@@ -84,6 +85,24 @@ One fault I introduced while fixing these and caught only because I ran the real
 tests: the version tag was first named `v`, the same name a tyre update uses for its velocity, so every update
 was refused. The unit tests passed. It is now `pv`, with a test that sends a full update through and compares
 every field. This is why rule 1 exists.
+
+**A second review, of the fixes themselves.** The fixes above were new code, so they went to a second
+independent reviewer. It found one real bug and several smaller things; all are fixed, test first:
+
+| What the second reviewer found | Fixed how |
+|---|---|
+| Real hoop names contain a hyphen (`trig-t1`) and my new check only allowed letters and digits, so every hoop was still marked the moment the news arrived, not when the picture got there. My tests had used made-up names. | The check allows the real names; a test now sends every hoop of every spot (61) from one player to the other and into the queue. |
+| If a must-arrive message went unacknowledged for 20 s it was quietly forgotten, and everything after it was then held back for ever on the other phone. | The game ends with "the other player is not answering" instead. Message numbers far ahead of the expected one are refused. |
+| One of my link tests would have passed even if re-sends only went down the dead link. | Rewritten so the link is never reported dead: the re-send has to find the relay by itself. |
+| Six guards in the playout code had no test (game time from the network that is text, backwards or racing; the bounce branch on a slow sender; a clock that jumps ahead). | Tests added. The playout code is now broken on purpose 21 ways and every break is caught by a named test. |
+| Updates were stamped with the time the frame's code happened to start, which wobbles by a few ms against the time the game is stepped by. In simulation that made a steady 30 m/s tyre be drawn at 26 to 34 m/s. | Stamped with the frame's own timestamp. In two pages the 99th-percentile lurch went from about 5 cm to about 3 cm. On a phone: NOT VERIFIED. |
+| The camera-jump flag could be left set and spent on the next round; the camera that watches their tyre after yours has stopped did not jump with a cave and trailed a frame. | The flag lasts one frame; that camera now follows in the right order and jumps. |
+| Three far-future updates in a row took over the clock even if they disagreed wildly with each other. | They must agree within half a second. |
+
+Left as they are, knowingly: the envelopes of the transport itself (acknowledgements, link set-up) carry no
+version number, only the game messages inside them do (safe while `hello` travels in an unchanged format); and a
+direct link that is dead but which the browser still reports as open swallows position updates until the browser
+notices (must-arrive messages are rescued by the relay, positions are not).
 
 **Found, not fixed yet** (they belong to later steps):
 
@@ -246,6 +265,9 @@ assume a build step this game does not have.
 - **Lighting.** One sun, one sky light, one shadow map covering 14 to 46 m around the tyre, flat blobs under trees
   beyond that. Objects away from the tyre have no shadow and no shading in their creases, so they look pasted on.
 - **Load.** 145 to 203 draw calls and 405,000 to 490,000 triangles in view. Arm's published demo figure for older
+  *Correction after the upgrade:* those draw-call figures left out the shadow pass. r170 did not count it;
+  r187 does, and counting the real WebGL calls underneath shows 277 a frame on the aim screen where r170 reported
+  196 (81 of them are objects drawn again into the shadow map). The load is higher than this audit said.
   phones is about 210,000 triangles at 30 fps. The game is already over that, so graphics work has to *buy* room
   (levels of detail, culling) before it spends any.
 - **Ground.** Two small generated textures blended by code. No real texture detail up close.
@@ -353,7 +375,7 @@ In the order the graphics thread ranks them: best gain for the frame time spent 
 
 | # | What | Why | Size / risk |
 |---|---|---|---|
-| G1 | Upgrade three.js r170 to r187. | Shadow filtering drops from 17 hand-unpacked samples a pixel to 5 native ones; built-in two-cascade sun shadows; cloud sky. | M. Seventeen releases of changes; my custom shader patches (ground, trees, shade, fence wire) must be re-checked one by one. |
+| G1 | **Done (see section 0).** Upgrade three.js r170 to r187. | Shadow filtering drops from 17 hand-unpacked samples a pixel to 5 native ones; built-in two-cascade sun shadows; cloud sky. | M. Seventeen releases of changes; my custom shader patches (ground, trees, shade, fence wire) must be re-checked one by one. |
 | G2 | Height fog tinted by the sun, matched to the horizon. | Depth and distance for a few arithmetic operations; hides far detail changes. | S |
 | G3 | Shading baked into the models' vertex colours (dark in creases and under canopies), and one baked ground map holding tree shadow and sky occlusion for the whole hill. | Grounds every object everywhere at no running cost. | M |
 | G4 | Render the sky once into a cube (again only when the sun moves) and use it as the background, as the ambient light and as reflections for the tyre and the sea. | Lighting that matches the sky. | S to M |

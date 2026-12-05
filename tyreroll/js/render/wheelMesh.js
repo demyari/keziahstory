@@ -8,6 +8,7 @@
 // for wire-spoked wheels, a faint shimmer disc that fades in when the spokes become thinner than a pixel.
 // The rubber meshes share one set of deformation uniforms (see wheel/deform.js); the rim never deforms.
 import * as THREE from '../../vendor/three.module.min.js';
+import { patching } from './shaderPatch.js';
 import { Geo } from './wheel/geo.js';
 import { tyreLook, tyreShape, buildTyre, sidewallScheme } from './wheel/tyre.js';
 import { buildRim } from './wheel/rims.js';
@@ -27,8 +28,8 @@ function lift(hex, gain, add) {
 
 // vertex colour alpha = specular / reflection strength
 const specPatch = (shader) => {
-  shader.fragmentShader = shader.fragmentShader.replace('#include <specularmap_fragment>',
-    '#include <specularmap_fragment>\n#ifdef USE_COLOR_ALPHA\n\tspecularStrength *= vColor.a;\n#endif');
+  shader.fragmentShader = patching(shader.fragmentShader, 'wheel shine fragment').after('#include <specularmap_fragment>',
+    '#ifdef USE_COLOR_ALPHA\n\tspecularStrength *= vColor.a;\n#endif').src;
 };
 
 function shimmerDisc(sh) {
@@ -46,8 +47,8 @@ function shimmerDisc(sh) {
   const w = sh.width;
   mat.onBeforeCompile = (shader) => {
     // fade in as a pixel grows past the spoke thickness (so it reads at distance and vanishes close up)
-    shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>',
-      `#include <map_fragment>\n\tdiffuseColor.a *= smoothstep(${(w * 0.45).toFixed(5)}, ${(w * 2.6).toFixed(5)}, length(fwidth(vViewPosition)));`);
+    shader.fragmentShader = patching(shader.fragmentShader, 'spoke shimmer fragment').after('#include <map_fragment>',
+      `\tdiffuseColor.a *= smoothstep(${(w * 0.45).toFixed(5)}, ${(w * 2.6).toFixed(5)}, length(fwidth(vViewPosition)));`).src;
   };
   mat.customProgramCacheKey = () => 'wheelShimmer' + w.toFixed(5);
   const mesh = new THREE.Mesh(G.build(), mat);

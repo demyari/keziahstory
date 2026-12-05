@@ -39,6 +39,7 @@ export function diagRows(s) {
     ['Picture size', r.canvas ? `${r.canvas[0]} x ${r.canvas[1]} (x${num(r.dpr, 2)})` : '?'],
     ['Graphics chip', r.gl || '?'],
     ['3D library', `three.js r${s.three}`],
+    ...(s.shaders ? [['Shader changes', s.shaders.failed && s.shaders.failed.length ? `${s.shaders.failed.length} FAILED: ${s.shaders.failed.join('; ').slice(0, 200)}` : `${s.shaders.patched || 0} applied`, !!(s.shaders.failed && s.shaders.failed.length)]] : []),
   ] });
   if (a) {
     out.push({ title: 'Sound', rows: [

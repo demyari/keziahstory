@@ -5,6 +5,7 @@
 //
 //   const shade = buildShade(props, sunDir)      -> { mesh, sync() }       sync(): hide the patches of trees that are gone
 import * as THREE from '../../../vendor/three.module.min.js';
+import { patching } from '../../render/shaderPatch.js';
 
 // how wide the crown is, as a fraction of the tree's height
 const CROWN = { pine: 0.2, macrocarpa: 0.4, pohutukawa: 0.62, totara: 0.34, cabbage: 0.2, poplar: 0.13, willow: 0.5, nikau: 0.26, kowhai: 0.4, apple: 0.5,
@@ -15,9 +16,9 @@ export function buildShade(P, sunDir = [-0.7, 0.45, -0.5]) {
   const geo = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
   const mat = new THREE.MeshBasicMaterial({ color: 0x0a1206, transparent: true, opacity: 0.4, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1.5, polygonOffsetUnits: -1.5 });
   mat.onBeforeCompile = (sh) => {
-    sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying vec2 vShade;\nvoid main() {\n  vShade = uv * 2.0 - 1.0;');
-    sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'varying vec2 vShade;\nvoid main() {')
-      .replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.a *= smoothstep(1.0, 0.3, length(vShade));');
+    sh.vertexShader = patching(sh.vertexShader, 'tree shade vertex').put('void main() {', 'varying vec2 vShade;\nvoid main() {\n  vShade = uv * 2.0 - 1.0;').src;
+    sh.fragmentShader = patching(sh.fragmentShader, 'tree shade fragment').before('void main() {', 'varying vec2 vShade;')
+      .after('#include <color_fragment>', '  diffuseColor.a *= smoothstep(1.0, 0.3, length(vShade));').src;
   };
   const mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, trees.length));
   mesh.name = 'treeShade';

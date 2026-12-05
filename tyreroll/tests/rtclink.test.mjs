@@ -82,11 +82,42 @@ test('a must-arrive message written to a direct link that has silently died stil
   join.send({ t: 'done', i: 7 });
   await wait(100);
   assert.equal(got.host.length, 0, 'nothing can have arrived yet');
-  join.pc.fail(); host.pc.fail();                               // seconds later the browsers notice
-  await until(() => got.host.length >= 2);
-  await wait(700);                                              // (and no second copy turns up after a re-send)
+  // the browsers never say the link is dead: the re-send has to try the relay as well, by itself
+  await until(() => got.host.length >= 2, 3000);
+  assert.equal(join.mode, 'direct', 'the link is still believed to be up');
+  await wait(1200);                                             // (and no second copy turns up after more re-sends)
   assert.deepEqual(kinds(got.host), ['throw', 'done7']);
-  assert.equal(join.mode, 'relay');
+});
+
+test('a message nobody acknowledges ends the game with a reason instead of being forgotten', async (t) => {
+  const { host, join, got } = await pair(t);
+  let closed = null;
+  join.onClose = (why) => { closed = why; };
+  join.maxTries = 3;                                            // (40 in the game: 20 s)
+  join._publish = () => {};                                     // nothing this phone says gets out any more
+  join.send({ t: 'throw' });
+  await until(() => closed !== null, 4000);
+  assert.match(String(closed), /not answering|stopped/i);
+  assert.equal(join.open, false);
+  assert.equal(got.host.length, 0);
+  assert.equal(join._resend, null, 'and it stops trying');
+});
+
+test('a message numbered far ahead of what is expected is refused: it is not kept, and what follows still arrives', async (t) => {
+  const { host, join, got } = await pair(t);
+  for (let i = 0; i < 400; i++) join._publish({ k: 'g', d: { t: 'junk', i }, r: 5000 + i }, true);
+  join._publish({ k: 'g', d: { t: 'junk' }, r: 2 ** 40 }, true);
+  join._publish({ k: 'g', d: { t: 'junk' }, r: 1.5 }, true);
+  await wait(300);
+  assert.equal(host._held.size, 0, 'nothing is kept waiting for numbers that will never come');
+  join.send({ t: 'throw' }); join.send({ t: 'done', i: 1 });
+  await until(() => got.host.length >= 2);
+  assert.deepEqual(kinds(got.host), ['throw', 'done1']);
+  // a gap inside the window is still waited for (that is how order is kept)
+  join._publish({ k: 'g', d: { t: 'later' }, r: 5 }, true);
+  await wait(200);
+  assert.equal(host._held.size, 1);
+  assert.equal(got.host.length, 2);
 });
 
 test('a dead link the browser never reports is not written to for ever: what is sent after the loss goes by relay', async (t) => {

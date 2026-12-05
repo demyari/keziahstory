@@ -5,7 +5,7 @@ from the hilltop through binocular-style zoom, a chase cam, or a drone. Score fo
 hang time, bounces, top speed, and what you hit on the way (fence wires twanged or snapped, posts,
 sheep, cattle, letterboxes, the woolshed, the dam, the harbour).
 
-Runs fully offline: plain ES modules + vendored Three.js r170, no build step. The only network use is the optional
+Runs fully offline: plain ES modules + vendored Three.js r187, no build step. The only network use is the optional
 two-player link.
 
 ## Play

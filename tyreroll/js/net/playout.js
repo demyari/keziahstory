@@ -117,7 +117,7 @@ export class Playout {
     this.peak = 0; this._peakAt = 0;
     this.delay = this.startDelay;
     this._fix[0] = 0; this._fix[1] = 0; this._fix[2] = 0;
-    this._wasStarved = false; this._early = 0;
+    this._wasStarved = false; this._early = 0; this._earlyOffset = NaN;
     this.out.ok = false; this.out.starved = false;
     // a new round counts from nothing (the diagnostics panel shows these)
     const st = this.stats;
@@ -134,13 +134,15 @@ export class Playout {
     // the clock: how late did this one arrive, compared with the quickest lately?
     const offset = recvMs - s.k;
     // Stamped seconds ahead of everything else: a broken update (it would sit in the buffer as "the newest" for the
-    // rest of the round). Refused, unless it keeps happening, which means the sender's clock really has moved.
+    // rest of the round). Refused, unless three in a row tell the same story (within half a second of each other),
+    // which means the sender's clock really has moved.
     if (Number.isFinite(this.base) && offset < this.base - 2000) {
+      if (!(Math.abs(offset - this._earlyOffset) < 500)) { this._early = 0; this._earlyOffset = offset; }
       if (++this._early < 3) { this._pool.push(s); this.stats.refused++; return false; }
       for (const old of b) this._pool.push(old);
       b.length = 0; this.base = NaN; this.playK = NaN; this._lastOffset = NaN;
     }
-    this._early = 0;
+    this._early = 0; this._earlyOffset = NaN;
     this.stats.received++;
     if (!Number.isFinite(this.base)) { this.base = offset; this._minA = offset; this._minB = Infinity; this._minAt = recvMs; }
     if (recvMs - this._minAt > 5000) { this._minB = this._minA; this._minA = Infinity; this._minAt = recvMs; }   // two 5 s windows
@@ -308,7 +310,7 @@ export function cleanEvent(m) {
   if (typeof m.k !== 'number' || !Number.isFinite(m.k) || m.k < 0 || m.k > 4e9) return null;
   const ev = { e: m.e, k: m.k };
   if (mustHappen(m.e)) {
-    if (typeof m.id !== 'string' || !/^\w{1,16}$/.test(m.id)) return null;
+    if (typeof m.id !== 'string' || !/^[\w-]{1,24}$/.test(m.id)) return null;      // (hoop ids look like "trig-t1")
     ev.id = m.id;
     return ev;
   }

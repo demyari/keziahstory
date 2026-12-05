@@ -323,7 +323,7 @@ export class Session {
         if (this.phase === 'run' || this.phase === 'results' || this.phase === 'aim') this._call('onPeerEvent', m);
         break;
       case 'hit':
-        if (typeof m.id === 'string' && m.id.length > 0 && m.id.length <= 16) this._call('onPeerHit', m.id, ...okTime(m.k));
+        if (typeof m.id === 'string' && /^[\w-]{1,24}$/.test(m.id)) this._call('onPeerHit', m.id, ...okTime(m.k));
         break;
       case 'boost':
         if (typeof m.id === 'string' && m.id.length <= 16 && (this.phase === 'run' || this.phase === 'results')) this._call('onPeerBoost', m.id, ...okTime(m.k));

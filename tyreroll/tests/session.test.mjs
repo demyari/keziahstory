@@ -359,3 +359,39 @@ test('a hoop hit and a boost say when they happened on the sender\'s clock, and 
   await tick();
   assert.equal(B.ev.filter((e) => e[0] === 'onPeerHit').length, 2, 'a hit with no proper id is dropped');
 });
+
+test('every real hoop on every spot, taken by one player, reaches the other and is accepted to wait for the picture', async () => {
+  const { Terrain } = await import('../js/world/terrain.js');
+  const { planTargets } = await import('../js/game/targets.js');
+  const { EventQueue } = await import('../js/net/playout.js');
+  const terrain = new Terrain();
+  const ids = terrain.launchSites.flatMap((site) => planTargets(terrain, site).map((t) => t.id));
+  assert.ok(ids.length > 20, `hoops found: ${ids.length}`);
+  const [ta, tb] = pair();
+  const A = log(), B = log();
+  const host = new Session(ta, A.cb, noTimers), join = new Session(tb, B.cb, noTimers);
+  await host.host(1); await join.join('10.0.0.1', 1); await tick();
+  host.setSite('trig'); host.setReady({ tyreId: 'car', sizeIndex: 0, rimId: 'none' }); join.setReady({ tyreId: 'car', sizeIndex: 0, rimId: 'none' });
+  await tick(); host.throwNow(); join.throwNow(); await tick();
+  ids.forEach((id, i) => host.sendHit(id, 1000 + i));
+  await tick();
+  const hits = B.ev.filter((e) => e[0] === 'onPeerHit');
+  assert.deepEqual(hits.map((e) => e[1]), ids, 'each one reached the game');
+  const q = new EventQueue(ids.length + 4);
+  const refused = hits.filter((e) => !q.push({ e: 'h', id: e[1], k: e[2] })).map((e) => e[1]);
+  assert.deepEqual(refused, [], 'and each is accepted to wait for the picture');
+});
+
+test('a hit or a boost with a time that is not a time is passed on without one', async () => {
+  const [ta, tb] = pair();
+  const A = log(), B = log();
+  const host = new Session(ta, A.cb, noTimers), join = new Session(tb, B.cb, noTimers);
+  await host.host(1); await join.join('10.0.0.1', 1); await tick();
+  host.setSite('trig'); host.setReady({ tyreId: 'car', sizeIndex: 0, rimId: 'none' }); join.setReady({ tyreId: 'car', sizeIndex: 0, rimId: 'none' });
+  await tick(); host.throwNow(); join.throwNow(); await tick();
+  for (const k of ['soon', -5, 1e12, NaN, null, { a: 1 }]) { ta.send({ t: 'hit', pv: V, id: 'trig-t1', k }); ta.send({ t: 'boost', pv: V, id: 'hop', k }); }
+  await tick();
+  const got = B.ev.filter((e) => e[0] === 'onPeerHit' || e[0] === 'onPeerBoost');
+  assert.equal(got.length, 12);
+  for (const e of got) assert.equal(e.length, 2, `${e[0]} was passed a time: ${JSON.stringify(e[2])}`);
+});
