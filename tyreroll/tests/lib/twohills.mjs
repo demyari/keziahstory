@@ -5,27 +5,12 @@ import { TyreBody } from '../../js/physics/tyreBody.js';
 import { buildWheelSpec } from '../../js/data/tyres.js';
 import { throwLimits } from '../../js/physics/throw.js';
 import { EventQueue } from '../../js/net/playout.js';
-import { ContactTap, replayContacts, outcomeOf, applyOutcome, nearbyAnimals, steerAnimals, REC, MAX_RECS } from '../../js/net/propSync.js';
+import { ContactTap, outcomeOf, hillEvent, nearbyAnimals, planeFrac, REC, MAX_RECS } from '../../js/net/propSync.js';
+import { brokenOn, brokenCount } from '../../js/net/propState.js';
 
-/** What is broken on a hill, as sorted lists of ids. */
-export function broken(P) {
-  const F = P.fences, out = { wires: [], posts: [], gates: [], smashed: [], fell: [], squashed: [], jack: [], dead: [], trees: [] };
-  for (let w = 0; w < F.wBroken.length; w++) if (F.wBroken[w]) out.wires.push(w);
-  F.posts.forEach((p, i) => { if (p.snapped) out.posts.push(i); });
-  F.gates.forEach((g, i) => { if (!g.latched) out.gates.push(i); });
-  for (const o of P.stuff.list) {
-    if (o.off) continue;
-    if (o.gone) out.smashed.push(o.id);
-    if (o.fell) out.fell.push(o.id);
-    if (o.sqTo && !o.charred && !(o.T.zone && o.T.zone.flatten)) out.squashed.push(o.id);
-    if (o.jk) out.jack.push(o.id);
-  }
-  P.animals.list.forEach((a, i) => { if (a.dead) out.dead.push(i); });
-  P.trees.trees.forEach((t, i) => { if (t.felled) out.trees.push(i); });
-  return out;
-}
-
-export const count = (b) => Object.values(b).reduce((n, a) => n + a.length, 0);
+/** What is broken on a hill, as sorted lists of ids: the same comparison the game and tools/mp-check.cjs use. */
+export const broken = brokenOn;
+export const count = brokenCount;
 
 /**
  * Roll a real tyre down hill A and tell hill B about it.
@@ -44,9 +29,9 @@ export function roll(opts) {
   const stand = { x: site.position.x, y: terrain.heightAt(site.position.x, site.position.z), z: site.position.z };
   body.applyThrow({ power, aimYaw, loft: lim.canLift ? loft : 0, tilt: 0, yawOffset: 0, spin, position: stand, heading: site.heading, terrain });
 
-  const tap = new ContactTap(), q = new EventQueue();
+  const tap = new ContactTap(), q = new EventQueue(opts.queueMax);
   const stats = { sent: 0, contacts: 0, refused: 0, skipped: 0, moved: 0, told: 0 };
-  const sent = { c: 0, o: 0, n: 0 }, kinds = {}, wire = [];
+  const sent = { c: 0, o: 0, n: 0, f: 0 }, kinds = {}, wire = [];
   let clock = 0;
   const send = (m) => { sent[m.e]++; wire.push({ at: clock, m: JSON.parse(JSON.stringify(m)) }); };      // (as text, like the real link)
   const flush = () => { const c = tap.take(); if (!c || !contacts) return; for (let i = 0; i < c.length; i += REC * MAX_RECS) send({ e: 'c', k: clock, c: c.slice(i, i + REC * MAX_RECS) }); };
@@ -63,11 +48,7 @@ export function roll(opts) {
   const tA = { x: 0, y: 0, z: 0, r: spec.outerRadius, vx: 0, vz: 0, speed: 0, onFire: false }, hist = [];
   const dt = 1 / 60;
   let frames = 0, animalsAt = -1e9;
-  const play = (ev) => {
-    if (ev.e === 'c') replayContacts(B, ev.c, hist.length ? hist[0] : tA, stats);
-    else if (ev.e === 'o') applyOutcome(B, ev, stats);
-    else if (ev.e === 'n') steerAnimals(B, ev.a, stats);
-  };
+  const play = (ev, late) => { hillEvent(B, ev, true, hist.length ? hist[0] : tA, stats, late); };
   const total = Math.round(secs * 60);
   for (let i = 0; i < total; i++, frames++) {
     clock = Math.round(i * 1000 / 60);
@@ -77,10 +58,14 @@ export function roll(opts) {
     A.tyre = tA; A.update(dt);
     if (i % sendEvery === 0) {
       flush();
-      if (clock - animalsAt >= 200) { animalsAt = clock; const an = nearbyAnimals(A, tA.x, tA.z); if (an) send({ e: 'n', k: clock, a: an }); }
+      if (clock - animalsAt >= 200) {
+        animalsAt = clock;
+        const an = nearbyAnimals(A, tA.x, tA.z); if (an) send({ e: 'n', k: clock, a: an });
+        const pf = planeFrac(A); if (pf >= 0) send({ e: 'f', k: clock, s: pf });
+      }
     }
     // the link: everything arrives (in order); positions of animals may be lost
-    while (wire.length) { const w = wire.shift(); if (!tell) continue; if (w.m.e === 'n' && opts.lose && opts.lose(w.m)) continue; q.push(w.m); }
+    while (wire.length) { const w = wire.shift(); if (!tell) continue; if ((w.m.e === 'n' || w.m.e === 'f') && opts.lose && opts.lose(w.m)) continue; q.push(w.m); }
     // the watcher's picture is `delay` frames behind
     hist.push({ x: tA.x, y: tA.y, z: tA.z, r: tA.r, vx: tA.vx, vz: tA.vz, speed: tA.speed, onFire: false, k: clock });
     while (hist.length > delay + 1) hist.shift();

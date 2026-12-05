@@ -12,6 +12,9 @@
 //   --boost  the thrower uses a boost at 2 s; reports how far ahead of the watcher's picture the news came, and when it was acted on
 //   --tyre ID --rim ID --size N --site ID --yaw RAD --power 0..1   what is thrown, from where (default a car tyre from the trig)
 //   --turn2  after the first throw the watcher throws too (over what the first left broken) and the hills are compared again
+//   --mayhem on the thrower's page: at 2 s the nearest thing that can burn is set alight, at 3 s the plane is brought
+//            down, at 4 s the balloon is popped (through the game's own code, as if the tyre had done it). Reports
+//            how far apart the two pages had the plane just before, and the hills are compared as usual
 //   --warp   move the thrower's tyre 85 m in one step at 3 s (what a cave does), and report where the watcher's camera looked
 //   --trace  FILE: one line per watcher frame (ms since the throw, frame ms, picture ms, speed, lurch m, off path m)
 //   --raw    FILE: every frame both pages wrote down (wall-clock ms, x, y, z[, speed]), as JSON
@@ -37,7 +40,7 @@ const path = require('path');
 
 const args = process.argv.slice(2);
 const opt = { link: '80,60,5', secs: '12', mode: 'direct', hitch: '0', root: path.resolve(__dirname, '..'), shots: '', tyre: 'car', rim: 'none', size: '1', site: 'trig', yaw: '0', power: '0.92' };
-for (let i = 0; i < args.length; i++) if (args[i] === '--json') opt.json = true; else if (args[i] === '--warp') opt.warp = true; else if (args[i] === '--boost') opt.boost = true; else if (args[i] === '--turn2') opt.turn2 = true; else if (args[i].startsWith('--')) opt[args[i].slice(2)] = args[++i];
+for (let i = 0; i < args.length; i++) if (args[i] === '--json') opt.json = true; else if (args[i] === '--warp') opt.warp = true; else if (args[i] === '--boost') opt.boost = true; else if (args[i] === '--turn2') opt.turn2 = true; else if (args[i] === '--mayhem') opt.mayhem = true; else if (args[i].startsWith('--')) opt[args[i].slice(2)] = args[++i];
 const ROOT = path.resolve(opt.root);
 const LINK = opt.link.split(',').map(Number);
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg' };
@@ -186,6 +189,7 @@ const p95 = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s
   await B.waitForTimeout(1200);          // let the watcher's clock settle on the aim updates
   await A.evaluate((o) => window.__tyre.launch({ power: +o.power, aimYaw: +o.yaw, loft: 0.2 }), opt);
   const secs = +opt.secs;
+  const mayhemLog = {};
   if (opt.shots) fs.mkdirSync(opt.shots, { recursive: true });
   for (let s = 1; s <= secs; s++) {
     await B.waitForTimeout(1000);
@@ -200,6 +204,19 @@ const p95 = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s
     if (opt.boost && s === 2) await A.evaluate(() => { const t = window.__tyre; t.wallet.earn(50); t.wallet.buy && t.wallet.buy('hop'); window.__boosted = t.useBoost('hop'); });
     // --warp: at 3 s the thrower's tyre is moved 85 m in one step, the way a cave does it
     if (opt.warp && s === 3) await A.evaluate(() => { const t = window.__tyre, b = t.body; if (!b) return; const x = b.position.x + 60, z = b.position.z - 60; b.warp(x, t.terrain.heightAt(x, z) + 1, z, 0, -1, 12); t.mayhem.warped = true; });
+    if (opt.mayhem && s === 2) mayhemLog.fire = await A.evaluate(() => {
+      const t = window.__tyre, P = t.props, b = t.body; if (!b) return null;
+      let best = null, bd = 1e9;
+      for (const it of P.fire.items) { if (it.lit || it.burnt || it.gone) continue; const d = Math.hypot(it.x - b.position.x, it.z - b.position.z); if (d < bd) { bd = d; best = it; } }
+      return best ? { n: best.n, name: best.name, metresFromTyre: Math.round(bd), lit: P.fire.ignite(best, true) } : null;
+    });
+    if (opt.mayhem && s === 3) {
+      const frac = (p) => p.evaluate(() => { const pl = window.__tyre.props.extras.plane; return pl ? { state: pl.state, s: pl.s, len: pl.len } : null; });
+      const a = await frac(A), b = await frac(B);
+      if (a && b) { let d = Math.abs(a.s - b.s); d = Math.min(d, a.len - d); mayhemLog.planeApartM = Math.round(d); mayhemLog.planeBefore = [a.state, b.state]; }
+      mayhemLog.plane = await A.evaluate(() => { const E = window.__tyre.props.extras, pl = E.plane; if (!pl || pl.state !== 'fly') return null; E._planeDown(pl, 1, 0); return pl.state; });
+    }
+    if (opt.mayhem && s === 4) mayhemLog.balloon = await A.evaluate(() => { const E = window.__tyre.props.extras, b = E.balloon; if (!b || b.state !== 'tied') return null; E._balloonPop(b); return b.state; });
     if (opt.shots) await B.screenshot({ path: path.join(opt.shots, `watcher-${String(s).padStart(2, '0')}.png`) });
   }
   const truth = await A.evaluate(() => window.__rows);
@@ -261,6 +278,7 @@ const p95 = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s
     worstLurchM: +r.lurch.toFixed(3), lurch99M: +pct(r.trace.map((x) => x[4]), 0.99).toFixed(3), stalls: r.stalls, wentBackwards: r.back, teleportsInRun: r.teleports, cameraOffAfterJumpM: camOff == null ? null : +camOff.toFixed(1), throwerHitches: r.hitches,
     watcherSoundsPlayed: snapB.played === null || sounds0 === null ? null : snapB.played - sounds0, watcherAudio: snapB.audio,
     playout: snapB.snap && snapB.snap.mp ? snapB.snap.mp.playout : null, events: snapB.snap && snapB.snap.mp ? snapB.snap.mp.events : null,
+    mayhem: opt.mayhem ? mayhemLog : undefined,
     hill, propSync: snapB.snap && snapB.snap.mp ? snapB.snap.mp.props : undefined, hill2, turn2,
     timed, three, errors: errs,
   };

@@ -466,7 +466,8 @@ export class FenceSystem {
   forceSnap(c, sx, sz) {
     const p = c._post;
     if (c._sys !== this || !p || p.snapped) return false;
-    this._snapPost(p, sx || p.pkx || 1, sz || p.pkz || 0);
+    // (no direction given: the way this phone last felt it pushed, or along x. Straight along z has sx = 0: that is a direction)
+    if (sx || sz) this._snapPost(p, sx, sz); else if (p.pkx || p.pkz) this._snapPost(p, p.pkx, p.pkz); else this._snapPost(p, 1, 0);
     this._activatePost(p);
     return true;
   }

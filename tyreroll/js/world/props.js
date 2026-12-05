@@ -186,6 +186,16 @@ export class Props {
     return n;
   }
 
+  /**
+   * Two-player, taking turns: the turn has passed to this phone. Whatever is burning now was the other player's
+   * doing: it goes on burning and spreading here, and scores nothing for this player.
+   */
+  disownFires() {
+    this.fire.disown();
+    this.animals.disownFires();
+    for (const h of this.hot) h.ns = true;
+  }
+
   // ------------------------------------------------------------------ events
   _event(type, data) {
     data.type = type;

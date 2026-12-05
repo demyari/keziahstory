@@ -198,7 +198,7 @@ test('events: only the known kinds, as plain text; a queue full of far-future ev
   assert.equal(q.length, 8);
   const played = []; q.play(1210, 400, (ev) => played.push(ev.k));
   assert.deepEqual(played, [1200]);
-  q.reset(); assert.deepEqual(q.stats, { received: 0, played: 0, dropped: 0, refused: 0 }, 'a new round starts its counts again');
+  q.reset(); assert.deepEqual(q.stats, { received: 0, played: 0, dropped: 0, refused: 0, lost: 0 }, 'a new round starts its counts again');
 });
 
 test('a new round starts the playout\'s counts again', () => {

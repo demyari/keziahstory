@@ -62,14 +62,20 @@ test('updates that were thrown away as unusable are shown and flagged (a build t
   const r = find(rows, 'Two players', 'Updates received / late / repeated / unusable');
   assert.equal(r[1], '0 / 0 / 0 / 218');
   assert.equal(r[2], true);
-  const v = find(rows, 'Two players', 'Messages in another version of the game');
-  assert.equal(v[1], '3'); assert.equal(v[2], true);
+  const v = find(rows, 'Two players', 'Messages in another version of the game / from another round');
+  assert.equal(v[1], '3 / 0'); assert.equal(v[2], true);
+  // an event that had to happen and could not be kept is flagged; a thud turned away from a full queue is only counted
+  assert.deepEqual(find(rows, 'Two players', 'Their events turned away / lost').slice(1), ['0 / 0', false]);
+  s.mp.events.refused = 12;
+  assert.deepEqual(find(diagRows(s), 'Two players', 'Their events turned away / lost').slice(1), ['12 / 0', false]);
+  s.mp.events.lost = 2;
+  assert.deepEqual(find(diagRows(s), 'Two players', 'Their events turned away / lost').slice(1), ['12 / 2', true]);
   assert.match(diagText(s), /unusable: 0 \/ 0 \/ 0 \/ 218 +<-- look at this/);
   // a healthy link flags neither
   s.mp.playout.refused = 0; s.mp.playout.received = 300; s.mp.wrongVersion = 0;
   const ok = diagRows(s);
   assert.ok(!find(ok, 'Two players', 'Updates received / late / repeated / unusable')[2]);
-  assert.ok(!find(ok, 'Two players', 'Messages in another version of the game')[2]);
+  assert.ok(!find(ok, 'Two players', 'Messages in another version of the game / from another round')[2]);
 });
 
 test('a shader patch that did not apply (after a three.js upgrade) is shown and flagged', () => {

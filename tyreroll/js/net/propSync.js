@@ -9,6 +9,11 @@
 //                    burst, a tree felled). While it is watching (props.puppet), this phone never decides by itself
 //                    that something has broken: it is told.
 //   animals   ('n')  where the animals near the tyre are (they wander by themselves, differently on each phone).
+//   the plane ('f')  how far round its loop the top-dressing plane is (each phone flies it on its own clock).
+//
+// Fire is part of it: watching, nothing catches by itself; each thing the thrower's fire reaches is an outcome.
+// What follows from an outcome by the clock alone (a lit thing burning down to a charred heap, the plane falling out
+// of the sky, a fuse) is not sent: both phones work it out the same.
 //
 // Everything read from the network is checked here before it is used (CLAUDE.md rule 18). No three.js, no DOM.
 
@@ -20,8 +25,12 @@ export const MAX_ANIMALS = 12;
 // record layout
 const ID = 0, N = 1, J = 2, F = 3, PEN = 4, RS = 5, PX = 6, PY = 7, PZ = 8, NX = 9, NY = 10, NZ = 11, TVY = 12, CX = 13, CZ = 14, FLAGS = 15;
 const BROKEN = 1, HAS_CENTRE = 2;
-const WORLD = 1e5;                  // nothing on the hill is further out than this (m)
+export const HILL = 1100;           // nothing on the hill is further out than this (m): the land is 2048 m square
+const HIGH = 1500;                  // ... or higher or lower than this
 const REACH = 3;                    // a contact point this far from the thing it claims to touch is refused (m)
+const NEAR = 20;                    // a contact this far from where the watched tyre is drawn is refused (m) ...
+const CHASE = 0.12, LATE_MS = 2000; // ... plus what the tyre can have covered since, for one played late (m per ms, up to 2 s)
+const HERD = 120;                   // animals are led about only this near the watched tyre (m)
 
 const fin = (v) => typeof v === 'number' && Number.isFinite(v);
 const r2 = (v) => Math.round(v * 100) / 100, r3 = (v) => Math.round(v * 1000) / 1000;
@@ -76,9 +85,11 @@ export class ContactTap {
       const r = this.recs[i], c = r.c;
       r.c = null;
       const nl = Math.hypot(r.nx, r.ny, r.nz);
-      if (!(nl > 0) || !(r.J > 0)) continue;
+      // (a touch so light that it rounds to nothing is no news: sent as 0 it would have the whole message refused)
+      const Jr = r2(r.J), Fr = Math.round(r.F);
+      if (!(nl > 0) || !(Jr > 0) || !(Fr > 0)) continue;
       const has = centreOf(c, _ctr);
-      out.push(c.id, r.n, r2(r.J), Math.round(r.F), r3(r.pen), r2(Math.max(0, r.rs)), r2(r.px), r2(r.py), r2(r.pz),
+      out.push(c.id, r.n, Jr, Fr, r3(r.pen), r2(Math.max(0, r.rs)), r2(r.px), r2(r.py), r2(r.pz),
         r3(r.nx / nl), r3(r.ny / nl), r3(r.nz / nl), r2(r.tvy), has ? r2(_ctr.x) : 0, has ? r2(_ctr.z) : 0, (c.broken ? BROKEN : 0) | (has ? HAS_CENTRE : 0));
     }
     this.used = 0;
@@ -100,7 +111,7 @@ export function cleanContacts(a) {
     if (!Number.isInteger(fl) || fl < 0 || fl > 3) return null;
     if (!(a[o + J] > 0) || a[o + J] > 1e6 || !(a[o + F] > 0) || a[o + F] > 1e8) return null;
     if (a[o + PEN] < 0 || a[o + PEN] > 5 || a[o + RS] < 0 || a[o + RS] > 500 || Math.abs(a[o + TVY]) > 500) return null;
-    for (const k of [PX, PY, PZ, CX, CZ]) if (Math.abs(a[o + k]) > WORLD) return null;
+    if (Math.abs(a[o + PX]) > HILL || Math.abs(a[o + PZ]) > HILL || Math.abs(a[o + CX]) > HILL || Math.abs(a[o + CZ]) > HILL || Math.abs(a[o + PY]) > HIGH) return null;
     const nl = Math.hypot(a[o + NX], a[o + NY], a[o + NZ]);
     if (!(nl > 0.9 && nl < 1.1)) return null;
     for (let k = 0; k < REC; k++) out[o + k] = a[o + k];
@@ -122,17 +133,22 @@ function outside(c, x, z) {
 
 /**
  * The watcher's side: put the thrower's contacts through this phone's things.
- * flat: from cleanContacts(). tyreV: the watched tyre's velocity now { x, z }. stats: { contacts, refused, skipped, moved }.
+ * flat: from cleanContacts(). tyre: the watched tyre as this phone draws it now { x, z, vx, vz } (null: there is no
+ * picture of it, and every contact is refused). lateMs: how long ago the picture passed the moment the contacts are
+ * stamped with. stats: { contacts, refused, skipped, moved }.
+ * A contact has to be where the watched tyre is: a message cannot reach across the hill and move things there.
  * While props.puppet is set nothing breaks by itself here (see applyOutcome); a thing that is out of the way on this
  * phone (in the air, lying flat) while the thrower's tyre is still pushing on it is counted (skipped).
  */
-export function replayContacts(props, flat, tyreV, stats) {
+export function replayContacts(props, flat, tyre, stats, lateMs = 0) {
+  const reach = NEAR + Math.min(LATE_MS, lateMs > 0 ? lateMs : 0) * CHASE;
   for (let o = 0; o < flat.length; o += REC) {
     const id = flat[o + ID], fl = flat[o + FLAGS];
     const c = props.colliders[id - 1];
     if (!c || c.id !== id || typeof c.onContact !== 'function') { stats.refused++; continue; }
     const px = flat[o + PX], py = flat[o + PY], pz = flat[o + PZ];
-    const mover = c._a || (c._o && Number.isFinite(c.mass)) || c._b;
+    if (!tyre || !(Math.hypot(px - tyre.x, pz - tyre.z) <= reach)) { stats.refused++; continue; }
+    const mover = c._a || (c._o && Number.isFinite(c.mass)) || c.air;
     if (mover && (fl & HAS_CENTRE)) {
       // it moves by itself or has been shoved: it is where the thrower's phone says it is
       const cx = flat[o + CX], cz = flat[o + CZ];
@@ -140,6 +156,7 @@ export function replayContacts(props, flat, tyreV, stats) {
       if (centreOf(c, _ctr) && Math.hypot(_ctr.x - cx, _ctr.z - cz) > 0.4) {
         if (c._a && props.animals && props.animals.put) { props.animals.put(c._a, cx, cz); stats.moved++; }
         else if (c._o && props.stuff && props.stuff.put) { props.stuff.put(c._o, cx, cz); stats.moved++; }
+        else if (c.air && props.extras && props.extras.putPlane) { if (props.extras.putPlane(c, cx, cz)) stats.moved++; }
       }
     } else if (outside(c, px, pz) > REACH) { stats.refused++; continue; }      // (not the same thing on both phones)
     if (c.broken) { if (!(fl & BROKEN)) stats.skipped++; continue; }
@@ -150,7 +167,7 @@ export function replayContacts(props, flat, tyreV, stats) {
     _info.relSpeed = flat[o + RS]; _info.penetration = flat[o + PEN];
     _info.point.x = px; _info.point.y = py; _info.point.z = pz;
     _info.normal.x = flat[o + NX]; _info.normal.y = flat[o + NY]; _info.normal.z = flat[o + NZ];
-    _info.tyreVelocity.x = tyreV ? tyreV.x : 0; _info.tyreVelocity.y = flat[o + TVY]; _info.tyreVelocity.z = tyreV ? tyreV.z : 0;
+    _info.tyreVelocity.x = tyre.vx || 0; _info.tyreVelocity.y = flat[o + TVY]; _info.tyreVelocity.z = tyre.vz || 0;
     _info.collider = c;
     try { c.onContact(_info); stats.contacts++; } catch (e) { stats.refused++; }
   }
@@ -158,7 +175,11 @@ export function replayContacts(props, flat, tyreV, stats) {
 
 // ---------------------------------------------------------------------------------------------- outcomes
 const STUFF_WHAT = ['smash', 'boom', 'squash', 'topple', 'zone', 'jack'];
+const EXTRA_WHAT = ['plane', 'pop', 'loose'];
+const KINDS = 'wpgtasefbr';       // wire, post, gate, tree, animal burst, stuff, extras (plane, balloon), fire, animal alight (b), animal roasted
 const unit = (x, z) => { const l = Math.hypot(x, z); return l > 1e-6 ? [r3(x / l), r3(z / l)] : [1, 0]; };
+const r5 = (v) => Math.round(v * 1e5) / 1e5;
+const one = (v) => Math.max(-1, Math.min(1, r3(+v || 0)));
 
 /** The thrower's side: the part of a props event the other phone needs to end up the same (or null). */
 export function outcomeOf(type, d) {
@@ -174,20 +195,35 @@ export function outcomeOf(type, d) {
   if (d && d.exploded && c && c._a) return { ty: 'a', id: c.id, a: [] };
   if (type === 'stuff' && d && STUFF_WHAT.includes(d.what) && typeof d.id === 'string' && /^st\d{1,6}$/.test(d.id)) {
     const o = c && c._o;
-    return { ty: 's', id: +d.id.slice(2), w: d.what, a: d.what === 'topple' && o && o.fall ? unit(o.fall.dx, o.fall.dz) : [] };
+    // (which way it fell, or which way the rig folded: the watcher's phone does not throw its own dice for it)
+    const a = d.what === 'topple' && o && o.fall ? unit(o.fall.dx, o.fall.dz) : d.what === 'jack' && o && o.jk ? [o.jk.s < 0 ? -1 : 1] : [];
+    return { ty: 's', id: +d.id.slice(2), w: d.what, a };
   }
+  if (type === 'planeDown' && c && c.air) return { ty: 'e', id: c.id, w: 'plane', a: [r5(Math.max(0, Math.min(1, +d.frac || 0))), one(d.nx), one(d.nz)] };
+  if (type === 'balloon' && c && EXTRA_WHAT.includes(d.what) && d.what !== 'plane') return { ty: 'e', id: c.id, w: d.what, a: d.what === 'loose' ? [one(d.nx), one(d.nz)] : [] };
+  if (type === 'burn' && d && d.n > 0) return { ty: 'f', id: d.n, a: [] };
+  if (type === 'animalFire' && c && c._a) return { ty: 'b', id: c.id, a: [] };
+  if (type === 'roast' && c && c._a) return { ty: 'r', id: c.id, a: [] };
   return null;
 }
 
 /** An outcome from the network, checked. Returns { ty, id, w, a } or null. */
 export function cleanOutcome(m) {
-  if (!m || typeof m.ty !== 'string' || !'wpgtas'.includes(m.ty) || m.ty.length !== 1) return null;
+  if (!m || typeof m.ty !== 'string' || m.ty.length !== 1 || !KINDS.includes(m.ty)) return null;
   if (!Number.isInteger(m.id) || m.id < 1 || m.id > 1e6) return null;
   const a = Array.isArray(m.a) ? m.a : [];
-  if (a.length > 2) return null;
+  if (a.length > 3) return null;
   for (const v of a) if (!fin(v) || Math.abs(v) > 1.001) return null;
-  const out = { ty: m.ty, id: m.id, w: '', a: [a[0] ?? 0, a[1] ?? 0] };
+  const out = { ty: m.ty, id: m.id, w: '', a: [a[0] ?? 0, a[1] ?? 0, a[2] ?? 0] };
   if (m.ty === 's') { if (!STUFF_WHAT.includes(m.w)) return null; out.w = m.w; }
+  if (m.ty === 'e') { if (!EXTRA_WHAT.includes(m.w)) return null; out.w = m.w; }
+  // a direction is made unit length here; none given (or nearly none) stays 0, 0 and the thing picks its own
+  const dirAt = m.ty === 'p' || m.ty === 't' || (m.ty === 's' && m.w === 'topple') ? 0 : -1;
+  if (dirAt >= 0) {
+    const l = Math.hypot(out.a[dirAt], out.a[dirAt + 1]);
+    if (l > 0.5) { out.a[dirAt] /= l; out.a[dirAt + 1] /= l; } else { out.a[dirAt] = 0; out.a[dirAt + 1] = 0; }
+  }
+  if (m.ty === 'w' || (m.ty === 'e' && m.w === 'plane')) { if (out.a[0] > 1) return null; if (out.a[0] < 0) { if (m.ty === 'e') return null; out.a[0] = 0; } }   // a place along the wire, or round the loop
   return out;
 }
 
@@ -196,7 +232,7 @@ export function cleanOutcome(m) {
  * no such thing). stats: { told, refused }.
  */
 export function applyOutcome(props, ev, stats) {
-  const c = ev.ty === 's' ? null : props.colliders[ev.id - 1];
+  const c = ev.ty === 's' || ev.ty === 'f' ? null : props.colliders[ev.id - 1];
   let did = null;                   // null = not a thing this phone knows; false = already so; true = forced now
   props._told = true;
   try {
@@ -206,6 +242,10 @@ export function applyOutcome(props, ev, stats) {
   else if (ev.ty === 't') { if (c && c._t && props.trees) did = props.trees.forceFell(c, ev.a[0], ev.a[1]); }
   else if (ev.ty === 'a') { if (c && c._a && props.animals) did = props.animals.forcePop(c); }
   else if (ev.ty === 's') { const o = props.stuff && props.stuff.list[ev.id - 1]; if (o && o.id === ev.id) did = props.stuff.force(o, ev.w, ev.a[0], ev.a[1]); }
+  else if (ev.ty === 'e') { if (c && props.extras && props.extras.force) did = props.extras.force(c, ev.w, ev.a[0], ev.a[1], ev.a[2]); }
+  else if (ev.ty === 'f') { if (props.fire && props.fire.forceIgnite) did = props.fire.forceIgnite(ev.id); }
+  else if (ev.ty === 'b') { if (c && c._a && props.animals) did = props.animals.forceLight(c); }
+  else if (ev.ty === 'r') { if (c && c._a && props.animals) did = props.animals.forceRoast(c); }
   } finally { props._told = false; }
   if (did === null) { stats.refused++; return false; }
   if (did) stats.told++;
@@ -244,19 +284,42 @@ export function cleanAnimals(a) {
   for (let o = 0; o < a.length; o += ANIMAL_REC) {
     const id = a[o], x = a[o + 1], z = a[o + 2], yaw = a[o + 3];
     if (!Number.isInteger(id) || id < 1 || id > 1e6 || !fin(x) || !fin(z) || !fin(yaw)) return null;
-    if (Math.abs(x) > WORLD || Math.abs(z) > WORLD || Math.abs(yaw) > 100) return null;
+    if (Math.abs(x) > HILL || Math.abs(z) > HILL || Math.abs(yaw) > 100) return null;
     out[o] = id; out[o + 1] = x; out[o + 2] = z; out[o + 3] = yaw;
   }
   return out;
 }
 
-/** The watcher's side: walk this phone's animals to where the thrower's phone has them. */
-export function steerAnimals(props, flat, stats) {
+/** The watcher's side: walk this phone's animals to where the thrower's phone has them (only those near the watched tyre). */
+export function steerAnimals(props, flat, stats, tyre) {
   const A = props.animals;
   if (!A || !A.steer) return;
   for (let o = 0; o < flat.length; o += ANIMAL_REC) {
     const c = props.colliders[flat[o] - 1];
-    if (!c || !c._a || c._sys !== A) { if (stats) stats.refused++; continue; }
+    if (!c || !c._a || c._sys !== A || !tyre || !(Math.hypot(flat[o + 1] - tyre.x, flat[o + 2] - tyre.z) <= HERD)) { if (stats) stats.refused++; continue; }
     A.steer(c._a, flat[o + 1], flat[o + 2], flat[o + 3]);
   }
+}
+
+// ---------------------------------------------------------------------------------------------- the plane
+/** The thrower's side: how far round its loop the plane is (0..1), or -1 if there is none in the air. */
+export function planeFrac(props) {
+  const E = props.extras;
+  return E && E.planeFrac ? E.planeFrac() : -1;
+}
+
+// ---------------------------------------------------------------------------------------------- one event
+/**
+ * The watcher's side: act on one cleaned event if it is about the hill. Returns false if it is some other kind.
+ *   run: their tyre is away and this phone has a picture of it. Contacts, animal positions and the plane's place
+ *        belong to that moment only: one that turns up before or after is left alone.
+ *   tyre: the watched tyre as drawn now { x, z, vx, vz }; lateMs: how long ago the picture passed the event's moment.
+ * What broke ('o') is acted on whenever it arrives.
+ */
+export function hillEvent(props, ev, run, tyre, stats, lateMs = 0) {
+  if (ev.e === 'c') { if (run) replayContacts(props, ev.c, tyre, stats, lateMs); return true; }
+  if (ev.e === 'o') { applyOutcome(props, ev, stats); return true; }
+  if (ev.e === 'n') { if (run) steerAnimals(props, ev.a, stats, tyre); return true; }
+  if (ev.e === 'f') { if (run && props.extras && props.extras.flyTo) props.extras.flyTo(ev.s); return true; }
+  return false;
 }

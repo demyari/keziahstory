@@ -398,6 +398,24 @@ export class AnimalSystem {
     this._pop(a, l > 1e-6 ? { x: a.Jx / l, y: 0, z: a.Jz / l } : null, true);
     return true;
   }
+  /** Its coat caught over there. Returns true if it changed anything here. */
+  forceLight(c) {
+    const a = c._a;
+    if (c._sys !== this || !a) return null;
+    return this._light(a, false);
+  }
+  /** It was roasted over there. */
+  forceRoast(c) {
+    const a = c._a;
+    if (c._sys !== this || !a) return null;
+    if (a.roast || a.dead) return false;
+    if (a.fireT > 0) { a.fireT = 0; this.alight = Math.max(0, (this.alight || 0) - 1); }
+    a.ns = true;
+    this._roast(a);
+    return true;
+  }
+  /** The turn has passed to this phone: the animals alight now were the other player's doing. */
+  disownFires() { for (const a of this.list) if (a.fireT > 0) a.ns = true; }
   /** It is standing there, on the other phone. */
   put(a, x, z) {
     if (a.dead || this._away(a)) return;
@@ -419,23 +437,29 @@ export class AnimalSystem {
     this._stand(a);
   }
 
-  /** A burning tyre got it. */
+  /** A burning tyre got it, or its burning coat has done for it. (a.ns: the fire was not this player's: no score) */
   _roast(a) {
     a.roast = true; a.roastT = 4;
     if (a.mesh) { a.mesh.setColorAt(a.inst, _col.setHex(0x2a2018)); if (a.mesh.instanceColor) a.mesh.instanceColor.needsUpdate = true; }
-    this.props._event('roast', { kind: 'roast', id: 'roast' + a.collider.id, name: a.collider.name, x: a.x, y: a.cy, z: a.z,
-      award: { key: 'roast', pts: 150, hit: ROAST[a.kind] || 'Roasted!', line: 'Animals roasted', group: 'fire' } });
+    this.props._event('roast', { collider: a.collider, kind: 'roast', id: 'roast' + a.collider.id, name: a.collider.name, x: a.x, y: a.cy, z: a.z,
+      award: a.ns ? undefined : { key: 'roast', pts: 150, hit: ROAST[a.kind] || 'Roasted!', line: 'Animals roasted', group: 'fire' } });
   }
 
-  /** Its coat has caught: it runs about on fire, lighting whatever it passes, until it is cooked. */
-  _light(a, byTyre) {
-    if (a.fireT > 0 || a.roast || a.dead || (this.alight || 0) >= MAX_ALIGHT) return false;
-    const P = this.props;
+  /**
+   * Its coat has caught: it runs about on fire, lighting whatever it passes, until it is cooked.
+   * from: what it caught from (a burning thing or animal). Two-player, watching: only when the other phone says so.
+   */
+  _light(a, byTyre, from = null) {
+    const P = this.props, told = !!P._told;
+    if (a.fireT > 0 || a.roast || a.dead) return false;
+    if (P.puppet && !told) return false;
+    if (!told && (this.alight || 0) >= MAX_ALIGHT) return false;
     a.fireT = a.S.r < 0.3 ? 3.5 : 7.5; a.fireN = 0;
+    a.ns = told || !!(from && from.ns);
     this.alight = (this.alight || 0) + 1;
     const name = a.kind === 'sheep' ? 'Sheep' : cap(a.S.name || a.kind);
-    const scores = byTyre || (this.stockFires = (this.stockFires || 0) + 1) <= MAX_STOCK_FIRE_AWARDS;
-    P._event('animalFire', { kind: a.kind, id: 'afire' + a.collider.id, name: a.collider.name, byTyre, x: a.x, y: a.cy, z: a.z,
+    const scores = !a.ns && (byTyre || (this.stockFires = (this.stockFires || 0) + 1) <= MAX_STOCK_FIRE_AWARDS);
+    P._event('animalFire', { collider: a.collider, kind: a.kind, id: 'afire' + a.collider.id, name: a.collider.name, byTyre, x: a.x, y: a.cy, z: a.z,
       award: !scores ? undefined : byTyre ? { key: 'animalFire', pts: 200, hit: `${name} on fire!!`, line: 'Animals set alight', group: 'fire' }
         : { key: 'stockFire', pts: 60, hit: 'The fire has got into the stock!', line: 'Stock caught fire', group: 'fire' } });
     if (a.state !== 'tumble' && a.state !== 'down' && a.state !== 'getup') { const t = P.tyre; this._flee(a, t ? t.x : a.x + 1, t ? t.z : a.z); }
@@ -452,10 +476,10 @@ export class AnimalSystem {
     if (a.state === 'graze' || a.state === 'walk' || (a.state === 'flee' && a.timer < 1)) { this._flee(a, a.x - Math.cos(a.yaw) + rng.range(-2, 2), a.z + Math.sin(a.yaw) + rng.range(-2, 2)); a.timer = rng.range(1.2, 2.6); }
     if ((a.fireN += dt) > 0.3) {
       a.fireN = 0;
-      if (P.fire) P.fire._near(a.x, a.z, 2.4, (it) => { if (!it.lit && !it.burnt && !it.gone && Math.hypot(it.x - a.x, it.z - a.z) < it.r + 1.1) P.fire.ignite(it, false); });
+      if (P.fire) P.fire._near(a.x, a.z, 2.4, (it) => { if (!it.lit && !it.burnt && !it.gone && Math.hypot(it.x - a.x, it.z - a.z) < it.r + 1.1) P.fire.ignite(it, false, a); });
       for (const b of this.list) {
         if (b === a || !b.S.burns || b.fireT > 0 || b.roast || b.dead || Math.abs(b.x - a.x) > 1.7 || Math.abs(b.z - a.z) > 1.7 || this._away(b)) continue;
-        this._light(b, false);
+        this._light(b, false, a);
       }
       const t = P.tyre;
       if (t && !t.onFire && Math.hypot(t.x - a.x, t.z - a.z) < S.r + t.r + 0.2 && Math.abs(t.y - a.cy) < t.r + S.r + 0.3) P._event('ignite', { kind: 'fire', id: 'af' + a.collider.id, name: 'a burning ' + (a.kind === 'sheep' ? 'sheep' : a.S.name || a.kind), x: t.x, y: t.y, z: t.z });
@@ -470,9 +494,9 @@ export class AnimalSystem {
   /** Is there fire where it stands? (burning things, and the grass a burning tyre has left alight: props.hot) */
   _inFire(a) {
     const P = this.props;
-    if (P.fire) for (const it of P.fire.burning) if (Math.abs(it.x - a.x) < it.r + 0.9 && Math.abs(it.z - a.z) < it.r + 0.9) return true;
-    if (P.hot) for (const h of P.hot) if (h.t > 0 && Math.abs(h.x - a.x) < 1.3 && Math.abs(h.z - a.z) < 1.3) return true;
-    return false;
+    if (P.fire) for (const it of P.fire.burning) if (Math.abs(it.x - a.x) < it.r + 0.9 && Math.abs(it.z - a.z) < it.r + 0.9) return it;
+    if (P.hot) for (const h of P.hot) if (h.t > 0 && Math.abs(h.x - a.x) < 1.3 && Math.abs(h.z - a.z) < 1.3) return h;
+    return null;
   }
 
   _canStand(a, x, z) {
@@ -500,7 +524,7 @@ export class AnimalSystem {
       if (a.cool2 > 0) a.cool2 -= dt;
       if (a.pass > 0 && (a.pass -= dt) <= 0) a.collider.broken = false;
       if (a.fireT > 0) this._burn(a, dt);
-      else if (fires && S.burns && !a.roast && i % 12 === tick && this._inFire(a)) this._light(a, false);
+      else if (fires && S.burns && !a.roast && i % 12 === tick) { const src = this._inFire(a); if (src) this._light(a, false, src); }
       if (a.paper > 0) { a.paper -= dt; if (rng.chance(dt * 9)) P.fx('feathers', a.x, a.cy + 0.9, a.z, 1, 0xffffff, 0.3, 0, 0); }
       if ((a.jAge += dt) > 0.35) { a.Jacc = 0; a.hitSpeed = 0; }
       if (a.roastT > 0) { a.roastT -= dt; if (rng.chance(0.4)) P.fx('smoke', a.x, a.cy + S.r, a.z, 1, 0, S.r); }
@@ -516,7 +540,8 @@ export class AnimalSystem {
             bowled: dv > S.tumbleDv, x: a.x, y: a.cy, z: a.z, award: a.award || undefined,
           });
           if (S.feathers) P.fx('feathers', a.x, a.cy, a.z, 8, S.feathers, S.r, 0, 0);
-          if (onFire && !a.roast && !(a.fireT > 0)) { if (!S.burns || !this._light(a, true)) this._roast(a); }
+          // (watching the other player's burning tyre, this phone is told what it lit and what it roasted)
+          if (onFire && !a.roast && !(a.fireT > 0) && !P.puppet) { a.ns = false; if (!S.burns || !this._light(a, true)) this._roast(a); }
         }
         if (dv > S.tumbleDv || a.state === 'tumble') {
           if (a.state !== 'tumble') { a.vx = 0; a.vy = 0; a.vz = 0; }
@@ -733,7 +758,7 @@ export class AnimalSystem {
       a.state = 'graze'; a.timer = this.rng.range(0, 6); a.speed = 0;
       a.vx = a.vy = a.vz = a.wx = a.wy = a.wz = 0; a.Jx = a.Jy = a.Jz = 0; a.cool = 0; a.hitCount = 0;
       a.Jacc = 0; a.hitSpeed = 0; a.jAge = 9; a.lift = 0; a.roastT = 0;
-      a.fireT = 0; a.cool2 = 0; a.swoops = 0; a.pass = 0; a.paper = 0; a.tosses = 0; a.hidden = a.hidden0; a.netT = 0;
+      a.fireT = 0; a.ns = false; a.cool2 = 0; a.swoops = 0; a.pass = 0; a.paper = 0; a.tosses = 0; a.hidden = a.hidden0; a.netT = 0;
       a.dead = false; a.collider.broken = this._away(a);
       if (a.roast) { a.roast = false; if (a.mesh) { a.mesh.setColorAt(a.inst, _col.setHex(a.tint)); if (a.mesh.instanceColor) a.mesh.instanceColor.needsUpdate = true; } }
       this._stand(a);

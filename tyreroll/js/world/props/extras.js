@@ -10,6 +10,10 @@
 //
 // Events (through props): 'bat' { kx, ky, kz } a blade hit the tyre; 'planeDown'; 'balloon' { what: 'pop' | 'loose' };
 // and the plane coming down is a 'stuff' boom like any other.
+//
+// Two-player, watching (props.puppet): the plane is not shot down and the balloon is not popped or cut loose by this
+// phone's own count of the hits; the other phone says so (force(), from net/propSync.js). planeFrac() / flyTo() /
+// putPlane() keep the plane in the same part of the sky on both phones.
 import { THREE, GeoBuilder, materials, instanced, mat, clamp } from './util.js';
 
 const HARD = { mu: 0.5, restitution: 0.3, stiffness: 4.0e5, damping: 4.0e3 };
@@ -114,6 +118,58 @@ export class ExtrasSystem {
     const yaw = Math.atan2(pl.dx, pl.dz);
     if (dt > 0) { const dy = Math.atan2(Math.sin(yaw - pl.yaw), Math.cos(yaw - pl.yaw)); pl.bank += (clamp(-dy / dt * 1.6, -0.7, 0.7) - pl.bank) * Math.min(1, dt * 2.5); }
     pl.yaw = yaw;
+  }
+
+  /** How far round its loop the plane is (0..1), or -1 if it is not flying. */
+  planeFrac() { const pl = this.plane; return pl && pl.state === 'fly' && pl.len > 0 ? pl.s / pl.len : -1; }
+  /** Two-player, watching: the plane is this far round its loop on the other phone. */
+  flyTo(frac) {
+    const pl = this.plane;
+    if (!pl || pl.state !== 'fly' || !(frac >= 0 && frac <= 1)) return false;
+    pl.s = frac * pl.len % pl.len;
+    this._planeAt(pl, 0);
+    pl.collider.cx = pl.x; pl.collider.cy = pl.y; pl.collider.cz = pl.z;
+    return true;
+  }
+  /** Two-player, watching: the other phone's tyre has just touched the plane at (x, z): it is on that part of its loop. */
+  putPlane(c, x, z) {
+    const pl = this.plane;
+    if (!pl || c !== pl.collider || pl.state !== 'fly') return false;
+    const path = pl.path;
+    let best = 0, bd = Infinity;
+    for (let i = 0; i < path.length; i++) { const dx = path[i].x - x, dz = path[i].z - z, d = dx * dx + dz * dz; if (d < bd) { bd = d; best = i; } }
+    if (bd > 400) return false;                       // (nowhere near its loop: not the plane this phone knows)
+    // along the piece of the loop on either side of that point, whichever comes closer
+    let s = path[best].s;
+    for (let k = 0; k < 2; k++) {
+      const i = (best - 1 + k + path.length) % path.length;
+      const a = path[i], b = path[(i + 1) % path.length], ex = b.x - a.x, ez = b.z - a.z, l2 = ex * ex + ez * ez;
+      if (!(l2 > 1e-9)) continue;
+      const u = clamp(((x - a.x) * ex + (z - a.z) * ez) / l2, 0, 1), dx = a.x + ex * u - x, dz = a.z + ez * u - z, d = dx * dx + dz * dz;
+      if (d <= bd) { bd = d; s = a.s + ((i === path.length - 1 ? pl.len : b.s) - a.s) * u; }
+    }
+    return this.flyTo(clamp(s / pl.len, 0, 1));
+  }
+
+  /**
+   * Two-player, watching: the other phone says this happened. what: 'plane' (a0 = how far round its loop it was,
+   * a1, a2 = which way the hit knocked it), 'pop', 'loose' (a0, a1 = which way the basket was knocked).
+   * Returns true if it changed anything, false if it already had, null if this is not that thing.
+   */
+  force(c, what, a0 = 0, a1 = 0, a2 = 0) {
+    const pl = this.plane, b = this.balloon;
+    if (what === 'plane') {
+      if (!pl || c !== pl.collider) return null;
+      if (pl.state !== 'fly') return false;
+      this.flyTo(a0);
+      this._planeDown(pl, a1, a2);
+      return true;
+    }
+    if (!b || (c !== b.envelope && c !== b.basket)) return null;
+    if (b.state !== 'tied') return false;
+    if (what === 'pop') this._balloonPop(b); else if (what === 'loose') this._balloonLoose(b, a0, a1); else return null;
+    this._balloonFree(b);
+    return true;
   }
 
   // ------------------------------------------------------------------ the hot-air balloon
@@ -265,16 +321,9 @@ export class ExtrasSystem {
     if (pl.state === 'gone') return;
     if (pl.state === 'fly') {
       this._planeAt(pl, dt);
-      if (c._hit > 20) {
-        // knocked out of the sky
-        pl.state = 'down'; pl.t = 0;
-        pl.vx = pl.dx * pl.speed * 0.75 + c._nx * 4; pl.vy = 3; pl.vz = pl.dz * pl.speed * 0.75 + c._nz * 4;
-        c.broken = true;
-        P.fx('sparks', pl.x, pl.y, pl.z, 30, 0xffffff, 2);
-        if (P.debris) P.debris.spawn(10, pl.x, pl.y, pl.z, pl.vx * 0.5, 2, pl.vz * 0.5, 8, [0xf2c21a, 0x2a2a2e, 0xd8d8d0], 0.3, 4);
-        P._event('planeDown', { kind: 'plane', id: 'plane', name: 'Top-dressing plane', x: pl.x, y: pl.y, z: pl.z,
-          award: { key: 'plane', pts: 2500, hit: 'SHOT DOWN THE TOPDRESSER!!!', line: 'Top-dressing planes shot down', group: 'farm', destructive: true, cost: 420000 } });
-      } else if (P.onFx && tyre && Math.abs(tyre.x - pl.x) < 320 && Math.abs(tyre.z - pl.z) < 320 && (pl.fxT += dt) > 0.09) {
+      // knocked out of the sky (watching the other player's tyre, this phone waits to be told: force())
+      if (c._hit > 20 && !P.puppet) this._planeDown(pl, c._nx, c._nz);
+      else if (P.onFx && tyre && Math.abs(tyre.x - pl.x) < 320 && Math.abs(tyre.z - pl.z) < 320 && (pl.fxT += dt) > 0.09) {
         // the load going on: a long white plume behind it
         pl.fxT = 0;
         P.fx('dust', pl.x - pl.dx * 4, pl.y - 0.9, pl.z - pl.dz * 4, 2, 0xf6f2e4, 2.2);
@@ -300,24 +349,47 @@ export class ExtrasSystem {
     this._writePlane();
   }
 
+  /** The plane is hit hard enough: down it comes, knocked the way (nx, nz). */
+  _planeDown(pl, nx, nz) {
+    const P = this.props, c = pl.collider;
+    pl.state = 'down'; pl.t = 0;
+    pl.vx = pl.dx * pl.speed * 0.75 + nx * 4; pl.vy = 3; pl.vz = pl.dz * pl.speed * 0.75 + nz * 4;
+    c.broken = true;
+    P.fx('sparks', pl.x, pl.y, pl.z, 30, 0xffffff, 2);
+    if (P.debris) P.debris.spawn(10, pl.x, pl.y, pl.z, pl.vx * 0.5, 2, pl.vz * 0.5, 8, [0xf2c21a, 0x2a2a2e, 0xd8d8d0], 0.3, 4);
+    P._event('planeDown', { collider: c, frac: pl.s / pl.len, nx, nz, kind: 'plane', id: 'plane', name: 'Top-dressing plane', x: pl.x, y: pl.y, z: pl.z,
+      award: { key: 'plane', pts: 2500, hit: 'SHOT DOWN THE TOPDRESSER!!!', line: 'Top-dressing planes shot down', group: 'farm', destructive: true, cost: 420000 } });
+  }
+
+  _balloonPop(b) {
+    const P = this.props;
+    b.state = 'pop'; b.t = 0;
+    P.fx('pop', b.x, b.gy + 10, b.z, 30, 0xffffff, 5);
+    P.fx('flame', b.x, b.gy + 3.2, b.z, 14, 0, 2);
+    P._event('balloon', { collider: b.envelope, what: 'pop', kind: 'balloon', id: 'balloonPop', name: 'Hot-air balloon', x: b.x, y: b.gy + 10, z: b.z,
+      award: { key: 'balloonPop', pts: 1200, hit: 'POPPED the hot-air balloon!!', line: 'Hot-air balloons popped', group: 'farm', destructive: true, cost: 95000 } });
+  }
+
+  _balloonLoose(b, nx, nz) {
+    b.state = 'loose'; b.t = 0; b.vy = 0;
+    b.ox = nx * 1.6; b.oz = nz * 1.6;
+    this.props._event('balloon', { collider: b.basket, nx, nz, what: 'loose', kind: 'balloon', id: 'balloonLoose', name: 'Hot-air balloon', x: b.x, y: b.gy + 2, z: b.z,
+      award: { key: 'balloonLoose', pts: 700, hit: 'Cut the balloon loose! Bon voyage', line: 'Hot-air balloons set free', group: 'farm', destructive: true, cost: 60000 } });
+  }
+
+  _balloonFree(b) { b.envelope.broken = true; b.basket.broken = true; if (b.ropes) b.ropes.visible = false; }
+
   _balloon(b, dt) {
     const P = this.props;
     b.t += dt;
     if (b.state === 'tied') {
       b.y = 0.12 * Math.sin(this.time * 0.9);
-      if (b.envelope._hit > 3) {
-        b.state = 'pop'; b.t = 0;
-        P.fx('pop', b.x, b.gy + 10, b.z, 30, 0xffffff, 5);
-        P.fx('flame', b.x, b.gy + 3.2, b.z, 14, 0, 2);
-        P._event('balloon', { what: 'pop', kind: 'balloon', id: 'balloonPop', name: 'Hot-air balloon', x: b.x, y: b.gy + 10, z: b.z,
-          award: { key: 'balloonPop', pts: 1200, hit: 'POPPED the hot-air balloon!!', line: 'Hot-air balloons popped', group: 'farm', destructive: true, cost: 95000 } });
-      } else if (b.basket._hit > 3) {
-        b.state = 'loose'; b.t = 0; b.vy = 0;
-        b.ox = b.basket._nx * 1.6; b.oz = b.basket._nz * 1.6;
-        P._event('balloon', { what: 'loose', kind: 'balloon', id: 'balloonLoose', name: 'Hot-air balloon', x: b.x, y: b.gy + 2, z: b.z,
-          award: { key: 'balloonLoose', pts: 700, hit: 'Cut the balloon loose! Bon voyage', line: 'Hot-air balloons set free', group: 'farm', destructive: true, cost: 60000 } });
+      // (watching the other player's tyre, this phone waits to be told: force())
+      if (!P.puppet) {
+        if (b.envelope._hit > 3) this._balloonPop(b);
+        else if (b.basket._hit > 3) this._balloonLoose(b, b.basket._nx, b.basket._nz);
+        if (b.state !== 'tied') this._balloonFree(b);
       }
-      if (b.state !== 'tied') { b.envelope.broken = true; b.basket.broken = true; if (b.ropes) b.ropes.visible = false; }
       b.envelope._hit = 0; b.basket._hit = 0;
     } else if (b.state === 'pop') {
       // the envelope comes down over the basket like a dropped handkerchief

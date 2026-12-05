@@ -395,3 +395,26 @@ test('a hit or a boost with a time that is not a time is passed on without one',
   assert.equal(got.length, 12);
   for (const e of got) assert.equal(e.length, 2, `${e[0]} was passed a time: ${JSON.stringify(e[2])}`);
 });
+
+test('an event says which round it belongs to, and one left over from another round is not acted on', async () => {
+  const [ta, tb] = pair();
+  const A = log(), B = log();
+  const host = new Session(ta, A.cb, noTimers), join = new Session(tb, B.cb, noTimers);
+  await host.host(1); await join.join('10.0.0.1', 1); await tick();
+  host.setSite('trig'); join.setReady({ tyreId: 'car', sizeIndex: 1, rimId: 'none' }); host.setReady({ tyreId: 'car', sizeIndex: 1, rimId: 'none' });
+  await tick();
+  join.throwNow(); host.throwNow(); await tick();
+  assert.equal(host.phase, 'run'); assert.equal(host.round, 1); assert.equal(join.round, 1);
+  join.sendEvent({ k: 900, e: 'o', ty: 'g', id: 5, a: [] });
+  await tick();
+  const got = () => A.ev.filter((e) => e[0] === 'onPeerEvent').map((e) => e[1]);
+  assert.equal(got().length, 1);
+  assert.equal(got()[0].r, 1, 'it carries the round');
+  // what a slow link might still deliver from the round before, and one from a sender that does not say
+  tb.send({ t: 'ev', pv: V, k: 950, e: 'o', ty: 'g', id: 6, a: [], r: 0 });
+  tb.send({ t: 'ev', pv: V, k: 960, e: 'o', ty: 'g', id: 7, a: [] });
+  tb.send({ t: 'ev', pv: V, k: 970, e: 'o', ty: 'g', id: 8, a: [], r: '1' });
+  await tick();
+  assert.equal(got().length, 1, 'none of them was passed on');
+  assert.equal(host.stats.stale, 3);
+});

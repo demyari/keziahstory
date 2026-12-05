@@ -302,8 +302,8 @@ export class Playout {
 // (which runs a little behind) reaches that moment: the thud is heard as the tyre is seen to land.
 
 // bounce, splash, rim strike, award, hoop taken, boost used; and what the tyre did to the hill (propSync.js):
-// contacts, outcomes (what broke), where the animals near it are
-const isEventKind = (e) => e === 'b' || e === 's' || e === 'r' || e === 'a' || e === 'h' || e === 'x' || e === 'c' || e === 'o' || e === 'n';
+// contacts, outcomes (what broke), where the animals near it are, where the plane is
+const isEventKind = (e) => e === 'b' || e === 's' || e === 'r' || e === 'a' || e === 'h' || e === 'x' || e === 'c' || e === 'o' || e === 'n' || e === 'f';
 const mustHappen = (e) => e === 'h' || e === 'x' || e === 'c' || e === 'o';       // these change the game, so they are acted on however late
 const word = (v, max) => (typeof v === 'string' ? v.slice(0, max).replace(/[^\w]/g, '') : '');
 const range = (v, lo, hi, or) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : or);
@@ -316,6 +316,7 @@ export function cleanEvent(m) {
   if (m.e === 'c') { const c = cleanContacts(m.c); if (!c) return null; ev.c = c; return ev; }
   if (m.e === 'o') { const o = cleanOutcome(m); if (!o) return null; ev.ty = o.ty; ev.id = o.id; ev.w = o.w; ev.a = o.a; return ev; }
   if (m.e === 'n') { const a = cleanAnimals(m.a); if (!a) return null; ev.a = a; return ev; }
+  if (m.e === 'f') { if (typeof m.s !== 'number' || !(m.s >= 0 && m.s <= 1)) return null; ev.s = m.s; return ev; }
   if (m.e === 'h' || m.e === 'x') {
     if (typeof m.id !== 'string' || !/^[\w-]{1,24}$/.test(m.id)) return null;      // (hoop ids look like "trig-t1")
     ev.id = m.id;
@@ -335,22 +336,36 @@ export function cleanEvent(m) {
 }
 
 export class EventQueue {
-  constructor(max = 192) { this.max = max; this.q = []; this.stats = { received: 0, played: 0, dropped: 0, refused: 0 }; }
+  /** max: how many wait before the ones that only decorate start making way; cap: the most it will ever hold. */
+  constructor(max = 192, cap = max * 8) { this.max = max; this.cap = Math.max(max, cap); this.q = []; this.stats = { received: 0, played: 0, dropped: 0, refused: 0, lost: 0 }; }
   get length() { return this.q.length; }
-  reset() { this.q.length = 0; const st = this.stats; st.received = 0; st.played = 0; st.dropped = 0; st.refused = 0; }
+  reset() { this.q.length = 0; const st = this.stats; st.received = 0; st.played = 0; st.dropped = 0; st.refused = 0; st.lost = 0; }
   /** From the network. Returns false if it was not kept. */
   push(m) {
     const ev = cleanEvent(m);
     if (!ev) { this.stats.refused++; return false; }
-    const q = this.q;
+    const q = this.q, st = this.stats, must = mustHappen(ev.e);
     if (q.length >= this.max) {
-      // full: the one furthest in the future makes way (a sender stamping events years ahead cannot shut out real ones)
-      let far = 0;
-      for (let i = 1; i < q.length; i++) if (q[i].k > q[far].k) far = i;
-      if (q[far].k <= ev.k) { this.stats.refused++; return false; }
-      q.splice(far, 1); this.stats.refused++;
+      // Full (the picture has stalled and events are piling up). What only decorates (a thud, where the sheep are)
+      // makes way first, the one furthest in the future; what must happen is never turned away for one of those.
+      let far = -1;
+      for (let i = 0; i < q.length; i++) if (!mustHappen(q[i].e) && (far < 0 || q[i].k > q[far].k)) far = i;
+      if (!must) {
+        if (far < 0 || q[far].k <= ev.k) { st.refused++; return false; }
+        q.splice(far, 1); st.refused++;
+      } else if (far >= 0) { q.splice(far, 1); st.refused++; }
+      else if (q.length >= this.cap) {
+        // nothing but things that must happen, up to the hard limit (a broken sender): the one furthest in the future
+        // makes way, so that stamping events years ahead cannot shut out real ones. Counted: the hills may now differ.
+        let f2 = 0;
+        for (let i = 1; i < q.length; i++) if (q[i].k > q[f2].k) f2 = i;
+        st.lost++;
+        if (q[f2].k <= ev.k) return false;
+        q.splice(f2, 1);
+      }
+      // (otherwise it grows past max: must-happen events are a few a second, and the cap is 8 times max)
     }
-    this.stats.received++;
+    st.received++;
     q.push(ev);
     return true;
   }

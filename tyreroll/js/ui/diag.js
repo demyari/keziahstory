@@ -66,8 +66,10 @@ export function diagRows(s) {
       ['Unevenness of the link', `${num(po.jitterMs)} ms (worst lately ${num(po.peakLateMs)} ms)`, po.peakLateMs > 300],
       ['Frames spent waiting for an update', `${po.starvedFrames || 0} of ${po.frames || 0}`, po.frames > 300 && po.starvedFrames > po.frames * 0.05],
       ['Their events received / played / too late', `${ev.received || 0} / ${ev.played || 0} / ${ev.dropped || 0}`, ev.dropped > 0],
+      // (turned away: not usable, or a thud that made way in a full queue. lost: something that had to happen did not get in)
+      ['Their events turned away / lost', `${ev.refused || 0} / ${ev.lost || 0}`, ev.lost > 0],
     ];
-    rows.push(['Messages in another version of the game', String(mp.wrongVersion || 0), mp.wrongVersion > 0]);
+    rows.push(['Messages in another version of the game / from another round', `${mp.wrongVersion || 0} / ${mp.stale || 0}`, mp.wrongVersion > 0]);
     // taking turns: what their tyre touched and broke, as this phone was told it
     const ps = mp.props;
     if (ps && (ps.contacts || ps.told || ps.refused || ps.sent)) rows.push(['Their hits on the hill felt / things broken / refused', `${ps.contacts || 0} / ${ps.told || 0} / ${ps.refused || 0}`, ps.refused > 0]);

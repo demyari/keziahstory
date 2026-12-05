@@ -1,9 +1,14 @@
 // What is broken on a hill, as sorted lists of ids: for comparing two phones' hills (tests, tools/mp-check.cjs and
 // window.__tyre.hill()). No three.js, no DOM.
 
-/** props: a Props. Returns { wires, posts, gates, smashed, fell, squashed, jack, dead, trees }: lists of indices / ids. */
+/**
+ * props: a Props. Returns lists of indices / ids:
+ *   { wires, posts, gates, smashed, fell, squashed, jack, dead, trees, burnt, charred, roast, extras }
+ * jack: the id of each part of a jack-knifed rig, negative if it folded the other way. burnt: things that are alight
+ * or burnt out. roast: animals alight or roasted. extras: 'plane' (shot down), 'balloon:pop', 'balloon:loose'.
+ */
 export function brokenOn(P) {
-  const F = P.fences, out = { wires: [], posts: [], gates: [], smashed: [], fell: [], squashed: [], jack: [], dead: [], trees: [] };
+  const F = P.fences, out = { wires: [], posts: [], gates: [], smashed: [], fell: [], squashed: [], jack: [], dead: [], trees: [], burnt: [], charred: [], roast: [], extras: [] };
   for (let w = 0; w < F.wBroken.length; w++) if (F.wBroken[w]) out.wires.push(w);
   F.posts.forEach((p, i) => { if (p.snapped) out.posts.push(i); });
   F.gates.forEach((g, i) => { if (!g.latched) out.gates.push(i); });
@@ -12,10 +17,15 @@ export function brokenOn(P) {
     if (o.gone) out.smashed.push(o.id);
     if (o.fell) out.fell.push(o.id);
     if (o.sqTo && !o.charred && !(o.T.zone && o.T.zone.flatten)) out.squashed.push(o.id);
-    if (o.jk) out.jack.push(o.id);
+    if (o.jk) out.jack.push(o.jk.s < 0 ? -o.id : o.id);
+    if (o.charred) out.charred.push(o.id);
   }
-  P.animals.list.forEach((a, i) => { if (a.dead) out.dead.push(i); });
+  P.animals.list.forEach((a, i) => { if (a.dead) out.dead.push(i); if (a.roast || a.fireT > 0) out.roast.push(i); });
   P.trees.trees.forEach((t, i) => { if (t.felled) out.trees.push(i); });
+  if (P.fire) P.fire.items.forEach((it, i) => { if (it.lit || it.burnt) out.burnt.push(i + 1); });
+  const E = P.extras;
+  if (E && E.plane && E.plane.state !== 'fly') out.extras.push('plane');
+  if (E && E.balloon && E.balloon.state !== 'tied') out.extras.push('balloon:' + E.balloon.state);
   return out;
 }
 

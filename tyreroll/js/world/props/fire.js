@@ -9,7 +9,13 @@
 //   fire.ignite(item, byTyre)     fire.update(dt, tyre)     fire.reset()
 //   tyre = props.tyre: { x, y, z, r, onFire } or null
 //
-// Events (through props): 'ignite' { name } when the tyre should catch; 'burn' { name, byTyre, award } when something is lit.
+// Events (through props): 'ignite' { name } when the tyre should catch; 'burn' { name, byTyre, award, n } when something is lit.
+//
+// Two-player, taking turns:
+//   - watching (props.puppet), nothing here catches by itself: the other phone says what its fire has reached
+//     (forceIgnite(n), from net/propSync.js). A lit thing burning down is left to the clock on both phones.
+//   - whose fire it is: a fire this phone was told about, or one still burning when the turn passed to this phone
+//     (disown()), is not this player's, and neither is anything it spreads to (item.ns). Those score nothing.
 const CELL = 8, MAX_BURNING = 36;
 const key = (x, z) => Math.floor(x / CELL) * 100003 + Math.floor(z / CELL);
 
@@ -34,8 +40,9 @@ export class FireSystem {
   }
 
   addFlammable(o) {
-    const it = { h: 1.5, secs: 7, name: 'Bush', onLit: null, onBurnt: null, ...o, lit: false, burnt: false, t: 0, spread: false, id: 'f' + this._id++ };
+    const it = { h: 1.5, secs: 7, name: 'Bush', onLit: null, onBurnt: null, ...o, lit: false, burnt: false, t: 0, spread: false, ns: false, id: 'f' + this._id++ };
     this.items.push(it);
+    it.n = this.items.length;          // (its number on the wire: the same thing has the same number on both phones)
     const k = key(it.x, it.z);
     let a = this.grid.get(k); if (!a) this.grid.set(k, a = []);
     a.push(it);
@@ -52,18 +59,35 @@ export class FireSystem {
     b.push(it);
   }
 
-  /** Light it (if it can still burn). byTyre: the tyre itself did it (scores more than a fire that spread). */
-  ignite(it, byTyre = false) {
-    if (!it || it.lit || it.burnt || it.gone || this.burning.length >= MAX_BURNING) return false;
+  /**
+   * Light it (if it can still burn). byTyre: the tyre itself did it (scores more than a fire that spread).
+   * from: what it caught from (a burning thing or animal), so that a fire that is not this player's stays not theirs.
+   */
+  ignite(it, byTyre = false, from = null) {
+    const P = this.props, told = !!P._told;
+    if (!it || it.lit || it.burnt || it.gone) return false;
+    if (P.puppet && !told) return false;                           // (watching: the other phone says when)
+    if (!told && this.burning.length >= MAX_BURNING) return false;
     it.lit = true; it.t = 0; it.spread = false;
+    it.ns = told || !!(from && from.ns);
     this.burning.push(it);
     if (it.onLit) it.onLit(it);
     // (a fire that runs through a hay shed by itself scores for the first few things it reaches, not all afternoon)
-    const scores = byTyre || (this.spreads = (this.spreads || 0) + 1) <= MAX_SPREAD_AWARDS;
-    this.props._event('burn', { kind: 'fire', id: it.id, name: it.name, byTyre, x: it.x, y: it.y + it.h * 0.5, z: it.z,
+    const scores = !it.ns && (byTyre || (this.spreads = (this.spreads || 0) + 1) <= MAX_SPREAD_AWARDS);
+    P._event('burn', { kind: 'fire', id: it.id, n: it.n, name: it.name, byTyre, x: it.x, y: it.y + it.h * 0.5, z: it.z,
       award: scores ? { ...(byTyre ? AWARD_TORCH : AWARD_SPREAD), hit: byTyre ? `Torched ${aOrAn(it.name)}!` : AWARD_SPREAD.hit } : undefined });
     return true;
   }
+
+  /** Two-player, watching: thing number n has caught on the other phone. Returns true if it changed anything here. */
+  forceIgnite(n) {
+    const it = this.items[n - 1];
+    if (!it) return null;
+    return this.ignite(it, false);
+  }
+
+  /** The turn has passed to this phone: what is burning now was the other player's doing, and so is what it spreads to. */
+  disown() { for (const it of this.burning) it.ns = true; }
 
   _near(x, z, r, fn) {
     const c0 = Math.floor((x - r) / CELL), c1 = Math.floor((x + r) / CELL), d0 = Math.floor((z - r) / CELL), d1 = Math.floor((z + r) / CELL);
@@ -105,7 +129,7 @@ export class FireSystem {
       if (!it.spread && it.t > 1.4) {
         it.spread = true;
         this._near(it.x, it.z, it.r + 2.6, (o) => {
-          if (o !== it && !o.lit && !o.burnt && Math.hypot(o.x - it.x, o.z - it.z) < it.r + o.r + 1.6) this.ignite(o, false);
+          if (o !== it && !o.lit && !o.burnt && Math.hypot(o.x - it.x, o.z - it.z) < it.r + o.r + 1.6) this.ignite(o, false, it);
         });
       }
       if (it.t >= it.secs) { it.lit = false; it.burnt = true; if (it.onBurnt) it.onBurnt(it); continue; }
@@ -133,7 +157,7 @@ export class FireSystem {
   }
 
   reset() {
-    for (const it of this.items) { it.lit = false; it.burnt = false; it.gone = false; it.t = 0; }
+    for (const it of this.items) { it.lit = false; it.burnt = false; it.gone = false; it.t = 0; it.ns = false; }
     for (const s of this.sources) s.on = true;
     this.burning.length = 0;
     this.spreads = 0;

@@ -29,7 +29,7 @@ import { makeLink, hasNativeLink, isLanAddress, DEFAULT_PORT } from './net/trans
 import { Session } from './net/session.js';
 import { Playout, EventQueue, LINK, FL } from './net/playout.js';
 import { brokenOn } from './net/propState.js';
-import { ContactTap, replayContacts, outcomeOf, applyOutcome, nearbyAnimals, steerAnimals, REC, MAX_RECS } from './net/propSync.js';
+import { ContactTap, outcomeOf, applyOutcome, hillEvent, nearbyAnimals, planeFrac, REC, MAX_RECS } from './net/propSync.js';
 import { Diag } from './ui/diag.js';
 import { patchLog } from './render/shaderPatch.js';
 import { loadSettings, setSetting } from './game/settings.js';
@@ -316,6 +316,8 @@ let mpAnimalsAt = 0;
 const propSync = { sent: 0, contacts: 0, refused: 0, skipped: 0, moved: 0, told: 0 };
 function propSyncReset() { mpTap.reset(); for (const k in propSync) propSync[k] = 0; }
 function setWatch(v) { watch = v; if (props) props.puppet = v === 'run'; }      // (while their tyre is away, nothing here breaks unless their phone says so)
+// where my picture has their tyre, for checking what their phone says it touched (net/propSync.js)
+const ghostAt = { x: 0, z: 0, vx: 0, vz: 0 };
 const sideBySide = () => mpOn() && !mpTurns;
 
 function siteById(id) { return terrain.launchSites.find(s => s.id === id) || terrain.launchSites[0]; }
@@ -457,6 +459,7 @@ function cleanupRun() {
   if (wheel) { scene.remove(wheel); disposeWheel(wheel); wheel = null; }
   if (aimPath) aimPath.hide();
   body = null; scoring = null; boostRun = null;
+  if (props) props.puppet = false;
   if (hud) hud.setBoosts(null);
   stopWatch();
   sfx.rolling(0, '', true); sfx.wind(0);
@@ -476,7 +479,9 @@ function cleanupRun() {
 function prepareRound(sel, keep = false) {
   // every new roll, the loose stuff (drums, gas bottles, pumpkins...) is dealt out somewhere new; two players get the
   // same deal (the host's seed comes with the round), and the second turn of a round finds the hill as the first left it
-  if (keep) { stopWatch(); mpThrow = null; } else { cleanupRun(); props.shuffle(Number.isFinite(sel.seed) && sel.seed ? sel.seed : newSeed(), sel.siteId); }
+  // (the second turn: what their turn left going, a fire spreading, a fuse, is still theirs until my own tyre leaves:
+  // this phone goes on being told, and decides nothing for itself, while I aim)
+  if (keep) { stopWatch(); mpThrow = null; if (mpTurns && mpOn()) props.puppet = true; } else { cleanupRun(); props.shuffle(Number.isFinite(sel.seed) && sel.seed ? sel.seed : newSeed(), sel.siteId); }
   selection = sel;
   hud.hideResult();
   menu.hide();
@@ -603,6 +608,9 @@ function release(params) {
   // this the watcher would see it start to move before it was thrown), and again on the first frame of the run
   if (mpOn()) { mpSendAcc = 1e9; mpStream(0); mpSendAcc = 1e9; }
   body = new TyreBody(spec);
+  // (my tyre is away: from here my phone decides what happens on the hill. What is still burning from their turn
+  // goes on burning, and I score nothing for it)
+  if (props.puppet) { props.puppet = false; props.disownFires(); }
   if (mpOn() && mpTurns) { mpTap.reset(); mpAnimalsAt = 0; body.onPropContact = mpTapFn; }      // (the watcher's hill is told what this tyre touches)
   const info = body.applyThrow({ ...params, position: site.position, heading: site.heading, terrain });
   // hand over from where the finger had it to where the physics starts, without a visible pop
@@ -680,13 +688,14 @@ function ghostWhen(ev) {
 function ghostLeftOver(ev) { if (ev.e === 'h') targets.markTaken(ev.id, true); else if (ev.e === 'o') applyOutcome(props, ev, propSync); }
 
 /** Play their events that the picture has now reached. Watching (their turn), they are seen and heard in full. */
-function ghostPlayEvent(ev) {
+function ghostPlayEvent(ev, lateMs = 0) {
   if (ev.e === 'h') { targets.markTaken(ev.id, true); return; }
   if (ev.e === 'x') { peerBoost(ev.id); return; }
   // what their tyre did to the hill (taking turns): felt here by the same things, and what broke there breaks here
-  if (ev.e === 'c') { if (watch) replayContacts(props, ev.c, ghost.velocity, propSync); return; }
-  if (ev.e === 'o') { applyOutcome(props, ev, propSync); return; }
-  if (ev.e === 'n') { if (watch === 'run') steerAnimals(props, ev.a, propSync); return; }
+  // (contacts, the animals and the plane belong to the moment their tyre is away and I have a picture of it; what
+  // broke is acted on whenever it arrives)
+  ghostAt.x = ghost.position.x; ghostAt.z = ghost.position.z; ghostAt.vx = ghost.velocity.x; ghostAt.vz = ghost.velocity.z;
+  if (hillEvent(props, ev, watch === 'run' && ghost.has, ghostAt, propSync, lateMs)) return;
   if (!watch) return;                                // side by side, their noises would be mistaken for mine
   sfx.at(ghost.position.x, ghost.position.y, ghost.position.z);      // (heard from where their tyre is)
   try {       // (whatever goes wrong in here, the place is given back: a sound left "placed" would be heard from far away)
@@ -757,7 +766,7 @@ function onPropEvent(type, data) {
 
 function propEvent(type, data) {
   // (hits by the stand-in for the other player's tyre are heard, not scored)
-  const mine = !puppetOn && !data.told;      // (told: the other phone said it happened; it is theirs)
+  const mine = !puppetOn && !props.puppet && !data.told;      // (told: the other phone said it happened; it is theirs)
   if (mine) {
     mpOutcome(type, data);
     if (!scoring) return;
@@ -943,7 +952,7 @@ async function mpSession() {
       clearTimeout(mpGoTimer);
       mpGoTimer = setTimeout(() => { if (mpThrow && state === 'aim') release(mpThrow); }, delay);
     },
-    onPeerState: (m) => { sfx.ensureRunning('net'); ghostPush(m); if (m.an && watch) ghost.events.push({ e: 'n', k: m.k, a: m.an }); },   // the watcher never touches the screen
+    onPeerState: (m) => { sfx.ensureRunning('net'); ghostPush(m); if (watch) { if (m.an) ghost.events.push({ e: 'n', k: m.k, a: m.an }); if (m.pl != null) ghost.events.push({ e: 'f', k: m.k, s: m.pl }); } },   // the watcher never touches the screen
     onPeerEvent: (m) => { ghost.events.push(m); },
     onPeerHit: (id, k) => ghostWhen({ e: 'h', id, k }),
     onPeerBoost: (id, k) => ghostWhen({ e: 'x', id, k }),
@@ -1100,6 +1109,7 @@ function removeGhost() {
   ghost.po.reset(); ghost.events.flush(ghostLeftOver); ghost.events.reset(); ghost.whooshDue = false; ghost.jumped = false; ghost.has = false; ghost.moving = false; ghost.fire = false;
   propSyncReset();
   stopWatch();
+  if (props) props.puppet = false;       // (they have gone: nobody is left to tell this phone what breaks)
 }
 
 // ---- taking turns: watching the other player's go ----
@@ -1240,7 +1250,12 @@ function mpStream(dt) {
     if (body.state === 'stopped' || body.state === 'sunk') fl |= FL.REST;
     m.g = body.ground ? body.ground.id : '';
     // the animals near my tyre wander by themselves, differently on each phone: the watcher's are led to where mine are
-    if (mpTurns && mpClock - mpAnimalsAt >= 200) { mpAnimalsAt = mpClock; const an = nearbyAnimals(props, p.x, p.z); if (an) m.an = an; }
+    // (and each phone flies the plane on its own clock: the watcher's is put where mine is)
+    if (mpTurns && mpClock - mpAnimalsAt >= 200) {
+      mpAnimalsAt = mpClock;
+      const an = nearbyAnimals(props, p.x, p.z); if (an) m.an = an;
+      const pf = planeFrac(props); if (pf >= 0) m.pl = Math.round(pf * 1e5) / 1e5;
+    }
   } else fl = state === 'aim' ? FL.AIM : FL.REST;
   if (mayhem.onFire) fl |= FL.FIRE;
   m.fl = fl;
@@ -1563,7 +1578,7 @@ function snapshot() {
     perf: { fps: +perf.fps.toFixed(1), worstMs: +perf.worstMs.toFixed(1), frameMs: +perf.frameMs.toFixed(2), updateMs: +perf.updateMs.toFixed(2), renderMs: +perf.renderMs.toFixed(2), gfxAuto: !gfxPinned },
     audio: sfx ? sfx.report() : null,
     mp: mp ? {
-      active: mpOn(), mode: mpMode, turns: mpTurns, watch, ghostHas: ghost.has, wrongVersion: mp.stats ? mp.stats.wrongVersion : 0, props: propSync, playout: ghost.po.report(), events: ghost.events.stats, link: mp.t && mp.t.report ? mp.t.report() : null,
+      active: mpOn(), mode: mpMode, turns: mpTurns, watch, ghostHas: ghost.has, wrongVersion: mp.stats ? mp.stats.wrongVersion : 0, stale: mp.stats ? mp.stats.stale || 0 : 0, props: propSync, playout: ghost.po.report(), events: ghost.events.stats, link: mp.t && mp.t.report ? mp.t.report() : null,
       ghostPos: r3(ghost.position),
     } : null,
   };

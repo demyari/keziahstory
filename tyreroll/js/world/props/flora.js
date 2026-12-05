@@ -713,7 +713,7 @@ export class TreeSystem {
   forceFell(c, dx, dz) {
     const t = c._t;
     if (c._sys !== this || !t || t.felled || !t.fellJ) return false;
-    t.Jx = dx || 1; t.Jz = dz || 0;
+    if (dx || dz) { t.Jx = dx; t.Jz = dz; } else { t.Jx = 1; t.Jz = 0; }       // (straight along z has dx = 0: that is a direction)
     this._wake(t);
     this._fell(t);
     return true;

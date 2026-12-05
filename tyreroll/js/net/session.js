@@ -19,7 +19,7 @@
 //   done {result}
 //   next {action}  chat {text}  bye  p (keep-alive)
 
-export const PROTOCOL = 9;      // 9: taking turns, the thrower's phone tells the watcher's what its tyre touched and what broke. 8: updates carry the sender's clock, velocity and spin; events (bounces, awards) travel too. 7: loose stuff dealt out again each roll (the seed comes with the round), more fences and trees. 6: the night stage, bulls, turbines and the rest (the world changed). 5: fire, caves, five more stages. 4: taking turns, chat. 3: boosts. 2: launch ramps, the Big Air stage, pressure and wheel weights
+export const PROTOCOL = 10;     // 10: events carry the round they belong to; fire, the plane and the balloon are told too. 9: taking turns, the thrower's phone tells the watcher's what its tyre touched and what broke. 8: updates carry the sender's clock, velocity and spin; events (bounces, awards) travel too. 7: loose stuff dealt out again each roll (the seed comes with the round), more fences and trees. 6: the night stage, bulls, turbines and the rest (the world changed). 5: fire, caves, five more stages. 4: taking turns, chat. 3: boosts. 2: launch ramps, the Big Air stage, pressure and wheel weights
 const okTime = (k) => (typeof k === 'number' && Number.isFinite(k) && k >= 0 && k <= 4e9 ? [k] : []);   // a clock reading from the network, if it is one
 const PING_MS = 2000, DEAD_MS = 20000, GO_DELAY_MS = 1200;   // 20 s of silence before giving up (a glance at another app is fine)
 
@@ -68,7 +68,7 @@ export class Session {
     this._lastRx = 0;
     this._ping = null;
     this._goSent = false;
-    this.stats = { wrongVersion: 0 };   // messages not acted on because they spoke another version
+    this.stats = { wrongVersion: 0, stale: 0 };   // messages not acted on: they spoke another version / they were events from another round
     transport.onOpen = (addr) => this._onOpen(addr);
     transport.onMessage = (m) => this._onMessage(m);
     transport.onClose = (reason) => this._onClose(reason);
@@ -139,7 +139,7 @@ export class Session {
 
   sendState(s) { if (this.phase === 'aim' || this.phase === 'run' || this.phase === 'results') this._send({ t: 's', ...s }); }
   /** Something happened to my tyre (a bounce, an award...): must arrive, and carries my clock. */
-  sendEvent(ev) { if (this.phase === 'run' || this.phase === 'results') this._send({ t: 'ev', ...ev }); }
+  sendEvent(ev) { if (this.phase === 'run' || this.phase === 'results') this._send({ t: 'ev', ...ev, r: this.round }); }
   // (k: when it happened on my clock, so the other phone can act on it when its picture of my tyre gets there)
   sendHit(id, k) { const m = { t: 'hit', id }; if (Number.isFinite(k)) m.k = k; this._send(m); }
   /** I fired a boost (the other phone shows it on my tyre; the effect itself is already in my tyre's stream). */
@@ -320,6 +320,9 @@ export class Session {
         this._call('onPeerState', m);
         break;
       case 'ev':
+        // (r: the round it happened in. One left over from the last round would be acted on in this one: on the hill
+        // as it is now, and at the wrong moment, because each round's clock starts again)
+        if (m.r !== this.round) { this.stats.stale++; break; }
         if (this.phase === 'run' || this.phase === 'results' || this.phase === 'aim') this._call('onPeerEvent', m);
         break;
       case 'hit':

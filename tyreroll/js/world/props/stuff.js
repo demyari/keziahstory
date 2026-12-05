@@ -258,8 +258,9 @@ export class StuffSystem {
       case 'smash': if (!T.smash || o.gone) return false; this._wake(o); this._smash(o, true); return true;
       case 'boom': if (!T.boom || o.gone) return false; this._wake(o); this._boom(o, true); return true;
       case 'squash': return !!T.squash && this._squash(o, true);
-      case 'topple': if (!T.topple || o.fell) return false; this._fall(o, dx || 1, dz || 0, true); return true;
-      case 'jack': if (!T.jack || o.jk) return false; this._jack(o, true); return true;
+      // (no direction given: along x. A direction straight along z has dx = 0, which is not "none given")
+      case 'topple': if (!T.topple || o.fell) return false; if (dx || dz) this._fall(o, dx, dz, true); else this._fall(o, 1, 0, true); return true;
+      case 'jack': if (!T.jack || o.jk) return false; this._jack(o, true, dx < 0 ? -1 : 1); return true;
       case 'zone': if (!T.zone || (o.gone && !T.zone.again)) return false; this._zoneFire(o, this.props.tyre || NO_TYRE); return true;
       default: return false;
     }
@@ -368,10 +369,10 @@ export class StuffSystem {
     this._say(o, 'thud', { snd: 'thump', shake: 0.7 });
   }
 
-  /** The rig jack-knifes: every part of it swings about its own hitch. */
-  _jack(o, told = false) {
+  /** The rig jack-knifes: every part of it swings about its own hitch. way: +1 or -1 (0 = the seeded dice choose). */
+  _jack(o, told = false, way = 0) {
     if (this.props.puppet && !told) return;
-    const s = Math.random() < 0.5 ? 1 : -1;
+    const s = way || (this.rng.chance(0.5) ? 1 : -1);
     for (const q of (o.group || [o])) {
       if (!q.T.jack || q.jk) continue;
       q.jk = { t: 0, s, done: false };

@@ -19,6 +19,8 @@ function onSite(id, fn) {
   try { return fn(site); } finally { terrain.setRamps(null); }
 }
 const newStats = () => ({ sent: 0, contacts: 0, refused: 0, skipped: 0, moved: 0, told: 0 });
+/** The watched tyre drawn at the place a contact record says it touched (a contact has to be where the tyre is). */
+const by = (flat, vx = 0, vz = 0) => ({ x: flat[6], z: flat[8], vx, vz });
 function seeded(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
 
 /** A hard shove on one thing on hill P, recorded as the tyre physics would report it (n substeps of 1 ms). */
@@ -38,7 +40,7 @@ function tellOne(c, how, frames = 20, { outcomes = true, puppet = true } = {}) {
   A.onEvent = (type, d) => { const key = type === 'stuff' ? 'stuff:' + d.what : type; kinds[key] = (kinds[key] || 0) + 1; const o = outcomeOf(type, d); if (o && outcomes) { flush(); send({ e: 'o', k: clock, ...o }); } };
   B.onEvent = (type, d) => { if (d.told) told.push(type === 'stuff' ? 'stuff:' + d.what : type); };
   B.puppet = puppet;
-  const play = (ev) => { if (ev.e === 'c') replayContacts(B, ev.c, { x: 0, z: 0 }, stats); else if (ev.e === 'o') applyOutcome(B, ev, stats); };
+  const play = (ev) => { if (ev.e === 'c') replayContacts(B, ev.c, by(ev.c), stats); else if (ev.e === 'o') applyOutcome(B, ev, stats); };
   for (let i = 0; i < frames; i++) {
     clock = i * 17;
     if (i === 0) shove(A, c, tap, how);
@@ -127,7 +129,7 @@ test('each kind of breakage is told and happens: wire, post, gate, tree, smash, 
     ['stuff:boom', boom.collider, { F: 80000, n: 60 }, (b) => b.smashed.includes(boom.id)],
     ['stuff:squash', squash.collider, { F: 3000, n: 5, ny: -1, nx: 0 }, (b) => b.squashed.includes(squash.id)],
     ['stuff:topple', topple.collider, { F: 200000, n: 60 }, (b) => b.fell.includes(topple.id)],
-    ['stuff:jack', jack.collider, { F: 200000, n: 60 }, (b) => b.jack.includes(jack.id)],
+    ['stuff:jack', jack.collider, { F: 200000, n: 60 }, (b) => b.jack.some((id) => Math.abs(id) === jack.id)],
     ['sheepPop', sheep.collider, { F: 60000, n: 40, rs: 30 }, (b) => b.dead.length === 1],
     ['chickenPop', hen.collider, { F: 3000, n: 10, rs: 30 }, (b) => b.dead.length === 1],
   ];
@@ -252,10 +254,10 @@ test('contacts from the network: anything wrong and the whole message is refused
 });
 
 test('outcomes from the network are checked: kind, id, the word, the numbers', () => {
-  assert.deepEqual(cleanOutcome({ ty: 'w', id: 7, a: [0.4] }), { ty: 'w', id: 7, w: '', a: [0.4, 0] });
-  assert.deepEqual(cleanOutcome({ ty: 's', id: 7, w: 'boom' }), { ty: 's', id: 7, w: 'boom', a: [0, 0] });
+  assert.deepEqual(cleanOutcome({ ty: 'w', id: 7, a: [0.4] }), { ty: 'w', id: 7, w: '', a: [0.4, 0, 0] });
+  assert.deepEqual(cleanOutcome({ ty: 's', id: 7, w: 'boom' }), { ty: 's', id: 7, w: 'boom', a: [0, 0, 0] });
   for (const m of [null, {}, { ty: 'q', id: 1 }, { ty: 'ws', id: 1 }, { ty: 'w', id: '1' }, { ty: 'w', id: 0 }, { ty: 'w', id: 1.5 }, { ty: 'w', id: 1e7 },
-    { ty: 's', id: 1, w: 'knock' }, { ty: 's', id: 1 }, { ty: 's', id: 1, w: 'constructor' }, { ty: 'p', id: 1, a: [5, 0] }, { ty: 'p', id: 1, a: [NaN, 0] }, { ty: 'p', id: 1, a: [0, 0, 0] }, { ty: 'p', id: 1, a: ['1', 0] }])
+    { ty: 's', id: 1, w: 'knock' }, { ty: 's', id: 1 }, { ty: 's', id: 1, w: 'constructor' }, { ty: 'p', id: 1, a: [5, 0] }, { ty: 'p', id: 1, a: [NaN, 0] }, { ty: 'p', id: 1, a: [0, 0, 0, 0] }, { ty: 'p', id: 1, a: ['1', 0] }])
     assert.equal(cleanOutcome(m), null, JSON.stringify(m));
   assert.ok(cleanEvent({ e: 'o', k: 5, ty: 't', id: 3, a: [1, 0] }));
   assert.equal(cleanEvent({ e: 'o', k: 5, ty: 't', id: -3 }), null);
@@ -266,13 +268,13 @@ test('a contact that claims to touch something nowhere near it is refused and ch
   const stats = newStats();
   const post = B.fences.posts.find((p) => !p.strainer && p.collider);
   const far = [post.collider.id, 20, 500, 400000, 0.05, 10, post.x + 80, post.y + 0.8, post.z, 1, 0, 0, 0, post.x, post.z, 2];
-  replayContacts(B, cleanContacts(far), { x: 0, z: 0 }, stats);
+  replayContacts(B, cleanContacts(far), by(far), stats);
   assert.equal(stats.refused, 1); assert.equal(stats.contacts, 0);
   const near = far.slice(); near[6] = post.x;
-  replayContacts(B, cleanContacts(near), { x: 0, z: 0 }, stats);
+  replayContacts(B, cleanContacts(near), by(near), stats);
   assert.equal(stats.contacts, 1);
   // an id this hill does not have
-  replayContacts(B, cleanContacts([B.colliders.length + 50, ...near.slice(1)]), { x: 0, z: 0 }, stats);
+  replayContacts(B, cleanContacts([B.colliders.length + 50, ...near.slice(1)]), by(near), stats);
   assert.equal(stats.refused, 2);
   B.puppet = false; B.reset();
 });
@@ -288,7 +290,7 @@ test('the watcher\'s animals are led to where the thrower\'s are: walked if near
   assert.ok(flat.length >= 4 && flat.length <= 4 * MAX_ANIMALS && flat[0] === a.collider.id, 'nearest first');
   const sent = cleanAnimals(JSON.parse(JSON.stringify(flat)));
   assert.deepEqual(sent, flat);
-  steerAnimals(B, sent, stats);
+  steerAnimals(B, sent, stats, { x: a.x, z: a.z });
   const d0 = Math.hypot(b.x - a.x, b.z - a.z);
   for (let i = 0; i < 12; i++) B.update(1 / 60);
   const d1 = Math.hypot(b.x - a.x, b.z - a.z);
@@ -296,7 +298,7 @@ test('the watcher\'s animals are led to where the thrower\'s are: walked if near
   assert.ok(Math.hypot(b.collider.cx - b.x, b.collider.cz - b.z) < 1e-9, 'what the tyre would hit moves with it');
   // far away: it is simply there
   a.x += 40;
-  steerAnimals(B, cleanAnimals(nearbyAnimals(A, a.x, a.z, 45)), stats);
+  steerAnimals(B, cleanAnimals(nearbyAnimals(A, a.x, a.z, 45)), stats, { x: a.x, z: a.z });
   B.update(1 / 60);
   assert.ok(Math.hypot(b.x - a.x, b.z - a.z) < 0.05);
   // no more news: it goes back to minding its own business (it is not held)
@@ -304,7 +306,7 @@ test('the watcher\'s animals are led to where the thrower\'s are: walked if near
   assert.ok(!(b.netT > 0));
   // rubbish
   for (const bad of [null, [], [1, 2, 3], [1.5, 0, 0, 0], [1, NaN, 0, 0], [1, 1e7, 0, 0], [0, 0, 0, 0], new Array(4 * (MAX_ANIMALS + 1)).fill(1)]) assert.equal(cleanAnimals(bad), null, JSON.stringify(bad));
-  steerAnimals(B, [B.fences.posts[0].collider.id, 0, 0, 0], stats);      // (an id that is not an animal)
+  steerAnimals(B, [B.fences.posts[0].collider.id, 0, 0, 0], stats, { x: 0, z: 0 });      // (an id that is not an animal)
   assert.equal(stats.refused, 1);
   A.reset(); B.reset();
 });
@@ -318,7 +320,8 @@ test('an animal the thrower\'s tyre hits is hit where the thrower\'s phone has i
     const tap = new ContactTap(), stats = newStats();
     shove(A, a.collider, tap, { F: 8000, n: 30, rs: 3 });
     B.puppet = true;
-    replayContacts(B, cleanContacts(JSON.parse(JSON.stringify(tap.take()))), { x: 3, z: 0 }, stats);
+    const flat = cleanContacts(JSON.parse(JSON.stringify(tap.take())));
+    replayContacts(B, flat, by(flat, 3, 0), stats);
     return stats;
   })();
   assert.equal(r.moved, 1); assert.equal(r.contacts, 1);
