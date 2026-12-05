@@ -44,7 +44,9 @@ jobs:
       - name: Host and join through the real public brokers
         run: node tools/check-internet-link.mjs
 
+  # The app is built and published only when the tests pass: a build with a failing test never reaches the phone.
   apk:
+    needs: test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

@@ -177,8 +177,8 @@ each of which it proved with a script, and I found a fifth of the same kind whil
 | Two things on the hill were still decided by `Math.random` (rule 8): how long a fuse burns, and where things knocked off a stack go. | Both use the hill's seeded generator. |
 
 OBSERVED: 13 more tests (32 for the two reviews of the shared hill, 384 in the whole suite, all passing) and 41
-deliberate faults in the new code. Fourteen were not caught at first. All fourteen were gaps in my tests, not faults in
-the game, but closing them is how the toppling fault above was found. All 41 are caught now. Two real pages again
+deliberate faults in the new code. Ten were seen to get past my tests at first. All ten were gaps in my tests, not
+faults in the game, but closing them is how the toppling fault above was found. All 41 are caught now. Two real pages again
 after the fixes: over a poor link (80 ms + 60 ms, 5% lost) with the fire, the plane, the balloon and a second turn,
 both hills ended the same after each turn (4 wires then 6, 2 things burnt, the plane and the balloon), 9 touches
 replayed, none refused, none lost, no page errors, worst lurch 0.08 m. Over a bad link (200 ms + 120 ms, 10% lost)
