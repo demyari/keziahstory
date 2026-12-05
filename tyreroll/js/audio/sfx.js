@@ -4,27 +4,60 @@
 //   window.addEventListener('pointerdown', () => sfx.unlock(), { once: true });
 //   per frame: sfx.rolling(speedMps, groundId, airborne); sfx.wind(airborne ? speedMps : 0);
 //   one-shots: thud(i) twang(i) crack(i) baa() moo() clang(i) splash(i) whoosh(i) ding() cheer()
-// Every public method is a safe no-op when WebAudio is missing or still locked.
+// No public method throws. A sound that cannot play is counted in sfx.stats, never silently lost.
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+// A number the audio engine can take: physics can hand over NaN or Infinity, and an AudioParam throws on those.
+const num = (v, fallback) => (Number.isFinite(v) ? v : fallback);
+const unit = (v, fallback, lo = 0.1, hi = 1) => clamp(num(v, fallback), lo, hi);
+const WAIT_MS = 300;     // a sound asked for while audio was paused is still worth playing this long afterwards
+const SPEAKER_HZ = 130;  // a phone speaker plays next to nothing below here
 
 export class Sfx {
-  constructor({ volume = 0.9 } = {}) {
+  /**
+   * @param {object} [o]
+   * @param {number} [o.volume]
+   * @param {Function} [o.AudioContextClass]  for tests and offline rendering; the browser's own by default
+   * @param {object} [o.context]              an existing (for example offline) context to play into
+   */
+  constructor({ volume = 0.9, AudioContextClass = null, context = null } = {}) {
     this.ctx = null;
     this.muted = false;
     this.volume = volume;
     this.ok = false;
+    this.offline = !!context;      // rendering to a buffer: the context is not "running" until it renders
     this._lastShot = {};
     this._groundId = '';
+    this._AC = AudioContextClass || ((typeof window !== 'undefined') && (window.AudioContext || window.webkitAudioContext)) || null;
+    this._given = context;
+    this._visible = true;
+    this._watch = 0;
+    this._waiting = [];            // sounds asked for while audio was paused
+    this._resuming = false;
+    this._now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+    // what has happened to the audio, for the diagnostics panel: nothing here is hidden
+    this.stats = { played: 0, late: 0, dropped: 0, errors: 0, resumes: 0, resumeFails: 0, createFails: 0, lastError: '', lastState: '' };
+    this._create();
+  }
+
+  _create() {
+    if (!this._AC && !this._given) return false;
     try {
-      const AC = (typeof window !== 'undefined') && (window.AudioContext || window.webkitAudioContext);
-      if (!AC) return;
-      this.ctx = new AC({ latencyHint: 'interactive' });
+      this.ctx = this._given || new this._AC({ latencyHint: 'interactive' });
       this._build();
       this.ok = true;
+      this.stats.lastState = this.ctx.state;
+      if (!this.offline) {
+        const on = () => this._onState();
+        if (this.ctx.addEventListener) this.ctx.addEventListener('statechange', on); else this.ctx.onstatechange = on;
+      }
+      return true;
     } catch (e) {
       this.ctx = null;
       this.ok = false;
+      this.stats.createFails++;
+      this.stats.lastError = 'create: ' + (e && e.message || e);
+      return false;
     }
   }
 
@@ -32,17 +65,37 @@ export class Sfx {
     const ctx = this.ctx;
     this.master = ctx.createGain();
     this.master.gain.value = this.muted ? 0 : this.volume;
+    // Bass a phone speaker cannot play would still push the compressor down and take the audible part with it,
+    // so it is cut before the compressor.
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = SPEAKER_HZ;
+    hp.Q.value = 0.7;
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -14;
     comp.knee.value = 10;
     comp.ratio.value = 8;
     comp.attack.value = 0.003;
     comp.release.value = 0.2;
-    this.master.connect(comp);
+    this.master.connect(hp);
+    hp.connect(comp);
     comp.connect(ctx.destination);
     this.sfxBus = ctx.createGain();
     this.sfxBus.gain.value = 0.9;
     this.sfxBus.connect(this.master);
+    // Low tones (thuds, booms, the tread) go through a shaper that adds their harmonics, so their weight is heard
+    // an octave or two up even where the fundamental is not.
+    this.lowBus = ctx.createGain();
+    this.lowBus.gain.value = 1;
+    const shaper = ctx.createWaveShaper();
+    const curve = new Float32Array(1025);
+    for (let i = 0; i < 1025; i++) { const x = i / 512 - 1; curve[i] = Math.tanh(2.6 * x) * 0.8 + 0.25 * x * x - 0.08; }
+    shaper.curve = curve;
+    this.lowOut = ctx.createGain();
+    this.lowOut.gain.value = 0.85;
+    this.lowBus.connect(shaper);
+    shaper.connect(this.lowOut);
+    this.lowOut.connect(this.sfxBus);
 
     // Shared noise buffers (white + brown), 2 s each.
     const len = Math.floor(ctx.sampleRate * 2);
@@ -75,15 +128,15 @@ export class Sfx {
     const n2 = this._loopSource(this.brown);
     this.rumbleFilter = ctx.createBiquadFilter();
     this.rumbleFilter.type = 'lowpass';
-    this.rumbleFilter.frequency.value = 120;
+    this.rumbleFilter.frequency.value = 260;
     this.rumbleGain = ctx.createGain();
     this.rumbleGain.gain.value = 0.9;
     n2.connect(this.rumbleFilter).connect(this.rumbleGain).connect(this.rollGain);
 
-    // Tread "thump" — low oscillator amplitude-modulated at the wheel rotation rate.
+    // Tread "thump": a low oscillator amplitude-modulated at the wheel rotation rate, through the harmonic shaper.
     this.treadOsc = ctx.createOscillator();
     this.treadOsc.type = 'triangle';
-    this.treadOsc.frequency.value = 55;
+    this.treadOsc.frequency.value = 70;
     this.treadAM = ctx.createGain();
     this.treadAM.gain.value = 0;
     this.treadLfo = ctx.createOscillator();
@@ -91,7 +144,9 @@ export class Sfx {
     const lfoDepth = ctx.createGain();
     lfoDepth.gain.value = 0.12;
     this.treadLfo.connect(lfoDepth).connect(this.treadAM.gain);
-    this.treadOsc.connect(this.treadAM).connect(this.rollGain);
+    this.treadRoll = ctx.createGain();     // the tread follows the rolling volume, but takes the shaper's path
+    this.treadRoll.gain.value = 0;
+    this.treadOsc.connect(this.treadAM).connect(this.treadRoll).connect(this.lowBus);
     this.treadOsc.start();
     this.treadLfo.start();
 
@@ -115,29 +170,112 @@ export class Sfx {
     return s;
   }
 
-  /** Call from a user gesture (pointerdown / click). Safe to call repeatedly. */
+  // ---------- keeping the audio alive ----------
+  // Android can pause a page's audio at any time: the app goes to the background, a call comes in, another app
+  // takes the speaker. The context then sits in 'suspended' or 'interrupted' until someone asks for it back.
+  // Everything that shows the player is here asks: any touch, the page becoming visible, the app resuming,
+  // a message from the other player, a sound being wanted, and a once-a-second check from the frame loop.
+
+  /**
+   * Make sure the audio is running, or ask for it back. Cheap to call often. Returns true if it is running now.
+   * @param {string} [why]   for the diagnostics
+   * @param {boolean} [force] ask again even if an earlier request has not been answered yet
+   */
+  ensureRunning(why = '', force = false) {
+    if (this.offline) return true;
+    if (!this.ok || this.ctx.state === 'closed') { if (!this._create()) return false; }
+    if (this.ctx.state === 'running') return true;
+    if (this._resuming && !force) return false;
+    this._resuming = true;
+    this.stats.resumes++;
+    let p;
+    try { p = this.ctx.resume(); } catch (e) { p = Promise.reject(e); }
+    Promise.resolve(p).then(
+      () => { this._resuming = false; if (this.ctx && this.ctx.state === 'running') this._flush(); },
+      (e) => { this._resuming = false; this.stats.resumeFails++; this.stats.lastError = `resume (${why}): ` + (e && e.message || e); },
+    );
+    return false;
+  }
+
+  _onState() {
+    const st = this.ctx.state;
+    this.stats.lastState = st;
+    if (st === 'running') this._flush();
+    else if (st !== 'closed' && this._visible) this.ensureRunning('statechange');
+  }
+
+  /** The page was hidden or shown. Hidden: stop asking (the system has paused us on purpose). Shown: ask at once. */
+  setVisible(visible) {
+    this._visible = !!visible;
+    if (this._visible) this.ensureRunning('visible', true);
+  }
+
+  /** Call every frame with the real frame time: once a second, checks the audio is still running. */
+  tick(dt) {
+    if (!this._visible || this.offline) return;
+    this._watch += dt;
+    if (this._watch < 1) return;
+    this._watch = 0;
+    if (!this.ok || this.ctx.state !== 'running') this.ensureRunning('watchdog', true);
+    this._expire();
+  }
+
+  _expire() {
+    if (!this._waiting.length) return;
+    const now = this._now();
+    while (this._waiting.length && now - this._waiting[0].at > WAIT_MS) { this._waiting.shift(); this.stats.dropped++; }
+  }
+
+  _flush() {
+    if (!this._waiting.length) return;
+    const q = this._waiting, now = this._now();
+    this._waiting = [];
+    for (const w of q) {
+      if (now - w.at > WAIT_MS) { this.stats.dropped++; continue; }   // too late to mean anything
+      this.stats.late++;
+      this._fire(w.name, w.minGap, w.fn);
+    }
+  }
+
+  _err(e, where = '') {
+    this.stats.errors++;
+    this.stats.lastError = (where ? where + ': ' : '') + (e && e.message || e);
+  }
+
+  /** What the audio is doing, as plain data (diagnostics panel, tests). */
+  report() {
+    const c = this.ctx, ms = (v) => (Number.isFinite(v) ? Math.round(v * 1000) : null);
+    return {
+      ok: this.ok, state: c ? c.state : 'none', muted: this.muted, visible: this._visible,
+      sampleRate: c ? c.sampleRate : 0, baseLatencyMs: c ? ms(c.baseLatency) : null, outputLatencyMs: c ? ms(c.outputLatency) : null,
+      time: c ? +c.currentTime.toFixed(2) : 0, waiting: this._waiting.length, ...this.stats,
+    };
+  }
+
+  /** Call from a user gesture (pointerdown / pointerup / touchend / keydown). Safe to call repeatedly. */
   unlock() {
-    if (!this.ctx) return;
+    this.ensureRunning('gesture');
+    if (!this.ok || this._unlocked) return;
     try {
-      if (this.ctx.state !== 'running') this.ctx.resume();
-      // iOS: play a silent blip inside the gesture.
+      // some browsers only start audio from a sound made inside a gesture: a silent blip, once
       const o = this.ctx.createOscillator();
       const g = this.ctx.createGain();
       g.gain.value = 0;
       o.connect(g).connect(this.ctx.destination);
       o.start();
       o.stop(this.ctx.currentTime + 0.02);
-    } catch (_) { /* ignore */ }
+      this._unlocked = true;
+    } catch (e) { this._err(e, 'unlock'); }
   }
 
   setMuted(m) {
     this.muted = !!m;
     if (!this.ok) return;
-    try { this.master.gain.setTargetAtTime(this.muted ? 0 : this.volume, this.ctx.currentTime, 0.03); } catch (_) {}
+    try { this.master.gain.setTargetAtTime(this.muted ? 0 : this.volume, this.ctx.currentTime, 0.03); } catch (e) { this._err(e, 'mute'); }
   }
 
   setVolume(v) {
-    this.volume = clamp(v, 0, 1);
+    this.volume = unit(v, 0.9, 0, 1);
     this.setMuted(this.muted);
   }
 
@@ -148,7 +286,7 @@ export class Sfx {
   }
 
   get _live() {
-    return this.ok && !this.muted && this.ctx.state === 'running';
+    return this.ok && !this.muted && (this.offline || this.ctx.state === 'running');
   }
 
   /** Continuous rolling sound. speed m/s, groundId e.g. 'pasture'|'gravelRoad'|'mud', airborne bool. Call each frame. */
@@ -156,7 +294,8 @@ export class Sfx {
     if (!this.ok) return;
     try {
       const t = this.ctx.currentTime;
-      const s = Math.max(0, speed || 0);
+      const s = Math.max(0, num(speed, 0));
+      wheelRadius = num(wheelRadius, 0.4);
       const g = String(groundId || '').toLowerCase();
       let bright = 1, rumble = 1, tex = 0.25;
       if (/seal|tarmac|asphalt/.test(g)) { bright = 2.2; tex = 0.18; rumble = 0.7; }
@@ -168,13 +307,14 @@ export class Sfx {
       this.rollGain.gain.setTargetAtTime(vol, t, airborne ? 0.02 : 0.08);
       this.rollFilter.frequency.setTargetAtTime(clamp((250 + s * 45) * bright, 80, 9000), t, 0.1);
       this.texGain.gain.setTargetAtTime(tex, t, 0.15);
-      this.rumbleFilter.frequency.setTargetAtTime(clamp(60 + s * 6, 50, 400), t, 0.1);
+      this.rumbleFilter.frequency.setTargetAtTime(clamp(180 + s * 18, 180, 900), t, 0.1);   // kept where a phone speaker can play it
       this.rumbleGain.gain.setTargetAtTime(rumble, t, 0.15);
       const rot = s / (2 * Math.PI * Math.max(0.1, wheelRadius));
       this.treadLfo.frequency.setTargetAtTime(clamp(rot, 0.2, 40), t, 0.1);
       this.treadAM.gain.setTargetAtTime(airborne ? 0 : clamp(s / 20, 0, 0.2), t, 0.1);
-      this.treadOsc.frequency.setTargetAtTime(clamp(40 + s * 2, 40, 140), t, 0.1);
-    } catch (_) {}
+      this.treadRoll.gain.setTargetAtTime(vol, t, airborne ? 0.02 : 0.08);
+      this.treadOsc.frequency.setTargetAtTime(clamp(60 + s * 3, 60, 180), t, 0.1);
+    } catch (e) { this._err(e, 'rolling'); }
   }
 
   /** Wind rush; pass airborne speed (m/s) or 0. */
@@ -182,16 +322,17 @@ export class Sfx {
     if (!this.ok) return;
     try {
       const t = this.ctx.currentTime;
-      const s = Math.max(0, speed || 0);
+      const s = Math.max(0, num(speed, 0));
       this.windGain.gain.setTargetAtTime(clamp(s / 30, 0, 0.5), t, 0.12);
       this.windFilter.frequency.setTargetAtTime(clamp(300 + s * 40, 200, 3000), t, 0.2);
-    } catch (_) {}
+    } catch (e) { this._err(e, 'wind'); }
   }
 
   // ---------- one-shot helpers ----------
   _rate(name, minGap) {
     const now = this.ctx.currentTime;
-    if (now - (this._lastShot[name] || 0) < minGap) return false;
+    const last = this._lastShot[name];
+    if (last !== undefined && now - last < minGap) return false;     // (never the first time: the clock starts at 0)
     this._lastShot[name] = now;
     return true;
   }
@@ -229,32 +370,47 @@ export class Sfx {
     if (freqEnd) o.frequency.exponentialRampToValueAtTime(freqEnd, t + dur);
     const g = ctx.createGain();
     this._env(g, t, peak, attack, dur);
-    o.connect(g).connect(dest || this.sfxBus);
+    // a low tone's weight is carried by its harmonics on a small speaker
+    o.connect(g).connect(dest || (freq < 170 ? this.lowBus : this.sfxBus));
     o.start(t);
     o.stop(t + attack + dur + 0.05);
     return o;
   }
 
   _shot(name, minGap, fn) {
-    if (!this._live) return;
+    if (!this.ok && !this.ensureRunning('sound')) { if (!this.ok) return; }
+    if (this.muted) return;
+    if (!this.offline && this.ctx.state !== 'running') {
+      // audio is paused: ask for it back, and keep the sound for a moment in case it returns in time
+      if (this._waiting.length < 8) this._waiting.push({ name, minGap, fn, at: this._now() }); else this.stats.dropped++;
+      this.ensureRunning('sound');
+      return;
+    }
+    this._fire(name, minGap, fn);
+  }
+
+  _fire(name, minGap, fn) {
     try {
       if (!this._rate(name, minGap)) return;
       fn(this.ctx.currentTime + 0.005);
-    } catch (_) { /* never throw from audio */ }
+      this.stats.played++;
+    } catch (e) { this._err(e, name); }   // audio never throws into the game, but it does not hide the failure
   }
 
   /** Bounce / landing thud. intensity 0..1 */
   thud(intensity = 0.5) {
-    const k = clamp(intensity, 0.05, 1);
+    const k = unit(intensity, 0.5, 0.05, 1);
     this._shot('thud', 0.05, (t) => {
       this._tone(t, 0.18 + 0.2 * k, { freq: 90 + 40 * k, freqEnd: 38, peak: 0.6 * k + 0.15 });
       this._noise(t, 0.12 + 0.1 * k, { type: 'lowpass', freq: 500 + 900 * k, peak: 0.35 * k + 0.05, brown: true });
+      // the knock of the carcass: the part of a thud a small speaker can play
+      this._tone(t, 0.07 + 0.05 * k, { type: 'triangle', freq: 260 + 120 * k, freqEnd: 140, peak: 0.3 * k + 0.06, attack: 0.002 });
     });
   }
 
   /** Fence-wire twang: Karplus-Strong plucked string rendered into a small buffer. */
   twang(intensity = 0.6) {
-    const k = clamp(intensity, 0.1, 1);
+    const k = unit(intensity, 0.6);
     this._shot('twang', 0.08, (t) => {
       const ctx = this.ctx;
       const sr = ctx.sampleRate;
@@ -293,7 +449,7 @@ export class Sfx {
 
   /** Wooden post snapping. */
   crack(intensity = 0.7) {
-    const k = clamp(intensity, 0.1, 1);
+    const k = unit(intensity, 0.6);
     this._shot('crack', 0.06, (t) => {
       this._noise(t, 0.06, { type: 'highpass', freq: 1800, peak: 0.7 * k + 0.1 });
       for (let i = 0; i < 4; i++) {
@@ -365,7 +521,7 @@ export class Sfx {
 
   /** Corrugated iron / woolshed / ute panel. */
   clang(intensity = 0.7) {
-    const k = clamp(intensity, 0.1, 1);
+    const k = unit(intensity, 0.6);
     this._shot('clang', 0.1, (t) => {
       const base = 140 + Math.random() * 40;
       [1, 2.76, 5.4, 8.93, 13.3].forEach((r, i) => {
@@ -376,7 +532,7 @@ export class Sfx {
   }
 
   splash(intensity = 0.8) {
-    const k = clamp(intensity, 0.1, 1);
+    const k = unit(intensity, 0.6);
     this._shot('splash', 0.3, (t) => {
       this._noise(t, 0.9 * k + 0.3, { type: 'lowpass', freq: 4000, freqEnd: 400, peak: 0.6 * k + 0.1, attack: 0.01 });
       this._tone(t, 0.25, { freq: 160, freqEnd: 50, peak: 0.4 * k });
@@ -389,7 +545,7 @@ export class Sfx {
 
   /** Launch whoosh. power 0..1 */
   whoosh(power = 0.7) {
-    const k = clamp(power, 0.1, 1);
+    const k = unit(power, 0.7);
     this._shot('whoosh', 0.2, (t) => {
       this._noise(t, 0.45, { type: 'bandpass', freq: 300, freqEnd: 2200 * k + 400, q: 2, peak: 0.45 * k + 0.1, attack: 0.08 });
     });
@@ -398,7 +554,7 @@ export class Sfx {
   /** Little score ding; pitch rises with level (0..4). */
   ding(level = 0) {
     this._shot('ding', 0.06, (t) => {
-      const f = 880 * Math.pow(2, clamp(level, 0, 6) / 6);
+      const f = 880 * Math.pow(2, unit(level, 0, 0, 6) / 6);
       this._tone(t, 0.35, { type: 'triangle', freq: f, peak: 0.2, attack: 0.002 });
       this._tone(t, 0.25, { type: 'sine', freq: f * 2.01, peak: 0.06, attack: 0.002 });
     });
@@ -417,7 +573,7 @@ export class Sfx {
    * Each is a few tones and bursts of noise: nothing is loaded.
    */
   play(name, k = 0.7) {
-    k = clamp(k, 0.1, 1);
+    k = unit(k, 0.7);
     const N = (t, d, o) => this._noise(t, d, o), T = (t, d, o) => this._tone(t, d, o);
     const r = (a, b) => a + Math.random() * (b - a);
     const S = {
@@ -442,7 +598,7 @@ export class Sfx {
       straw: [0.1, (t) => { N(t, 0.3, { type: 'highpass', freq: 2500, peak: 0.25 * k, attack: 0.03 }); }],
       flap: [0.1, (t) => { N(t, 0.25, { type: 'bandpass', freq: 500, freqEnd: 1600, q: 0.8, peak: 0.4 * k, attack: 0.02 }); }],
       swish: [0.1, (t) => { N(t, 0.3, { type: 'bandpass', freq: 1200, freqEnd: 3000, q: 2, peak: 0.25, attack: 0.05 }); }],
-      thump: [0.08, (t) => { T(t, 0.22, { freq: 100, freqEnd: 45, peak: 0.5 * k }); }],
+      thump: [0.08, (t) => { T(t, 0.22, { freq: 100, freqEnd: 45, peak: 0.5 * k }); T(t, 0.09, { type: 'triangle', freq: 280, freqEnd: 150, peak: 0.25 * k, attack: 0.002 }); }],
       crunch: [0.1, (t) => { for (let i = 0; i < 5; i++) N(t + i * 0.035, 0.06, { type: 'bandpass', freq: r(700, 2200), q: 2, peak: 0.4 * k }); T(t, 0.2, { freq: 120, freqEnd: 50, peak: 0.3 }); }],
       rattle: [0.1, (t) => { for (let i = 0; i < 8; i++) T(t + i * 0.04, 0.05, { type: 'square', freq: r(1500, 3200), peak: 0.06 }); }],
       cans: [0.1, (t) => { for (let i = 0; i < 9; i++) T(t + r(0, 0.5), 0.08, { type: 'triangle', freq: r(900, 2400), freqEnd: 700, peak: 0.12 }); }],

@@ -36,6 +36,8 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // The volume keys change the game's sound, not the ringer, even while nothing is playing.
+        volumeControlStream = android.media.AudioManager.STREAM_MUSIC
 
         web = WebView(this)
         web.setBackgroundColor(Color.parseColor("#8EC5E8"))

@@ -291,7 +291,12 @@ function setupUi() {
   let muted = false;
   try { muted = localStorage.getItem('tyreroll.muted') === '1'; } catch (e) {}
   sfx.setMuted(muted);
-  window.addEventListener('pointerdown', () => sfx.unlock(), { once: false, passive: true });
+  // Every sign that the player is here asks for the audio back: Android pauses it without telling the game.
+  for (const ev of ['pointerdown', 'pointerup', 'touchend', 'keydown']) window.addEventListener(ev, () => sfx.unlock(), { passive: true });
+  const seen = () => sfx.setVisible(document.visibilityState !== 'hidden');
+  document.addEventListener('visibilitychange', seen);
+  window.addEventListener('pageshow', seen);
+  window.addEventListener('focus', seen);
 
   menu = new Menu({
     root, tyres: TYRES, rims: RIMS, rimsFor, sites: terrain.launchSites, buildWheelSpec,
@@ -363,7 +368,7 @@ function setupUi() {
     if (state === 'aim') { flick.disable(); hud.hide(); cleanupRun(); menu.show('sites'); return true; }
     return hud.handleBack() || menu.handleBack();
   };
-  window.tyrePause = () => sfx.silence && sfx.silence();
+  window.tyrePause = () => { sfx.silence(); sfx.setVisible(false); };
   // keyboard: 1-8 fire the boost buttons, left to right
   window.addEventListener('keydown', (e) => {
     if (state !== 'run' || e.repeat || !/^[1-8]$/.test(e.key)) return;
@@ -798,7 +803,7 @@ async function mpSession() {
       clearTimeout(mpGoTimer);
       mpGoTimer = setTimeout(() => { if (mpThrow && state === 'aim') release(mpThrow); }, delay);
     },
-    onPeerState: (m) => ghostPush(m),
+    onPeerState: (m) => { sfx.ensureRunning('net'); ghostPush(m); },   // the watcher never touches the screen
     onPeerHit: (id) => targets.markTaken(id, true),
     onPeerBoost: (id) => peerBoost(id),
     onPeerDone: (r) => { if (state === 'run') hud.toast(`${r.total} to beat`, 2200); },
@@ -945,7 +950,7 @@ function mpResume() {
   if (mp && mp.t && mp.t.poke) mp.t.poke();
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') mpResume(); });
-window.tyreResume = mpResume;
+window.tyreResume = () => { if (sfx) sfx.setVisible(true); mpResume(); };
 
 // ---- the other player's tyre ----
 function removeGhost() {
@@ -1185,6 +1190,7 @@ function frame(now) {
   const tFrame0 = performance.now();
   let dt = (now - last) / 1000; last = now;
   if (!(dt > 0)) dt = 0.016;
+  if (sfx) sfx.tick(dt);
   watchFrameRate(dt);
   dt = Math.min(dt, 0.05);
   if (holdSim) dt = 0;     // test hook: time stands still between fastForward calls, so a scripted run is repeatable
@@ -1382,7 +1388,7 @@ function snapshot() {
       dpr: renderer.getPixelRatio(), canvas: [canvas.width, canvas.height], gl: perf.gl,
     },
     perf: { frameMs: +perf.frameMs.toFixed(2), updateMs: +perf.updateMs.toFixed(2), renderMs: +perf.renderMs.toFixed(2) },
-    audio: sfx && sfx.ctx ? { state: sfx.ctx.state, time: +sfx.ctx.currentTime.toFixed(2) } : null,
+    audio: sfx ? sfx.report() : null,
     mp: mp ? {
       active: mpOn(), mode: mpMode, turns: mpTurns, watch, ghostSamples: ghost.buf.length, ghostHas: ghost.has,
       ghostPos: r3(ghost.position),
@@ -1404,7 +1410,7 @@ function fastForward(seconds) {
   }
 }
 
-window.__tyre = { get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, useBoost, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, get boostRun() { return boostRun; }, setRamps, swivelRamp, get stands() { return stands; }, get rampSet() { return rampSet; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, launch, finishRun, snapshot, hold(on = true) { holdSim = !!on; }, get perf() { return perf; } };
+window.__tyre = { get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, useBoost, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, get boostRun() { return boostRun; }, setRamps, swivelRamp, get stands() { return stands; }, get rampSet() { return rampSet; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, launch, finishRun, snapshot, hold(on = true) { holdSim = !!on; }, get perf() { return perf; }, get sfx() { return sfx; } };
 
 boot().catch(err => {
   console.error(err);
