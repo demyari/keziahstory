@@ -6,3 +6,6 @@ local.properties
 node_modules/
 storybook/tests/tmp/
 storybook/.raw-img/
+
+# pictures and reports from tyreroll/tools/capture.cjs
+tyreroll/.capture/

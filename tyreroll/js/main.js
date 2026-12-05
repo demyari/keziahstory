@@ -372,6 +372,16 @@ function setupUi() {
   });
   menu.show('title');
   state = 'title';
+  // shortcut for checks and bug reports: ?go=aim (or run) &site=trig &tyre=car &size=0 &rim=alloy &seed=7 &ramps
+  // goes straight to that spot with that tyre and that deal of the loose stuff, without touching a menu
+  const go = params.get('go');
+  if (go === 'aim' || go === 'run') {
+    const t = TYRES.find((x) => x.id === params.get('tyre')) || TYRES.find((x) => x.id === 'car');
+    const sizeIndex = Math.max(0, Math.min(t.sizes.length - 1, params.get('size') | 0));
+    const rimId = RIMS.some((r) => r.id === params.get('rim')) ? params.get('rim') : t.preferredRim;
+    startAim({ tyreId: t.id, sizeIndex, rimId, siteId: params.get('site') || 'trig', seed: (params.get('seed') | 0) || 20251, ramps: params.has('ramps') });
+    if (go === 'run') launch({ power: 0.8, aimYaw: 0, loft: 0.1, tilt: 0, yawOffset: 0, spin: 0.3 });
+  }
 }
 let previewSite = null;
 
@@ -1162,14 +1172,22 @@ function watchFrameRate(rawDt) {
 
 // ---------- frame loop ----------
 let last = 0, elapsed = 0, dustAcc = 0;
+// running averages of what a frame costs on the CPU (milliseconds), and what the last frame drew
+const perf = { frameMs: 16.7, updateMs: 0, renderMs: 0, calls: 0, triangles: 0, gl: '' };
+try {
+  const gl = renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info');
+  perf.gl = String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
+} catch (e) {}
 const shadowTarget = new THREE.Vector3();
 
 function frame(now) {
   requestAnimationFrame(frame);
+  const tFrame0 = performance.now();
   let dt = (now - last) / 1000; last = now;
   if (!(dt > 0)) dt = 0.016;
   watchFrameRate(dt);
   dt = Math.min(dt, 0.05);
+  if (holdSim) dt = 0;     // test hook: time stands still between fastForward calls, so a scripted run is repeatable
   elapsed += dt;
 
   if (freezeCam && body) {
@@ -1309,7 +1327,14 @@ function frame(now) {
 
   renderer.setScissorTest(false);
   renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
+  const tRender0 = performance.now();
   renderer.render(scene, camera);
+  // what the frame cost on the CPU, and what the main view drew (read before the garage preview resets the counters)
+  const tRender1 = performance.now();
+  perf.updateMs += ((tRender0 - tFrame0) - perf.updateMs) * 0.1;
+  perf.renderMs += ((tRender1 - tRender0) - perf.renderMs) * 0.1;
+  perf.frameMs += (dt * 1000 - perf.frameMs) * 0.1;
+  perf.calls = renderer.info.render.calls; perf.triangles = renderer.info.render.triangles;
 
   if (state === 'garage' && pvRect && pvWheel) {
     const r = pvRect, H = window.innerHeight;
@@ -1334,7 +1359,36 @@ function frame(now) {
   }
 }
 
-let freezeCam = null, lookCam = null;
+let freezeCam = null, lookCam = null, holdSim = false;
+
+// The state of the game as plain data, for scripted checks and the diagnostics panel. Nothing here reads a mesh
+// to find out what the game is doing: it reports what the simulation, the renderer and the audio say themselves.
+function snapshot() {
+  const r3 = (v) => (v ? [+v.x.toFixed(3), +v.y.toFixed(3), +v.z.toFixed(3)] : null);
+  const st = body && body.stats;
+  const mem = renderer.info.memory;
+  return {
+    v: 1, three: THREE.REVISION, state, gfx, night,
+    site: site ? site.id : null, seed: props ? props.seed : null,
+    run: body && st ? {
+      t: +runTime.toFixed(3), pos: r3(body.position), vel: r3(body.velocity), speed: +st.speed.toFixed(3),
+      distance: +st.distance.toFixed(2), airborne: !!st.airborne, airTime: +(st.airTime || 0).toFixed(3),
+      ground: body.ground ? body.ground.id : null, body: body.state, score: scoring ? scoring.liveScore : 0,
+    } : null,
+    camera: { pos: r3(camera.position), fov: +camera.fov.toFixed(1) },
+    render: {
+      calls: perf.calls, triangles: perf.triangles, geometries: mem.geometries, textures: mem.textures,
+      programs: renderer.info.programs ? renderer.info.programs.length : 0,
+      dpr: renderer.getPixelRatio(), canvas: [canvas.width, canvas.height], gl: perf.gl,
+    },
+    perf: { frameMs: +perf.frameMs.toFixed(2), updateMs: +perf.updateMs.toFixed(2), renderMs: +perf.renderMs.toFixed(2) },
+    audio: sfx && sfx.ctx ? { state: sfx.ctx.state, time: +sfx.ctx.currentTime.toFixed(2) } : null,
+    mp: mp ? {
+      active: mpOn(), mode: mpMode, turns: mpTurns, watch, ghostSamples: ghost.buf.length, ghostHas: ghost.has,
+      ghostPos: r3(ghost.position),
+    } : null,
+  };
+}
 // test hook: advance the run without rendering (software GL in CI is far slower than real time)
 function fastForward(seconds) {
   const n = Math.round(seconds * 60);
@@ -1350,7 +1404,7 @@ function fastForward(seconds) {
   }
 }
 
-window.__tyre = { get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, useBoost, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, get boostRun() { return boostRun; }, setRamps, swivelRamp, get stands() { return stands; }, get rampSet() { return rampSet; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, launch, finishRun };
+window.__tyre = { get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, useBoost, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, get boostRun() { return boostRun; }, setRamps, swivelRamp, get stands() { return stands; }, get rampSet() { return rampSet; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, launch, finishRun, snapshot, hold(on = true) { holdSim = !!on; }, get perf() { return perf; } };
 
 boot().catch(err => {
   console.error(err);

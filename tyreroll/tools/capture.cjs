@@ -1,0 +1,215 @@
+#!/usr/bin/env node
+// Run the game in headless Chromium, take screenshots and write down what the game says about itself.
+//
+//   node tools/capture.cjs <scenario> [more scenarios] [options]
+//
+// Scenarios
+//   screens    title, garage (top and bottom), spot picker, aim, two moments of a run, result
+//   run        a fixed throw from a fixed spot with a fixed seed: shots and state at set times
+//   sizes      title, garage, aim and run HUD at each phone size (clipped and overlapping UI shows up here)
+//   closeups   one close picture of each kind of model on the hill
+//   look=x,y,z,tx,ty,tz   one picture from a camera at x,y,z looking at tx,ty,tz
+//
+// Options
+//   --out DIR        where pictures and report.json go (default tyreroll/.capture/<scenario>)
+//   --size WxH       viewport in CSS pixels (default 915x412, a landscape phone)
+//   --gfx N          graphics level 0 (best) to 2 (lightest); default 0
+//   --site ID --tyre ID --seed N    for `run` (defaults trig, car, 20251)
+//   --url URL        use a server that is already running instead of starting one
+//   --dpr N          device pixel ratio (default 1; use 2 for pictures a person will look at)
+//
+// Exit code 1 if the page threw an error or logged one. Headless Chromium draws in software: pictures, state and
+// draw-call counts from here are real; frame times are not a phone's, and are reported only as "software".
+//
+// Playwright and Chromium are already installed where this is meant to run. Never run `playwright install`.
+
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+
+const ROOT = path.resolve(__dirname, '..');
+const args = process.argv.slice(2);
+const opt = { size: '915x412', gfx: '0', site: 'trig', tyre: 'car', seed: '20251', dpr: '1' };
+const scenarios = [];
+for (let i = 0; i < args.length; i++) {
+  if (args[i].startsWith('--')) opt[args[i].slice(2)] = args[++i];
+  else scenarios.push(args[i]);
+}
+if (!scenarios.length) { console.error(fs.readFileSync(__filename, 'utf8').split('\n').slice(1, 22).map((l) => l.replace(/^\/\/ ?/, '')).join('\n')); process.exit(2); }
+
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.wasm': 'application/wasm', '.glb': 'model/gltf-binary', '.bin': 'application/octet-stream', '.ktx2': 'image/ktx2', '.ogg': 'audio/ogg', '.opus': 'audio/ogg', '.mp3': 'audio/mpeg' };
+
+function serve() {
+  return new Promise((resolve) => {
+    const srv = http.createServer((req, res) => {
+      const rel = decodeURIComponent(req.url.split('?')[0]);
+      const file = path.join(ROOT, rel === '/' ? 'index.html' : rel);
+      if (!file.startsWith(ROOT)) { res.writeHead(403); res.end(); return; }
+      fs.readFile(file, (err, data) => {
+        if (err) { res.writeHead(404); res.end('not found'); return; }
+        res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
+        res.end(data);
+      });
+    });
+    srv.listen(0, '127.0.0.1', () => resolve({ srv, url: `http://127.0.0.1:${srv.address().port}` }));
+  });
+}
+
+const PHONE_SIZES = [[915, 412], [780, 360], [960, 432], [1280, 720], [640, 360]];   // CSS px, landscape
+
+(async () => {
+  const { chromium } = require('playwright');
+  let srv = null, base = opt.url;
+  if (!base) { const s = await serve(); srv = s.srv; base = s.url; }
+  const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'] });
+  const report = { when: new Date().toISOString(), base: opt.url ? base : 'own server', options: opt, shots: [], errors: [], warnings: [] };
+  let failed = false;
+
+  async function open(size, query = '') {
+    const [w, h] = size.split('x').map(Number);
+    const page = await browser.newPage({ viewport: { width: w, height: h }, deviceScaleFactor: +opt.dpr, hasTouch: true, isMobile: true });
+    page.on('pageerror', (e) => report.errors.push('pageerror: ' + e.message));
+    page.on('console', (m) => {
+      const t = m.text().slice(0, 300);
+      if (m.type() === 'error') report.errors.push('console.error: ' + t);
+      else if (m.type() === 'warning' && !/GPU stall|Automatic fallback to software WebGL|GroupMarkerNotSet/i.test(t)) report.warnings.push(t);
+    });
+    page.on('requestfailed', (r) => report.errors.push('request failed: ' + r.url().replace(base, '')));
+    page.on('response', (r) => { if (r.status() >= 400) report.errors.push(`HTTP ${r.status()}: ` + r.url().replace(base, '')); });
+    const t0 = Date.now();
+    await page.goto(`${base}/index.html?gfx=${opt.gfx}${query ? '&' + query : ''}`);
+    await page.waitForFunction(() => window.__tyre && ['title', 'aim', 'run'].includes(window.__tyre.state), null, { timeout: 300000 });
+    report.loadMsSoftware = Date.now() - t0;
+    return page;
+  }
+  const settle = (page, ms = 900) => page.waitForTimeout(ms);
+  async function shot(page, dir, name, note = '') {
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, name + '.png');
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    await page.screenshot({ path: file });
+    const snap = await page.evaluate(() => window.__tyre.snapshot());
+    report.shots.push({ file: path.relative(process.cwd(), file), note, state: snap });
+    const r = snap.render;
+    console.log(`  ${name}.png  state=${snap.state}  draws=${r.calls}  tris=${r.triangles}  ${note}`);
+    return snap;
+  }
+  const outDir = (name) => path.resolve(opt.out || path.join(ROOT, '.capture', name));
+  const visibleButtons = (page) => page.evaluate(() => [...document.querySelectorAll('#ui button')].filter((e) => e.offsetParent && !e.hidden).map((e) => {
+    const b = e.getBoundingClientRect();
+    return { text: e.textContent.trim().slice(0, 28), w: Math.round(b.width), h: Math.round(b.height), x: Math.round(b.left), y: Math.round(b.top) };
+  }));
+  // buttons smaller than 48 CSS px either way, and buttons that run off the screen
+  async function checkTargets(page, where) {
+    const vp = page.viewportSize();
+    for (const b of await visibleButtons(page)) {
+      if (b.w < 48 || b.h < 48) report.warnings.push(`${where}: "${b.text}" is ${b.w}x${b.h} px (under 48)`);
+      if (b.x < 0 || b.y < 0 || b.x + b.w > vp.width + 1 || b.y + b.h > vp.height + 1) report.warnings.push(`${where}: "${b.text}" runs off the screen`);
+    }
+  }
+
+  const scenario = {
+    async screens() {
+      const dir = outDir('screens'), page = await open(opt.size);
+      await settle(page, 1500); await shot(page, dir, '1-title'); await checkTargets(page, 'title');
+      await page.getByText('Play', { exact: true }).click();
+      await settle(page, 1200); await shot(page, dir, '2-garage'); await checkTargets(page, 'garage');
+      await page.evaluate(() => { for (const e of document.querySelectorAll('#ui *')) if (e.scrollHeight > e.clientHeight + 20 && getComputedStyle(e).overflowY !== 'visible') e.scrollTop = e.scrollHeight; });
+      await settle(page, 500); await shot(page, dir, '2b-garage-bottom');
+      await page.getByText('Pick a launch spot').click();
+      await settle(page); await shot(page, dir, '3-spots'); await checkTargets(page, 'spots');
+      await page.locator('.tr-menu button:visible', { hasText: /roll/i }).last().click();
+      await settle(page, 2500); await shot(page, dir, '4-aim'); await checkTargets(page, 'aim');
+      await page.evaluate(() => window.__tyre.launch({ power: 0.8, aimYaw: 0, loft: 0.1, tilt: 0, yawOffset: 0, spin: 0.3 }));
+      await page.evaluate(() => window.__tyre.fastForward(3)); await settle(page, 600); await shot(page, dir, '5-run-3s'); await checkTargets(page, 'run');
+      await page.evaluate(() => window.__tyre.fastForward(4)); await settle(page, 600); await shot(page, dir, '5b-run-7s');
+      await page.evaluate(() => window.__tyre.fastForward(200));
+      await page.waitForFunction(() => window.__tyre.state === 'result', null, { timeout: 120000 });
+      await settle(page, 1500); await shot(page, dir, '6-result'); await checkTargets(page, 'result');
+      await page.close();
+    },
+    async run() {
+      const dir = outDir('run'), page = await open(opt.size, `go=aim&site=${opt.site}&tyre=${opt.tyre}&seed=${opt.seed}`);
+      await settle(page, 2000); await shot(page, dir, 't0-aim');
+      // hold real time still: the run only moves when fastForward says so, so the same seed gives the same pictures
+      await page.evaluate(() => { window.__tyre.hold(true); window.__tyre.launch({ power: 0.8, aimYaw: 0, loft: 0.1, tilt: 0, yawOffset: 0, spin: 0.3 }); });
+      let t = 0;
+      for (const at of [1, 2, 4, 6, 9, 13, 18]) {
+        const st = await page.evaluate((d) => { window.__tyre.fastForward(d); return window.__tyre.state; }, at - t); t = at;
+        if (st !== 'run') break;
+        await settle(page, 500); await shot(page, dir, `t${at}`, `sim time ${at} s`);
+      }
+      await page.evaluate(() => { window.__tyre.fastForward(200); window.__tyre.hold(false); });
+      await page.waitForFunction(() => window.__tyre.state === 'result', null, { timeout: 120000 }).catch(() => report.errors.push('run did not reach the result screen'));
+      await settle(page, 1200); await shot(page, dir, 'result');
+      await page.close();
+    },
+    async sizes() {
+      const dir = outDir('sizes');
+      for (const [w, h] of PHONE_SIZES) {
+        const tag = `${w}x${h}`;
+        let page = await open(tag);
+        await settle(page, 1200); await shot(page, dir, `${tag}-title`); await checkTargets(page, `title ${tag}`);
+        await page.getByText('Play', { exact: true }).click();
+        await settle(page, 1000); await shot(page, dir, `${tag}-garage`); await checkTargets(page, `garage ${tag}`);
+        await page.close();
+        page = await open(tag, `go=aim&site=${opt.site}&tyre=${opt.tyre}&seed=${opt.seed}`);
+        await settle(page, 2000); await shot(page, dir, `${tag}-aim`); await checkTargets(page, `aim ${tag}`);
+        await page.evaluate(() => { window.__tyre.launch({ power: 0.8, aimYaw: 0, loft: 0.1, tilt: 0, yawOffset: 0, spin: 0.3 }); window.__tyre.fastForward(3); });
+        await settle(page, 600); await shot(page, dir, `${tag}-run`); await checkTargets(page, `run ${tag}`);
+        await page.evaluate(() => window.__tyre.fastForward(200));
+        await page.waitForFunction(() => window.__tyre.state === 'result', null, { timeout: 120000 }).catch(() => {});
+        await settle(page, 1200); await shot(page, dir, `${tag}-result`); await checkTargets(page, `result ${tag}`);
+        await page.close();
+      }
+    },
+    async closeups() {
+      const dir = outDir('closeups'), page = await open(opt.size === '915x412' ? '900x520' : opt.size);
+      await page.evaluate(() => { const u = document.getElementById('ui'); if (u) u.style.display = 'none'; });
+      const targets = await page.evaluate(() => {
+        const P = window.__tyre.props, out = {};
+        const add = (name, x, z, dist, h) => { if (Number.isFinite(x) && Number.isFinite(z)) out[name] = { x, z, dist, h }; };
+        const an = (P.animals && P.animals.list) || [];
+        for (const kind of [...new Set(an.map((a) => a.kind || a.type))].slice(0, 8)) { const a = an.find((q) => (q.kind || q.type) === kind); add('animal-' + kind, a.x ?? (a.pos && a.pos.x), a.z ?? (a.pos && a.pos.z), 4, 1.1); }
+        for (const sp of [...new Set(P.trees.trees.map((t) => t.species))]) { const t = P.trees.trees.find((q) => q.species === sp && !q.off && !q.never); if (t) add('tree-' + sp, t.x, t.z, Math.max(6, t.H * 1.5), Math.max(2, t.H * 0.5)); }
+        const seen = new Set();
+        for (const o of P.stuff.list) { if (seen.has(o.type) || o.off || o.roam) continue; seen.add(o.type); const r = Math.max(1, o.r || o.radius || 1.5); add('thing-' + o.type, o.x, o.z, Math.min(16, 3 + r * 2.4), Math.min(4, 0.8 + r * 0.5)); }
+        return out;
+      });
+      for (const [name, t] of Object.entries(targets)) {
+        await page.evaluate((q) => { const T = window.__tyre.terrain, a = 0.9, cx = q.x + Math.sin(a) * q.dist, cz = q.z + Math.cos(a) * q.dist; window.__tyre.look(cx, T.heightAt(cx, cz) + q.h, cz, q.x, T.heightAt(q.x, q.z) + q.h * 0.55, q.z); }, t);
+        await settle(page, 1100); await shot(page, dir, name);
+      }
+      await page.close();
+    },
+  };
+
+  for (const s of scenarios) {
+    console.log(s);
+    try {
+      if (s.startsWith('look=')) {
+        const v = s.slice(5).split(',').map(Number);
+        if (v.length !== 6 || v.some((n) => !Number.isFinite(n))) throw new Error('look needs six numbers: x,y,z,tx,ty,tz');
+        const page = await open(opt.size);
+        await page.evaluate((a) => { const u = document.getElementById('ui'); if (u) u.style.display = 'none'; window.__tyre.look(...a); }, v);
+        await settle(page, 1500); await shot(page, outDir('look'), 'look-' + v.join('_'));
+        await page.close();
+      } else if (scenario[s]) await scenario[s]();
+      else throw new Error('unknown scenario ' + s);
+    } catch (e) { failed = true; report.errors.push(`${s}: ${e.message.split('\n')[0]}`); }
+  }
+
+  await browser.close();
+  if (srv) srv.close();
+  report.errors = [...new Set(report.errors)]; report.warnings = [...new Set(report.warnings)];
+  const gl = (report.shots[0] && report.shots[0].state.render.gl) || '';
+  report.software = /swiftshader|llvmpipe|lavapipe/i.test(gl);
+  const dir = path.resolve(opt.out || path.join(ROOT, '.capture', scenarios[0].split('=')[0]));
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'report.json'), JSON.stringify(report, null, 1));
+  console.log(`\n${report.shots.length} pictures in ${path.relative(process.cwd(), dir)} (report.json has the state behind each)`);
+  console.log(`three.js r${report.shots[0] ? report.shots[0].state.three : '?'}, drawn by: ${gl}${report.software ? '  (software: frame times here are not a phone\'s)' : ''}`);
+  console.log(`errors: ${report.errors.length}${report.errors.length ? '\n  ' + report.errors.join('\n  ') : ''}`);
+  console.log(`warnings: ${report.warnings.length}${report.warnings.length ? '\n  ' + report.warnings.slice(0, 40).join('\n  ') : ''}`);
+  process.exit(failed || report.errors.length ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });
