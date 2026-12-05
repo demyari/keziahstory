@@ -2,7 +2,8 @@
 // can be tested in Node; the caller hands in the storage (localStorage in the game).
 //
 // Adding a setting is one line in FIELDS. A record written by an older version is read field by field, so a new
-// field simply takes its default; anything that is not a number in range is replaced by the default rather than used.
+// field simply takes its default; anything that is not a number is ignored rather than used. Only what the player
+// chose is stored: see setSetting.
 
 export const SETTINGS_KEY = 'tyreroll.settings';
 export const SETTINGS_VERSION = 1;
@@ -12,40 +13,72 @@ export const FIELDS = {
   shake: { def: 1, min: 0, max: 1, calm: 0 },       // camera shake strength
 };
 
-export function defaultSettings({ reducedMotion = false } = {}) {
-  const s = {};
-  for (const k in FIELDS) s[k] = reducedMotion && FIELDS[k].calm != null ? FIELDS[k].calm : FIELDS[k].def;
+export function defaultSettings(opts) {
+  const calm = !!(opts && opts.reducedMotion), s = {};
+  for (const k of Object.keys(FIELDS)) s[k] = calm && FIELDS[k].calm != null ? FIELDS[k].calm : FIELDS[k].def;
   return s;
 }
 
-/** A value for one field, or its default if the value is not a finite number; clamped into the field's range. */
+/** A value for one field, or the fallback if the value is not a finite number; clamped into the field's range. */
 function clean(k, v, fallback) {
   const f = FIELDS[k];
   if (typeof v !== 'number' || !Number.isFinite(v)) return fallback;
   return v < f.min ? f.min : v > f.max ? f.max : v;
 }
 
-/** Read the settings; never throws, whatever is in the storage. */
-export function loadSettings(storage, opts = {}) {
-  const s = defaultSettings(opts);
+/**
+ * What the player has chosen, read from storage: only known fields holding a number, clamped. Empty if there is no
+ * record, it is not ours, or a newer game wrote it (do not guess at it). Never throws, whatever is in the storage.
+ */
+function chosen(storage) {
+  const out = {};
   let rec = null;
   try { rec = JSON.parse(storage.getItem(SETTINGS_KEY)); } catch (_) { rec = null; }
-  if (!rec || typeof rec !== 'object' || Array.isArray(rec)) return s;
-  if (!(rec.v >= 1) || rec.v > SETTINGS_VERSION) return s;        // (written by a newer game: do not guess at it)
-  for (const k in FIELDS) if (k in rec) s[k] = clean(k, rec[k], s[k]);
-  return s;
+  if (!rec || typeof rec !== 'object' || Array.isArray(rec)) return out;
+  if (!(rec.v >= 1) || rec.v > SETTINGS_VERSION) return out;
+  for (const k of Object.keys(FIELDS)) {
+    const v = clean(k, rec[k], undefined);          // (missing, or not a number: not chosen)
+    if (v !== undefined) out[k] = v;
+  }
+  return out;
 }
 
-/** Change one setting in place and store the lot. Returns the value that was actually set. */
+/** Read the settings: the defaults (for this phone), with what the player chose on top. Never throws. */
+export function loadSettings(storage, opts) {
+  return Object.assign(defaultSettings(opts), chosen(storage));
+}
+
+/**
+ * Change one setting in place and store it. Only settings the player has chosen are stored, so one they never
+ * touched keeps following the defaults (a phone that stops asking for reduced motion gets its shake back unless the
+ * player set it). Returns the value now in force; a value that is not a number changes and stores nothing.
+ */
 export function setSetting(storage, settings, name, value) {
-  if (!(name in FIELDS)) return undefined;
-  settings[name] = clean(name, value, settings[name]);
-  saveSettings(storage, settings);
-  return settings[name];
+  if (!Object.hasOwn(FIELDS, name)) return undefined;
+  const v = clean(name, value, undefined);
+  if (v === undefined) return settings[name];
+  settings[name] = v;
+  const rec = chosen(storage);
+  rec[name] = v;
+  saveSettings(storage, rec);
+  return v;
 }
 
-export function saveSettings(storage, settings) {
+/** Store these fields as the player's choices (fields that are missing or not numbers are left out). */
+export function saveSettings(storage, fields) {
   const rec = { v: SETTINGS_VERSION };
-  for (const k in FIELDS) rec[k] = clean(k, settings[k], FIELDS[k].def);
+  for (const k of Object.keys(FIELDS)) {
+    const v = fields && Object.hasOwn(fields, k) ? clean(k, fields[k], undefined) : undefined;
+    if (v !== undefined) rec[k] = v;
+  }
   try { storage.setItem(SETTINGS_KEY, JSON.stringify(rec)); return true; } catch (_) { return false; }     // (private mode, or full)
+}
+
+/**
+ * A setting given as text (a URL parameter, for checks): the number in range, or undefined if the name is not a
+ * setting or the text is not a number. Empty text is not a number: Number('') is 0, which would switch the thing off.
+ */
+export function settingFromText(name, text) {
+  if (!Object.hasOwn(FIELDS, name) || typeof text !== 'string' || text.trim() === '') return undefined;
+  return clean(name, Number(text), undefined);
 }

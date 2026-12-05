@@ -156,10 +156,9 @@ test('shake is trauma squared: half the trauma gives a quarter of the shake, and
   const rig = rigAt('chase');
   rig.addTrauma(0.7); rig.addTrauma(0.7);
   assert.equal(rig.trauma, 1);
-  rig.trauma = 0; rig.addShake(0.5);
-  assert.ok(rig.trauma > 0.3 && rig.trauma < 0.5, `an old-scale shake of 0.5 is a medium hit (${rig.trauma})`);
+  rig.trauma = 0; rig.addTrauma(0.4);
   rig.addTrauma(NaN); rig.addTrauma(-3);
-  assert.ok(rig.trauma > 0.3 && rig.trauma < 0.5, 'nonsense amounts are ignored');
+  assert.equal(rig.trauma, 0.4, 'nonsense amounts are ignored');
 });
 
 test('shake never moves, turns or writes to the tyre, and uses no unseeded randomness', () => {
@@ -237,7 +236,178 @@ test('a new throw starts with a still camera', () => {
 
 test('shake keeps draining on the menu, so it cannot be left over for the next throw', () => {
   const rig = rigAt('chase');
-  rig.addTrauma(1);
-  for (let i = 0; i < 120; i++) rig.idle(1 / 60, i / 60, new THREE.Vector3());
+  rig.idle(1 / 60, 0, new THREE.Vector3());
+  rig.addTrauma(1);                                  // (the shake setting's preview, on the title screen)
+  rig.idle(1 / 60, 1 / 60, new THREE.Vector3());
+  assert.ok(rig.trauma > 0.9, 'it fades, it is not cut');
+  for (let i = 2; i < 120; i++) rig.idle(1 / 60, i / 60, new THREE.Vector3());
   assert.equal(rig.trauma, 0);
+});
+
+// ------------------------------------------------------------------ after the independent review
+const poseOf = (rig) => ({ p: rig.camera.position.clone(), q: rig.camera.quaternion.clone(), fov: rig.camera.fov });
+const samePose = (a, b) => a.p.distanceTo(b.p) < 1e-9 && (a.q.equals(b.q) || a.q.angleTo(b.q) < 1e-6) && Math.abs(a.fov - b.fov) < 1e-9;
+/** Where a camera that had always been following this body in this mode would be once settled: a clean cut. */
+function settled(mode, body) { const r = rigAt(mode); r._d.copy(new THREE.Vector3(body.velocity.x, 0, body.velocity.z).normalize()); r.snap(body, R); return poseOf(r); }
+
+test('starting to chase is a clean cut: from another camera, from the throw, or onto the other player\'s tyre', () => {
+  // the camera button, in the middle of a run
+  const rig = rigAt('drone'), body = tyre(0, -20);
+  run(rig, body, 3, [1 / 60]);
+  rig.mode = 'chase';
+  rig.follow(1 / 60, body, R);
+  assert.ok(samePose(poseOf(rig), settled('chase', body)), 'drone to chase: position, aim and zoom all arrive together');
+  // the throw, with the chase camera chosen
+  const r2 = rigAt('chase'), b2 = tyre(0, -12);
+  r2.aim(1 / 60);
+  r2.follow(1 / 60, b2, R);
+  assert.ok(samePose(poseOf(r2), settled('chase', b2)), 'aim to chase');
+  // my tyre has stopped and the camera goes to theirs, far down the hill
+  const r3 = rigAt('chase'), mine = tyre(0, -3), theirs = tyre(4, -9);
+  theirs.position.set(60, R, -240);
+  run(r3, mine, 2, [1 / 60]);
+  r3.follow(1 / 60, theirs, R);
+  assert.ok(samePose(poseOf(r3), settled('chase', theirs)), 'onto another tyre');
+  // and after the cut it goes on following smoothly
+  const before = r3.camera.position.clone();
+  theirs.position.x += theirs.velocity.x / 60; theirs.position.z += theirs.velocity.z / 60;
+  r3.follow(1 / 60, theirs, R);
+  assert.ok(r3.camera.position.distanceTo(before) < 0.5);
+});
+
+test('changing to the hilltop or the drone camera glides: nothing jumps on the frame of the change', () => {
+  for (const [from, to] of [['chase', 'drone'], ['chase', 'hilltop'], ['drone', 'hilltop'], ['hilltop', 'drone']]) {
+    const rig = rigAt(from), body = tyre(0, -20);
+    run(rig, body, 3, [1 / 60]);
+    const was = poseOf(rig);
+    rig.mode = to;
+    rig.follow(1 / 240, body, R);
+    const now = poseOf(rig);
+    assert.ok(now.p.distanceTo(was.p) < 1.5, `${from} to ${to}: the camera moved ${now.p.distanceTo(was.p).toFixed(2)} m in one 4 ms frame`);
+    assert.ok(now.q.angleTo(was.q) < 0.08, `${from} to ${to}: and turned ${now.q.angleTo(was.q).toFixed(3)} rad`);
+    assert.ok(Math.abs(now.fov - was.fov) < 1, `${from} to ${to}: zoom`);
+  }
+});
+
+test('coming back from the menu or the aim view, the camera eases from where it is, not from where it was last heading', () => {
+  for (const back of ['idle', 'setAim']) {
+    const rig = rigAt('drone'), body = tyre(0, -20);
+    run(rig, body, 3, [1 / 60]);
+    if (back === 'idle') rig.idle(1 / 60, 10, new THREE.Vector3(0, 0, 0));
+    else rig.setAim({ position: new THREE.Vector3(0, 0, 0) }, 0, R);
+    // the same tyre is next followed from somewhere else altogether (a new throw from another spot)
+    body.position.set(300, R, 300);
+    const was = rig.posSmooth.clone();
+    rig.follow(1 / 240, body, R);
+    const moved = rig.posSmooth.distanceTo(was), gap = was.distanceTo(new THREE.Vector3(300, 10, 300));
+    assert.ok(moved < gap * 0.02, `${back}: in one 4 ms frame it moved ${moved.toFixed(2)} m of the ${gap.toFixed(0)} m to go`);
+  }
+});
+
+test('after a menu or a new aim, chasing the same tyre again is a clean cut too', () => {
+  for (const back of ['idle', 'setAim']) {
+    const rig = rigAt('chase'), body = tyre(0, -12);
+    run(rig, body, 2, [1 / 60]);
+    if (back === 'idle') rig.idle(1 / 60, 10, new THREE.Vector3(0, 0, 0));
+    else rig.setAim({ position: new THREE.Vector3(40, 0, 40) }, 0, R);
+    body.position.set(300, R, 300);                  // the next throw, from another spot (the body object is reused)
+    rig.follow(1 / 60, body, R);
+    assert.ok(samePose(poseOf(rig), settled('chase', body)), `${back}: the chase camera is in place on the first frame`);
+  }
+});
+
+test('shake turns the camera and never moves it', () => {
+  for (const mode of ['chase', 'drone', 'hilltop']) {
+    const p = pair(mode);
+    for (let i = 0; i < 20; i++) {
+      p.a.trauma = 1;
+      p.step();
+      assert.ok(p.a.camera.position.equals(p.b.camera.position), mode + ': the shaken camera is exactly where the still one is');
+    }
+    assert.ok(!p.a.camera.quaternion.equals(p.b.camera.quaternion), mode + ': though it is turned');
+  }
+});
+
+test('the hits the game already calls for can be seen: addShake adds in shake itself, 1.2 is full', () => {
+  const rig = rigAt('chase');
+  const strength = () => rig.trauma * rig.trauma;
+  rig.addShake(0.4);
+  assert.ok(Math.abs(strength() - 0.4 / SHAKE.full) < 1e-9, `a medium hit is a third of full shake (${strength().toFixed(3)})`);
+  const one = strength();
+  rig.trauma = 0; rig.addShake(0.2); rig.addShake(0.2);
+  assert.ok(Math.abs(strength() - one) < 1e-9, 'two small hits make one medium');
+  rig.trauma = 0; rig.addShake(2.2);
+  assert.equal(rig.trauma, 1, 'the biggest bang is full shake, no more');
+  rig.trauma = 0; rig.addShake(0); rig.addShake(-1); rig.addShake(NaN);
+  assert.equal(rig.trauma, 0);
+  // a medium hit turns the view by a visible amount: more than a fifth of a degree
+  const body = tyre(), still = rigAt('chase');
+  rig.trauma = 0; rig.snap(body, R); still.snap(body, R);
+  rig.addShake(0.4);
+  let worst = 0;
+  for (let i = 0; i < 30; i++) { rig.follow(0, body, R, 1 / 240); still.follow(0, body, R, 1 / 240); worst = Math.max(worst, rig.camera.quaternion.angleTo(still.camera.quaternion)); }
+  assert.ok(worst > 0.2 * Math.PI / 180, `it turned the view by ${(worst * 180 / Math.PI).toFixed(2)} degrees`);
+});
+
+test('one frame with a tyre position that is not a number does not poison the camera', () => {
+  for (const mode of ['chase', 'drone', 'hilltop']) {
+    const rig = rigAt(mode), body = tyre(0, -8);
+    run(rig, body, 2, [1 / 60]);
+    const was = poseOf(rig), keep = body.position.clone(), keepV = body.velocity.clone();
+    body.position.set(NaN, NaN, NaN);
+    rig.follow(1 / 60, body, R);
+    assert.ok(samePose(poseOf(rig), was), mode + ': the frame is skipped');
+    body.position.copy(keep); body.velocity.set(NaN, 0, NaN);
+    rig.follow(1 / 60, body, R);
+    body.velocity.copy(keepV);
+    run(rig, body, 1, [1 / 60]);
+    const c = rig.camera;
+    assert.ok([c.position.x, c.position.y, c.position.z, c.quaternion.x, c.quaternion.w, c.fov, rig.fov, rig.lookSmooth.x].every(Number.isFinite), mode + ': and everything is a number afterwards');
+    assert.ok(c.position.distanceTo(body.position) < 60, mode + ': and it is with the tyre');
+  }
+});
+
+test('following leaves next to nothing for the engine to clear up each frame', () => {
+  // Rule: nothing is made per frame. No vector or matrix is; what is left under this engine is 64 to 160 bytes a
+  // frame of boxed numbers (a number handed from one function to another that the engine did not merge). Before
+  // the easing was written out in one piece the chase camera left 290. This is a coarse guard on that, not a proof:
+  // the heap reading drops whenever the engine clears out, so many short runs are taken, and the middle one.
+  for (const mode of ['chase', 'drone', 'hilltop']) {
+    const rig = rigAt(mode), body = tyre(0, -8);
+    const step = (n) => { for (let i = 0; i < n; i++) { body.position.z -= 0.1; rig.trauma = 1; rig.follow(1 / 60, body, R); } };
+    step(30000);                                   // (let the engine settle on its compiled code first)
+    const per = [];
+    for (let k = 0; k < 31; k++) {
+      const before = process.memoryUsage().heapUsed;
+      step(2000);
+      per.push((process.memoryUsage().heapUsed - before) / 2000);
+    }
+    per.sort((a, b) => a - b);
+    assert.ok(per[15] < 230, `${mode}: ${per[15].toFixed(0)} bytes a frame`);
+  }
+});
+
+test('something going off on the hill does not shake a menu, and a run\'s shake is not carried onto it; the setting\'s own preview still shows', () => {
+  const rig = rigAt('chase'), body = tyre();
+  run(rig, body, 0.5, [1 / 60]);
+  rig.addShake(1.2);
+  assert.equal(rig.trauma, 1);
+  const centre = new THREE.Vector3(0, 0, 0);
+  rig.idle(1 / 60, 0, centre);                       // the first frame of a menu
+  assert.equal(rig.trauma, 0, 'the run\'s shake stops when the menu comes up');
+  rig.addShake(1.2);                                 // a late bang on the hill behind the menu
+  assert.equal(rig.trauma, 0, 'hill events do not shake a menu');
+  rig.addTrauma(0.6);                                // the shake setting showing what was chosen
+  assert.ok(rig.trauma > 0.5, 'the preview is not blocked');
+  rig.idle(1 / 60, 1 / 60, centre);
+  assert.ok(rig.trauma > 0.5, 'and it is not cleared by the next menu frame');
+  rig.follow(1 / 60, body, R);                       // back in a run
+  rig.trauma = 0;
+  rig.addShake(0.6);
+  assert.ok(rig.trauma > 0, 'hits shake again once the tyre is being followed');
+  const aimRig = rigAt('chase');
+  aimRig.idle(1 / 60, 0, centre);
+  aimRig.setAim({ position: centre }, 0, R);
+  aimRig.addShake(0.6);
+  assert.ok(aimRig.trauma > 0, 'and while aiming');
 });

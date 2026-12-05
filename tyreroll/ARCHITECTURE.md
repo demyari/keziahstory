@@ -142,7 +142,8 @@ a heavy rimmed truck wheel sinks), and believable responses to fences/posts/tree
     `OfflineAudioContext` (`warm('core')` at start-up, the rest on first use) and played through one of 16 voices
     (gain + stereo panner). A sound not yet in memory, or on a WebView that cannot render offline, is played as the live
     recipe instead, so nothing is ever silent for that reason. When all voices are busy the oldest of the least
-    important is cut; a more important sound is never cut for a lesser one.
+    important is cut; a more important sound is never cut for a lesser one. Recipes playing live do not hold a voice:
+    they have their own count (`MAX_LIVE`), and a big moment is always let through.
   - *Place*: `listener(x, y, z, rightX, rightZ)` each frame (main.js `placeEar()`: on the line from the tyre to the
     camera, at most 8 m from the tyre), then `sfx.at(x, y, z)` before the sounds of an event and `sfx.here()` after.
     Full volume within 10 m, half per doubling of distance, not started beyond about 250 m (big bangs always are).
@@ -164,47 +165,79 @@ tyre should be *thrown*, with the player choosing its orientation.
 ## Camera and settings: `js/render/cameraRig.js`, `js/game/settings.js`
 
 - `CameraRig` has three follow modes (hilltop, chase, drone) and the aim pose. Every eased value goes through
-  `ease(x, from, to, rate, dt)`: the exact answer of `x' = rate * (target - x)` for a target that moved in a straight
-  line during the frame. That makes the trail behind a rolling tyre the same at any frame rate and steady when frame
-  times are uneven (`tests/camera.test.mjs`). `RATE` holds the per-second rates.
+  `ease(x, from, to, rate, dt)` (`easeVec` for a vector, written out in one piece so that it leaves no garbage): the
+  exact answer of `x' = rate * (target - x)` for a target that moved in a straight line during the frame. That makes
+  the trail behind a rolling tyre the same at any frame rate and steady when frame times are uneven
+  (`tests/camera.test.mjs`). `RATE` holds the per-second rates.
 - A teleport calls `rig.snap(body, radius)`: the camera cuts to where it would settle and nothing is left to ease out.
   Never use a large `dt` to fake a cut.
-- Shake is "trauma": `addTrauma(0..1)` (or `addShake(a)` on the game's older scale); it drains at `SHAKE.decay` per
-  second of wall-clock time (`follow(dt, body, radius, realDt)`), and the shake is trauma squared times the player's
-  setting. It only turns the camera, after the follow has placed it, by summed sines (no randomness), sized as a share
-  of the field of view so it reads the same zoomed in. It never reads or writes anything but the camera.
+- Starting to chase is always a clean cut (the camera button, the throw, a change of followed tyre, coming back from a
+  menu or the aim view): the chase camera is held within a few metres of the tyre, so easing into it from elsewhere
+  would cut the position and leave the aim and zoom easing. The hilltop and drone cameras glide into place. A frame
+  whose tyre position is not a finite number is skipped.
+- Shake is "trauma" (0 to 1). Game events call `addShake(a)`: `a` is a share of full shake (`SHAKE.full` = 1.2 and
+  over is full) and hits add up as shake. `addTrauma(0..1)` adds trauma directly (the setting's preview). It drains at
+  `SHAKE.decay` per second of wall-clock time (`follow(dt, body, radius, realDt)`; `realDt` comes from the frame time
+  before the 50 ms clamp, capped at 0.25 s), and the shake is trauma squared times the player's setting. It only turns
+  the camera, after the follow has placed it, by summed sines (no randomness), sized as a share of the field of view
+  so it reads the same zoomed in. It never reads or writes anything but the camera. While a menu is up (`idle()`)
+  `addShake` does nothing and a run's shake is dropped: the hill carries on behind the menu.
 - `settings.js` keeps the player's settings as one versioned record (`tyreroll.settings`); every value read from
-  storage is range-checked, and a phone that asks for reduced motion starts with shake off. Add a setting by adding a
-  line to `FIELDS`. Hooks: `?shake=0..1`, `__tyre.settings`, `__tyre.setShake(v)`.
+  storage is range-checked, and a phone that asks for reduced motion starts with shake off. **Only settings the
+  player has chosen are stored** (`setSetting` merges one field into the stored record), so an untouched setting
+  keeps following the defaults. Add a setting by adding a line to `FIELDS`. Hooks: `?shake=0..1` (not stored; parsed
+  by `settingFromText`), `__tyre.settings`, `__tyre.setShake(v)`. `tools/capture.cjs` runs with `shake=0` unless told
+  otherwise, so the same moment is the same picture.
 
 ## Two-player — `js/net/*`, and the `mp*` / `ghost*` functions in `js/main.js`
 
-Single-player never touches any of this. Every message carries `pv` (`PROTOCOL` in `session.js`) and every field read
-from the network is range-checked before use (`playout.js` `cleanEvent`, `propSync.js` `clean*`).
+Single-player never touches any of this. Every message carries `pv` (`PROTOCOL` in `session.js`, now 10) and every
+field read from the network is range-checked before use (`playout.js` `cleanEvent`, `propSync.js` `clean*`). Every
+event also carries the round it belongs to (`r`); one from another round is counted (`stats.stale`) and not acted on.
 
 - `session.js`: lobby, turns, the reliable and unreliable paths (`sendEvent`, `sendState`); transports under it
   (`transport.js`, `internet.js`, `mqtt.js`).
 - `playout.js`: the watcher's side of a tyre. `Playout` takes sender-stamped position samples and draws a Hermite
   curve through them a little in the past (the delay follows how uneven the link has been). `EventQueue` holds
   time-stamped events and plays each when the delayed picture reaches its moment; kinds `h x c o` must happen even if
-  late, the rest are dropped when stale.
+  late, the rest (thuds, animal and plane places) are dropped when stale. When the queue is full, one of "the rest"
+  makes way first; a must-happen event is never turned away for one of those, and the queue grows up to a hard cap
+  (8 times its size). Past the cap the furthest-future event makes way and is counted in `stats.lost`, which the
+  diagnostics panel flags.
 - `propSync.js` (taking turns only): what the thrower's tyre did to the hill.
   - `ContactTap` (thrower): `TyreBody.onPropContact` feeds it every 1 ms substep in contact; per collider it adds up
     impulse, peak force, deepest dent, last point; `take()` once per send tick gives flat 16-number records.
   - `replayContacts` (watcher): each record goes through that collider's own `onContact` as one square pulse, so wires
-    twang and drums rock, after checking the point is within 3 m of the local collider.
-  - Outcomes: `outcomeOf(type, data)` turns the thrower's prop events (wire break, post snap, gate burst, tree
-    felled, animal burst, stuff smash/boom/squash/topple/zone/jack) into `{e:'o'}` messages; `applyOutcome` calls the
-    matching `force*` method on the watcher's hill.
-  - `props.puppet` is true only while watching a run. While it is true **nothing on the hill decides a breakage by
-    itself**: it waits to be told. Events caused by a told outcome carry `data.told` and are heard and seen but never
-    scored.
-  - Animal positions ride on position updates (`m.an`) and lead the watcher's animals (`animals.steer`).
+    twang and drums rock, after checking the point is within 3 m of the local collider, on the hill at all (`HILL`,
+    `HIGH`), and within 20 m of where the watched tyre is drawn (more for an event played late). A record that fails
+    is counted as refused and nothing is shown for it.
+  - Outcomes: `outcomeOf(type, data)` turns the thrower's prop events into `{e:'o', ty, id, w?, a?}` messages and
+    `applyOutcome` calls the matching `force*` method on the watcher's hill. Kinds (`KINDS`): `w` wire, `p` post,
+    `g` gate, `t` tree, `a` animal burst, `s` stuff (`w` = smash, boom, squash, topple, zone, jack; a jack-knife sends
+    which way it folded), `e` extras (`plane` down with where on its loop and which way, balloon `pop` or `loose`),
+    `f` a fire item lit (`id` is its number in `fire.items`, from 1), `b` an animal alight, `r` an animal roasted.
+    What follows by the clock from a told outcome (a fire burning down to charred, the plane falling, a fuse) is not
+    sent: both phones run the same timers.
+  - `hillEvent(props, ev, run, tyre, stats, lateMs)` is the one way in for events from the other phone: contacts,
+    animal places and the plane's place (`{e:'f', s}`, its fraction round its loop, sent with position updates) are
+    acted on only while a run is being watched; outcomes always.
+  - `props.puppet` is true while watching a run, **and on the second thrower's phone until they let go**
+    (`prepareRound(sel, keep)` to `release()`), so the aftermath of the first throw is still told, not decided, while
+    they aim. While it is true **nothing on the hill decides a breakage, a fire or a plane crash by itself**: it waits
+    to be told. Events caused by a told outcome carry `data.told` and are heard and seen but never scored.
+  - Whose fire it is: a fire item or animal lit by being told carries `ns` ("no score"), and so does anything it
+    spreads to. `props.disownFires()` (called when the second thrower lets go) marks everything still burning the
+    same way, so the first thrower's fire scores nothing for the second.
+  - Animal positions ride on position updates (`m.an`) and lead the watcher's animals (`animals.steer`), only within
+    120 m of the watched tyre.
   - Collider ids are the build order of the hill (`props.colliders[id - 1]`), identical on both phones for the same
     deal. `propState.js` `brokenOn(props)` lists what is broken, for tests and `__tyre.hill()`.
 - Not synced (decided locally on the watcher from the replayed contacts): knocks, bends and bounces of loose things,
-  fire spreading, the plane and balloon, animal behaviour other than position. The both-at-once mode does not sync
-  the hill at all.
+  how burning animals run (what they set alight is told), animal behaviour other than position. Known gaps: after the
+  second thrower lets go, anything but fire still playing out from the first throw (a late fuse, the plane still
+  falling) counts as the second thrower's; `mayhem.js` turns its scorch marks and colours its sparks with
+  `Math.random` (looks only, so they differ between the phones).
+  The both-at-once mode does not sync the hill at all.
 - `tools/mp-check.cjs` plays two real pages against each other over a simulated bad link and compares the two hills.
 
 ## Throwing (physics agent owns `js/physics/throw.js` + TyreBody; UI agent owns `js/ui/flick.js`)

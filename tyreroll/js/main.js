@@ -32,7 +32,7 @@ import { brokenOn } from './net/propState.js';
 import { ContactTap, outcomeOf, applyOutcome, hillEvent, nearbyAnimals, planeFrac, REC, MAX_RECS } from './net/propSync.js';
 import { Diag } from './ui/diag.js';
 import { patchLog } from './render/shaderPatch.js';
-import { loadSettings, setSetting } from './game/settings.js';
+import { loadSettings, setSetting, settingFromText } from './game/settings.js';
 
 const bootText = document.getElementById('bootText');
 const params = new URLSearchParams(location.search);
@@ -202,7 +202,7 @@ async function boot() {
   let calm = false;
   try { calm = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) {}
   settings = loadSettings(safeStore, { reducedMotion: calm });
-  if (params.has('shake')) { const v = Number(params.get('shake')); if (Number.isFinite(v)) settings.shake = Math.max(0, Math.min(1, v)); }
+  if (params.has('shake')) { const v = settingFromText('shake', params.get('shake')); if (v !== undefined) settings.shake = v; }
   rig.shakeScale = settings.shake;
   sfx = new Sfx();
   setupUi();
@@ -1364,7 +1364,10 @@ function frame(now) {
   if (sfx) sfx.tick(dt);
   watchFrameRate(dt);
   dt = Math.min(dt, 0.05);
-  realDt = dt;             // (wall-clock time: what camera shake fades in, whatever happens to the game's clock)
+  // Wall-clock time, which is what camera shake fades in whatever happens to the game's clock. From the frame time
+  // before the 50 ms clamp, or a shake would last longer the slower the phone; a quarter of a second at most, so a
+  // page coming back from the background does not count as one giant frame.
+  realDt = Math.min(rawDt, 0.25);
   if (holdSim) dt = 0;     // test hook: time stands still between fastForward calls, so a scripted run is repeatable
   elapsed += dt;
 
@@ -1594,7 +1597,7 @@ function fastForward(seconds) {
     award(scoring.update(1 / 60, body.stats));
     trackAndDeform(1 / 60); tracks.update(1 / 60); hitTargets(1 / 60);
     wheel.position.copy(body.position); wheel.quaternion.copy(body.quaternion);
-    rig.follow(1 / 60, body, spec.outerRadius);
+    rig.follow(1 / 60, body, spec.outerRadius, 1 / 60);      // (stepped time: a scripted run's shake is repeatable)
   }
 }
 

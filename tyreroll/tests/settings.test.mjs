@@ -1,7 +1,7 @@
 // The player's settings record: defaults, what a reduced-motion phone starts with, and bad data in storage.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SETTINGS_KEY, SETTINGS_VERSION, FIELDS, defaultSettings, loadSettings, saveSettings, setSetting } from '../js/game/settings.js';
+import { SETTINGS_KEY, SETTINGS_VERSION, FIELDS, defaultSettings, loadSettings, saveSettings, setSetting, settingFromText } from '../js/game/settings.js';
 
 function store(initial = {}) {
   const m = new Map(Object.entries(initial));
@@ -48,4 +48,53 @@ test('bad data in storage gives the defaults and never throws', () => {
 test('a record from before a setting existed takes that setting\'s default', () => {
   const s = loadSettings(store({ [SETTINGS_KEY]: '{"v":1}' }), { reducedMotion: true });
   assert.equal(s.shake, FIELDS.shake.calm);
+});
+
+test('a name that is not a setting is refused, including names every object has', () => {
+  const st = store(), s = loadSettings(st);
+  for (const name of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+    assert.equal(setSetting(st, s, name, 0.5), undefined, name);
+    assert.ok(!Object.hasOwn(s, name), name + ' was written into the settings');
+  }
+  assert.deepEqual(Object.keys(s), ['shake']);
+  assert.equal(st.m.size, 0, 'and nothing is stored for it');
+  setSetting(st, s, 'shake', NaN); setSetting(st, s, 'shake', '0.5'); setSetting(st, s, 'shake', null);
+  assert.equal(st.m.size, 0, 'a value that is not a number stores nothing either (it would freeze the default in)');
+  assert.equal(s.shake, 1);
+});
+
+test('loading with no options at all (null) gives the ordinary defaults', () => {
+  assert.equal(loadSettings(store(), null).shake, 1);
+  assert.deepEqual(defaultSettings(null), { shake: 1 });
+});
+
+test('only what the player chose is stored: a default they never touched is not frozen in', () => {
+  FIELDS.flash = { def: 1, min: 0, max: 1, calm: 0 };       // a second setting, as the settings screen will add
+  try {
+    const st = store(), s = loadSettings(st, { reducedMotion: true });
+    assert.equal(s.flash, 0);
+    setSetting(st, s, 'shake', 0.5);
+    const rec = JSON.parse(st.m.get(SETTINGS_KEY));
+    assert.deepEqual(rec, { v: SETTINGS_VERSION, shake: 0.5 }, 'flash was never chosen, so it is not in the record');
+    assert.equal(loadSettings(st).flash, 1, 'reduced motion switched off again: the untouched setting follows it');
+    assert.equal(loadSettings(st, { reducedMotion: true }).flash, 0);
+    setSetting(st, s, 'flash', 0.25);                       // a second choice is added to the first, not instead of it
+    assert.deepEqual(JSON.parse(st.m.get(SETTINGS_KEY)), { v: SETTINGS_VERSION, shake: 0.5, flash: 0.25 });
+    // a stored record that is nonsense, or from a newer game, is replaced rather than merged into
+    st.m.set(SETTINGS_KEY, '{"v":99,"shake":0.1,"flash":0.9}');
+    setSetting(st, s, 'shake', 0.75);
+    assert.deepEqual(JSON.parse(st.m.get(SETTINGS_KEY)), { v: SETTINGS_VERSION, shake: 0.75 });
+    st.m.set(SETTINGS_KEY, '{"v":1,"shake":"lots","flash":0.9,"old":3}');
+    setSetting(st, s, 'shake', 1);
+    assert.deepEqual(JSON.parse(st.m.get(SETTINGS_KEY)), { v: SETTINGS_VERSION, shake: 1, flash: 0.9 }, 'bad and unknown fields are dropped');
+  } finally { delete FIELDS.flash; }
+});
+
+test('a value from the address (?shake=) is a number in range or nothing: an empty one is ignored', () => {
+  assert.equal(settingFromText('shake', '0.25'), 0.25);
+  assert.equal(settingFromText('shake', '7'), 1);
+  assert.equal(settingFromText('shake', '-1'), 0);
+  assert.equal(settingFromText('shake', '0'), 0);
+  for (const raw of ['', '   ', 'lots', null, undefined, 'NaN', 'Infinity']) assert.equal(settingFromText('shake', raw), undefined, String(raw));
+  assert.equal(settingFromText('constructor', '1'), undefined);
 });

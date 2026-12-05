@@ -19,6 +19,7 @@
 //   --site ID --tyre ID --seed N    for `run` (defaults trig, car, 20251)
 //   --url URL        use a server that is already running instead of starting one
 //   --dpr N          device pixel ratio (default 1; use 2 for pictures a person will look at)
+//   --shake N        camera shake 0 to 1 (default 0, so the same moment is the same picture every time)
 //
 // Exit code 1 if the page threw an error or logged one. Headless Chromium draws in software: pictures, state and
 // draw-call counts from here are real; frame times are not a phone's, and are reported only as "software".
@@ -31,13 +32,13 @@ const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..');
 const args = process.argv.slice(2);
-const opt = { size: '915x412', gfx: '0', site: 'trig', tyre: 'car', seed: '20251', dpr: '1' };
+const opt = { size: '915x412', gfx: '0', site: 'trig', tyre: 'car', seed: '20251', dpr: '1', shake: '0' };
 const scenarios = [];
 for (let i = 0; i < args.length; i++) {
   if (args[i].startsWith('--')) opt[args[i].slice(2)] = args[++i];
   else scenarios.push(args[i]);
 }
-if (!scenarios.length) { console.error(fs.readFileSync(__filename, 'utf8').split('\n').slice(1, 22).map((l) => l.replace(/^\/\/ ?/, '')).join('\n')); process.exit(2); }
+if (!scenarios.length) { console.error(fs.readFileSync(__filename, 'utf8').split('\n').slice(1, 23).map((l) => l.replace(/^\/\/ ?/, '')).join('\n')); process.exit(2); }
 
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.wasm': 'application/wasm', '.glb': 'model/gltf-binary', '.bin': 'application/octet-stream', '.ktx2': 'image/ktx2', '.ogg': 'audio/ogg', '.opus': 'audio/ogg', '.mp3': 'audio/mpeg' };
 
@@ -79,7 +80,7 @@ const PHONE_SIZES = [[915, 412], [780, 360], [960, 432], [1280, 720], [640, 360]
     page.on('requestfailed', (r) => report.errors.push('request failed: ' + r.url().replace(base, '')));
     page.on('response', (r) => { if (r.status() >= 400) report.errors.push(`HTTP ${r.status()}: ` + r.url().replace(base, '')); });
     const t0 = Date.now();
-    await page.goto(`${base}/index.html?gfx=${opt.gfx}${query ? '&' + query : ''}`);
+    await page.goto(`${base}/index.html?gfx=${opt.gfx}${/(^|&)shake=/.test(query) ? '' : '&shake=' + opt.shake}${query ? '&' + query : ''}`);
     await page.waitForFunction(() => window.__tyre && ['title', 'aim', 'run'].includes(window.__tyre.state), null, { timeout: 300000 });
     report.loadMsSoftware = Date.now() - t0;
     return page;

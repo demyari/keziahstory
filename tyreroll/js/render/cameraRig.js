@@ -6,8 +6,10 @@ export const CAMERA_MODES = ['hilltop', 'chase', 'drone'];
 export const CAMERA_LABELS = { hilltop: 'Hilltop POV', chase: 'Chase cam', drone: 'Drone' };
 
 // How fast each part of the camera closes on where it wants to be, per second (the gap shrinks by exp(-rate * dt)).
-// The numbers are the ones that give, at 60 frames a second, exactly what the game did before it was made
-// independent of frame rate: -60 * ln(1 - k / 60) for the old "k * dt" factors.
+// The numbers come from the old "k * dt" factors: -60 * ln(1 - k / 60), which at 60 frames a second closes on a
+// still target exactly as the game did before it was made independent of frame rate. Behind a moving tyre the new
+// camera sits a little further back than the old one did at 60 fps (about half a frame of the tyre's movement:
+// 0.1 m in chase, 0.24 m for the drone, measured), because it now holds the true steady distance at every rate.
 const RATE = {
   aim: 9.75,
   hilltopPos: 3.08, hilltopLook: 8.59, hilltopFov: 1.52,
@@ -24,7 +26,7 @@ export const SHAKE = {
   decay: 1.2,          // trauma lost per real second
   view: 0.035,         // biggest swing up/down and left/right, as a share of the vertical field of view
   roll: 0.04,          // biggest roll, radians
-  perShake: 0.8,       // trauma for one unit of the game's older addShake() scale (0.2 small, 0.5 medium, 1+ large)
+  full: 1.2,           // the amount passed to addShake() that gives full shake (0.2 is a small hit, 0.5 medium)
 };
 
 /**
@@ -38,10 +40,20 @@ function ease(x, from, to, rate, dt) {
   const e = Math.exp(-a);
   return to + (x - from) * e - (to - from) * (1 - e) / a;
 }
+/** The same for a vector, and `from` is left holding `to` for the next frame. (Written out, not three calls to
+ *  ease(): the exponential is worked out once, and no number has to be handed from one function to another, which
+ *  is where the engine would otherwise make a small throw-away object for each.) */
 function easeVec(v, from, to, rate, dt) {
-  v.x = ease(v.x, from.x, to.x, rate, dt); v.y = ease(v.y, from.y, to.y, rate, dt); v.z = ease(v.z, from.z, to.z, rate, dt);
-  from.copy(to);
+  const a = rate * dt;
+  if (a > 1e-9) {
+    const e = Math.exp(-a), k = (1 - e) / a;
+    v.x = to.x + (v.x - from.x) * e - (to.x - from.x) * k;
+    v.y = to.y + (v.y - from.y) * e - (to.y - from.y) * k;
+    v.z = to.z + (v.z - from.z) * e - (to.z - from.z) * k;
+  }
+  from.x = to.x; from.y = to.y; from.z = to.z;
 }
+const _shakeQ = new THREE.Quaternion();
 
 export class CameraRig {
   constructor(camera, terrain) {
@@ -61,6 +73,8 @@ export class CameraRig {
     this._wasLook = new THREE.Vector3();
     this._wasFov = 60;
     this._wasMode = '';
+    this._wasBody = null;       // what was being followed last frame (my tyre, or the other player's)
+    this._menu = false;         // a menu is up (idle() is being called): see addShake
     this.hilltopEye = new THREE.Vector3();
     this.trauma = 0;
     this.shakeScale = 1;        // the player's setting, 0 to 1
@@ -73,7 +87,8 @@ export class CameraRig {
     this.hilltopEye.copy(this.eye);
     this.posSmooth.copy(this.eye);
     this.lookSmooth.copy(this.look);
-    this._wasMode = '';
+    this._wasMode = ''; this._wasBody = null;
+    this._menu = false;
     this.fov = this.baseFov;
     this.trauma = 0;
     this._pose();
@@ -97,6 +112,7 @@ export class CameraRig {
 
   /** Aim state, each frame: ease toward the pose set by turnAim. */
   aim(dt, realDt = dt) {
+    this._menu = false;
     if (this._wasMode !== 'aim') { this._wasMode = 'aim'; this._wasPos.copy(this.eye); this._wasLook.copy(this.look); }
     easeVec(this.posSmooth, this._wasPos, this.eye, RATE.aim, dt);
     easeVec(this.lookSmooth, this._wasLook, this.look, RATE.aim, dt);
@@ -115,8 +131,15 @@ export class CameraRig {
     this.trauma = Math.min(1, this.trauma + amount);
   }
 
-  /** The same, on the scale the game's events were first written in (0.2 small, 0.5 medium, 1 and over large). */
-  addShake(a) { this.addTrauma(a * SHAKE.perShake); }
+  /**
+   * A hit on the scale the game's events are written in: 0.2 small, 0.5 medium, 1.2 and over full. The amount is a
+   * share of full shake, and hits add up as shake (two small ones make a medium one). Trauma is the square root of
+   * that, so with addTrauma() the same numbers would all but vanish: a 0.2 would turn the view a twentieth of a degree.
+   */
+  addShake(a) {
+    if (!(a > 0) || this._menu) return;      // (the hill carries on behind a menu: what goes off there does not shake it)
+    this.trauma = Math.sqrt(Math.min(1, this.trauma * this.trauma + a / SHAKE.full));
+  }
 
   /** After a teleport: cut to where the camera would settle, with nothing left to ease out. */
   snap(body, radius) { this.follow(0, body, radius, 0, true); }
@@ -126,11 +149,19 @@ export class CameraRig {
    * Reads body.position and body.velocity and writes nothing to the body.
    */
   follow(dt, body, radius, realDt = dt, cut = false) {
+    this._menu = false;
     const p = body.position, v = body.velocity;
+    // (a frame in which the tyre has no position is skipped: one bad number would otherwise stay in the smoothing)
+    if (!Number.isFinite(p.x + p.y + p.z)) { this.apply(realDt); return; }
     const t = this.terrain;
     const mode = this.mode === 'hilltop' || this.mode === 'chase' ? this.mode : 'drone';
-    const fresh = cut || this._wasMode !== mode;       // (nothing to ease from: a cut, or the mode has just changed)
-    this._wasMode = mode;
+    // nothing to ease from: a cut, the mode has just changed, or this is a different tyre from last frame's
+    const fresh = cut || this._wasMode !== mode || this._wasBody !== body;
+    this._wasMode = mode; this._wasBody = body;
+    // The chase camera is held within a few metres of the tyre. Easing into it from anywhere else would be cut short
+    // by that limit on the first frame, while the aim point and the zoom went on easing: half a cut. So starting to
+    // chase (the camera button, the throw, a change of tyre) is a clean cut. The other two cameras glide.
+    if (fresh && mode === 'chase') cut = true;
     if (mode === 'hilltop') {
       // Stay at the top (step back up the slope a little as it gets far away so the hill doesn't hide it).
       this._v.copy(this.hilltopEye);                                  // (walks to the front of the platform after the throw)
@@ -148,7 +179,7 @@ export class CameraRig {
       if (fresh) this._wasLook.copy(this.look);
       if (cut) this.lookSmooth.copy(this.look); else easeVec(this.lookSmooth, this._wasLook, this.look, RATE.hilltopLook, dt);
     } else if (mode === 'chase') {
-      const sp = Math.hypot(v.x, v.z);
+      const sp = Math.hypot(v.x, v.z) || 0;
       if (sp > 0.5) this._d.set(v.x / sp, 0, v.z / sp); else if (this._d.lengthSq() < 0.5) this._d.set(0, 0, -1);
       const back = 2.6 + radius * 5;
       this._v.set(p.x - this._d.x * back, 0, p.z - this._d.z * back);
@@ -171,7 +202,7 @@ export class CameraRig {
       this._wasFov = target;
     } else {
       // drone: high, off to the side of the direction of travel
-      const sp = Math.hypot(v.x, v.z);
+      const sp = Math.hypot(v.x, v.z) || 0;
       if (sp > 0.5) this._d.set(v.x / sp, 0, v.z / sp); else if (this._d.lengthSq() < 0.5) this._d.set(0, 0, -1);
       const side = 18 + radius * 10;
       this._v.set(p.x - this._d.z * side - this._d.x * 6, 0, p.z + this._d.x * side - this._d.z * 6);
@@ -198,9 +229,14 @@ export class CameraRig {
     if (!(s > 0)) return;
     const c = this.camera, t = this._shakeT;
     const swing = SHAKE.view * c.fov * (Math.PI / 180) * s;
-    c.rotateX(swing * (0.62 * Math.sin(t * 38) + 0.38 * Math.sin(t * 23 + 1.3)));
-    c.rotateY(swing * (0.62 * Math.sin(t * 33 + 2.1) + 0.38 * Math.sin(t * 51 + 0.4)));
-    c.rotateZ(SHAKE.roll * s * (0.62 * Math.sin(t * 27 + 4.2) + 0.38 * Math.sin(t * 43 + 3.3)));
+    // half the turn about the camera's own x (pitch), then y (yaw), then z (roll) ...
+    const hx = 0.5 * swing * (0.62 * Math.sin(t * 38) + 0.38 * Math.sin(t * 23 + 1.3));
+    const hy = 0.5 * swing * (0.62 * Math.sin(t * 33 + 2.1) + 0.38 * Math.sin(t * 51 + 0.4));
+    const hz = 0.5 * SHAKE.roll * s * (0.62 * Math.sin(t * 27 + 4.2) + 0.38 * Math.sin(t * 43 + 3.3));
+    // ... as one quaternion, qx * qy * qz (the same turn as camera.rotateX, rotateY, rotateZ in that order)
+    const sx = Math.sin(hx), cx = Math.cos(hx), sy = Math.sin(hy), cy = Math.cos(hy), sz = Math.sin(hz), cz = Math.cos(hz);
+    const X = sx * cy, Y = cx * sy, Z = sx * sy, W = cx * cy;
+    c.quaternion.multiply(_shakeQ.set(X * cz + Y * sz, Y * cz - X * sz, Z * cz + W * sz, W * cz - Z * sz));
   }
 
   _pose() {
@@ -217,7 +253,8 @@ export class CameraRig {
 
   /** Free orbit for the garage preview is handled elsewhere; this is for the menu backdrop. */
   idle(dt, t, center) {
-    this._wasMode = '';
+    this._wasMode = ''; this._wasBody = null;
+    if (!this._menu) { this._menu = true; this.trauma = 0; }      // (a run's shake is not carried onto the menu)
     const a = t * 0.04;
     this.camera.position.set(center.x + Math.sin(a) * 60, center.y + 25, center.z + Math.cos(a) * 60);
     this.camera.lookAt(center.x, center.y - 20, center.z - 80);
