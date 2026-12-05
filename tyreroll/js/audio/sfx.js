@@ -14,7 +14,8 @@ const WAIT_MS = 300;     // a sound asked for while audio was paused is still wo
 const SPEAKER_HZ = 130;  // a phone speaker plays next to nothing below here
 
 const LOW_OUT = 0.85;    // level of the low-tone path after its shaper
-const MAX_VOICES = 16;   // one-shots sounding at once
+const MAX_VOICES = 16;   // one-shots from memory sounding at once
+const MAX_LIVE = 16;     // ... and recipes playing live at once (first use of a sound, or a phone that cannot render)
 const NEAR = 10;         // metres: inside this a sound is at full volume
 const CULL = 0.04;       // quieter than this (about 250 m away) is not started at all
 const FAR_FLOOR = 0.12;  // the least a big bang is ever turned down to
@@ -47,6 +48,7 @@ function noise(s, t, dur, { type = 'bandpass', freq = 1000, q = 1, peak = 0.5, a
   f.Q.value = q;
   const g = ctx.createGain();
   env(g, t, peak * s.gk, attack, dur);
+  src.loop = true;        // (it starts somewhere inside 2 s of noise: without this a long hiss could run out)
   src.connect(f).connect(g).connect(s.sfxBus);
   src.start(t, Math.random() * 1.5);
   src.stop(t + attack + dur + 0.05);
@@ -58,8 +60,9 @@ function tone(s, t, dur, { type = 'sine', freq = 440, freqEnd = null, peak = 0.3
   const ctx = s.ctx;
   const o = ctx.createOscillator();
   o.type = type;
-  o.frequency.setValueAtTime(freq, t);
-  if (freqEnd) o.frequency.exponentialRampToValueAtTime(freqEnd, t + dur);
+  const up = s.pitchK || 1;
+  o.frequency.setValueAtTime(freq * up, t);
+  if (freqEnd) o.frequency.exponentialRampToValueAtTime(freqEnd * up, t + dur);
   const g = ctx.createGain();
   env(g, t, peak * s.gk, attack, dur);
   // a low tone's weight is carried by its harmonics on a small speaker
@@ -288,6 +291,8 @@ export class Sfx {
     this.bank = bank || { buf: Object.create(null), state: Object.create(null), queue: [], waiters: [], need: Object.create(null), done: Object.create(null), flying: 0, busy: false, ready: 0, failed: 0, count: 0, bytes: 0, ms: 0, t0: 0 };
     this.voices = [];
     this.gk = 1;                   // loudness of a recipe played live (see _fire)
+    this.pitchK = 1;               // ... and its pitch
+    this._liveEnds = new Float64Array(MAX_LIVE).fill(-1);   // when each recipe now playing live will have ended
     this._starts = Object.create(null);
     this._rr = Object.create(null);
     this._rand = Math.random;      // (variation between repeats of a sound: not gameplay)
@@ -337,6 +342,10 @@ export class Sfx {
 
   _build() {
     const ctx = this.ctx;
+    // (a context made again after the old one was closed starts its clock at zero: forget every time kept from the old one)
+    for (const k in this._starts) delete this._starts[k];
+    this._liveEnds.fill(-1);
+    this._unlocked = false;
     this.master = ctx.createGain();
     this.master.gain.value = this.muted ? 0 : this.volume;
     // Bass a phone speaker cannot play would still push the compressor down and take the audible part with it,
@@ -482,8 +491,12 @@ export class Sfx {
    */
   ensureRunning(why = '', force = false) {
     if (this.offline) return true;
-    if (!this.ok || this.ctx.state === 'closed') { if (!this._create()) return false; }
-    if (this.ctx.state === 'running') return true;
+    let made = false;
+    if (!this.ok || this.ctx.state === 'closed') { if (!this._create()) return false; made = true; }
+    if (this.ctx.state === 'running') {
+      if (made) this._flush();          // (a new engine that starts out running sends no "now running" event)
+      return true;
+    }
     if (this._resuming && !force) return false;
     this._resuming = true;
     this.stats.resumes++;
@@ -551,7 +564,7 @@ export class Sfx {
       ok: this.ok, state: c ? c.state : 'none', muted: this.muted, visible: this._visible,
       sampleRate: c ? c.sampleRate : 0, baseLatencyMs: c ? ms(c.baseLatency) : null, outputLatencyMs: c ? ms(c.outputLatency) : null,
       time: c ? +c.currentTime.toFixed(2) : 0, waiting: this._waiting.length, ...this.stats,
-      voices: this.voicesBusy(), maxVoices: MAX_VOICES,
+      voices: this.voicesBusy(), maxVoices: MAX_VOICES + MAX_LIVE,
       bank: { can: !!this._OAC, ready: this.bank.ready, failed: this.bank.failed, buffers: this.bank.count, mb: +(this.bank.bytes / 1048576).toFixed(1), ms: Math.round(this.bank.ms), busy: this.bank.busy },
     };
   }
@@ -690,6 +703,8 @@ export class Sfx {
     const close = () => { if (open) { open = false; bank.flying--; this._bake(); } };
     const fail = (e) => {
       if (bank.state[job.name] !== 3) { bank.state[job.name] = 3; bank.failed++; }
+      // (renderings of this sound that had already arrived are thrown away with it: take them off the count)
+      for (const level of bank.buf[job.name] || []) for (const b of level) if (b) { bank.count--; bank.bytes -= b.length * 4; }
       bank.buf[job.name] = null;
       bank.queue = bank.queue.filter((j) => j.name !== job.name);
       this.stats.lastError = 'render ' + job.name + ': ' + (e && e.message || e);
@@ -793,11 +808,11 @@ export class Sfx {
       const rate = pitch * Math.pow(2, (this._rand() * 2 - 1) * vary / 12);
       g *= Math.pow(10, (this._rand() * 2 - 1) * 1.5 / 20);                  // (and 1.5 dB either way)
       const bufs = this.bank.buf[name] && this.bank.state[name] === 2 ? this.bank.buf[name][li] : null;
-      const v = this._slot(rec.prio, now);
-      if (!v) { this.stats.dropped++; return; }
-      if (v.stolen) { t = Math.max(t, now + 0.016); v.stolen = false; }
-      st[oldest] = t;
       if (bufs && bufs.length) {
+        const v = this._slot(rec.prio, now);
+        if (!v) { this.stats.dropped++; return; }
+        if (v.stolen) { t = Math.max(t, now + 0.016); v.stolen = false; }
+        st[oldest] = t;
         const n = (this._rr[name] = ((this._rr[name] || 0) + 1) % bufs.length);
         const buf = bufs[n], src = this.ctx.createBufferSource();
         src.buffer = buf;
@@ -805,20 +820,29 @@ export class Sfx {
         g *= rec.k === 2 ? k / lv[li] : rec.k === 1 ? aff(k) / aff(lv[li]) : aff(k);
         v.gain.gain.cancelScheduledValues(t);
         v.gain.gain.setValueAtTime(g, t);
-        if (v.pan) v.pan.pan.setValueAtTime(pan, t);
+        // (the voice may have been taken from a sound that had not started yet: nothing of that sound's place is kept)
+        if (v.pan) { v.pan.pan.cancelScheduledValues(now); v.pan.pan.setValueAtTime(pan, t); }
         src.connect(v.gain);
         src.onended = this._ended;
         src.start(t);
         v.src = src; v.t1 = t + buf.duration / rate + 0.02;
+        v.name = name; v.prio = rec.prio; v.t0 = t;
       } else {
-        // not in memory (yet): play the recipe itself, at the right loudness, in the middle
-        this.gk = g * (rec.k ? 1 : aff(k));
-        try { rec.make(this, t, k); } finally { this.gk = 1; }
-        v.src = null; v.t1 = t + lengthOf(name, k);
+        // Not in memory (yet, or ever on a phone that cannot render): play the recipe itself, at the right loudness
+        // and pitch, in the middle. It cannot be cut short once started, so it does not take one of the voices (a
+        // voice must always be there to take for a score sound or an explosion); it is counted in a list of its own,
+        // and when that is full only a big moment is still let through.
+        const ends = this._liveEnds;
+        let free = -1, soonest = 0;
+        for (let i = 0; i < ends.length; i++) { if (ends[i] <= now) { free = i; break; } if (ends[i] < ends[soonest]) soonest = i; }
+        if (free < 0) { if (rec.prio < 3) { this.stats.dropped++; return; } free = soonest; }
+        st[oldest] = t;
+        this.gk = g * (rec.k ? 1 : aff(k)); this.pitchK = pitch;
+        try { rec.make(this, t, k); } finally { this.gk = 1; this.pitchK = 1; }
+        ends[free] = Math.max(ends[free], t + lengthOf(name, k) / pitch);
         this.stats.live++;
         this._want(name);
       }
-      v.name = name; v.prio = rec.prio; v.t0 = t;
       this.stats.played++;
     } catch (e) { this._err(e, name); }   // audio never throws into the game, but it does not hide the failure
   }
@@ -830,7 +854,7 @@ export class Sfx {
     for (let i = 0; i < vs.length; i++) { if (now >= vs[i].t1) return vs[i]; }
     for (let i = 0; i < vs.length; i++) {
       const v = vs[i];
-      if (!v.src || v.prio > prio) continue;          // (a recipe playing live cannot be cut short)
+      if (!v.src || v.prio > prio) continue;          // (never a more important sound for a lesser one)
       if (!pick || v.prio < pick.prio || (v.prio === pick.prio && v.t0 < pick.t0)) pick = v;
     }
     if (!pick) return null;
@@ -850,6 +874,7 @@ export class Sfx {
     let n = 0;
     const now = this.ctx.currentTime;
     for (let i = 0; i < this.voices.length; i++) if (now < this.voices[i].t1) n++;
+    for (let i = 0; i < this._liveEnds.length; i++) if (now < this._liveEnds[i]) n++;      // (recipes playing live)
     return n;
   }
 

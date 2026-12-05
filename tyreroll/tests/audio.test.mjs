@@ -360,6 +360,6 @@ test('report() says what is in memory and how busy the voices are', async () => 
   assert.equal(r.bank.ready, Object.keys(RECIPES).length);
   assert.ok(r.bank.buffers >= r.bank.ready && r.bank.mb > 1);
   sfx.thud(0.5); sfx.play('glass', 1);
-  assert.equal(sfx.report().voices, 2); assert.equal(sfx.report().maxVoices, 16);
+  assert.equal(sfx.report().voices, 2); assert.equal(sfx.report().maxVoices, 32);      // (16 from memory and 16 played live)
   for (const k of ['merged', 'culled', 'stolen', 'live']) assert.ok(k in r, k);
 });

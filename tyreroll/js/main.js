@@ -689,6 +689,7 @@ function ghostPlayEvent(ev) {
   if (ev.e === 'n') { if (watch === 'run') steerAnimals(props, ev.a, propSync); return; }
   if (!watch) return;                                // side by side, their noises would be mistaken for mine
   sfx.at(ghost.position.x, ghost.position.y, ghost.position.z);      // (heard from where their tyre is)
+  try {       // (whatever goes wrong in here, the place is given back: a sound left "placed" would be heard from far away)
   if (ev.e === 'b') {
     sfx.thud(ev.i);
     if (ev.h > 0.5) rig.addShake(Math.min(0.5, ev.h * 0.04));
@@ -698,13 +699,14 @@ function ghostPlayEvent(ev) {
   } else if (ev.e === 's') { sfx.splash(ev.i); hud.toast('Splash!', 1200); }
   else if (ev.e === 'r') { sfx.clang(ev.i); rig.addShake(0.4); }
   else if (ev.e === 'a') { hud.hit(ev.label, ev.pts, { combo: ev.combo }); if (!ev.own) sfx.forAward(ev.kind); }
-  sfx.here();
+  } finally { sfx.here(); }
 }
 
 function onBodyEvent(type, data) {
   if (!scoring) return;
   if (type === 'bounce' || type === 'impact') mpFlag |= FL.IMPACT;      // the next update says so, and goes at once
   if (body) sfx.at(body.position.x, body.position.y, body.position.z);
+  try {
   if (type === 'bounce') {
     const h = data.height || 0;
     const thud = Math.min(1, 0.2 + h / 3) * Math.min(1.5, Math.sqrt(spec.mass / 15));
@@ -731,7 +733,7 @@ function onBodyEvent(type, data) {
   }
   award(scoring.onBodyEvent(type, data));
   if (boostRun && state === 'run') boostRun.onBodyEvent(type, data);
-  sfx.here();
+  } finally { sfx.here(); }
 }
 
 // Where sounds are heard from: on the line from what is being looked at to the camera, never more than EAR metres
