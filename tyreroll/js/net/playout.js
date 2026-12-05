@@ -18,6 +18,8 @@
 // Sources for the method: G. Fiedler, "Snapshot Interpolation" and "State Synchronization" (gafferongames.com);
 // RFC 3550 section 6.4.1 (the jitter estimate); Mirror's snapshot interpolation (the catch-up and slow-down rates).
 
+import { cleanContacts, cleanOutcome, cleanAnimals } from './propSync.js';
+
 /** Flags carried in a sample's `fl`. */
 export const FL = { AIR: 1, IMPACT: 2, FIRE: 4, REST: 8, JUMP: 16, AIM: 32 };
 
@@ -299,8 +301,10 @@ export class Playout {
 // These travel on the path that must arrive, stamped with the sender's clock, and are played when the picture
 // (which runs a little behind) reaches that moment: the thud is heard as the tyre is seen to land.
 
-const isEventKind = (e) => e === 'b' || e === 's' || e === 'r' || e === 'a' || e === 'h' || e === 'x';      // bounce, splash, rim strike, award, hoop taken, boost used
-const mustHappen = (e) => e === 'h' || e === 'x';       // these change the game, so they are acted on however late
+// bounce, splash, rim strike, award, hoop taken, boost used; and what the tyre did to the hill (propSync.js):
+// contacts, outcomes (what broke), where the animals near it are
+const isEventKind = (e) => e === 'b' || e === 's' || e === 'r' || e === 'a' || e === 'h' || e === 'x' || e === 'c' || e === 'o' || e === 'n';
+const mustHappen = (e) => e === 'h' || e === 'x' || e === 'c' || e === 'o';       // these change the game, so they are acted on however late
 const word = (v, max) => (typeof v === 'string' ? v.slice(0, max).replace(/[^\w]/g, '') : '');
 const range = (v, lo, hi, or) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : or);
 
@@ -309,7 +313,10 @@ export function cleanEvent(m) {
   if (!m || typeof m !== 'object' || !isEventKind(m.e)) return null;
   if (typeof m.k !== 'number' || !Number.isFinite(m.k) || m.k < 0 || m.k > 4e9) return null;
   const ev = { e: m.e, k: m.k };
-  if (mustHappen(m.e)) {
+  if (m.e === 'c') { const c = cleanContacts(m.c); if (!c) return null; ev.c = c; return ev; }
+  if (m.e === 'o') { const o = cleanOutcome(m); if (!o) return null; ev.ty = o.ty; ev.id = o.id; ev.w = o.w; ev.a = o.a; return ev; }
+  if (m.e === 'n') { const a = cleanAnimals(m.a); if (!a) return null; ev.a = a; return ev; }
+  if (m.e === 'h' || m.e === 'x') {
     if (typeof m.id !== 'string' || !/^[\w-]{1,24}$/.test(m.id)) return null;      // (hoop ids look like "trig-t1")
     ev.id = m.id;
     return ev;
@@ -328,7 +335,7 @@ export function cleanEvent(m) {
 }
 
 export class EventQueue {
-  constructor(max = 64) { this.max = max; this.q = []; this.stats = { received: 0, played: 0, dropped: 0, refused: 0 }; }
+  constructor(max = 192) { this.max = max; this.q = []; this.stats = { received: 0, played: 0, dropped: 0, refused: 0 }; }
   get length() { return this.q.length; }
   reset() { this.q.length = 0; const st = this.stats; st.received = 0; st.played = 0; st.dropped = 0; st.refused = 0; }
   /** From the network. Returns false if it was not kept. */

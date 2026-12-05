@@ -81,3 +81,19 @@ test('a shader patch that did not apply (after a three.js upgrade) is shown and 
   r = find(diagRows(s), 'Picture', 'Shader changes');
   assert.match(r[1], /1 FAILED: grass vertex/); assert.equal(r[2], true);
 });
+
+test('taking turns: what their tyre did to the hill is shown, and anything refused is flagged', () => {
+  const s = base();
+  s.mp = { active: true, mode: 'direct', playout: { delayMs: 120, received: 300 }, events: { received: 40, played: 40, dropped: 0 }, link: null, wrongVersion: 0,
+    props: { sent: 0, contacts: 44, refused: 0, skipped: 0, moved: 1, told: 13 } };
+  const label = 'Their hits on the hill felt / things broken / refused';
+  const r = find(diagRows(s), 'Two players', label);
+  assert.equal(r[1], '44 / 13 / 0'); assert.ok(!r[2]);
+  s.mp.props.refused = 2;
+  assert.equal(find(diagRows(s), 'Two players', label)[2], true);
+  // not taking turns (or nothing has happened yet): the row is not there
+  s.mp.props = { sent: 0, contacts: 0, refused: 0, skipped: 0, moved: 0, told: 0 };
+  assert.equal(find(diagRows(s), 'Two players', label), undefined);
+  delete s.mp.props;
+  assert.equal(find(diagRows(s), 'Two players', label), undefined);
+});

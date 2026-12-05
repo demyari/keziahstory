@@ -63,6 +63,9 @@ export function diagRows(s) {
       ['Their events received / played / too late', `${ev.received || 0} / ${ev.played || 0} / ${ev.dropped || 0}`, ev.dropped > 0],
     ];
     rows.push(['Messages in another version of the game', String(mp.wrongVersion || 0), mp.wrongVersion > 0]);
+    // taking turns: what their tyre touched and broke, as this phone was told it
+    const ps = mp.props;
+    if (ps && (ps.contacts || ps.told || ps.refused || ps.sent)) rows.push(['Their hits on the hill felt / things broken / refused', `${ps.contacts || 0} / ${ps.told || 0} / ${ps.refused || 0}`, ps.refused > 0]);
     if (rtc) {
       rows.push(['Direct link', `${rtc.state}${rtc.reason ? ': ' + rtc.reason : ''} (try ${rtc.attempt})`, rtc.state === 'failed']);
       rows.push(['Game service connections', `${net.brokers} of ${net.brokersTotal}`, net.brokers === 0]);

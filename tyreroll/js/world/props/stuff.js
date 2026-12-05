@@ -60,6 +60,8 @@ export function stuffGeo(T) {
   return g.build();
 }
 
+const NO_TYRE = { x: 0, y: 0, z: 0, r: 0.4, vx: 0, vz: 0, speed: 0, onFire: false };
+
 export class StuffSystem {
   constructor(props) {
     this.props = props;
@@ -234,7 +236,41 @@ export class StuffSystem {
     // things that give way must let the tyre through in this very step
     if (T.smash && o.Jacc >= T.smash.J) this._smash(o);
     else if (T.boom && o.Jacc >= (T.boom.J || 0)) this._boom(o);
-    else if (T.squash && !o.sqTo) { o.sqTo = 1; c.broken = true; this._say(o, 'squash'); this.props.fx(T.squash === true ? 'dust' : T.squash, o.x, o.y, o.z, 14, T.dust || 0xd8d0c0, o.hy + 0.5); }
+    else if (T.squash && !o.sqTo) this._squash(o);
+  }
+
+  /** Flattened. told: the other phone says so (two-player, watching: nothing breaks by itself then, see net/propSync.js). */
+  _squash(o, told = false) {
+    const T = o.T;
+    if (o.sqTo || (this.props.puppet && !told)) return false;
+    o.sqTo = 1; if (o.collider) o.collider.broken = true;
+    this._say(o, 'squash');
+    this.props.fx(T.squash === true || !T.squash ? 'dust' : T.squash, o.x, o.y, o.z, 14, T.dust || 0xd8d0c0, o.hy + 0.5);
+    this._wake(o);
+    return true;
+  }
+
+  /** Two-player, watching: the other phone says this happened to it. Returns true if it changed anything. */
+  force(o, what, dx = 0, dz = 0) {
+    const T = o.T;
+    if (o.off) return false;
+    switch (what) {
+      case 'smash': if (!T.smash || o.gone) return false; this._wake(o); this._smash(o, true); return true;
+      case 'boom': if (!T.boom || o.gone) return false; this._wake(o); this._boom(o, true); return true;
+      case 'squash': return !!T.squash && this._squash(o, true);
+      case 'topple': if (!T.topple || o.fell) return false; this._fall(o, dx || 1, dz || 0, true); return true;
+      case 'jack': if (!T.jack || o.jk) return false; this._jack(o, true); return true;
+      case 'zone': if (!T.zone || (o.gone && !T.zone.again)) return false; this._zoneFire(o, this.props.tyre || NO_TYRE); return true;
+      default: return false;
+    }
+  }
+
+  /** Two-player, watching: it has been shoved somewhere else on the other phone; it is there. */
+  put(o, x, z) {
+    if (o.gone || o.off || o.state === 'fly' || !Number.isFinite(o.T.mass)) return;
+    o.x = x; o.z = z;
+    if (!o.supported) o.y = this.terrain.heightAt(x, z) + o.hy + (o.T.lift || 0);
+    this._sync(o); this._wake(o);
   }
 
   _fxBurst(o, spec, n0) {
@@ -245,8 +281,9 @@ export class StuffSystem {
     if (T.fx) P.fx(T.fx, o.x, o.y, o.z, n0 || 20, T.fxColor ?? o.tint, o.hy + 0.4);
   }
 
-  _smash(o) {
+  _smash(o, told = false) {
     const T = o.T;
+    if (o.gone || (this.props.puppet && !told)) return;
     o.gone = true; o.collider.broken = true;
     this._fxBurst(o, T.smash.bits, 26);
     if (o.src) o.src.on = false;
@@ -261,9 +298,9 @@ export class StuffSystem {
     this._write(o);
   }
 
-  _boom(o) {
+  _boom(o, told = false) {
     const T = o.T, P = this.props, B = T.boom;
-    if (o.gone) return;
+    if (o.gone || (P.puppet && !told)) return;
     o.gone = true; if (o.collider) o.collider.broken = true;
     const r = B.r || 5;
     P.fx('boom', o.x, o.y + 0.5, o.z, 50, 0xffa020, r);
@@ -301,8 +338,8 @@ export class StuffSystem {
   }
 
   /** Over it goes, the way it was pushed (dx, dz). */
-  _fall(o, dx, dz) {
-    if (o.fell) return;
+  _fall(o, dx, dz, told = false) {
+    if (o.fell || (this.props.puppet && !told)) return;
     o.fell = true; o.fall = { dx, dz, a: 0.03, w: 0.3 };
     if (o.collider) o.collider.broken = true;
     if (o.src) o.src.on = false;
@@ -324,7 +361,7 @@ export class StuffSystem {
       if (d > 1.4 + (q.T.body ? 0.4 : 0) || s < 1) continue;
       if (q.T.smash) this._smash(q);
       else if (q.T.boom) this._boom(q);
-      else if (q.T.squash && !q.sqTo) { q.sqTo = 1; if (q.collider) q.collider.broken = true; this._say(q, 'squash'); this._wake(q); }
+      else if (q.T.squash && !q.sqTo) this._squash(q);
       else if (Number.isFinite(q.T.mass)) { q.Jx += (qx - F.dx * s) * 2 * q.T.mass + F.dx * 3 * q.T.mass; q.Jz += (qz - F.dz * s) * 2 * q.T.mass + F.dz * 3 * q.T.mass; q.Jy += 3 * q.T.mass; this._wake(q); }
     }
     if (P.animals && P.animals.crush) P.animals.crush(o.x, o.z, ex, ez, 1.3);
@@ -332,7 +369,8 @@ export class StuffSystem {
   }
 
   /** The rig jack-knifes: every part of it swings about its own hitch. */
-  _jack(o) {
+  _jack(o, told = false) {
+    if (this.props.puppet && !told) return;
     const s = Math.random() < 0.5 ? 1 : -1;
     for (const q of (o.group || [o])) {
       if (!q.T.jack || q.jk) continue;
@@ -353,7 +391,7 @@ export class StuffSystem {
     if (!(dt > 0)) return;
     dt = Math.min(dt, 0.05);
     const P = this.props, T0 = this.terrain;
-    if (tyre && this.zones.length) this._zones(dt, tyre);
+    if (tyre && this.zones.length && !P.puppet) this._zones(dt, tyre);      // (watching: the other phone says when)
     let w = 0;
     for (const o of this.active) {
       const T = o.T;
@@ -525,21 +563,27 @@ export class StuffSystem {
       if (foot > o.base + (Z.h ?? 0.5) || tyre.y + tyre.r < o.base - 1) continue;
       if (Z.hmin && foot < o.base + Z.hmin) continue;
       if (Z.minSpeed && !(tyre.speed > Z.minSpeed)) continue;
-      o.cool = Z.cool ?? 1.5;
-      const extra = { zone: true };
-      if (Z.vy) extra.vy = Z.vy;
-      if (Z.douse) extra.douse = true;
-      if (Z.slow) extra.slow = Z.slow;
-      if (Z.camera) { extra.camera = true; extra.speed = tyre.speed; }
-      if (o.to) extra.to = o.to;
-      if (o.zip) extra.zip = o.zip;
-      if (Z.fx) P.fx(Z.fx, o.x, o.base + 0.2, o.z, Z.n || 16, Z.color || 0xffffff, Z.r);
-      if (Z.bits && P.debris) P.debris.spawn(Z.bits[0], o.x, o.base + 0.3, o.z, (tyre.vx || 0) * 0.4, 3, (tyre.vz || 0) * 0.4, 5, Z.bits[1], Z.bits[2] || 0.14, 4);
-      if (Z.once) { o.gone = true; this._write(o); }
-      else if (Z.flatten) { o.sqTo = 1; o.sq = 0.5; this._wake(o); }
-      this._say(o, 'zone', extra);
-      if (Z.again) o.scored = '';
+      this._zoneFire(o, tyre);
     }
+  }
+
+  /** The tyre is on it: whatever it does, it does now. */
+  _zoneFire(o, tyre) {
+    const P = this.props, Z = o.T.zone;
+    o.cool = Z.cool ?? 1.5;
+    const extra = { zone: true };
+    if (Z.vy) extra.vy = Z.vy;
+    if (Z.douse) extra.douse = true;
+    if (Z.slow) extra.slow = Z.slow;
+    if (Z.camera) { extra.camera = true; extra.speed = tyre.speed; }
+    if (o.to) extra.to = o.to;
+    if (o.zip) extra.zip = o.zip;
+    if (Z.fx) P.fx(Z.fx, o.x, o.base + 0.2, o.z, Z.n || 16, Z.color || 0xffffff, Z.r);
+    if (Z.bits && P.debris) P.debris.spawn(Z.bits[0], o.x, o.base + 0.3, o.z, (tyre.vx || 0) * 0.4, 3, (tyre.vz || 0) * 0.4, 5, Z.bits[1], Z.bits[2] || 0.14, 4);
+    if (Z.once) { o.gone = true; this._write(o); }
+    else if (Z.flatten) { o.sqTo = 1; o.sq = 0.5; this._wake(o); }
+    this._say(o, 'zone', extra);
+    if (Z.again) o.scored = '';
   }
 
   /**

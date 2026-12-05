@@ -100,6 +100,8 @@ export class Props {
     this.eye = null;    // { x, z }: where the camera is (far-off stuff is not drawn); null = draw everything
     this.hot = [];      // [{ x, z, t }]: grass left burning behind a tyre that is on fire (kept by the game; stock that walks into it catches)
     this.night = false; // the night stage: the possums are out (setNight())
+    this.puppet = false; // two-player, watching the other player's tyre: nothing breaks by itself, this phone is told (net/propSync.js)
+    this._told = false;
     this._qx = NaN; this._qz = NaN; this._threat = { x: 0, z: 0, speed: 0 }; this._tx = NaN; this._tz = NaN;
     this.mesh = new THREE.Group();
     this.mesh.name = 'props';
@@ -187,6 +189,7 @@ export class Props {
   // ------------------------------------------------------------------ events
   _event(type, data) {
     data.type = type;
+    if (this._told) data.told = true;       // (two-player: the other phone said this happened; nobody here scores for it)
     this._pending.push(data);
   }
   _flushEvents() {
@@ -208,7 +211,9 @@ export class Props {
   update(dt, focus) {
     if (!(dt > 0)) { this._flushEvents(); return; }
     // threat (the tyre): explicit focus, else where physics last asked about colliders
-    const fx = focus ? focus.x : this._qx, fz = focus ? focus.z : this._qz;
+    // (a tyre the game has told us about comes first: the other player's, when watching, never asks about colliders)
+    const tyre = this.tyre && Number.isFinite(this.tyre.x) ? this.tyre : null;
+    const fx = focus ? focus.x : tyre ? tyre.x : this._qx, fz = focus ? focus.z : tyre ? tyre.z : this._qz;
     const th = this._threat;
     if (Number.isFinite(fx)) {
       if (Number.isFinite(this._tx)) {

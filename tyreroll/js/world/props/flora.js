@@ -706,7 +706,17 @@ export class TreeSystem {
     t.Jx += jx; t.Jz += jz; t.jNew += Math.hypot(jx, jz); t.jAge = 0;
     this._wake(t);
     // more than it can take: let the tyre through right now
-    if (t.fellJ && Math.hypot(t.Jx, t.Jz) > t.fellJ) this._fell(t);
+    if (t.fellJ && Math.hypot(t.Jx, t.Jz) > t.fellJ && !this.props.puppet) this._fell(t);
+  }
+
+  /** Told by the other phone (two-player, watching): this one came down, that way. True if it changed anything. */
+  forceFell(c, dx, dz) {
+    const t = c._t;
+    if (c._sys !== this || !t || t.felled || !t.fellJ) return false;
+    t.Jx = dx || 1; t.Jz = dz || 0;
+    this._wake(t);
+    this._fell(t);
+    return true;
   }
 
   _fell(t) {

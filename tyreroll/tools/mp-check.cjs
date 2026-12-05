@@ -10,6 +10,8 @@
 //   --root   serve another copy of the game (for example the last release, unpacked with git archive) to compare
 //   --hitch  MS: freeze the thrower's page for that long every other second (a slow phone)
 //   --boost  the thrower uses a boost at 2 s; reports how far ahead of the watcher's picture the news came, and when it was acted on
+//   --tyre ID --rim ID --size N --site ID --yaw RAD --power 0..1   what is thrown, from where (default a car tyre from the trig)
+//   --turn2  after the first throw the watcher throws too (over what the first left broken) and the hills are compared again
 //   --warp   move the thrower's tyre 85 m in one step at 3 s (what a cave does), and report where the watcher's camera looked
 //   --trace  FILE: one line per watcher frame (ms since the throw, frame ms, picture ms, speed, lurch m, off path m)
 //   --raw    FILE: every frame both pages wrote down (wall-clock ms, x, y, z[, speed]), as JSON
@@ -34,8 +36,8 @@ const fs = require('fs');
 const path = require('path');
 
 const args = process.argv.slice(2);
-const opt = { link: '80,60,5', secs: '12', mode: 'direct', hitch: '0', root: path.resolve(__dirname, '..'), shots: '' };
-for (let i = 0; i < args.length; i++) if (args[i] === '--json') opt.json = true; else if (args[i] === '--warp') opt.warp = true; else if (args[i] === '--boost') opt.boost = true; else if (args[i].startsWith('--')) opt[args[i].slice(2)] = args[++i];
+const opt = { link: '80,60,5', secs: '12', mode: 'direct', hitch: '0', root: path.resolve(__dirname, '..'), shots: '', tyre: 'car', rim: 'none', size: '1', site: 'trig', yaw: '0', power: '0.92' };
+for (let i = 0; i < args.length; i++) if (args[i] === '--json') opt.json = true; else if (args[i] === '--warp') opt.warp = true; else if (args[i] === '--boost') opt.boost = true; else if (args[i] === '--turn2') opt.turn2 = true; else if (args[i].startsWith('--')) opt[args[i].slice(2)] = args[++i];
 const ROOT = path.resolve(opt.root);
 const LINK = opt.link.split(',').map(Number);
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg' };
@@ -171,9 +173,9 @@ const p95 = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s
   await A.waitForFunction(() => window.__tyre.mp && window.__tyre.mp.phase === 'waiting');
   await B.evaluate(() => window.__tyre.lobby.onJoin('tab'));
   await Promise.all([A, B].map((p) => p.waitForFunction(() => window.__tyre.mp && window.__tyre.mp.phase === 'setup', null, { timeout: 20000 })));
-  await A.evaluate(() => window.__tyre.mp.setSite('trig', false, true));
-  await B.waitForFunction(() => window.__tyre.mp.siteId === 'trig');
-  const sel = { tyreId: 'car', sizeIndex: 1, rimId: 'none' };
+  await A.evaluate((id) => window.__tyre.mp.setSite(id, false, true), opt.site);
+  await B.waitForFunction((id) => window.__tyre.mp.siteId === id, opt.site);
+  const sel = { tyreId: opt.tyre, sizeIndex: +opt.size, rimId: opt.rim };
   await B.evaluate((s) => window.__tyre.mp.setReady(s), sel);
   await A.evaluate((s) => window.__tyre.mp.setReady(s), sel);
   await A.waitForFunction(() => window.__tyre.state === 'aim', null, { timeout: 30000 });
@@ -182,7 +184,7 @@ const p95 = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s
   await B.evaluate(`(${record.toString()})('seen')`);
   const sounds0 = await B.evaluate(() => { const s = window.__tyre.sfx; return s && s.stats ? s.stats.played : null; });
   await B.waitForTimeout(1200);          // let the watcher's clock settle on the aim updates
-  await A.evaluate(() => window.__tyre.launch({ power: 0.92, aimYaw: 0, loft: 0.2 }));
+  await A.evaluate((o) => window.__tyre.launch({ power: +o.power, aimYaw: +o.yaw, loft: 0.2 }), opt);
   const secs = +opt.secs;
   if (opt.shots) fs.mkdirSync(opt.shots, { recursive: true });
   for (let s = 1; s <= secs; s++) {
@@ -206,6 +208,40 @@ const p95 = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s
   const timed = opt.boost ? { used: await A.evaluate(() => window.__boosted), log: await B.evaluate(() => window.__timed) } : undefined;
   const snapB = await B.evaluate(() => { const t = window.__tyre; return { snap: t.snapshot ? t.snapshot() : null, played: t.sfx && t.sfx.stats ? t.sfx.stats.played : null, audio: t.sfx && t.sfx.ctx ? t.sfx.ctx.state : null }; });
   const three = await A.evaluate(() => (window.__tyre.snapshot ? window.__tyre.snapshot().three : null));
+  // what is broken on each page's hill (builds that can say)
+  const hillOf = (p) => p.evaluate(() => (window.__tyre.hill ? window.__tyre.hill() : null));
+  const compare = (a, b) => {
+    if (!a || !b) return null;
+    const n = (h) => Object.fromEntries(Object.entries(h.broken).map(([k, v]) => [k, v.length]).filter((e) => e[1]));
+    const diff = {};
+    for (const k of Object.keys(a.broken)) { const x = a.broken[k].filter((v) => !b.broken[k].includes(v)), y = b.broken[k].filter((v) => !a.broken[k].includes(v)); if (x.length || y.length) diff[k] = { onlyThrower: x, onlyWatcher: y }; }
+    return { same: !Object.keys(diff).length, colliders: [a.colliders, b.colliders], thrower: n(a), watcher: n(b), diff };
+  };
+  // The watcher's picture is behind the thrower's, so what broke in the last moment has not happened there yet:
+  // look now, then keep looking (up to 8 s) until the two hills agree. `caughtUpMs` is how long that took.
+  const settle = async (T, W) => {
+    const first = compare(await hillOf(T), await hillOf(W));
+    if (!first) return null;
+    let last = first, waited = 0;
+    const t0 = Date.now();
+    while (!last.same && Date.now() - t0 < 8000) { await T.waitForTimeout(250); last = compare(await hillOf(T), await hillOf(W)); waited = Date.now() - t0; }
+    return { ...last, sameAtFirstLook: first.same, caughtUpMs: last.same ? waited : null };
+  };
+  const hill = await settle(A, B);
+  // --turn2: now the other player throws over the wreckage and the first watches
+  let hill2 = null, turn2 = null;
+  if (opt.turn2) {
+    await A.waitForFunction(() => window.__tyre.watch === 'aim', null, { timeout: 60000 }).catch(() => {});
+    await B.waitForFunction(() => window.__tyre.state === 'aim', null, { timeout: 60000 }).catch(() => {});
+    const before = await hillOf(B);
+    await B.waitForTimeout(1200);
+    await B.evaluate((o) => window.__tyre.launch({ power: +o.power, aimYaw: +o.yaw + 0.1, loft: 0.2 }), opt);
+    await B.waitForTimeout(secs * 1000);
+    hill2 = await settle(B, A);
+    const hb = await hillOf(B);
+    const cnt = (h) => (h ? Object.values(h.broken).reduce((n, a) => n + a.length, 0) : null);
+    turn2 = { brokenBefore: cnt(before), brokenAfter: cnt(hb), sync: await A.evaluate(() => { const s = window.__tyre.snapshot(); return s.mp ? s.mp.props : null; }) };
+  }
   await browser.close(); srv.close();
 
   if (opt.raw) fs.writeFileSync(opt.raw, JSON.stringify({ truth, seen }));
@@ -225,6 +261,7 @@ const p95 = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s
     worstLurchM: +r.lurch.toFixed(3), lurch99M: +pct(r.trace.map((x) => x[4]), 0.99).toFixed(3), stalls: r.stalls, wentBackwards: r.back, teleportsInRun: r.teleports, cameraOffAfterJumpM: camOff == null ? null : +camOff.toFixed(1), throwerHitches: r.hitches,
     watcherSoundsPlayed: snapB.played === null || sounds0 === null ? null : snapB.played - sounds0, watcherAudio: snapB.audio,
     playout: snapB.snap && snapB.snap.mp ? snapB.snap.mp.playout : null, events: snapB.snap && snapB.snap.mp ? snapB.snap.mp.events : null,
+    hill, propSync: snapB.snap && snapB.snap.mp ? snapB.snap.mp.props : undefined, hill2, turn2,
     timed, three, errors: errs,
   };
   if (opt.trace) fs.writeFileSync(opt.trace, r.trace.map((x) => x.join('\t')).join('\n'));

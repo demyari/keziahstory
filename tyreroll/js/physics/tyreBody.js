@@ -116,6 +116,7 @@ export class TyreBody {
     this.axis = new THREE.Vector3(1, 0, 0);
     this.state = 'stopped';
     this.onEvent = null;
+    this.onPropContact = null;      // (c, info): every substep in contact with a prop, after the prop has been told
     this.stats = {};
     // boosts (js/game/boosts.js): an extra acceleration on the whole wheel (m/s^2) and a scale on gravity
     this.boostAx = 0; this.boostAy = 0; this.boostAz = 0;
@@ -213,30 +214,6 @@ export class TyreBody {
     this.px = x; this.py = y; this.pz = z; this.vy = 0;
     this.standUp(dx, dz, speed, y - this.R - 0.03);
     this.acc = 0;
-  }
-
-  /**
-   * Put the wheel where a tyre simulated somewhere else is (the other player's, shown here from its stream), moving as
-   * it moves, so that one step() lets the fences and animals here react to it. Contact memory is kept from frame to
-   * frame; nothing this body then does matters, as the next call overrides it.
-   */
-  puppet(p, q, v) {
-    const ql = Math.hypot(q.x, q.y, q.z, q.w);
-    if (!(ql > 0) || ![p.x, p.y, p.z, v.x, v.y, v.z].every(Number.isFinite)) return;
-    this.px = p.x; this.py = p.y; this.pz = p.z;
-    this.qx = q.x / ql; this.qy = q.y / ql; this.qz = q.z / ql; this.qw = q.w / ql;
-    // (a stream that jumps must not turn into a cannonball)
-    const sp = Math.hypot(v.x, v.y, v.z), k = sp > 80 ? 80 / sp : 1;
-    this.vx = v.x * k; this.vy = v.y * k; this.vz = v.z * k;
-    this._axis();
-    // spinning as a rolling wheel would: about the axle, sense from up x v
-    const om = (this.vz * this.ux - this.vx * this.uz) / this.R;
-    this.Lx = this.Ia * om * this.ux; this.Ly = this.Ia * om * this.uy; this.Lz = this.Ia * om * this.uz;
-    this._omega();
-    this.acc = 0;
-    this._stoppedTimer = 0; this._stoppedFired = false;
-    if (this.state === 'stopped') this.state = 'rolling';
-    this._sync();
   }
 
   /** Place the body. quaternion default: upright, axle along +X (rolling toward -Z). */
@@ -1192,6 +1169,7 @@ export class TyreBody {
         info.penetration = hit.pen;
         info.collider = c;
         try { c.onContact(info); } catch (e) { /* ignore listener errors */ }
+        if (this.onPropContact) this.onPropContact(c, info);      // (two-player: what the other phone is told, net/propSync.js)
       }
       if (!rec.reported && now - rec.start >= 0.06) this._reportImpact(rec);
     }

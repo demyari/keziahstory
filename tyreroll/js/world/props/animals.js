@@ -229,6 +229,8 @@ const MESHES = {
 };
 const meshKey = (a) => a.look || (a.kind === 'cow' ? (a.breed === 'Angus' ? 'cowAngus' : 'cowHereford') : a.kind);
 
+const FOLLOWS = { graze: 1, walk: 1, flee: 1, freeze: 1, chase: 1, charge: 1 };      // states in which an animal can be led (two-player, watching)
+
 export class AnimalSystem {
   constructor(props) {
     this.props = props;
@@ -371,8 +373,9 @@ export class AnimalSystem {
   }
 
   /** It bursts: blood (or feathers), bits everywhere, and it is gone until the next run. */
-  _pop(a, n) {
+  _pop(a, n, told = false) {
     const P = this.props, S = a.S;
+    if (a.dead || (P.puppet && !told)) return;       // (watching the other player's tyre, this phone is told: net/propSync.js)
     a.dead = true; a.collider.broken = true; a.dirty = true;
     const big = Math.min(2, S.r / 0.45);
     const vx = n ? n.x * 4 : 0, vz = n ? n.z * 4 : 0;
@@ -383,6 +386,37 @@ export class AnimalSystem {
     if (a.fireT > 0) { a.fireT = 0; this.alight = Math.max(0, (this.alight || 0) - 1); }
     const base = POP[a.kind] || { key: a.kind + 'Pop', pts: Math.round((S.award ? S.award.pts : 100) * 1.8), hit: `${cap(S.name)} exploded!`, line: `${cap(S.name)} exploded`, group: 'animal' };
     P._event(a.kind + 'Pop', { collider: a.collider, kind: a.kind, id: 'pop' + a.collider.id, name: a.collider.name, exploded: true, x: a.x, y: a.cy, z: a.z, award: base });
+  }
+
+  // ---- two-player, watching: told by the other phone
+  /** It burst over there. Returns true if it changed anything here. */
+  forcePop(c) {
+    const a = c._a;
+    if (c._sys !== this || !a || a.dead) return false;
+    a.hidden = false;
+    const l = Math.hypot(a.Jx, a.Jz);
+    this._pop(a, l > 1e-6 ? { x: a.Jx / l, y: 0, z: a.Jz / l } : null, true);
+    return true;
+  }
+  /** It is standing there, on the other phone. */
+  put(a, x, z) {
+    if (a.dead || this._away(a)) return;
+    a.x = x; a.z = z; a.netT = 0;
+    if (a.state === 'tumble' || a.state === 'down' || a.state === 'getup') { a.gy = this.terrain.heightAt(x, z); this._sync(a); }
+    else this._stand(a);
+  }
+  /** Walk to where the other phone has it (called a few times a second for the animals near their tyre). */
+  steer(a, x, z, yaw) { a.netX = x; a.netZ = z; a.netYaw = yaw; a.netT = 0.7; }
+  _follow(a, dt) {
+    a.netT -= dt;
+    const dx = a.netX - a.x, dz = a.netZ - a.z, d2 = dx * dx + dz * dz;
+    if (d2 < 1e-4) return;
+    // (it had wandered right off on this phone: no sliding across the paddock, it is simply there)
+    const k = d2 > 144 ? 1 : 1 - Math.exp(-7 * dt);
+    a.x += dx * k; a.z += dz * k;
+    const dy = Math.atan2(Math.sin(a.netYaw - a.yaw), Math.cos(a.netYaw - a.yaw));
+    a.yaw += dy * k;
+    this._stand(a);
   }
 
   /** A burning tyre got it. */
@@ -522,7 +556,9 @@ export class AnimalSystem {
           if (a.timer <= 0) this._flee(a, a.hitX, a.hitZ);
           break;
         }
-        default: this._wander(a, dt, threat);
+        default:
+          this._wander(a, dt, threat);
+          if (a.netT > 0 && FOLLOWS[a.state]) this._follow(a, dt);
       }
       if (a.dirty) this._write(a);
     }
@@ -697,7 +733,7 @@ export class AnimalSystem {
       a.state = 'graze'; a.timer = this.rng.range(0, 6); a.speed = 0;
       a.vx = a.vy = a.vz = a.wx = a.wy = a.wz = 0; a.Jx = a.Jy = a.Jz = 0; a.cool = 0; a.hitCount = 0;
       a.Jacc = 0; a.hitSpeed = 0; a.jAge = 9; a.lift = 0; a.roastT = 0;
-      a.fireT = 0; a.cool2 = 0; a.swoops = 0; a.pass = 0; a.paper = 0; a.tosses = 0; a.hidden = a.hidden0;
+      a.fireT = 0; a.cool2 = 0; a.swoops = 0; a.pass = 0; a.paper = 0; a.tosses = 0; a.hidden = a.hidden0; a.netT = 0;
       a.dead = false; a.collider.broken = this._away(a);
       if (a.roast) { a.roast = false; if (a.mesh) { a.mesh.setColorAt(a.inst, _col.setHex(a.tint)); if (a.mesh.instanceColor) a.mesh.instanceColor.needsUpdate = true; } }
       this._stand(a);

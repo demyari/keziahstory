@@ -28,6 +28,8 @@ import { Mayhem } from './game/mayhem.js';
 import { makeLink, hasNativeLink, isLanAddress, DEFAULT_PORT } from './net/transport.js';
 import { Session } from './net/session.js';
 import { Playout, EventQueue, LINK, FL } from './net/playout.js';
+import { brokenOn } from './net/propState.js';
+import { ContactTap, replayContacts, outcomeOf, applyOutcome, nearbyAnimals, steerAnimals, REC, MAX_RECS } from './net/propSync.js';
 import { Diag } from './ui/diag.js';
 import { patchLog } from './render/shaderPatch.js';
 
@@ -280,7 +282,7 @@ let mpMode = '';               // 'lan' (same Wi-Fi) | 'direct' (internet, phone
 const MODE_LABEL = { lan: 'same Wi-Fi', direct: 'direct link', relay: 'relayed' };
 const mpTag = () => (mpMode && MODE_LABEL[mpMode] ? `2P ${MODE_LABEL[mpMode]}` : '2P');
 const ghost = {
-  wheel: null, spec: null, po: new Playout(LINK.lan), events: new EventQueue(64), has: false, moving: false, air: false, distance: 0, score: 0, marker: null,
+  wheel: null, spec: null, po: new Playout(LINK.lan), events: new EventQueue(), has: false, moving: false, air: false, distance: 0, score: 0, marker: null,
   position: new THREE.Vector3(), velocity: new THREE.Vector3(), quaternion: new THREE.Quaternion(),
 };
 const ghostDeform = { active: true, px: 0, py: 0, pz: 0, nx: 0, ny: 1, nz: 0, bulge: 1, oval: 0, ovalAxis: null };
@@ -290,7 +292,14 @@ let mpTurns = false;           // this round is being played in turns
 let mpSel = null;              // my tyre and the spot for this round
 let watch = null;              // watching the other player: 'aim' (they are setting up) | 'run' (their tyre is away) | null
 let watchLimits = null;
-let puppet = null, puppetOn = false;   // a stand-in body that follows their tyre, so my fences and sheep react to it
+let puppetOn = false;          // the hill is reacting to their tyre, not mine: what happens is seen and heard, not scored
+// Taking turns, the thrower's phone tells the watcher's what its tyre touched and what broke (net/propSync.js)
+const mpTap = new ContactTap();
+const mpTapFn = (c, info) => mpTap.add(c, info);
+let mpAnimalsAt = 0;
+const propSync = { sent: 0, contacts: 0, refused: 0, skipped: 0, moved: 0, told: 0 };
+function propSyncReset() { mpTap.reset(); for (const k in propSync) propSync[k] = 0; }
+function setWatch(v) { watch = v; if (props) props.puppet = v === 'run'; }      // (while their tyre is away, nothing here breaks unless their phone says so)
 const sideBySide = () => mpOn() && !mpTurns;
 
 function siteById(id) { return terrain.launchSites.find(s => s.id === id) || terrain.launchSites[0]; }
@@ -442,6 +451,7 @@ function cleanupRun() {
   mpThrow = null; mpResult = null;
   clearTimeout(mpGoTimer);
   ghost.po.reset(); ghost.events.flush(ghostLeftOver); ghost.events.reset(); ghost.whooshDue = false; ghost.jumped = false; ghost.has = false; ghost.moving = false; ghost.fire = false;
+  propSyncReset();
 }
 
 /** Get the hill ready for a throw from sel's spot. keep = the round is already under way (the second turn): leave the hill as it is. */
@@ -575,6 +585,7 @@ function release(params) {
   // this the watcher would see it start to move before it was thrown), and again on the first frame of the run
   if (mpOn()) { mpSendAcc = 1e9; mpStream(0); mpSendAcc = 1e9; }
   body = new TyreBody(spec);
+  if (mpOn() && mpTurns) { mpTap.reset(); mpAnimalsAt = 0; body.onPropContact = mpTapFn; }      // (the watcher's hill is told what this tyre touches)
   const info = body.applyThrow({ ...params, position: site.position, heading: site.heading, terrain });
   // hand over from where the finger had it to where the physics starts, without a visible pop
   releaseOff.copy(wheel.position).sub(body.position);
@@ -623,6 +634,24 @@ function mpEvent(ev) {
   mp.sendEvent(ev);
 }
 
+/** Taking turns: what my tyre has touched since the last time, for the watcher's hill to feel too. */
+function mpContacts() {
+  const c = mpTap.take();
+  if (!c || !mpOn()) return;
+  const per = REC * MAX_RECS;
+  for (let i = 0; i < c.length; i += per) { propSync.sent++; mp.sendEvent({ e: 'c', k: Math.round(mpClock), c: i === 0 && c.length <= per ? c : c.slice(i, i + per) }); }
+}
+
+/** Taking turns: something on my hill broke (my tyre did it, or what my tyre set off): the watcher's hill is told. */
+function mpOutcome(type, data) {
+  if (!mpTurns || !mpOn() || !(state === 'run' || state === 'mpwait' || state === 'result')) return;
+  const o = outcomeOf(type, data);
+  if (!o) return;
+  mpContacts();                      // (the push that broke it goes first)
+  o.e = 'o'; o.k = Math.round(mpClock);
+  mp.sendEvent(o);
+}
+
 /** Something that changes the game (a hoop taken, a boost used): act on it when my picture of their tyre gets to that
  *  moment, or at once if it does not say when it was. */
 function ghostWhen(ev) {
@@ -630,12 +659,16 @@ function ghostWhen(ev) {
 }
 
 /** The round moved on with something still waiting for the picture: a hoop they took stays taken; the rest is dropped. */
-function ghostLeftOver(ev) { if (ev.e === 'h') targets.markTaken(ev.id, true); }
+function ghostLeftOver(ev) { if (ev.e === 'h') targets.markTaken(ev.id, true); else if (ev.e === 'o') applyOutcome(props, ev, propSync); }
 
 /** Play their events that the picture has now reached. Watching (their turn), they are seen and heard in full. */
 function ghostPlayEvent(ev) {
   if (ev.e === 'h') { targets.markTaken(ev.id, true); return; }
   if (ev.e === 'x') { peerBoost(ev.id); return; }
+  // what their tyre did to the hill (taking turns): felt here by the same things, and what broke there breaks here
+  if (ev.e === 'c') { if (watch) replayContacts(props, ev.c, ghost.velocity, propSync); return; }
+  if (ev.e === 'o') { applyOutcome(props, ev, propSync); return; }
+  if (ev.e === 'n') { if (watch === 'run') steerAnimals(props, ev.a, propSync); return; }
   if (!watch) return;                                // side by side, their noises would be mistaken for mine
   if (ev.e === 'b') {
     sfx.thud(ev.i);
@@ -681,11 +714,13 @@ function onBodyEvent(type, data) {
 
 function onPropEvent(type, data) {
   // (hits by the stand-in for the other player's tyre are heard, not scored)
-  if (!puppetOn) {
+  const mine = !puppetOn && !data.told;      // (told: the other phone said it happened; it is theirs)
+  if (mine) {
+    mpOutcome(type, data);
     if (!scoring) return;
     award(scoring.onPropEvent(type, data));
   }
-  if (mayhem.onEvent(type, data, !puppetOn)) return;
+  if (mayhem.onEvent(type, data, mine)) return;
   if (/sheep/i.test(type)) sfx.baa(); else if (/cow/i.test(type)) sfx.moo();
   else if (/wire/i.test(type)) sfx.twang(/break/i.test(type) ? 1 : 0.6);
   else if (/post|snap/i.test(type)) sfx.crack(0.8);
@@ -842,7 +877,7 @@ async function mpSession() {
     onPeerThrown: () => {
       if (mpTurns) {
         // their tyre is away: follow it from the spotter's place at the front of the platform
-        if (watch) { watch = 'run'; hud.reset(); rig.hilltopEye = spotterEye(site.heading + (ghost.aim || 0)); ghost.whooshDue = true; }
+        if (watch) { setWatch('run'); hud.reset(); rig.hilltopEye = spotterEye(site.heading + (ghost.aim || 0)); ghost.whooshDue = true; }
         return;
       }
       if (!mpThrow && state === 'aim') { hud.toast('Your throw!', 2000); lobby.status('They’re waiting for you', true); }
@@ -865,7 +900,7 @@ async function mpSession() {
       clearTimeout(mpGoTimer);
       mpGoTimer = setTimeout(() => { if (mpThrow && state === 'aim') release(mpThrow); }, delay);
     },
-    onPeerState: (m) => { sfx.ensureRunning('net'); ghostPush(m); },   // the watcher never touches the screen
+    onPeerState: (m) => { sfx.ensureRunning('net'); ghostPush(m); if (m.an && watch) ghost.events.push({ e: 'n', k: m.k, a: m.an }); },   // the watcher never touches the screen
     onPeerEvent: (m) => { ghost.events.push(m); },
     onPeerHit: (id, k) => ghostWhen({ e: 'h', id, k }),
     onPeerBoost: (id, k) => ghostWhen({ e: 'x', id, k }),
@@ -1020,7 +1055,7 @@ function removeGhost() {
   if (ghost.wheel) { scene.remove(ghost.wheel); disposeWheel(ghost.wheel); ghost.wheel = null; }
   if (ghost.marker) ghost.marker.visible = false;
   ghost.po.reset(); ghost.events.flush(ghostLeftOver); ghost.events.reset(); ghost.whooshDue = false; ghost.jumped = false; ghost.has = false; ghost.moving = false; ghost.fire = false;
-  puppet = null;
+  propSyncReset();
   stopWatch();
 }
 
@@ -1029,7 +1064,7 @@ function removeGhost() {
 function startWatch(message) {
   flick.disable();
   if (aimPath) aimPath.hide();
-  watch = 'aim';
+  setWatch('aim');
   if (state !== 'mpwait') state = 'mpwatch';          // (mpwait: my own tyre has had its go and is settling)
   props.onEvent = onPropEvent;
   hud.show(); hud.setWatching(true); hud.setBoosts(null); hud.setCamera(rig.mode);
@@ -1041,7 +1076,7 @@ function startWatch(message) {
 
 function stopWatch() {
   if (!watch) return;
-  watch = null;
+  setWatch(null);
   if (hud) hud.setWatching(false);
   sfx.rolling(0, '', true); sfx.wind(0);
 }
@@ -1058,13 +1093,6 @@ function watchUpdate(dt) {
     if (ghost.has) { shadowTarget.copy(p); focus.copy(p); }
     else { shadowTarget.set(site.position.x, site.position.y, site.position.z); focus.copy(shadowTarget); }
     return;
-  }
-  // my fences and animals react to their tyre (roughly: the scoring is all done on their phone)
-  if (puppet) {
-    puppet.puppet(p, ghost.quaternion, ghost.velocity);
-    puppetOn = true;
-    try { puppet.step(dt, terrain, props); } catch (e) { console.error(e); puppet = null; }
-    puppetOn = false;
   }
   if (ghost.jumped) { ghost.jumped = false; rig.follow(1, ghost, R); }
   rig.follow(dt, ghost, R);
@@ -1092,7 +1120,6 @@ function setGhost(sel, siteId) {
   throwPose(ghost.spec, { power: 0.7, aimYaw: 0, loft: 0, tilt: 0, yawOffset: 0, spin: 0 }, theirSite, terrain, ghost.wheel);
   ghost.position.copy(ghost.wheel.position); ghost.quaternion.copy(ghost.wheel.quaternion); ghost.velocity.set(0, 0, 0);
   ghost.distance = 0; ghost.score = 0; ghost.speed = 0; ghost.aim = 0;
-  if (mpTurns) { try { puppet = new TyreBody(ghost.spec); } catch (e) { puppet = null; } }
 }
 
 function ghostPush(m) {
@@ -1156,6 +1183,7 @@ function mpStream(dt) {
   // (a few ms early is "this frame": on a 60 Hz screen every 33 ms has to mean every second frame, not every third)
   if (mpSendAcc < every - 5 && !(mpFlag && moving)) return;
   mpSendAcc = 0;
+  if (mpTurns && state === 'run') mpContacts();
   const p = wheel.position, q = wheel.quaternion;
   const r3 = (v) => Math.round(v * 1000) / 1000, r2 = (v) => Math.round(v * 100) / 100, r4 = (v) => Math.round(v * 10000) / 10000;
   let fl = mpFlag; mpFlag = 0;
@@ -1167,6 +1195,8 @@ function mpStream(dt) {
     if (body.stats.airborne) fl |= FL.AIR;
     if (body.state === 'stopped' || body.state === 'sunk') fl |= FL.REST;
     m.g = body.ground ? body.ground.id : '';
+    // the animals near my tyre wander by themselves, differently on each phone: the watcher's are led to where mine are
+    if (mpTurns && mpClock - mpAnimalsAt >= 200) { mpAnimalsAt = mpClock; const an = nearbyAnimals(props, p.x, p.z); if (an) m.an = an; }
   } else fl = state === 'aim' ? FL.AIM : FL.REST;
   if (mayhem.onFire) fl |= FL.FIRE;
   m.fl = fl;
@@ -1485,7 +1515,7 @@ function snapshot() {
     perf: { fps: +perf.fps.toFixed(1), worstMs: +perf.worstMs.toFixed(1), frameMs: +perf.frameMs.toFixed(2), updateMs: +perf.updateMs.toFixed(2), renderMs: +perf.renderMs.toFixed(2), gfxAuto: !gfxPinned },
     audio: sfx ? sfx.report() : null,
     mp: mp ? {
-      active: mpOn(), mode: mpMode, turns: mpTurns, watch, ghostHas: ghost.has, wrongVersion: mp.stats ? mp.stats.wrongVersion : 0, playout: ghost.po.report(), events: ghost.events.stats, link: mp.t && mp.t.report ? mp.t.report() : null,
+      active: mpOn(), mode: mpMode, turns: mpTurns, watch, ghostHas: ghost.has, wrongVersion: mp.stats ? mp.stats.wrongVersion : 0, props: propSync, playout: ghost.po.report(), events: ghost.events.stats, link: mp.t && mp.t.report ? mp.t.report() : null,
       ghostPos: r3(ghost.position),
     } : null,
   };
@@ -1505,7 +1535,7 @@ function fastForward(seconds) {
   }
 }
 
-window.__tyre = { get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, useBoost, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, get boostRun() { return boostRun; }, setRamps, swivelRamp, get stands() { return stands; }, get rampSet() { return rampSet; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, launch, finishRun, snapshot, hold(on = true) { holdSim = !!on; }, get perf() { return perf; }, get sfx() { return sfx; }, get wheel() { return wheel; }, get diag() { return diag; } };
+window.__tyre = { hill() { return { colliders: props.colliders.length, puppet: props.puppet, broken: brokenOn(props) }; }, get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, useBoost, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, get boostRun() { return boostRun; }, setRamps, swivelRamp, get stands() { return stands; }, get rampSet() { return rampSet; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, launch, finishRun, snapshot, hold(on = true) { holdSim = !!on; }, get perf() { return perf; }, get sfx() { return sfx; }, get wheel() { return wheel; }, get diag() { return diag; } };
 
 boot().catch(err => {
   console.error(err);

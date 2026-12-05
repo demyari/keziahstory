@@ -260,6 +260,7 @@ export class FenceSystem {
     this.wDelta = new Float32Array(nW);
     this.wNx = new Float32Array(nW); this.wNy = new Float32Array(nW); this.wNz = new Float32Array(nW);
     this.wHit = new Uint8Array(nW); this.wHitPrev = new Uint8Array(nW);
+    this.wHold = new Float32Array(nW);      // s: a push told by the other phone lasts until the next one is due (two-player, watching)
     this.wBroken = new Uint8Array(nW); this.wBreakT = new Float32Array(nW); this.wBreakAge = new Float32Array(nW);
     this.wActive = new Uint8Array(nW);
     this.activeWires = [];
@@ -449,8 +450,32 @@ export class FenceSystem {
     if (n) { this.wNx[w] = n.x; this.wNy[w] = n.y; this.wNz[w] = n.z; }
     else { this.wNx[w] = sp.nx; this.wNy[w] = 0; this.wNz[w] = sp.nz; }
     this.wHit[w] = 1;
+    this.wHold[w] = info.replay ? 0.09 : 0;
     this._activateWire(w);
-    if (F > c.breakForce || T >= WIRE.TBREAK) this._breakWire(w, t);
+    // (watching the other player's tyre, this phone is told what broke: see net/propSync.js)
+    if (!this.props.puppet && (F > c.breakForce || T >= WIRE.TBREAK)) this._breakWire(w, t);
+  }
+
+  // ---- told by the other phone (two-player, watching): each returns true if it changed something
+  forceBreak(c, t) {
+    const w = c._w;
+    if (c._sys !== this || !(w >= 0) || this.wBroken[w]) return false;
+    this._breakWire(w, clamp(Number.isFinite(t) ? t : 0.5, 0.06, 0.94));
+    return true;
+  }
+  forceSnap(c, sx, sz) {
+    const p = c._post;
+    if (c._sys !== this || !p || p.snapped) return false;
+    this._snapPost(p, sx || p.pkx || 1, sz || p.pkz || 0);
+    this._activatePost(p);
+    return true;
+  }
+  forceBurst(c) {
+    const g = c._gate;
+    if (c._sys !== this || !g || !g.latched) return false;
+    g.latched = false; g.active = true;
+    this.props._event('gateBurst', { collider: g.collider, kind: 'gate', name: g.collider.name, x: g.collider.cx, y: g.collider.cy, z: g.collider.cz });
+    return true;
   }
 
   _postContact(c, info) {
@@ -579,7 +604,7 @@ export class FenceSystem {
             hot: !!c.hot, award: c.hot ? ZAP : undefined });
         }
         this.wHitPrev[w] = 1;
-        this.wHit[w] = 0; this.wJ[w] = 0; this.wPeak[w] = 0; this.wF[w] = 0;
+        this.wHit[w] = (this.wHold[w] -= dt) > 0 ? 1 : 0; this.wJ[w] = 0; this.wPeak[w] = 0; this.wF[w] = 0;
       } else {
         // free damped vibration of the released string (with batten mass), relax tension stiffening
         this.wHitPrev[w] = 0;
@@ -642,7 +667,7 @@ export class FenceSystem {
   }
 
   _stepPost(p, dt, nsub, h) {
-    if (!p.snapped && p.peakM > p.Ms) this._snapPost(p, p.pkx, p.pkz);
+    if (!p.snapped && p.peakM > p.Ms && !this.props.puppet) this._snapPost(p, p.pkx, p.pkz);
     p.peakM = 0;
     if (p.snapped) {
       // broken at ground line: hangs on its wires (~0.55 rad) or falls flat if they are gone
@@ -684,7 +709,7 @@ export class FenceSystem {
   }
 
   _stepGate(g, dt) {
-    if (g.latched && Math.abs(g.H) > 90) {
+    if (g.latched && Math.abs(g.H) > 90 && !this.props.puppet) {
       g.latched = false;
       this.props._event('gateBurst', { collider: g.collider, kind: 'gate', name: g.collider.name, x: g.collider.cx, y: g.collider.cy, z: g.collider.cz });
     }
@@ -932,7 +957,7 @@ export class FenceSystem {
     this.activePosts.length = 0;
     for (const arr of [this.wDx, this.wDy, this.wDz, this.wVx, this.wVy, this.wVz, this.wF, this.wPeak, this.wJ, this.wDelta, this.wBreakAge]) arr.fill(0);
     this.wT.fill(0.5);
-    this.wHit.fill(0); this.wHitPrev.fill(0); this.wBroken.fill(0);
+    this.wHit.fill(0); this.wHitPrev.fill(0); this.wHold.fill(0); this.wBroken.fill(0);
     for (const r of this.runs) { r.T0 = r.T0rest; r.slack = false; }
     for (let w = 0; w < this.nW; w++) {
       const c = this.wireColliders[w];

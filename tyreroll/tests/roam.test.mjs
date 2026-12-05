@@ -224,7 +224,7 @@ test('the big paddocks are cut up: cross fences, from fence to fence', () => {
 });
 
 test('two players: the round comes with a seed, both get the same one, and the rematch gets another', async () => {
-  assert.equal(PROTOCOL, 8);       // 8: updates carry a clock, velocity and spin; events travel too (v1.16)
+  assert.equal(PROTOCOL, 9);       // 9: the thrower's phone tells the watcher's what its tyre touched and what broke (v1.16)
   const mk = () => ({ onOpen: null, onMessage: null, onClose: null, open: false, sent: [], other: null,
     host() { return Promise.resolve({ port: 1, ips: ['10.0.0.1'] }); },
     join() { this.open = true; this.other.open = true; this.other.onOpen('peer'); this.onOpen('peer'); return Promise.resolve(); },
