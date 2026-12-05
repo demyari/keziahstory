@@ -187,13 +187,16 @@ export class Props {
   }
 
   /**
-   * Two-player, taking turns: the turn has passed to this phone. Whatever is burning now was the other player's
-   * doing: it goes on burning and spreading here, and scores nothing for this player.
+   * Two-player, taking turns: the turn has passed to this phone. Whatever is burning, on a fuse, in the air or
+   * falling out of the sky now was the other player's doing: it plays out here and scores nothing for this player,
+   * and neither does what it sets off. (The grass a burning tyre left alight, props.hot, is cleared when the next
+   * run begins, so there is none to disown.)
    */
   disownFires() {
     this.fire.disown();
     this.animals.disownFires();
-    for (const h of this.hot) h.ns = true;
+    this.stuff.disown();
+    if (this.extras && this.extras.disown) this.extras.disown();
   }
 
   // ------------------------------------------------------------------ events

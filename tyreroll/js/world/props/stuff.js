@@ -89,7 +89,7 @@ export class StuffSystem {
       type, T, id: this._id++, x0: x, z0: z, y0: base + hy + (T.lift || 0), yaw0: yaw, hy, base,
       x, z, y: 0, yaw, q: new THREE.Quaternion(), vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0,
       Jx: 0, Jy: 0, Jz: 0, Jacc: 0, jAge: 9, state: 'rest', on: false, gone: false, sq: 0, sqTo: 0,
-      lx: 0, lz: 0, lwx: 0, lwz: 0, spin: 0, spinW: 0, evT: 0, fuse: 0, scored: '', charred: false, rocket: 0, hitVy: 0, top: false,
+      lx: 0, lz: 0, lwx: 0, lwz: 0, spin: 0, spinW: 0, evT: 0, fuse: 0, ns: false, scored: '', charred: false, rocket: 0, hitVy: 0, top: false,
       tint: opts.tint != null ? opts.tint : (T.tints ? T.tints[this.list.length % T.tints.length] : 0xffffff),
       group: opts.group || null, to: opts.to || null, supported: opts.y != null, stacked: opts.y != null, cool: 0,
       set: opts.set || null, inside: opts.inside || null, zip: opts.zip || null, fell: false, fall: null, jk: null,
@@ -216,7 +216,8 @@ export class StuffSystem {
     const T = o.T, P = this.props;
     const d = { collider: o.collider, kind: o.type, id: 'st' + o.id, name: T.name, what, snd: T.snd, x: o.x, y: o.y, z: o.z, ...extra };
     const a = (T.awards && T.awards[what]) || (what !== 'clang' && what !== 'thud' ? T.award : null);
-    if (a && !o.scored.includes(what)) { o.scored += what + ' '; d.award = a; if (T.cost != null && what !== 'clang') d.cost = T.cost; }
+    // (o.ns: this is the other player's doing still playing out, see disown(): seen and heard, not scored)
+    if (a && !o.ns && !o.scored.includes(what)) { o.scored += what + ' '; d.award = a; if (T.cost != null && what !== 'clang') d.cost = T.cost; }
     P._event('stuff', d);
     // somebody was in there
     if (o.inside && !o.let && (what === 'knock' || what === 'smash' || what === 'squash')) { o.let = true; if (P.animals && P.animals.release) P.animals.release(o.inside, o.x, o.z, o.Jx, o.Jz); }
@@ -228,6 +229,7 @@ export class StuffSystem {
     if (o.gone) return;
     const J = info.impulse > 0 ? info.impulse : (info.force > 0 ? info.force * (info.dt > 0 ? info.dt : 0.001) : 0);
     if (!J) return;
+    if (o.ns && !this.props.puppet) o.ns = false;       // (this player's own tyre has now hit it: what it does from here is theirs)
     const n = info.normal;
     if (n) { o.Jx += n.x * J; o.Jy += n.y * J; o.Jz += n.z * J; if (n.y < -0.55) o.top = true; }
     o.Jacc += J; o.jAge = 0;
@@ -299,6 +301,13 @@ export class StuffSystem {
     this._write(o);
   }
 
+  /**
+   * Two-player: the turn has passed to this phone. What is on a fuse, still in the air or still toppling is the other
+   * player's doing and scores nothing here, nor does what it sets off or lands on (see _boom, _thud). A thing this
+   * player's tyre then touches is theirs.
+   */
+  disown() { for (const o of this.list) if (!o.gone && (o.fuse > 0 || o.fall || (o.state !== 'rest' && !o.off))) o.ns = true; }
+
   _boom(o, told = false) {
     const T = o.T, P = this.props, B = T.boom;
     if (o.gone || (P.puppet && !told)) return;
@@ -306,19 +315,22 @@ export class StuffSystem {
     const r = B.r || 5;
     P.fx('boom', o.x, o.y + 0.5, o.z, 50, 0xffa020, r);
     if (P.debris) P.debris.spawn(B.n || 14, o.x, o.y + 0.3, o.z, 0, 6 + r * 0.25, 0, 9 + r * 0.4, T.boom.bits || [0x3a3a3a, 0x8a2a1a, 0x222222], r > 12 ? 0.3 : 0.18, 4);
-    if (P.fire) P.fire._near(o.x, o.z, r, (it) => { if (Math.hypot(it.x - o.x, it.z - o.z) < r) P.fire.ignite(it, false); });
+    // Told about this blast by the other phone, this one lights nothing by itself: what caught there is told too
+    // (things sit a little differently on the two phones, and the blast would reach different ones).
+    if (told) o.ns = true;
+    else if (P.fire) P.fire._near(o.x, o.z, r, (it) => { if (Math.hypot(it.x - o.x, it.z - o.z) < r) P.fire.ignite(it, false, o); });
     // other stuff nearby is thrown about
     for (const q of this.list) {
       if (q === o || q.gone || !q.collider || !Number.isFinite(q.T.mass)) continue;
       const dx = q.x - o.x, dz = q.z - o.z, d = Math.hypot(dx, dz);
       if (d > r || d < 1e-3) continue;
       const k = (1 - d / r) * Math.min(14, 900 / q.T.mass);
-      q.Jx += dx / d * k * q.T.mass; q.Jz += dz / d * k * q.T.mass; q.Jy += k * 0.5 * q.T.mass; this._wake(q);
+      q.Jx += dx / d * k * q.T.mass; q.Jz += dz / d * k * q.T.mass; q.Jy += k * 0.5 * q.T.mass; q.ns = !!o.ns; this._wake(q);
     }
     // ... and anything else that can go bang goes bang a moment later
     for (const q of this.list) {
       if (q === o || q.gone || !q.T.boom || q.fuse > 0) continue;
-      if (Math.hypot(q.x - o.x, q.z - o.z) < r * 0.9) { q.fuse = (q.T.boom.delay || 0) + 0.18 + Math.random() * 0.35; this._wake(q); }
+      if (Math.hypot(q.x - o.x, q.z - o.z) < r * 0.9) { q.fuse = (q.T.boom.delay || 0) + 0.18 + this.rng.next() * 0.35; q.ns = !!o.ns; this._wake(q); }
     }
     if (o.src) o.src.on = false;
     this._topple(o);
@@ -332,8 +344,9 @@ export class StuffSystem {
     for (const q of o.group) {
       if (q === o || q.gone || q.state !== 'rest') continue;
       q.state = 'fly'; q.supported = false;
-      q.vx = (Math.random() - 0.5) * 1.5; q.vz = (Math.random() - 0.5) * 1.5; q.vy = 0;
-      q.wx = (Math.random() - 0.5) * 4; q.wz = (Math.random() - 0.5) * 4;
+      q.vx = (this.rng.next() - 0.5) * 1.5; q.vz = (this.rng.next() - 0.5) * 1.5; q.vy = 0;
+      q.wx = (this.rng.next() - 0.5) * 4; q.wz = (this.rng.next() - 0.5) * 4;
+      q.ns = !!o.ns;
       this._wake(q);
     }
   }
@@ -342,6 +355,7 @@ export class StuffSystem {
   _fall(o, dx, dz, told = false) {
     if (o.fell || (this.props.puppet && !told)) return;
     o.fell = true; o.fall = { dx, dz, a: 0.03, w: 0.3 };
+    if (told) o.ns = true;
     if (o.collider) o.collider.broken = true;
     if (o.src) o.src.on = false;
     this._topple(o);
@@ -360,12 +374,13 @@ export class StuffSystem {
       if (Math.abs(qx) > H + 3 || Math.abs(qz) > H + 3) continue;
       const s = clamp(qx * F.dx + qz * F.dz, 0, H), d = Math.hypot(qx - F.dx * s, qz - F.dz * s);
       if (d > 1.4 + (q.T.body ? 0.4 : 0) || s < 1) continue;
+      if (o.ns) q.ns = true;                              // (not this player's doing, and neither is what it lands on)
       if (q.T.smash) this._smash(q);
       else if (q.T.boom) this._boom(q);
       else if (q.T.squash && !q.sqTo) this._squash(q);
       else if (Number.isFinite(q.T.mass)) { q.Jx += (qx - F.dx * s) * 2 * q.T.mass + F.dx * 3 * q.T.mass; q.Jz += (qz - F.dz * s) * 2 * q.T.mass + F.dz * 3 * q.T.mass; q.Jy += 3 * q.T.mass; this._wake(q); }
     }
-    if (P.animals && P.animals.crush) P.animals.crush(o.x, o.z, ex, ez, 1.3);
+    if (P.animals && P.animals.crush) P.animals.crush(o.x, o.z, ex, ez, 1.3, o.ns);
     this._say(o, 'thud', { snd: 'thump', shake: 0.7 });
   }
 
@@ -627,12 +642,12 @@ export class StuffSystem {
   reset() {
     let col = false;
     for (const o of this.list) {
-      const dirty = o.off || o.on || o.gone || o.fuse > 0 || o.state !== 'rest' || o.x !== o.x0 || o.z !== o.z0 || o.sq || o.charred || o.scored || o.spin || o.lx || o.lz || o.fell || o.jk || o.let || o.moved;
+      const dirty = o.off || o.on || o.gone || o.ns || o.fuse > 0 || o.state !== 'rest' || o.x !== o.x0 || o.z !== o.z0 || o.sq || o.charred || o.scored || o.spin || o.lx || o.lz || o.fell || o.jk || o.let || o.moved;
       o.cool = 0;
       if (!dirty) continue;
       o.vx = o.vy = o.vz = o.wx = o.wy = o.wz = 0; o.Jx = o.Jy = o.Jz = o.Jacc = 0; o.jAge = 9;
       o.state = 'rest'; o.on = false; o.gone = false; o.sq = 0; o.sqTo = 0; o.lx = o.lz = o.lwx = o.lwz = 0; o.spin = 0; o.spinW = 0;
-      o.evT = 0; o.fuse = 0; o.scored = ''; o.rocket = 0; o.hitVy = 0; o.top = false; o.supported = o.stacked;
+      o.evT = 0; o.fuse = 0; o.ns = false; o.scored = ''; o.rocket = 0; o.hitVy = 0; o.top = false; o.supported = o.stacked;
       o.fell = false; o.fall = null; o.jk = null; o.let = false; o.moved = false; if (o.set) o.set.done = false;
       if (o.collider) o.collider.broken = false;
       if (o.charred) { o.charred = false; col = true; if (o.mesh) { o.mesh.setColorAt(o.inst, _c.setHex(o.tint)); if (o.mesh.instanceColor) o.mesh.instanceColor.needsUpdate = true; } }

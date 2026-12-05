@@ -13,7 +13,9 @@
 //
 // Fire is part of it: watching, nothing catches by itself; each thing the thrower's fire reaches is an outcome.
 // What follows from an outcome by the clock alone (a lit thing burning down to a charred heap, the plane falling out
-// of the sky, a fuse) is not sent: both phones work it out the same.
+// of the sky) is not sent: both phones work it out the same. A fuse runs on each phone (its length from the hill's
+// seeded generator, so it may differ by a third of a second), but a watching phone still waits to be told before the
+// thing blows, and the explosion it is told about lights nothing by itself.
 //
 // Everything read from the network is checked here before it is used (CLAUDE.md rule 18). No three.js, no DOM.
 
@@ -29,7 +31,9 @@ export const HILL = 1100;           // nothing on the hill is further out than t
 const HIGH = 1500;                  // ... or higher or lower than this
 const REACH = 3;                    // a contact point this far from the thing it claims to touch is refused (m)
 const NEAR = 20;                    // a contact this far from where the watched tyre is drawn is refused (m) ...
-const CHASE = 0.12, LATE_MS = 2000; // ... plus what the tyre can have covered since, for one played late (m per ms, up to 2 s)
+const LATE_MS = 2000, SLACK_MS = 120; // ... or, played late, from where it was drawn at the time (looked up in its Trail, up to 2 s back)
+const TELEPORT = 30;                // two drawn places of the watched tyre further apart than this are a jump, not a path (m)
+const FETCH = 40;                   // a thing this far from where the message says it is, is not fetched there (m)
 const HERD = 120;                   // animals are led about only this near the watched tyre (m)
 
 const fin = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -132,28 +136,80 @@ function outside(c, x, z) {
 }
 
 /**
+ * Where the watched tyre has been drawn over the last few seconds: a ring of places and times, nothing made per frame.
+ * A contact that is played late is checked against this, so the sender's own time stamp cannot widen the check:
+ * however late a message claims to be, it can only touch what was beside the path the tyre was really drawn along.
+ */
+export class Trail {
+  constructor(n = 128, everyMs = 30) {
+    this.n = n; this.every = everyMs; this.i = 0; this.last = -Infinity;
+    this.x = new Float64Array(n); this.z = new Float64Array(n); this.t = new Float64Array(n).fill(-Infinity);
+  }
+  clear() { this.t.fill(-Infinity); this.last = -Infinity; this.i = 0; }
+  /** Each frame: the tyre is drawn at (x, z) and the picture is at time t (ms). */
+  push(x, z, t) {
+    if (!(x === x && z === z && t === t)) return;
+    if (t < this.last) this.clear();                    // (the clock went back: a new round)
+    if (t - this.last < this.every) return;
+    this.x[this.i] = x; this.z[this.i] = z; this.t[this.i] = t; this.last = t;
+    this.i = (this.i + 1) % this.n;
+  }
+  /**
+   * Was the tyre drawn within r of (x, z) at any time from `ms` before t up to t? Between two drawn places it is taken
+   * to have gone straight (frames can be far apart on a slow phone), unless they are a teleport apart (a cave).
+   */
+  near(x, z, r, t, ms) {
+    const from = t - ms, r2 = r * r, n = this.n;
+    let px = 0, pz = 0, pt = -Infinity;
+    for (let c = 0; c < n; c++) {
+      const j = (this.i + c) % n, tj = this.t[j];            // oldest first
+      if (tj === -Infinity) continue;
+      const qx = this.x[j], qz = this.z[j];
+      if (tj >= from && tj <= t) { const dx = qx - x, dz = qz - z; if (dx * dx + dz * dz <= r2) return true; }
+      if (pt !== -Infinity && tj >= from && pt <= t) {
+        const sx = qx - px, sz = qz - pz, len2 = sx * sx + sz * sz;
+        if (len2 > 1e-6 && len2 < TELEPORT * TELEPORT) {
+          // the part of the straight line between them that falls inside the time asked about
+          const span = tj - pt, u0 = Math.max(0, (from - pt) / span), u1 = Math.min(1, (t - pt) / span);
+          const u = Math.max(u0, Math.min(u1, ((x - px) * sx + (z - pz) * sz) / len2));
+          const dx = px + sx * u - x, dz = pz + sz * u - z;
+          if (dx * dx + dz * dz <= r2) return true;
+        }
+      }
+      px = qx; pz = qz; pt = tj;
+    }
+    return false;
+  }
+}
+
+/**
  * The watcher's side: put the thrower's contacts through this phone's things.
- * flat: from cleanContacts(). tyre: the watched tyre as this phone draws it now { x, z, vx, vz } (null: there is no
- * picture of it, and every contact is refused). lateMs: how long ago the picture passed the moment the contacts are
- * stamped with. stats: { contacts, refused, skipped, moved }.
- * A contact has to be where the watched tyre is: a message cannot reach across the hill and move things there.
+ * flat: from cleanContacts(). tyre: the watched tyre as this phone draws it now { x, z, vx, vz, k?, trail? } (null:
+ * there is no picture of it, and every contact is refused). lateMs: how long ago the picture passed the moment the
+ * contacts are stamped with. stats: { contacts, refused, skipped, moved }.
+ * A contact has to be where the watched tyre is, or (played late) where it was drawn at the time, from tyre.trail at
+ * picture time tyre.k: a message cannot reach across the hill and move things there, whatever time it claims.
  * While props.puppet is set nothing breaks by itself here (see applyOutcome); a thing that is out of the way on this
  * phone (in the air, lying flat) while the thrower's tyre is still pushing on it is counted (skipped).
  */
 export function replayContacts(props, flat, tyre, stats, lateMs = 0) {
-  const reach = NEAR + Math.min(LATE_MS, lateMs > 0 ? lateMs : 0) * CHASE;
+  const late = lateMs > 0 ? lateMs : 0, trail = tyre && late > 0 && late <= LATE_MS && tyre.trail && tyre.k === tyre.k ? tyre.trail : null;
   for (let o = 0; o < flat.length; o += REC) {
     const id = flat[o + ID], fl = flat[o + FLAGS];
     const c = props.colliders[id - 1];
     if (!c || c.id !== id || typeof c.onContact !== 'function') { stats.refused++; continue; }
     const px = flat[o + PX], py = flat[o + PY], pz = flat[o + PZ];
-    if (!tyre || !(Math.hypot(px - tyre.x, pz - tyre.z) <= reach)) { stats.refused++; continue; }
+    // (late: where the picture was `late` ago, give or take a few frames; not everywhere it has been since)
+    if (!tyre || !(trail ? trail.near(px, pz, NEAR, tyre.k - late + SLACK_MS, 2 * SLACK_MS) : late === 0 && Math.hypot(px - tyre.x, pz - tyre.z) <= NEAR)) { stats.refused++; continue; }
     const mover = c._a || (c._o && Number.isFinite(c.mass)) || c.air;
     if (mover && (fl & HAS_CENTRE)) {
       // it moves by itself or has been shoved: it is where the thrower's phone says it is
       const cx = flat[o + CX], cz = flat[o + CZ];
       if (Math.hypot(px - cx, pz - cz) > REACH + 4) { stats.refused++; continue; }
-      if (centreOf(c, _ctr) && Math.hypot(_ctr.x - cx, _ctr.z - cz) > 0.4) {
+      const has = centreOf(c, _ctr), off = has ? Math.hypot(_ctr.x - cx, _ctr.z - cz) : 0;
+      // (a thing that is nowhere near there on this phone is not fetched: the plane keeps to its loop, see putPlane)
+      if (off > FETCH && !c.air) { stats.refused++; continue; }
+      if (has && off > 0.4) {
         if (c._a && props.animals && props.animals.put) { props.animals.put(c._a, cx, cz); stats.moved++; }
         else if (c._o && props.stuff && props.stuff.put) { props.stuff.put(c._o, cx, cz); stats.moved++; }
         else if (c.air && props.extras && props.extras.putPlane) { if (props.extras.putPlane(c, cx, cz)) stats.moved++; }

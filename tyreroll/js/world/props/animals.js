@@ -289,13 +289,13 @@ export class AnimalSystem {
   }
 
   /** Something big has come down along (x0, z0)-(x1, z1). */
-  crush(x0, z0, x1, z1, w) {
+  crush(x0, z0, x1, z1, w, ns = false) {
     const dx = x1 - x0, dz = z1 - z0, L2 = dx * dx + dz * dz || 1;
     for (const a of this.list) {
       if (a.dead || this._away(a)) continue;
       const t = clamp(((a.x - x0) * dx + (a.z - z0) * dz) / L2, 0, 1);
       if (Math.hypot(a.x - x0 - dx * t, a.z - z0 - dz * t) > w + a.S.r) continue;
-      if (a.S.popSpeed || Number.isFinite(a.S.popDv)) this._pop(a, null);
+      if (a.S.popSpeed || Number.isFinite(a.S.popDv)) this._pop(a, null, false, ns);
       else { a.Jy += 4 * a.S.mass; a.Jx += (a.x - x0 - dx * t) * 3 * a.S.mass; a.Jz += (a.z - z0 - dz * t) * 3 * a.S.mass; }
     }
   }
@@ -373,7 +373,7 @@ export class AnimalSystem {
   }
 
   /** It bursts: blood (or feathers), bits everywhere, and it is gone until the next run. */
-  _pop(a, n, told = false) {
+  _pop(a, n, told = false, ns = false) {
     const P = this.props, S = a.S;
     if (a.dead || (P.puppet && !told)) return;       // (watching the other player's tyre, this phone is told: net/propSync.js)
     a.dead = true; a.collider.broken = true; a.dirty = true;
@@ -385,7 +385,7 @@ export class AnimalSystem {
     if (P.debris && S.gib.length) P.debris.spawn(Math.round((S.feathers ? 6 : 14) * big), a.x, a.cy, a.z, vx, 2.5, vz, 5 + big * 2, S.gib, S.feathers ? 0.07 : 0.1 + 0.08 * big, 4);
     if (a.fireT > 0) { a.fireT = 0; this.alight = Math.max(0, (this.alight || 0) - 1); }
     const base = POP[a.kind] || { key: a.kind + 'Pop', pts: Math.round((S.award ? S.award.pts : 100) * 1.8), hit: `${cap(S.name)} exploded!`, line: `${cap(S.name)} exploded`, group: 'animal' };
-    P._event(a.kind + 'Pop', { collider: a.collider, kind: a.kind, id: 'pop' + a.collider.id, name: a.collider.name, exploded: true, x: a.x, y: a.cy, z: a.z, award: base });
+    P._event(a.kind + 'Pop', { collider: a.collider, kind: a.kind, id: 'pop' + a.collider.id, name: a.collider.name, exploded: true, x: a.x, y: a.cy, z: a.z, award: ns ? undefined : base });
   }
 
   // ---- two-player, watching: told by the other phone

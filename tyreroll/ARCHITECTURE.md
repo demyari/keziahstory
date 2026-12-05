@@ -209,8 +209,13 @@ event also carries the round it belongs to (`r`); one from another round is coun
     impulse, peak force, deepest dent, last point; `take()` once per send tick gives flat 16-number records.
   - `replayContacts` (watcher): each record goes through that collider's own `onContact` as one square pulse, so wires
     twang and drums rock, after checking the point is within 3 m of the local collider, on the hill at all (`HILL`,
-    `HIGH`), and within 20 m of where the watched tyre is drawn (more for an event played late). A record that fails
-    is counted as refused and nothing is shown for it.
+    `HIGH`), and within 20 m of where the watched tyre is drawn. A contact played late is checked against where the
+    tyre was drawn at that time, looked up in a `Trail` (a ring of 128 drawn places at least 30 ms apart, straight
+    lines between them except across a jump of 30 m or more, such as a cave): the sender's time stamp cannot widen
+    the check. A contact later than 2 s, or late with no trail, is refused. A contact also cannot fetch a thing from
+    far away: if the animal or loose thing is more than 40 m (`FETCH`) from where the message puts it, the record is
+    refused. A record that fails is counted as refused and nothing is shown for it. `main.js` keeps the trail
+    (`ghostAt.trail`, pushed in `ghostUpdate`, cleared where the watched tyre's playout is reset).
   - Outcomes: `outcomeOf(type, data)` turns the thrower's prop events into `{e:'o', ty, id, w?, a?}` messages and
     `applyOutcome` calls the matching `force*` method on the watcher's hill. Kinds (`KINDS`): `w` wire, `p` post,
     `g` gate, `t` tree, `a` animal burst, `s` stuff (`w` = smash, boom, squash, topple, zone, jack; a jack-knife sends
@@ -225,18 +230,25 @@ event also carries the round it belongs to (`r`); one from another round is coun
     (`prepareRound(sel, keep)` to `release()`), so the aftermath of the first throw is still told, not decided, while
     they aim. While it is true **nothing on the hill decides a breakage, a fire or a plane crash by itself**: it waits
     to be told. Events caused by a told outcome carry `data.told` and are heard and seen but never scored.
-  - Whose fire it is: a fire item or animal lit by being told carries `ns` ("no score"), and so does anything it
-    spreads to. `props.disownFires()` (called when the second thrower lets go) marks everything still burning the
-    same way, so the first thrower's fire scores nothing for the second.
+  - Whose doing it is: a fire item or animal lit by being told carries `ns` ("no score"), and so does anything it
+    spreads to. So does a loose thing blown up or pushed over by being told, whatever its blast throws, lights the
+    fuse of or knocks off a stack, whatever a toppling thing lands on (animals included), and the plane brought down
+    by being told (the fire its wreck starts is passed `from` the plane).
+    `props.disownFires()` (called when the second thrower lets go) marks everything still playing out the same way:
+    fires, burning animals, loose things with a lit fuse, still moving or still toppling, the plane on its way down. The first
+    thrower's aftermath then scores nothing for the second. A real touch by this player's own tyre makes a loose
+    thing theirs again. An explosion this phone is told about lights nothing by itself (what caught is told).
   - Animal positions ride on position updates (`m.an`) and lead the watcher's animals (`animals.steer`), only within
     120 m of the watched tyre.
   - Collider ids are the build order of the hill (`props.colliders[id - 1]`), identical on both phones for the same
     deal. `propState.js` `brokenOn(props)` lists what is broken, for tests and `__tyre.hill()`.
 - Not synced (decided locally on the watcher from the replayed contacts): knocks, bends and bounces of loose things,
-  how burning animals run (what they set alight is told), animal behaviour other than position. Known gaps: after the
-  second thrower lets go, anything but fire still playing out from the first throw (a late fuse, the plane still
-  falling) counts as the second thrower's; `mayhem.js` turns its scorch marks and colours its sparks with
-  `Math.random` (looks only, so they differ between the phones).
+  how burning animals run (what they set alight is told), animal behaviour other than position. Known gaps: a
+  contact that arrives more than 2 s late is not felt (what broke still arrives as an outcome); the glue in `main.js`
+  (told mode on the second thrower's phone until they let go, the trail, sending the plane's place) has no Node test
+  and is covered only by `tools/mp-check.cjs`; `mayhem.js` turns its scorch marks and colours its sparks with
+  `Math.random` (looks only, so they differ between the phones). Fuses and things knocked off a stack use the hill's
+  seeded generator.
   The both-at-once mode does not sync the hill at all.
 - `tools/mp-check.cjs` plays two real pages against each other over a simulated bad link and compares the two hills.
 

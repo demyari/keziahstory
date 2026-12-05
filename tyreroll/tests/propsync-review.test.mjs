@@ -382,10 +382,8 @@ test('a contact far from where the watched tyre is cannot move anything: an anim
     // beside the watched tyre it is felt
     replayContacts(B, near, { x: x0 + 1, z: z0, vx: 0, vz: 0 }, stats);
     assert.equal(stats.contacts, 1, name);
-    // and one that is late is allowed to be as far off as the tyre has gone since, but no further
+    // (one that is played late: see the test of the trail, further down)
     const s2 = newStats(), far = cleanContacts(rec(c.id, { 6: x0, 7: 5, 8: z0, 13: x0, 14: z0, 15: 2 }));
-    replayContacts(B, far, { x: x0 + 60, z: z0, vx: 0, vz: 0 }, s2, 500);
-    assert.equal(s2.contacts, 1, name + ': half a second late, 60 m on');
     replayContacts(B, far, { x: x0 + 600, z: z0, vx: 0, vz: 0 }, s2, 1e9);
     assert.equal(s2.refused, 1, name + ': no lateness excuses 600 m');
   }
@@ -465,4 +463,349 @@ test('outcomes from the network: directions are made unit length, a missing one 
   assert.equal(cleanOutcome({ ty: 's', id: 3, w: 'jack', a: [-1] }).a[0], -1);
   assert.equal(cleanOutcome({ ty: 'fb', id: 3 }), null);
   assert.equal(cleanOutcome({ ty: 'f', id: 0 }), null);
+});
+
+// ------------------------------------------------------------------ after the second independent review
+const boomers = (P) => P.stuff.list.filter((o) => o.T.boom && !o.off && !o.gone && o.collider);
+const told = (P, o, w = 'boom') => sync.applyOutcome(P, cleanEvent({ e: 'o', k: 1, ...cleanOutcome({ ty: 's', id: o.id, w, a: [0, 0, 0] }) }), newStats());
+const noRandom = (fn) => { const was = Math.random; Math.random = () => { throw new Error('Math.random was used'); }; try { return fn(); } finally { Math.random = was; } };
+
+test('an explosion this phone is told about lights nothing by itself: only what the thrower\'s phone says caught', () => {
+  A.reset(); B.reset();
+  // something that goes bang with something that burns inside its blast, the same thing on both hills
+  const pick = (P) => boomers(P).find((o) => P.fire.items.some((it) => !it.gone && !it.lit && Math.hypot(it.x - o.x, it.z - o.z) < (o.T.boom.r || 5) - 0.5));
+  const oa = pick(A);
+  assert.ok(oa, 'this hill has a drum or bottle beside something that burns');
+  const ob = B.stuff.list[oa.id - 1];
+  // playing alone, the blast lights it
+  A.stuff._boom(oa);
+  assert.ok(A.fire.burning.length >= 1, 'alone: the blast sets fire to what is beside it');
+  // told (watching, and also when the news comes after the watching is over), it does not
+  for (const watching of [true, false]) {
+    B.reset(); B.puppet = watching;
+    assert.equal(told(B, ob), true);
+    assert.equal(ob.gone, true);
+    assert.equal(B.fire.burning.length, 0, `${watching ? 'watching' : 'after watching'}: it waits to be told what caught`);
+    B.puppet = false;
+  }
+  A.reset(); B.reset();
+});
+
+test('a chain of explosions the last thrower set off scores nothing for the next thrower; one they set off themselves does', () => {
+  const chain = (P) => boomers(P).find((o) => boomers(P).some((q) => q !== o && Math.hypot(q.x - o.x, q.z - o.z) < (o.T.boom.r || 5) * 0.85));
+  const booms = (evs) => evs.filter((d) => d.type === 'stuff' && d.what === 'boom');
+  for (const whose of ['theirs', 'theirs, heard after letting go', 'mine']) {
+    B.reset();
+    const o = chain(B), ev = [];
+    assert.ok(o, 'this hill has two things that go bang within reach of each other');
+    B.onEvent = (type, d) => ev.push({ type, ...d });
+    if (whose === 'theirs') {
+      B.puppet = true;
+      told(B, o);                              // the other phone: this one blew (its neighbours are now on a fuse)
+      B.puppet = false; B.disownFires();       // ... and now it is this phone's throw
+    } else if (whose !== 'mine') { B.puppet = false; told(B, o); }   // (the news of the blast came just after they let go)
+    else B.stuff._boom(o);
+    ev.length = 0;
+    for (let i = 0; i < 60 * 4; i++) B.update(1 / 60);
+    // (the first blast's own news is still in the list, marked as told; what follows it is decided on this phone)
+    assert.ok(booms(ev).filter((d) => !d.told).length >= 1, whose + ': the neighbours went up, by this phone\'s own clock');
+    assert.ok(ev.some((d) => d.type === 'stuff' && d.what === 'knock'), whose + ': and things were thrown about');
+    const paid = ev.filter((d) => d.award).map((d) => d.type + ':' + (d.what || '') + ' ' + d.award.pts);
+    if (whose !== 'mine') assert.deepEqual(paid, [], whose + ': none of it is this player\'s doing');
+    else assert.ok(booms(ev).some((d) => d.award), 'their own chain scores');
+    B.onEvent = null;
+  }
+  B.reset();
+});
+
+test('a plane the last thrower shot down scores nothing for the next thrower when it lands and sets the grass alight', () => {
+  for (const whose of ['theirs', 'theirs, heard after letting go', 'mine']) {
+    B.reset();
+    const pl = B.extras.plane, it = B.fire.items.find((o) => !o.gone), ev = [];
+    B.onEvent = (type, d) => ev.push({ type, ...d });
+    if (whose !== 'mine') {
+      B.puppet = whose === 'theirs';
+      sync.applyOutcome(B, cleanEvent({ e: 'o', k: 1, ...cleanOutcome({ ty: 'e', id: pl.collider.id, w: 'plane', a: [0.25, 1, 0] }) }), newStats());
+      if (whose === 'theirs') { B.puppet = false; B.disownFires(); }
+    } else B.extras._planeDown(pl, 1, 0);
+    assert.equal(pl.state, 'down');
+    // (put it just above something that burns, so that the crash is known to light something)
+    pl.x = it.x; pl.z = it.z; pl.y = terrain.heightAt(it.x, it.z) + 1.5; pl.vx = pl.vz = 0; pl.vy = -5;
+    ev.length = 0;
+    for (let i = 0; i < 30 && pl.state === 'down'; i++) B.update(1 / 60);
+    const burns = ev.filter((d) => d.type === 'burn');
+    assert.ok(burns.length >= 1, whose + ': the wreck set something alight');
+    if (whose !== 'mine') assert.deepEqual(burns.filter((d) => d.award).length, 0, whose + ': not this player\'s plane, not this player\'s fire');
+    else assert.ok(burns.some((d) => d.award), 'their own plane\'s fire scores');
+    B.onEvent = null;
+  }
+  B.reset();
+});
+
+test('a contact cannot fetch a thing from across the hill: the thing has to be near where the message says it is', () => {
+  B.reset(); B.puppet = true;
+  const sheep = B.animals.list.find((a) => !a.hidden && !a.night && !a.dead), bale = B.stuff.list.find((o) => !o.off && o.collider && Number.isFinite(o.T.mass) && o.state === 'rest');
+  for (const [name, thing, c] of [['animal', sheep, sheep.collider], ['bale', bale, bale.collider]]) {
+    const x0 = thing.x, z0 = thing.z, stats = newStats();
+    // the watched tyre is 600 m from the thing; the message says the thing is beside the tyre and was hit there
+    const tx = x0 + 600 * Math.sign(-x0 || 1), tz = z0;
+    const flat = cleanContacts(rec(c.id, { 6: tx, 7: 5, 8: tz, 13: tx, 14: tz, 15: 2 }));
+    assert.ok(flat, 'the numbers are each in range');
+    replayContacts(B, flat, { x: tx, z: tz, vx: 0, vz: 0 }, stats);
+    assert.deepEqual([thing.x, thing.z], [x0, z0], name + ': not fetched');
+    assert.deepEqual([stats.refused, stats.moved, stats.contacts], [1, 0, 0], name);
+    // a few metres out (the two phones never agree to the centimetre) is put right, as before
+    const near = cleanContacts(rec(c.id, { 6: x0 + 3, 7: 5, 8: z0, 13: x0 + 3, 14: z0, 15: 2 }));
+    replayContacts(B, near, { x: x0 + 3, z: z0, vx: 0, vz: 0 }, stats);
+    assert.deepEqual([stats.moved, stats.contacts], [1, 1], name);
+  }
+  B.puppet = false; B.reset();
+});
+
+test('a late contact is checked against where the watched tyre really was, not against a distance the sender can stretch', () => {
+  B.reset(); B.puppet = true;
+  const wire = B.fences.wireColliders.find((c) => !c.broken), p = centre(wire);
+  const flat = cleanContacts(rec(wire.id, { 2: 1, 3: 200, 4: 0.01, 6: p.x, 7: p.y, 8: p.z }));
+  // the watched tyre passed the wire a second ago and is now 30 m on (drawn 60 times a second)
+  const trail = new sync.Trail();
+  for (let i = 0; i <= 60; i++) trail.push(p.x + i * 0.5, p.z, 10000 + i * 1000 / 60);
+  const now = { x: p.x + 30, z: p.z, vx: 30, vz: 0, k: 11000, trail };
+  let st = newStats();
+  replayContacts(B, flat, now, st, 0);
+  assert.equal(st.refused, 1, 'said to be happening now, 30 m from the tyre: refused');
+  st = newStats(); replayContacts(B, flat, now, st, 1000);
+  assert.equal(st.contacts, 1, 'a second late: the tyre was there a second ago');
+  st = newStats(); replayContacts(B, flat, now, st, 150);
+  assert.equal(st.refused, 1, '0.15 s late: 0.15 s ago the tyre was already 25 m past the wire, and that is where it is checked');
+  // a tyre that was never near the wire: no lateness the sender claims makes up for it
+  const other = new sync.Trail();
+  for (let i = 0; i <= 60; i++) other.push(p.x + 250 + i * 0.5, p.z, 10000 + i * 1000 / 60);
+  const far = { x: p.x + 280, z: p.z, vx: 30, vz: 0, k: 11000, trail: other };
+  for (const late of [500, 2000, 1e9]) { st = newStats(); replayContacts(B, flat, far, st, late); assert.equal(st.refused, 1, `250 m off, "late" by ${late} ms`); }
+  // the lateness claimed is the time looked at, not a licence for anywhere the tyre has been since: here the tyre
+  // passed the wire a tenth of a second ago, and the message says the touch was a second ago (it was 27 m short then)
+  const since = new sync.Trail();
+  for (let i = 0; i <= 60; i++) since.push(p.x - 27 + i * 0.5, p.z, 10000 + i * 1000 / 60);
+  st = newStats(); replayContacts(B, flat, { x: p.x + 3, z: p.z, vx: 30, vz: 0, k: 11000, trail: since }, st, 1000);
+  assert.equal(st.refused, 1, 'a second ago it was not there yet');
+  // nothing is felt more than 2 s late, even though the trail still holds the place
+  const long = new sync.Trail();
+  for (let i = 0; i <= 180; i++) long.push(p.x + i * 0.5, p.z, 10000 + i * 1000 / 60);
+  assert.equal(long.near(p.x, p.z, 20, 10120, 240), true, '(the trail does still hold where it was 3 s ago)');
+  st = newStats(); replayContacts(B, flat, { x: p.x + 90, z: p.z, vx: 30, vz: 0, k: 13000, trail: long }, st, 3000);
+  assert.equal(st.refused, 1, '3 s late');
+  st = newStats(); replayContacts(B, flat, { x: p.x + 90, z: p.z, vx: 30, vz: 0, k: 13000, trail: long }, st, 3000 - 1000);
+  assert.equal(st.refused, 1, '2 s late: 2 s ago it was 30 m past the wire');
+  const two = new sync.Trail();
+  for (let i = 0; i <= 120; i++) two.push(p.x + i * 0.5, p.z, 10000 + i * 1000 / 60);
+  st = newStats(); replayContacts(B, flat, { x: p.x + 60, z: p.z, vx: 30, vz: 0, k: 12000, trail: two }, st, 2000);
+  assert.equal(st.contacts, 1, 'exactly 2 s late, and it was there 2 s ago: still felt');
+  // and with no trail kept, a late contact is refused wherever the tyre is; one that is not late has to be where it is now
+  st = newStats(); replayContacts(B, flat, { x: p.x + 60, z: p.z, vx: 0, vz: 0 }, st, 500);
+  assert.equal(st.refused, 1);
+  st = newStats(); replayContacts(B, flat, { x: p.x, z: p.z, vx: 0, vz: 0 }, st, 500);
+  assert.equal(st.refused, 1, 'late, no trail: where it was then is not known');
+  st = newStats(); replayContacts(B, flat, { x: p.x, z: p.z, vx: 0, vz: 0 }, st, 0);
+  assert.equal(st.contacts, 1, 'on time, beside the tyre');
+  // a new round: the clock starts again, and the last round's places are not kept
+  const again = new sync.Trail();
+  for (let i = 0; i <= 60; i++) again.push(p.x + i * 0.1, p.z, 10000 + i * 1000 / 60);
+  again.push(p.x + 500, p.z, 400);
+  assert.equal(again.near(p.x, p.z, 20, 11000, 2000), false, 'the last round is forgotten');
+  assert.equal(again.near(p.x + 500, p.z, 20, 400, 100), true, 'and the new one is being kept');
+  // on a phone drawing two frames a second the places are far apart: between them the tyre is taken to have gone straight
+  const slow = new sync.Trail();
+  slow.push(p.x - 12, p.z + 3, 10000); slow.push(p.x + 12, p.z + 3, 10500);
+  st = newStats(); replayContacts(B, flat, { x: p.x + 12, z: p.z + 3, vx: 48, vz: 0, k: 10500, trail: slow }, st, 250);
+  assert.equal(st.contacts, 1, 'the wire is beside the line between two frames');
+  assert.equal(slow.near(p.x, p.z + 3, 5, 10100, 50), false, 'at the time asked about it was not yet there (it was 7 to 10 m short)');
+  assert.equal(slow.near(p.x, p.z + 3, 5, 10260, 50), true, 'and a quarter of a second later it was passing');
+  // ... but not across a jump through a cave: the tyre was never in between
+  const cave = new sync.Trail();
+  cave.push(p.x - 60, p.z, 10000); cave.push(p.x + 60, p.z, 10033);
+  st = newStats(); replayContacts(B, flat, { x: p.x + 60, z: p.z, vx: 0, vz: 0, k: 10033, trail: cave }, st, 16);
+  assert.equal(st.refused, 1, 'between the two ends of a cave');
+  // the trail forgets: what it holds is the last few seconds only, however long the run
+  const t2 = new sync.Trail();
+  for (let i = 0; i < 100000; i++) t2.push(i * 0.5, 0, i * 16);
+  assert.equal(t2.near(0, 0, 20, 100000 * 16, 1e9), false, 'the start of a long run is no longer held');
+  assert.equal(t2.near(99999 * 0.5, 0, 20, 100000 * 16, 100), true);
+  t2.clear();
+  assert.equal(t2.near(99999 * 0.5, 0, 20, 100000 * 16, 100), false);
+  B.puppet = false; B.reset();
+});
+
+test('fuses, and things knocked off a stack, come from the hill\'s own generator, not Math.random', () => {
+  // (flying bits and sparks may use Math.random: they are looks. What decides when the next drum blows, and where a
+  // crate lands, may not.) The hill's generator is held at one value and Math.random at two others in turn.
+  const S = B.stuff, next = S.rng.next, was = Math.random;
+  const outcome = (r) => {
+    B.reset(); B.puppet = false;
+    Math.random = () => r; S.rng.next = () => 0.5;
+    try {
+      const o = boomers(B).find((x) => boomers(B).some((q) => q !== x && Math.hypot(q.x - x.x, q.z - x.z) < (x.T.boom.r || 5) * 0.85));
+      S._boom(o);
+      const fuses = S.list.filter((q) => q.fuse > 0).map((q) => q.fuse - (q.T.boom.delay || 0));
+      const st = S.list.find((q) => q.group && q.group.some((g) => g !== q && !g.gone && g.state === 'rest'));
+      assert.ok(st, 'this hill has a stack');
+      S._topple(st);
+      const thrown = st.group.filter((g) => g !== st && g.state === 'fly').map((g) => [g.vx, g.vz, g.wx, g.wz]);
+      return { fuses, thrown };
+    } finally { Math.random = was; S.rng.next = next; }
+  };
+  const a = outcome(0.05), b = outcome(0.95);
+  assert.ok(a.fuses.length >= 1 && a.thrown.length >= 1);
+  assert.deepEqual(a, b, 'the same whatever Math.random gives');
+  for (const f of a.fuses) assert.ok(Math.abs(f - (0.18 + 0.5 * 0.35)) < 1e-9, 'a fuse is 0.18 s plus up to 0.35 s from the hill\'s generator');
+  B.reset();
+});
+
+test('things knocked off a stack by something that is not this player\'s doing are not theirs either', () => {
+  B.reset(); B.puppet = false;
+  const S = B.stuff, st = S.list.find((q) => q.group && q.group.some((g) => g !== q && !g.gone && g.state === 'rest'));
+  assert.ok(st, 'this hill has a stack');
+  for (const ns of [true, false]) {
+    B.reset(); st.ns = ns;
+    S._topple(st);
+    const off = st.group.filter((g) => g !== st && g.state === 'fly');
+    assert.ok(off.length >= 1);
+    assert.deepEqual(off.map((g) => g.ns), off.map(() => ns));
+  }
+  B.reset();
+});
+
+test('fire that is not this player\'s stays not theirs through an animal: one that walks into it, and what that animal then lights', () => {
+  B.reset(); B.puppet = false;
+  const ev = [];
+  B.onEvent = (type, d) => ev.push({ type, ...d });
+  const it = tinder(B);
+  assert.ok(B.fire.ignite(it, true));
+  B.update(1 / 60);
+  B.disownFires();
+  ev.length = 0;
+  const a = B.animals.list.find((q) => q.S.burns && !q.hidden && !q.night && !q.dead);
+  for (let i = 0; i < 40 && !(a.fireT > 0); i++) { a.x = it.x; a.z = it.z; B.update(1 / 60); }
+  assert.ok(a.fireT > 0, 'it caught');
+  assert.equal(a.ns, true, 'from a fire that was not this player\'s');
+  // ... and it runs into something else that burns
+  const next = B.fire.items.find((o) => !o.lit && !o.burnt && !o.gone && Math.hypot(o.x - it.x, o.z - it.z) > 40);
+  for (let i = 0; i < 40 && !next.lit; i++) { a.x = next.x; a.z = next.z; a.fireT = Math.max(a.fireT, 2); B.update(1 / 60); }
+  assert.equal(next.lit, true, 'the burning animal lit it');
+  assert.equal(next.ns, true);
+  assert.deepEqual(ev.filter((d) => d.award && (d.type === 'burn' || d.type === 'animalFire' || d.type === 'roast')).map((d) => d.type), []);
+  B.onEvent = null; B.reset();
+});
+
+test('the plane\'s place is taken from the other phone only while a run is being watched', () => {
+  B.reset(); B.puppet = false;
+  const pl = B.extras.plane, s0 = pl.s, st = newStats();
+  assert.equal(sync.hillEvent(B, { e: 'f', k: 1, s: (s0 / pl.len + 0.5) % 1 }, false, null, st, 0), true);
+  assert.equal(pl.s, s0, 'not watching: left alone');
+  assert.equal(sync.hillEvent(B, { e: 'f', k: 1, s: (s0 / pl.len + 0.5) % 1 }, true, null, st, 0), true);
+  assert.notEqual(pl.s, s0, 'watching: put where the other phone has it');
+  B.reset();
+});
+
+test('a thing the last thrower left on a fuse is the next thrower\'s once their own tyre hits it; a touch this phone is only told about does not make it so', () => {
+  const pays = (o) => (o.T.awards && o.T.awards.boom) || o.T.award;
+  for (const how of ['own tyre', 'told touch']) {
+    B.reset(); B.puppet = false;
+    const o = boomers(B).find((q) => pays(q) && Number.isFinite(q.T.boom.J ?? 0)), ev = [];
+    assert.ok(o, 'this hill has something that goes bang when hit and pays for it');
+    // the last thrower's blast lit its fuse; then this player let go
+    o.fuse = 30; B.stuff._wake(o);
+    B.disownFires();
+    assert.equal(o.ns, true, 'still on a fuse when the turn changed: not this player\'s');
+    B.onEvent = (type, d) => ev.push({ type, ...d });
+    if (how === 'own tyre') {
+      shove(B, o.collider, null, { F: 60000, n: 2000 });       // this player's own tyre, hard enough to set it off
+      assert.equal(o.ns, false, 'their own tyre hit it: theirs from here');
+      assert.equal(o.gone, true);
+      B.update(1 / 60);                                        // (events are handed out on the next update)
+      assert.ok(ev.some((d) => d.type === 'stuff' && d.what === 'boom' && d.id === 'st' + o.id && d.award), 'and it pays');
+    } else {
+      B.puppet = true;                                         // watching again: the touch is the other tyre's, replayed
+      shove(B, o.collider, null, { F: 60000, n: 200 });
+      assert.equal(o.ns, true, 'a replayed touch is not this player\'s');
+      B.puppet = false;
+    }
+    B.onEvent = null;
+  }
+  B.reset();
+});
+
+test('a gas bottle still flying when the turn changes blows up for nobody; one this player sent off pays', () => {
+  for (const whose of ['theirs', 'mine']) {
+    B.reset(); B.puppet = whose === 'theirs';
+    const o = B.stuff.list.find((q) => q.T.rocket && !q.off && !q.gone && q.collider && q.state === 'rest'), ev = [];
+    assert.ok(o, 'this hill has a gas bottle');
+    B.onEvent = (type, d) => ev.push({ type, ...d });
+    shove(B, o.collider, null, { F: 9000, n: 60 });           // (watching: the other tyre's touch, replayed; or this player's own)
+    B.update(1 / 60);
+    assert.ok(o.rocket > 0 && o.state === 'fly', 'off it goes');
+    if (whose === 'theirs') { B.puppet = false; B.disownFires(); assert.equal(o.ns, true, 'in the air when the turn changed'); }
+    const still = B.stuff.list.find((q) => q.state === 'rest' && !q.off && !q.gone && q.fuse === 0 && !q.fall);
+    assert.equal(still.ns, false, 'something lying still is nobody\'s');
+    ev.length = 0;
+    for (let i = 0; i < 60 * 4 && !o.gone; i++) B.update(1 / 60);
+    const boom = ev.find((d) => d.type === 'stuff' && d.what === 'boom' && d.id === 'st' + o.id);
+    assert.ok(boom, whose + ': it blew up by this phone\'s own clock');
+    if (whose === 'theirs') assert.equal(boom.award, undefined, 'not this player\'s doing');
+    else assert.ok(boom.award, 'their own bottle pays');
+    B.onEvent = null; B.puppet = false;
+  }
+  B.reset();
+});
+
+test('a giant thing still toppling when the turn changes flattens things for nobody; one this player pushed over pays', () => {
+  for (const whose of ['theirs', 'mine']) {
+    B.reset(); B.puppet = whose === 'theirs';
+    const S = B.stuff, o = S.list.find((q) => q.T.topple && !q.off && !q.gone && !q.fell), ev = [];
+    assert.ok(o, 'this hill has something tall that falls over');
+    // something that breaks and pays, and an animal that bursts, lying where it will land (it falls towards +x)
+    const under = S.list.find((q) => q !== o && q.T.smash && !q.off && !q.gone && ((q.T.awards && q.T.awards.smash) || q.T.award));
+    const beast = B.animals.list.find((a) => !a.hidden && !a.night && !a.dead && (a.S.popSpeed || Number.isFinite(a.S.popDv)));
+    assert.ok(under && beast);
+    under.x = o.x + 3; under.z = o.z; beast.x = o.x + 4.5; beast.z = o.z;
+    B.onEvent = (type, d) => ev.push({ type, ...d });
+    if (whose === 'theirs') {
+      assert.equal(told(B, o, 'topple'), true);              // the other phone: it is going over
+      assert.equal(o.ns, true, 'told: not this phone\'s doing');
+      B.puppet = false; B.disownFires();                     // ... and before it lands, it is this phone's throw
+      assert.equal(o.ns, true);
+    } else S._fall(o, 1, 0);
+    ev.length = 0;
+    for (let i = 0; i < 60 * 6 && o.fall; i++) B.update(1 / 60);
+    assert.equal(o.fall, null, 'it landed');
+    const smash = ev.find((d) => d.type === 'stuff' && d.what === 'smash' && d.id === 'st' + under.id), pop = ev.find((d) => d.exploded);
+    assert.ok(smash, whose + ': what was under it is flattened');
+    assert.ok(pop, whose + ': and so is the animal');
+    if (whose === 'theirs') assert.deepEqual([smash.award, pop.award], [undefined, undefined], 'none of it is this player\'s doing');
+    else assert.ok(smash.award && pop.award, 'their own pays');
+    B.onEvent = null; B.puppet = false;
+  }
+  B.reset();
+});
+
+test('the plane on its way down when the turn changes is not the next thrower\'s; one still flying is nobody\'s', () => {
+  B.reset(); B.puppet = false;
+  const pl = B.extras.plane;
+  B.disownFires();
+  assert.equal(pl.ns, false, 'flying: nothing to disown');
+  B.extras._planeDown(pl, 1, 0);
+  assert.equal(pl.ns, false, 'brought down by this phone\'s own tyre');
+  B.disownFires();
+  assert.equal(pl.ns, true, 'still falling when the turn changed');
+  B.reset();
+  assert.equal(B.extras.plane.ns, false, 'a new round starts clean');
+  const o = boomers(B)[0];
+  o.fuse = 5; B.stuff._wake(o); B.disownFires();
+  assert.equal(o.ns, true);
+  const tall = B.stuff.list.find((q) => q.T.topple && !q.off && !q.gone && !q.fell);
+  B.stuff._fall(tall, 1, 0);
+  assert.equal(tall.ns, false, 'pushed over by this phone\'s own tyre');
+  B.disownFires();
+  assert.equal(tall.ns, true, 'still toppling when the turn changed');
+  B.reset();
+  assert.equal(o.ns, false, 'and so does a thing that was on a fuse');
 });

@@ -5,7 +5,7 @@ import { TyreBody } from '../../js/physics/tyreBody.js';
 import { buildWheelSpec } from '../../js/data/tyres.js';
 import { throwLimits } from '../../js/physics/throw.js';
 import { EventQueue } from '../../js/net/playout.js';
-import { ContactTap, outcomeOf, hillEvent, nearbyAnimals, planeFrac, REC, MAX_RECS } from '../../js/net/propSync.js';
+import { ContactTap, Trail, outcomeOf, hillEvent, nearbyAnimals, planeFrac, REC, MAX_RECS } from '../../js/net/propSync.js';
 import { brokenOn, brokenCount } from '../../js/net/propState.js';
 
 /** What is broken on a hill, as sorted lists of ids: the same comparison the game and tools/mp-check.cjs use. */
@@ -48,6 +48,7 @@ export function roll(opts) {
   const tA = { x: 0, y: 0, z: 0, r: spec.outerRadius, vx: 0, vz: 0, speed: 0, onFire: false }, hist = [];
   const dt = 1 / 60;
   let frames = 0, animalsAt = -1e9;
+  const trail = new Trail();                         // where the watched tyre has been drawn, as the game keeps it
   const play = (ev, late) => { hillEvent(B, ev, true, hist.length ? hist[0] : tA, stats, late); };
   const total = Math.round(secs * 60);
   for (let i = 0; i < total; i++, frames++) {
@@ -67,9 +68,10 @@ export function roll(opts) {
     // the link: everything arrives (in order); positions of animals may be lost
     while (wire.length) { const w = wire.shift(); if (!tell) continue; if ((w.m.e === 'n' || w.m.e === 'f') && opts.lose && opts.lose(w.m)) continue; q.push(w.m); }
     // the watcher's picture is `delay` frames behind
-    hist.push({ x: tA.x, y: tA.y, z: tA.z, r: tA.r, vx: tA.vx, vz: tA.vz, speed: tA.speed, onFire: false, k: clock });
+    hist.push({ x: tA.x, y: tA.y, z: tA.z, r: tA.r, vx: tA.vx, vz: tA.vz, speed: tA.speed, onFire: false, k: clock, trail });
     while (hist.length > delay + 1) hist.shift();
     const g = hist[0];
+    trail.push(g.x, g.z, g.k);
     q.play(g.k, 400, play);
     B.tyre = tell ? g : null; B.update(dt);
     if (!live && i > 60 * 6 && frames > delay + 240 && !A.stuff.active.length) break;

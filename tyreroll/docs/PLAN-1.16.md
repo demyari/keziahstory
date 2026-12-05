@@ -137,15 +137,14 @@ phone.
 | Which way a truck and trailer jack-knifed was a coin toss on each phone, and the coin was `Math.random` (rule 8). | The way is sent, and the toss uses the hill's seeded generator. |
 | The second thrower scored for whatever the first thrower's fire went on to burn. | Fire lit by being told, and everything it spreads to, scores nothing; when the second thrower lets go, everything still burning is marked the same. |
 | A touch so light that it rounded to nothing was still sent. Refused and lost events did not show in diagnostics. | Left out; shown. |
-| A broken or hostile phone could claim touches anywhere on the map, or lead animals about anywhere. | A touch must be on the hill and within 20 m of where the watched tyre is drawn (more if the event is played late); animals are led only within 120 m of it. Anything else is counted as refused and shows nothing. |
+| A broken or hostile phone could claim touches anywhere on the map, or lead animals about anywhere. | A touch must be on the hill and within 20 m of where the watched tyre is drawn (tightened again by the second review, below); animals are led only within 120 m of it. Anything else is counted as refused and shows nothing. |
 | An event from the previous round could arrive after the new round had started and be acted on. Touches were replayed even when no run was being watched. | Every event carries its round; one from another round is counted and ignored. Touches, animal places and the plane's place are acted on only while a run is being watched. |
 | A direction pointing exactly along one axis was treated as "no direction given". | Fixed for posts, trees and toppled things. |
 
 One finding was not real: "nothing limits how hard a replayed touch can push a loose thing". I wrote the test
 first and it passed on the old code: loose things already have a top speed. The test stays; nothing was changed.
 
-Not fixed, knowingly: after the second thrower lets go, anything other than fire that is still playing out from the
-first throw (a late fuse, the plane still falling) counts as the second thrower's. Burning animals run about
+Not fixed, knowingly: burning animals run about
 differently on each phone (what they set alight is told, so the damage still matches). Scorch marks and sparks are
 drawn with unseeded randomness and so differ between the phones (looks only). The glue in `main.js` (holding the
 second thrower's phone in "told" mode until they let go; sending the plane's place) has no unit test: it is covered
@@ -163,6 +162,33 @@ page errors. Just before the plane came down the two pages had it 8 m apart on i
 runs about 0.4 s behind, on purpose). Over a bad link (200 ms + 120 ms, 10% lost) with a second turn: the same
 hills, 84 of 84 events played. Smoothness is unchanged: worst lurch 0.08 to 0.18 m, no stalls, no frames drawn
 going backwards. NOT VERIFIED: two phones on a real network, and what the watcher makes of a fire they did not start.
+
+*A second review, of those fixes.* The fixes above (and the camera and settings fixes below) went to another
+independent reviewer, again given the code and not my conclusions. It found nothing wrong in the camera, the
+settings, the session code, the cleaning of network input or playing alone. In the shared hill it found four faults,
+each of which it proved with a script, and I found a fifth of the same kind while testing the fixes:
+
+| What the reviewer found | Fixed how |
+|---|---|
+| An explosion a phone was told about still lit whatever was near it on that phone, by itself. Things sit a little differently on the two phones, so the blast could reach different things (1 of the 31 explosive things on this hill showed it). | A told explosion lights nothing by itself; what caught is told, like every other fire. |
+| The second thrower still scored for some of the first thrower's doing: a chain of explosions still on their fuses, things thrown by a blast, the fire started by the plane's wreck. | A thing blown up, pushed over or brought down by being told is marked "not yours", and so is whatever it throws, sets off, knocks off a stack or sets alight. When the second thrower lets go, everything still on a fuse, in the air, toppling or falling is marked the same. A thing your own tyre then hits is yours again. |
+| (Mine, found while testing that.) A giant thing still toppling at the turn change flattened things and animals for the second thrower's score. | What it lands on scores nothing either. |
+| A message could "fetch" an animal or a loose thing from 1.2 km away to beside the tyre, and by claiming to be late it could stretch the 20 m limit on touches to 260 m. | A thing more than 40 m from where the message puts it is refused. A late touch is checked against where the watched tyre was actually drawn at that time (the phone keeps the last few seconds of its path), not against a distance that grows with the lateness claimed. Nothing is felt more than 2 s late. |
+| Two things on the hill were still decided by `Math.random` (rule 8): how long a fuse burns, and where things knocked off a stack go. | Both use the hill's seeded generator. |
+
+OBSERVED: 13 more tests (32 for the two reviews of the shared hill, 384 in the whole suite, all passing) and 41
+deliberate faults in the new code. Fourteen were not caught at first. All fourteen were gaps in my tests, not faults in
+the game, but closing them is how the toppling fault above was found. All 41 are caught now. Two real pages again
+after the fixes: over a poor link (80 ms + 60 ms, 5% lost) with the fire, the plane, the balloon and a second turn,
+both hills ended the same after each turn (4 wires then 6, 2 things burnt, the plane and the balloon), 9 touches
+replayed, none refused, none lost, no page errors, worst lurch 0.08 m. Over a bad link (200 ms + 120 ms, 10% lost)
+with a second turn: the same hills, 8 touches replayed, none refused, none lost, 85 of 86 events played when the
+figures were read (none dropped), worst lurch 0.07 m, no stalls.
+
+What that leaves, knowingly: a touch that arrives more than 2 s late is no longer felt on the watching phone (what
+broke still arrives, so the hills still match; a wire would break without its twang). The code in `main.js` that
+keeps the watched tyre's path and holds the second thrower's phone in "told" mode has no unit test; the two-page run
+is its only check. NOT VERIFIED: any of this between two phones on a real network.
 
 *The camera and the shake setting.*
 

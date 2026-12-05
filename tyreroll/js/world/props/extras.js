@@ -121,6 +121,9 @@ export class ExtrasSystem {
   }
 
   /** How far round its loop the plane is (0..1), or -1 if it is not flying. */
+  /** Two-player: the turn has passed to this phone. A plane already on its way down was the other player's. */
+  disown() { if (this.plane && this.plane.state === 'down') this.plane.ns = true; }
+
   planeFrac() { const pl = this.plane; return pl && pl.state === 'fly' && pl.len > 0 ? pl.s / pl.len : -1; }
   /** Two-player, watching: the plane is this far round its loop on the other phone. */
   flyTo(frac) {
@@ -341,7 +344,7 @@ export class ExtrasSystem {
         if (pl.mesh) pl.mesh.visible = false;
         P.fx('boom', pl.x, gy + 0.6, pl.z, 50, 0xffa020, 10);
         if (P.debris) P.debris.spawn(30, pl.x, gy + 0.5, pl.z, pl.vx * 0.3, 6, pl.vz * 0.3, 13, [0xf2c21a, 0x2a2a2e, 0xd8d8d0, 0x9aa0a6], 0.35, 5);
-        if (P.fire) P.fire._near(pl.x, pl.z, 9, (it) => { if (Math.hypot(it.x - pl.x, it.z - pl.z) < 9) P.fire.ignite(it, false); });
+        if (P.fire) P.fire._near(pl.x, pl.z, 9, (it) => { if (Math.hypot(it.x - pl.x, it.z - pl.z) < 9) P.fire.ignite(it, false, pl); });
         P._event('stuff', { what: 'boom', kind: 'plane', id: 'planeBoom', name: 'Top-dressing plane', snd: 'boom', x: pl.x, y: gy + 0.5, z: pl.z, boom: 11, vy: 7, fire: true });
       }
     }
@@ -353,6 +356,7 @@ export class ExtrasSystem {
   _planeDown(pl, nx, nz) {
     const P = this.props, c = pl.collider;
     pl.state = 'down'; pl.t = 0;
+    pl.ns = !!P._told;             // (told: the other player shot it down, and the fire its wreck starts is theirs too)
     pl.vx = pl.dx * pl.speed * 0.75 + nx * 4; pl.vy = 3; pl.vz = pl.dz * pl.speed * 0.75 + nz * 4;
     c.broken = true;
     P.fx('sparks', pl.x, pl.y, pl.z, 30, 0xffffff, 2);
@@ -410,7 +414,7 @@ export class ExtrasSystem {
     for (const t of this.turbines) { t.cool = 0; t.n = 0; }
     const pl = this.plane;
     if (pl) {
-      pl.state = 'fly'; pl.bank = 0; pl.collider.broken = false; pl.collider._hit = 0; pl.fxT = 0;
+      pl.state = 'fly'; pl.ns = false; pl.bank = 0; pl.collider.broken = false; pl.collider._hit = 0; pl.fxT = 0;
       if (pl.mesh) { pl.mesh.visible = true; }
       this._planeAt(pl, 0);
       pl.collider.cx = pl.x; pl.collider.cy = pl.y; pl.collider.cz = pl.z;

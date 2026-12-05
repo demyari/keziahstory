@@ -29,7 +29,7 @@ import { makeLink, hasNativeLink, isLanAddress, DEFAULT_PORT } from './net/trans
 import { Session } from './net/session.js';
 import { Playout, EventQueue, LINK, FL } from './net/playout.js';
 import { brokenOn } from './net/propState.js';
-import { ContactTap, outcomeOf, applyOutcome, hillEvent, nearbyAnimals, planeFrac, REC, MAX_RECS } from './net/propSync.js';
+import { ContactTap, Trail, outcomeOf, applyOutcome, hillEvent, nearbyAnimals, planeFrac, REC, MAX_RECS } from './net/propSync.js';
 import { Diag } from './ui/diag.js';
 import { patchLog } from './render/shaderPatch.js';
 import { loadSettings, setSetting, settingFromText } from './game/settings.js';
@@ -316,8 +316,9 @@ let mpAnimalsAt = 0;
 const propSync = { sent: 0, contacts: 0, refused: 0, skipped: 0, moved: 0, told: 0 };
 function propSyncReset() { mpTap.reset(); for (const k in propSync) propSync[k] = 0; }
 function setWatch(v) { watch = v; if (props) props.puppet = v === 'run'; }      // (while their tyre is away, nothing here breaks unless their phone says so)
-// where my picture has their tyre, for checking what their phone says it touched (net/propSync.js)
-const ghostAt = { x: 0, z: 0, vx: 0, vz: 0 };
+// where my picture has their tyre, and where it has had it over the last few seconds (k: the picture's own time),
+// for checking what their phone says it touched (net/propSync.js)
+const ghostAt = { x: 0, z: 0, vx: 0, vz: 0, k: NaN, trail: new Trail() };
 const sideBySide = () => mpOn() && !mpTurns;
 
 function siteById(id) { return terrain.launchSites.find(s => s.id === id) || terrain.launchSites[0]; }
@@ -471,7 +472,7 @@ function cleanupRun() {
   targets.reset();
   mpThrow = null; mpResult = null;
   clearTimeout(mpGoTimer);
-  ghost.po.reset(); ghost.events.flush(ghostLeftOver); ghost.events.reset(); ghost.whooshDue = false; ghost.jumped = false; ghost.has = false; ghost.moving = false; ghost.fire = false;
+  ghost.po.reset(); ghostAt.trail.clear(); ghostAt.k = NaN; ghost.events.flush(ghostLeftOver); ghost.events.reset(); ghost.whooshDue = false; ghost.jumped = false; ghost.has = false; ghost.moving = false; ghost.fire = false;
   propSyncReset();
 }
 
@@ -1106,7 +1107,7 @@ window.tyreResume = () => { if (sfx) sfx.setVisible(true); mpResume(); };
 function removeGhost() {
   if (ghost.wheel) { scene.remove(ghost.wheel); disposeWheel(ghost.wheel); ghost.wheel = null; }
   if (ghost.marker) ghost.marker.visible = false;
-  ghost.po.reset(); ghost.events.flush(ghostLeftOver); ghost.events.reset(); ghost.whooshDue = false; ghost.jumped = false; ghost.has = false; ghost.moving = false; ghost.fire = false;
+  ghost.po.reset(); ghostAt.trail.clear(); ghostAt.k = NaN; ghost.events.flush(ghostLeftOver); ghost.events.reset(); ghost.whooshDue = false; ghost.jumped = false; ghost.has = false; ghost.moving = false; ghost.fire = false;
   propSyncReset();
   stopWatch();
   if (props) props.puppet = false;       // (they have gone: nobody is left to tell this phone what breaks)
@@ -1213,6 +1214,8 @@ function ghostUpdate(dt) {
     ghost.wheel.position.copy(ghost.position); ghost.wheel.quaternion.copy(ghost.quaternion);
     // the throw is heard when their tyre is seen to leave the hand, not when the news of it arrived
     if (ghost.whooshDue && !(o.fl & FL.AIM)) { ghost.whooshDue = false; if (watch) sfx.whoosh(0.7); }
+    if (!(o.fl & FL.AIM)) ghostAt.trail.push(ghost.position.x, ghost.position.z, o.k);
+    ghostAt.k = o.k;
     ghost.events.play(o.k, 400, ghostPlayEvent);
   } else if (ghost.events.length) ghost.events.flush(ghostPlayEvent);      // no picture to wait for
   terrain.sample(ghost.position.x, ghost.position.z, tSample);
