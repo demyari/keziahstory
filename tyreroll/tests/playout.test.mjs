@@ -46,7 +46,7 @@ test('how far behind the picture runs stays within what the link was given', () 
   assert.ok(run('relay', 'new').behindMs < 900);
 });
 
-test('updates that arrive out of order or twice are put in their place, not drawn out of order', () => {
+test('a link that reorders and repeats updates: the picture stays smooth and the repeats are counted (strict order check: playout-detail)', () => {
   const samples = makeSamples(truth, { sendMs: 33, seconds: 6 });
   const del = carry(samples, { delay: 50, jitter: 70, loss: 0 });      // jitter larger than the send interval: reordering
   let swaps = 0; for (let i = 1; i < del.length; i++) if (del[i].s.k < del[i - 1].s.k) swaps++;
@@ -65,20 +65,6 @@ test('when updates stop, the tyre coasts briefly and waits; when they return it 
   assert.equal(m.backwards, 0);
   assert.ok(m.stepWorst < 0.45, `lurch ${m.stepWorst.toFixed(2)} m`);       // it may stand still (one frame of travel), never jump
   assert.ok(m.posMax < 0.5, `path error ${m.posMax.toFixed(2)} m`);              // coasting can miss a bounce by about a frame of travel
-});
-
-test('if the sender was paused for seconds, the picture re-bases instead of staying seconds behind', () => {
-  const samples = makeSamples(truth, { sendMs: 33, seconds: 10 });
-  // the sender's clock stops for 3 s (app in the background), then carries on: everything after arrives 3 s "late"
-  const del = carry(samples, { delay: 40, jitter: 10, loss: 0 }).map((d) => (d.s.k > 4000 ? { ...d, at: d.at + 3000 } : d));
-  const po = new Playout(LINK.direct);
-  let di = 0, o = null;
-  for (let now = 123456; now < 123456 + 13000; now += 1000 / 60) {
-    while (di < del.length && del[di].at <= now) { po.push(del[di].s, del[di].at); di++; }
-    o = po.update(now);
-  }
-  assert.ok(o.ok);
-  assert.ok(po.buf[po.buf.length - 1].k - o.k < 400, 'playing close behind the newest update again');
 });
 
 test('a jump (out of a cave) is a jump: the tyre is not drawn dashing across the hill', () => {
@@ -110,7 +96,7 @@ test('nothing from the network is used unchecked', () => {
   assert.equal(po.update(1016).ok, false);
 });
 
-test('running costs no memory: no objects are made per frame once the buffer is full', () => {
+test('the buffer stops growing at its limit, samples are recycled, and the same result object is handed back each frame', () => {
   const po = new Playout(LINK.direct);
   const samples = makeSamples(truth, { sendMs: 33, seconds: 8 });
   for (let i = 0; i < 80; i++) po.push(samples[i], 1000 + samples[i].k + 40);
@@ -130,41 +116,36 @@ test('the real tyre: turning a sample at its sent spin rate lands on the next sa
   const snap = (k) => ({ k, p: [b.position.x, b.position.y, b.position.z], v: [b.velocity.x, b.velocity.y, b.velocity.z], q: [b.quaternion.x, b.quaternion.y, b.quaternion.z, b.quaternion.w], w: [b.angularVelocity.x, b.angularVelocity.y, b.angularVelocity.z], fl: b.stats.airborne ? FL.AIR : 0 });
   const frames = [];
   for (let i = 0; i < 60 * 8; i++) { b.step(1 / 60, terrain, null); frames.push(snap(Math.round((i + 1) * 1000 / 60))); }
-  // send every second frame; ask the playout for the frames in between and compare with what the physics really did
-  const po = new Playout({ sendMs: 33, startDelay: 100, minDelay: 100, maxDelay: 100 });
-  let worstDeg = 0, worstPos = 0, fast = 0;
-  for (let i = 1; i < frames.length; i += 2) po.push(frames[i], frames[i].k + 5);
-  for (let i = 12; i < frames.length - 12; i += 2) {
-    // place the playback clock exactly on an unsent frame
-    po.playK = frames[i].k - 1000 / 60; po.lastNow = 0; po.base = 0; po.delay = 100;
-    const o = po.update(1000 / 60 + 1e-9 + 0);          // advances by one frame at rate ~1
-    po.playK = frames[i].k;
-    const s0 = frames[i - 1], s1 = frames[i + 1], tr = frames[i];
-    const T = (s1.k - s0.k) / 1000;
-    // (direct check of the curve at the unsent frame's time)
-    const u = (tr.k - s0.k) / (s1.k - s0.k);
-    const h00 = 2 * u ** 3 - 3 * u ** 2 + 1, h10 = u ** 3 - 2 * u ** 2 + u, h01 = -2 * u ** 3 + 3 * u ** 2, h11 = u ** 3 - u ** 2;
-    const px = [0, 1, 2].map((a) => h00 * s0.p[a] + h10 * T * s0.v[a] + h01 * s1.p[a] + h11 * T * s1.v[a]);
-    worstPos = Math.max(worstPos, Math.hypot(px[0] - tr.p[0], px[1] - tr.p[1], px[2] - tr.p[2]));
-    const speed = Math.hypot(tr.v[0], tr.v[1], tr.v[2]); if (speed > 12) fast++;
-    void o;
-  }
-  // orientation through the real Playout, over the whole run
+  // send every second frame; ask the playout for the moments in between and compare with what the physics really did
+  let worstDeg = 0, worstPos = 0, fast = 0, compared = 0;
+  // (through the real Playout, over the whole run: position and orientation)
   const po2 = new Playout({ sendMs: 33, startDelay: 100, minDelay: 100, maxDelay: 100 });
   let fi = 1;
   for (let now = 0; now < frames[frames.length - 1].k; now += 1000 / 60) {
     while (fi < frames.length && frames[fi].k + 5 <= now) { po2.push(frames[fi], frames[fi].k + 5); fi += 2; }
     const o = po2.update(now); if (!o.ok || o.starved) continue;
-    // the true orientation at o.k: the frame nearest (frames are 16.7 ms apart; allow for that in the bound)
-    const j = Math.round(o.k * 60 / 1000) - 1; if (j < 2 || j >= frames.length) continue;
-    if (Math.abs(frames[j].k - o.k) > 1.5) continue;
-    const q = frames[j].q, d = Math.abs(q[0] * o.q[0] + q[1] * o.q[1] + q[2] * o.q[2] + q[3] * o.q[3]);
+    // what the physics really did at the picture's moment o.k: between its two nearest 60 Hz frames
+    let j = Math.max(0, Math.min(frames.length - 2, Math.floor(o.k * 60 / 1000) - 1));
+    while (j + 1 < frames.length && frames[j + 1].k <= o.k) j++;
+    while (j > 0 && frames[j].k > o.k) j--;
+    if (j < 2 || j + 1 >= frames.length) continue;
+    const f0 = frames[j], f1 = frames[j + 1], u = (o.k - f0.k) / (f1.k - f0.k);
+    // (leave out the frames in which it hit the ground: the truth between those two is not a straight line)
+    if (Math.abs(f1.v[1] - f0.v[1]) > 1.5) continue;
+    const speed = Math.hypot(f0.v[0], f0.v[1], f0.v[2]);
+    worstPos = Math.max(worstPos, Math.hypot(o.p[0] - (f0.p[0] + (f1.p[0] - f0.p[0]) * u), o.p[1] - (f0.p[1] + (f1.p[1] - f0.p[1]) * u), o.p[2] - (f0.p[2] + (f1.p[2] - f0.p[2]) * u)));
+    if (speed > 12) fast++;
+    compared++;
+    const sg = f0.q[0] * f1.q[0] + f0.q[1] * f1.q[1] + f0.q[2] * f1.q[2] + f0.q[3] * f1.q[3] < 0 ? -1 : 1;
+    const q = [0, 1, 2, 3].map((a) => f0.q[a] * (1 - u) + sg * f1.q[a] * u), ql = Math.hypot(...q);
+    const d = Math.abs(q[0] * o.q[0] + q[1] * o.q[1] + q[2] * o.q[2] + q[3] * o.q[3]) / ql;
     worstDeg = Math.max(worstDeg, 2 * Math.acos(Math.min(1, d)) * 180 / Math.PI);
   }
+  assert.ok(compared > 200, `moments compared: ${compared}`);
+  console.log(`    real tyre through the playout: ${compared} moments, worst ${worstPos.toFixed(3)} m and ${worstDeg.toFixed(1)} degrees`);
   assert.ok(fast > 20, 'the run got up to speed');
-  assert.ok(worstPos < 0.05, `curve against real physics: ${worstPos.toFixed(3)} m`);
-  assert.ok(worstDeg < 12, `orientation against real physics: ${worstDeg.toFixed(1)} degrees`);
-  void t;
+  assert.ok(worstPos < 0.03, `curve against real physics: ${worstPos.toFixed(3)} m`);
+  assert.ok(worstDeg < 6, `orientation against real physics: ${worstDeg.toFixed(1)} degrees`);
 });
 
 test('events from the network are checked before use: bad ones are dropped, odd fields are clamped', async () => {

@@ -837,7 +837,7 @@ html, body { overscroll-behavior: none; }
 @media (pointer: coarse) and (orientation: portrait) { .tr-chat-panel.is-typing { max-height: min(340px, calc(50% - var(--tr-sat))); } }
 .tr-chat-head { display: flex; align-items: center; justify-content: space-between; flex: none; }
 .tr-chat-title { font-size: 13px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; color: var(--tr-text-dim); padding-left: 4px; }
-.tr-chat-x { appearance: none; width: 34px; height: 30px; border: 0; border-radius: 10px; background: var(--tr-glass-2); color: var(--tr-text); font-size: 14px; cursor: pointer; }
+.tr-chat-x { appearance: none; width: 48px; height: 48px; margin: -4px -2px -4px 0; border: 0; border-radius: 10px; background: var(--tr-glass-2); color: var(--tr-text); font-size: 14px; cursor: pointer; }
 .tr-chat-log { flex: 1 1 auto; min-height: 44px; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 4px; padding: 2px; }
 .tr-chat-empty { margin: auto; font-size: 13px; color: var(--tr-text-dim); }
 .tr-chat-line { max-width: 88%; padding: 6px 10px; border-radius: 14px; font-size: 14px; line-height: 1.25; overflow-wrap: anywhere; background: var(--tr-glass-3); align-self: flex-start; }
@@ -845,7 +845,7 @@ html, body { overscroll-behavior: none; }
 .tr-chat-who { display: block; font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; opacity: 0.7; }
 .tr-chat-quick { flex: none; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-bottom: 1px; }
 .tr-chat-quick::-webkit-scrollbar { display: none; }
-.tr-chat-q { appearance: none; flex: none; min-height: 34px; padding: 0 11px; border-radius: 999px; border: 1px solid var(--tr-line); background: var(--tr-glass-2); color: var(--tr-text); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; white-space: nowrap; touch-action: manipulation; }
+.tr-chat-q { appearance: none; flex: none; min-height: 48px; min-width: 48px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--tr-line); background: var(--tr-glass-2); color: var(--tr-text); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; white-space: nowrap; touch-action: manipulation; }
 .tr-chat-q:active { background: var(--tr-glass-3); }
 .tr-chat-row { flex: none; display: flex; gap: 6px; }
 .tr-chat-input { flex: 1 1 auto; min-width: 0; height: 48px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--tr-line); background: rgba(0, 0, 0, 0.35); color: var(--tr-text); font: inherit; font-size: 16px; }
@@ -857,8 +857,8 @@ html, body { overscroll-behavior: none; }
 .tr-hud.is-watching .tr-skip { display: none; }
 
 /* ---------- diagnostics (js/ui/diag.js) ---------- */
-.tr-diag { position: absolute; inset: 0; z-index: 60; display: grid; place-items: center; padding: var(--tr-sat) max(var(--tr-sar), 24px) var(--tr-sab) max(var(--tr-sal), 24px); pointer-events: none; }
-.tr-diag-card { pointer-events: auto; width: min(100%, 600px); max-height: 100%; display: flex; flex-direction: column; gap: 8px; padding: 12px 16px 14px; }
+.tr-diag { position: absolute; inset: 0; z-index: 60; display: grid; grid-template-rows: minmax(0, 1fr); place-items: center; padding: var(--tr-sat) max(var(--tr-sar), 24px) var(--tr-sab) max(var(--tr-sal), 24px); pointer-events: none; }
+.tr-diag-card { pointer-events: auto; width: min(100%, 600px); max-height: 100%; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 12px 16px 14px; }
 .tr-diag-card .tr-lobby-title { font-size: 20px; text-align: center; }
 .tr-diag-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; text-align: left; font-size: 14px; line-height: 1.35; padding-right: 4px; }
 .tr-diag-h { margin: 10px 0 2px; font-size: 12px; font-weight: 900; letter-spacing: 0.08em; text-transform: uppercase; color: var(--tr-accent); }

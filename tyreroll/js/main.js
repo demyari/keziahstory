@@ -193,6 +193,7 @@ async function boot() {
     score: (aw, id) => { if (scoring && !puppetOn) award(scoring.onPropEvent('mayhem', { award: aw, id })); } });
   resize();
   window.addEventListener('resize', resize);
+  goShortcut();            // (after everything a throw needs exists: it used to run inside setupUi and ?go=run threw)
   document.getElementById('boot').classList.add('gone');
   last = performance.now();
   requestAnimationFrame(frame);
@@ -269,7 +270,11 @@ let mp = null;                 // Session while a two-player game is on
 let mpThrow = null;            // my throw, held until both players have thrown
 let mpResult = null;           // my finished result, waiting for theirs
 let mpGoTimer = 0, mpSendAcc = 0, mpPillAcc = 0, backArmedAt = 0;
-let mpClock = 0, mpFlag = 0;     // my game clock (ms), stamped on everything sent; flags for the next update (an impact, a jump)
+let ghostMoved = false;          // their tyre has already been moved this frame (it is moved before the camera that watches it)
+// What is stamped on everything sent. mpClock is REAL time (ms): the other phone lines its clock up with it, so it must
+// not lose time when a frame runs long. mpGame is how much game time has passed: on a long frame the game advances
+// 50 ms at most, and the watcher needs to know the tyre moved for 50 ms, not for the 300 ms the clock says.
+let mpClock = 0, mpGame = 0, mpFlag = 0;     // (mpFlag: flags for the next update: an impact, a jump)
 let mpMode = '';               // 'lan' (same Wi-Fi) | 'direct' (internet, phone to phone) | 'relay' (internet, passed along)
 const MODE_LABEL = { lan: 'same Wi-Fi', direct: 'direct link', relay: 'relayed' };
 const mpTag = () => (mpMode && MODE_LABEL[mpMode] ? `2P ${MODE_LABEL[mpMode]}` : '2P');
@@ -386,8 +391,11 @@ function setupUi() {
   });
   menu.show('title');
   state = 'title';
-  // shortcut for checks and bug reports: ?go=aim (or run) &site=trig &tyre=car &size=0 &rim=alloy &seed=7 &ramps
-  // goes straight to that spot with that tyre and that deal of the loose stuff, without touching a menu
+}
+let previewSite = null;
+/** ?go=aim or ?go=run: straight to a spot with a tyre and a deal of the loose stuff, without touching a menu. */
+function goShortcut() {
+  // ?go=aim (or run) &site=trig &tyre=car &size=0 &rim=alloy &seed=7 &ramps
   const go = params.get('go');
   if (go === 'aim' || go === 'run') {
     const t = TYRES.find((x) => x.id === params.get('tyre')) || TYRES.find((x) => x.id === 'car');
@@ -397,7 +405,7 @@ function setupUi() {
     if (go === 'run') launch({ power: 0.8, aimYaw: 0, loft: 0.1, tilt: 0, yawOffset: 0, spin: 0.3 });
   }
 }
-let previewSite = null;
+
 
 function setPreviewRect(r) {
   pvRect = r && r.width > 10 && r.height > 10 ? r : null;
@@ -432,7 +440,7 @@ function cleanupRun() {
   targets.reset();
   mpThrow = null; mpResult = null;
   clearTimeout(mpGoTimer);
-  ghost.po.reset(); ghost.events.reset(); ghost.has = false; ghost.moving = false; ghost.fire = false;
+  ghost.po.reset(); ghost.events.flush(ghostLeftOver); ghost.events.reset(); ghost.whooshDue = false; ghost.has = false; ghost.moving = false; ghost.fire = false;
 }
 
 /** Get the hill ready for a throw from sel's spot. keep = the round is already under way (the second turn): leave the hill as it is. */
@@ -614,8 +622,19 @@ function mpEvent(ev) {
   mp.sendEvent(ev);
 }
 
+/** Something that changes the game (a hoop taken, a boost used): act on it when my picture of their tyre gets to that
+ *  moment, or at once if it does not say when it was. */
+function ghostWhen(ev) {
+  if (!ghost.wheel || !ghost.events.push(ev)) ghostPlayEvent(ev);
+}
+
+/** The round moved on with something still waiting for the picture: a hoop they took stays taken; the rest is dropped. */
+function ghostLeftOver(ev) { if (ev.e === 'h') targets.markTaken(ev.id, true); }
+
 /** Play their events that the picture has now reached. Watching (their turn), they are seen and heard in full. */
 function ghostPlayEvent(ev) {
+  if (ev.e === 'h') { targets.markTaken(ev.id, true); return; }
+  if (ev.e === 'x') { peerBoost(ev.id); return; }
   if (!watch) return;                                // side by side, their noises would be mistaken for mine
   if (ev.e === 'b') {
     sfx.thud(ev.i);
@@ -699,7 +718,7 @@ function useBoost(id) {
   wallet.take(id);
   endTimer = -1;                 // a tyre that had stopped is off again
   showBoosts();
-  if (mpOn()) mp.sendBoost(id);
+  if (mpOn()) mp.sendBoost(id, Math.round(mpClock));
   return true;
 }
 
@@ -822,7 +841,7 @@ async function mpSession() {
     onPeerThrown: () => {
       if (mpTurns) {
         // their tyre is away: follow it from the spotter's place at the front of the platform
-        if (watch) { watch = 'run'; hud.reset(); rig.hilltopEye = spotterEye(site.heading + (ghost.aim || 0)); sfx.whoosh(0.7); }
+        if (watch) { watch = 'run'; hud.reset(); rig.hilltopEye = spotterEye(site.heading + (ghost.aim || 0)); ghost.whooshDue = true; }
         return;
       }
       if (!mpThrow && state === 'aim') { hud.toast('Your throw!', 2000); lobby.status('They’re waiting for you', true); }
@@ -847,12 +866,12 @@ async function mpSession() {
     },
     onPeerState: (m) => { sfx.ensureRunning('net'); ghostPush(m); },   // the watcher never touches the screen
     onPeerEvent: (m) => { ghost.events.push(m); },
-    onPeerHit: (id) => targets.markTaken(id, true),
-    onPeerBoost: (id) => peerBoost(id),
+    onPeerHit: (id, k) => ghostWhen({ e: 'h', id, k }),
+    onPeerBoost: (id, k) => ghostWhen({ e: 'x', id, k }),
     onPeerDone: (r) => { if (state === 'run') hud.toast(`${r.total} to beat`, 2200); },
     onBothDone: ({ mine, theirs }) => mpShowResults(mine, theirs),
     onNext: (action) => { removeGhost(); cleanupRun(); hud.hide(); hud.hideResult(); mpToSetup(mp.isHost && action === 'sites' ? 'sites' : 'garage'); },
-    onVersionMismatch: () => hud.toast('Different game versions: both update', 5000),
+    onVersionMismatch: (info) => console.info('two-player: different versions', info),   // (the session ends itself and says why: see mpEnded)
     onClosed: (reason) => mpEnded(reason),
   });
 }
@@ -977,7 +996,7 @@ function mpTidy(message) {
   hud.hide(); hud.hideResult(); hud.hideToast && hud.hideToast();
   cleanupRun();
   menu.show('title');
-  if (message) hud.toast(message, 3000);
+  if (message) hud.toast(message, Math.max(3000, message.length * 70));   // (long enough to read: a long reason stays longer)
 }
 
 /**
@@ -999,7 +1018,7 @@ window.tyreResume = () => { if (sfx) sfx.setVisible(true); mpResume(); };
 function removeGhost() {
   if (ghost.wheel) { scene.remove(ghost.wheel); disposeWheel(ghost.wheel); ghost.wheel = null; }
   if (ghost.marker) ghost.marker.visible = false;
-  ghost.po.reset(); ghost.events.reset(); ghost.has = false; ghost.moving = false; ghost.fire = false;
+  ghost.po.reset(); ghost.events.flush(ghostLeftOver); ghost.events.reset(); ghost.whooshDue = false; ghost.has = false; ghost.moving = false; ghost.fire = false;
   puppet = null;
   stopWatch();
 }
@@ -1046,6 +1065,7 @@ function watchUpdate(dt) {
     try { puppet.step(dt, terrain, props); } catch (e) { console.error(e); puppet = null; }
     puppetOn = false;
   }
+  if (ghost.jumped) { ghost.jumped = false; rig.follow(1, ghost, R); }
   rig.follow(dt, ghost, R);
   const up = Math.max(0, p.y - R - terrain.heightAt(p.x, p.z)), air = ghost.air;
   hud.update({ speed: ghost.speed || 0, distance: ghost.distance, height: up, airTime: 0, airborne: false, ground: '', score: ghost.score });
@@ -1098,6 +1118,9 @@ function ghostUpdate(dt) {
     const R0 = ghost.spec.outerRadius;
     let y = o.p[1];
     if (!(o.fl & FL.AIM)) y = Math.max(y, terrain.heightAt(o.p[0], o.p[2]) + Math.min(R0, ghost.spec.width * 0.5) * 0.6);   // never under the hill
+    // moved somewhere else in one step (out of a cave): the watching camera jumps with it, as the thrower's does
+    const jx = o.p[0] - ghost.position.x, jy = y - ghost.position.y, jz = o.p[2] - ghost.position.z;
+    if (jx * jx + jy * jy + jz * jz > 400) ghost.jumped = true;
     ghost.position.set(o.p[0], y, o.p[2]);
     ghost.velocity.set(o.v[0], o.v[1], o.v[2]);
     ghost.quaternion.set(o.q[0], o.q[1], o.q[2], o.q[3]);
@@ -1106,8 +1129,10 @@ function ghostUpdate(dt) {
     ghost.air = (o.fl & FL.AIR) !== 0;
     ghost.fire = (o.fl & FL.FIRE) !== 0;
     ghost.wheel.position.copy(ghost.position); ghost.wheel.quaternion.copy(ghost.quaternion);
+    // the throw is heard when their tyre is seen to leave the hand, not when the news of it arrived
+    if (ghost.whooshDue && !(o.fl & FL.AIM)) { ghost.whooshDue = false; if (watch) sfx.whoosh(0.7); }
     ghost.events.play(o.k, 400, ghostPlayEvent);
-  }
+  } else if (ghost.events.length) ghost.events.flush(ghostPlayEvent);      // no picture to wait for
   terrain.sample(ghost.position.x, ghost.position.z, tSample);
   ghostDeform.px = ghost.position.x; ghostDeform.py = tSample.h; ghostDeform.pz = ghost.position.z;
   ghostDeform.nx = tSample.nx; ghostDeform.ny = tSample.ny; ghostDeform.nz = tSample.nz;
@@ -1123,7 +1148,7 @@ function ghostUpdate(dt) {
 /** Send my tyre to the other player: about 30 times a second while it is moving (15 through the relay), 4 while held. */
 function mpStream(dt) {
   if (!mpOn() || !wheel) return;
-  mpClock += dt * 1000;
+  mpGame += dt * 1000;
   mpSendAcc += dt * 1000;
   const moving = state === 'run' && body && !finished;
   const every = moving ? (LINK[mpMode] || LINK.lan).sendMs : 250;
@@ -1133,7 +1158,7 @@ function mpStream(dt) {
   const p = wheel.position, q = wheel.quaternion;
   const r3 = (v) => Math.round(v * 1000) / 1000, r2 = (v) => Math.round(v * 100) / 100, r4 = (v) => Math.round(v * 10000) / 10000;
   let fl = mpFlag; mpFlag = 0;
-  const m = { k: Math.round(mpClock), p: [r3(p.x), r3(p.y), r3(p.z)], q: [r4(q.x), r4(q.y), r4(q.z), r4(q.w)], v: [0, 0, 0], w: [0, 0, 0], fl: 0,
+  const m = { k: Math.round(mpClock), sk: Math.round(mpGame), p: [r3(p.x), r3(p.y), r3(p.z)], q: [r4(q.x), r4(q.y), r4(q.z), r4(q.w)], v: [0, 0, 0], w: [0, 0, 0], fl: 0,
     d: body ? Math.round(body.stats.distance) : 0, sc: scoring ? Math.round(scoring.liveScore) : 0, a: r3(aimYaw) };
   if (moving) {
     const v = body.velocity, w = body.angularVelocity;
@@ -1155,7 +1180,7 @@ function hitTargets(dt) {
     award(scoring.onTarget(t));
     sfx.cheer();
     particles.emit(60, t.x, t.y, t.z, body.velocity.x * 0.3, 2, body.velocity.z * 0.3, 6, t.air ? 0xffd21e : 0xff7a14, 1.3, 0.5, 1.2);
-    if (mpOn()) mp.sendHit(t.id);
+    if (mpOn()) mp.sendHit(t.id, Math.round(mpClock));
   }
 }
 
@@ -1244,6 +1269,7 @@ function frame(now) {
   let dt = (now - last) / 1000; last = now;
   if (!(dt > 0)) dt = 0.016;
   const rawDt = dt;        // (the real time since the last frame, for the frame-rate readout)
+  mpClock = tFrame0;       // (real time, never the clamped step: see mpClock)
   if (sfx) sfx.tick(dt);
   watchFrameRate(dt);
   dt = Math.min(dt, 0.05);
@@ -1296,6 +1322,8 @@ function frame(now) {
       wheel.position.copy(body.position); wheel.quaternion.copy(body.quaternion);
       trackAndDeform(dt);
     }
+    // their tyre first, then the camera that follows it (the other way round the camera is always a frame behind it)
+    ghostUpdate(dt); ghostMoved = true;
     watchUpdate(dt);
   } else if ((state === 'result' || state === 'mpwait') && body) {
     // keep simulating so it settles naturally behind the result card
@@ -1341,7 +1369,8 @@ function frame(now) {
   if (chat.visible) chat.place(state === 'aim' ? 'aim' : state === 'run' || state === 'mpwait' || state === 'mpwatch' ? 'run' : state === 'result' ? 'result' : 'menu');
   if (mpOn() || ghost.wheel) {
     mpStream(dt);
-    ghostUpdate(dt);
+    if (!ghostMoved) ghostUpdate(dt);
+    ghostMoved = false;
     mpPillAcc += dt;
     if (mpPillAcc > 0.3 && mpOn() && state === 'run' && ghost.has) { mpPillAcc = 0; lobby.status(`Them: ${Math.round(ghost.distance)} m · ${Math.round(ghost.score)} pts`); }
   }
@@ -1448,7 +1477,7 @@ function snapshot() {
     perf: { fps: +perf.fps.toFixed(1), worstMs: +perf.worstMs.toFixed(1), frameMs: +perf.frameMs.toFixed(2), updateMs: +perf.updateMs.toFixed(2), renderMs: +perf.renderMs.toFixed(2), gfxAuto: !gfxPinned },
     audio: sfx ? sfx.report() : null,
     mp: mp ? {
-      active: mpOn(), mode: mpMode, turns: mpTurns, watch, ghostHas: ghost.has, playout: ghost.po.report(), events: ghost.events.stats, link: mp.t && mp.t.report ? mp.t.report() : null,
+      active: mpOn(), mode: mpMode, turns: mpTurns, watch, ghostHas: ghost.has, wrongVersion: mp.stats ? mp.stats.wrongVersion : 0, playout: ghost.po.report(), events: ghost.events.stats, link: mp.t && mp.t.report ? mp.t.report() : null,
       ghostPos: r3(ghost.position),
     } : null,
   };

@@ -105,12 +105,30 @@ function serve() {
       const tc = Date.now();
       await (i % 2 ? A : B).evaluate(() => window.__tyre.mp.t.active.pc.close());
       // the side that closed it hears nothing from the browser: its channels are simply dead. The other side notices.
+      // while the link is down and the game is finding its way back to the relay, both sides say things that must
+      // arrive: once each, in the order they were said
+      for (let n = 0; n < 3; n++) {
+        await A.evaluate((t) => window.__tyre.mp.sendChat(t), `host cut${i} say${n}`);
+        await B.evaluate((t) => window.__tyre.mp.sendChat(t), `joiner cut${i} say${n}`);
+        await A.waitForTimeout(250);
+      }
       const relayed = await A.waitForFunction(() => window.__tyre.mp.t.report().mode === 'relay', null, { timeout: 30000 }).then(() => Date.now() - tc, () => -1);
       const back = (await direct(A, 60000)) && (await direct(B, 30000));
       const r = await report(A);
       out.cuts.push({ cutBy: i % 2 ? 'host' : 'joiner', noticedMs: relayed, backMs: back ? Date.now() - tc : -1, attempt: r.net.rtc.attempt, fails: r.net.rtc.fails });
       if (!back) { fail(`cut ${i + 1}: the direct link did not come back (${r.net.rtc.state}: ${r.net.rtc.reason})`); break; }
       if (r.net.rtc.attempt <= before) fail(`cut ${i + 1}: no new attempt was made`);
+      const rB = await report(B);
+      if (rB.mode !== 'direct') fail(`cut ${i + 1}: the joiner is not back on the direct link (${rB.mode})`);
+      // what each side was told during the cut
+      for (const [page, from, who] of [[B, 'host', 'joiner'], [A, 'joiner', 'host']]) {
+        const want = [0, 1, 2].map((n) => `${from} cut${i} say${n}`);
+        const got = await page.waitForFunction((w) => { const l = [...document.querySelectorAll('.tr-chat-line')].map((e) => e.textContent).filter((t) => t.includes(w[0].slice(0, -1))); return l.length >= 3 ? l : null; }, want, { timeout: 15000 }).then((h) => h.jsonValue(), () => null);
+        const lines = got || await page.evaluate((w) => [...document.querySelectorAll('.tr-chat-line')].map((e) => e.textContent).filter((t) => t.includes(w[0].slice(0, -1))), want);
+        const said = lines.map((t) => t.slice(t.indexOf(from)));
+        out.cuts[out.cuts.length - 1][`${who}Heard`] = said.length;
+        if (JSON.stringify(said) !== JSON.stringify(want)) fail(`cut ${i + 1}: the ${who} heard ${JSON.stringify(said)} instead of the three messages once each, in order`);
+      }
     }
     out.stillPlaying = await A.evaluate(() => window.__tyre.mp.active) && await B.evaluate(() => window.__tyre.mp.active);
     if (!out.stillPlaying) fail('the game ended when the direct link was cut');

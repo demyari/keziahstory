@@ -1,7 +1,99 @@
 # Tyre Roll v1.16: research and plan
 
-Written 5 December 2026, against v1.15 (commit `4a3ac32`). Nothing in the game has been changed yet. This is the
-plan to agree before any of it is built.
+Written 5 December 2026, against v1.15 (commit `4a3ac32`). **Building has started**: section 0 says what is built,
+how it was checked, and what only your phone can tell us. The APK on the release page is still v1.15 until you say
+the first v1.16 build should go out.
+
+## 0. What is built so far
+
+Words used below: **OBSERVED** = I ran it and saw the result. **NOT VERIFIED** = it could not be checked from here,
+with the reason. Nothing here has been seen on a real phone.
+
+| Area | Built | OBSERVED | NOT VERIFIED (what to try on the phone) |
+|---|---|---|---|
+| Rules and skills | `CLAUDE.md` (22 rules) at the top of the repository; 23 third-party skills under `.claude/skills/`, each read line by line and given a note saying where it does not fit this game; this project's own `tyreroll-verify` skill; `.claude/THIRD_PARTY_SKILLS.md` lists sources, licences and what was rejected and why. | The skills load in a session and were used for the work below. | Whether they make the game better. Nobody has measured that for any such file (section 3). |
+| Checking tools | `tools/capture.cjs` (screenshots of every screen, a repeatable run, a phone-size sweep that flags small buttons), `tools/audio-check.cjs` (measures each sound), `tools/net-check.mjs` (simulated links), `tools/mp-check.cjs` (two real pages playing each other over a bad link), `tools/rtc-check.cjs` (a real WebRTC link between two pages). | All run here. The repeatable run gives the same positions and score every time. | Frame rate and feel: headless Chromium draws in software. |
+| Sound (5.2 steps 1 to 3) | The sound engine is restarted on every kind of touch, when the app comes back, when a network message arrives, and by a once-a-second watchdog. A sound asked for while the engine is stopped waits up to 0.3 s instead of being thrown away. Lost sounds are counted. A fault where the very first sound after start-up was always dropped is fixed. Bass below 130 Hz is cut before the compressor; low tones get harmonics a phone speaker can play. Volume keys control media volume. | 13 tests, each seen failing first. Measured by rendering each sound: the part above 200 Hz is louder by 4 to 12 dB for the rolling, thud, thump, explosion, cave and plane sounds; nothing clips. | Whether you can hear the difference on the phone's speaker, and whether sound now survives a notification, a call or switching apps. Try: start a run, pull down the notification shade, come back: the rolling sound should return within a second. |
+| Two-player: watching (5.1 A) | Every update carries the sender's clock, velocity and spin. The watcher draws a curve through them a little in the past, with a buffer sized by how uneven the link has been, and never jumps or runs backwards. The wheel turns from the sent spin rate. An update goes out at the moment of the throw and at every bounce. 30 updates a second on a direct link, 15 through the relay. | Table below. | Two phones on a real network. Try: a turns game on mobile data; the watched tyre should move evenly and its wheel should spin the right way at speed. |
+| Two-player: hearing and seeing (5.1 C, first part) | Bounces, splashes, rim strikes and score awards are sent on the must-arrive path with the sender's clock and played when the watcher's picture reaches that moment: thud and dust at the landing, the score line, the award sound. The rolling sound uses the real surface; wind in the air. | In two pages over a bad link: every event the thrower sent was played by the watcher (22 of 22 on every link, none refused or too late), 29 sounds in a 12 s run where v1.15 played only the rolling loop. | What it sounds like. Fences, drums and animals still do their own thing on the watcher's phone (5.1 C, second part, not built). |
+| Two-player: direct link (5.1 B) | Set-up messages are repeated until answered and go through every broker; a failed or dropped link is tried again (four tries, counted from the last time it worked); positions travel on a second channel that never waits for a lost packet. | See "Direct link" below. | Whether two phones on two mobile networks can reach each other directly at all. Often they cannot without a relay server (5.1 E, needs your decision). |
+| Diagnostics (5.8) | A panel on the title screen (also `?diag`): frames a second and the worst frame, game and drawing time, draw calls, detail level, graphics chip, sound engine state and lost sounds, link type, how far behind the watched picture is, direct-link state and the reason if it failed. A **Test sound** button, **Copy** (so you can paste it to me), and a one-line readout while playing. | See "Diagnostics" below. | This is the tool for everything else in this column: open it on the phone and tell me what it says. |
+| Touch targets | Every button under 48 px raised to 48 (small buttons, back arrow, tabs, chips, toggles, sliders, chat). | The size sweep (below). | That they are comfortable to hit. |
+
+**The watched tyre, old against new, in two real pages.** Two pages of the game play a turns game; the link between
+them delays every position update, delays some much more, and loses some. Measured from the watcher's page against
+the thrower's real tyre, over a 12 s run. "Old" is v1.15 with one test-only change (a switch to skip drawing, so
+that both pages run at 60 frames a second here).
+
+| Link (delay + extra, loss) | Build | Behind (ms) | Off path: typical / worst (m) | Lurch: worst, and 99 frames in 100 under (m) | Stalls | Frames drawn going backwards | Sounds the watcher played |
+|---|---|---|---|---|---|---|---|
+| Good (same Wi-Fi like): 15 ms + up to 20, 1% lost | new | 172 | 0.000 / 0.01 | 0.14 (0.05) | 0 | 0 | 29 |
+|  | v1.15 | 190 | 0.005 / 0.13 | 1.07 (0.24) | 0 | 3 | rolling loop only (no counter in v1.15) |
+| Fair: 60 ms + up to 50, 3% lost | new | 356 | 0.000 / 0.01 | 0.10 (0.04) | 0 | 0 | 29 |
+|  | v1.15 | 254 | 0.005 / 0.76 | 2.09 (1.09) | 0 | 15 | rolling loop only (no counter in v1.15) |
+| Poor: 80 ms + up to 60, 5% lost | new | 380 | 0.000 / 0.01 | 0.08 (0.04) | 0 | 0 | 29 |
+|  | v1.15 | 281 | 0.005 / 1.97 | 2.07 (0.95) | 0 | 13 | rolling loop only (no counter in v1.15) |
+| Relay-like: 150 ms + up to 200, 5% lost | new | 796 | 0.000 / 0.03 | 0.16 (0.05) | 0 | 0 | 29 |
+|  | v1.15 | 445 | 0.007 / 8.95 | 8.67 (1.86) | 7 | 91 | rolling loop only (no counter in v1.15) |
+
+(Run again after the review fixes below; the figures move a little from run to run and the picture is the same.)
+Of the thrower's 22 or 23 events in each run none was dropped; the one to two not yet played when the 12 s ended
+were still waiting for the delayed picture to reach them.
+
+Both pages ran at 60 frames a second in every run, with no page errors. One moment in each run where the game
+itself moves the tyre (into a cave and out of another) is left out of the lurch figure.
+
+How to read it: *off path* is how far the drawn tyre is from where the real one went; *lurch* is the worst
+single-frame jump along the path beyond the tyre's own movement; *backwards* is how many frames the tyre was drawn
+going back along its own path. The price of the smoothness is delay: on a bad link the new picture is further
+behind, on purpose, because for watching someone else's throw an even picture matters and a later one does not.
+The same comparison in pure simulation (`tools/net-check.mjs`) also shows the wheel: v1.15 drew its turn wrong by
+100 to 173 degrees a frame at 80 km/h (it appears to stand still or go backwards); the new code is within 3.
+
+**Direct link.** `tools/rtc-check.cjs` joins two pages the way two phones join over the internet: through a
+message broker (a local stand-in that loses 30% of what it is given), then a real WebRTC link between the pages.
+OBSERVED in the last run: joined in 0.3 s; direct link up on both sides in 1.6 s; 187 position updates arrived on
+the channel that never waits and none on the must-arrive channel; 6 of 6 events played. The direct link was then
+cut five times, alternately from each side: each time the game noticed in under a second, carried on through the
+relay, and was back on the direct link on both sides in 1.5 to 4.5 s; the three chat lines each side sent during
+every cut all arrived, once each, in order. Both pages are on one machine, so this proves the set-up logic and the
+channels, not that two phones behind two mobile networks can reach each other.
+
+**A correction to section 4.1.** I wrote that straight lines between updates cut the tops off bounces (N2). When
+measured, that error was about 1 cm. What made v1.15 look bad was timing: stamping updates with their arrival
+time (N1), so the tyre lurched metres and stepped backwards, and the wheel (N3).
+
+**Independent review, and what it changed.** Rule 5 says finished work is checked by a separate reviewer that is
+given the code and not my conclusions. I did that with the first two-player commit. The reviewer wrote its own
+proof scripts and found real faults that my own tests had passed over. All of these are now fixed, each with a
+test that was seen to fail first:
+
+| What the reviewer found | Fixed how | OBSERVED after the fix |
+|---|---|---|
+| Messages that must arrive (throw, done, chat, events) could be lost or overtake each other when the game switched between the direct link and the relay. | Each one is numbered and acknowledged, on both paths, and re-sent every half second until acknowledged; the receiver puts them back in order and ignores repeats. | Real WebRTC check: during each of 5 forced cuts both sides sent 3 chat lines; all arrived once each, in order. |
+| The sender stamped updates with a clock that loses time whenever a frame takes longer than 50 ms. On a phone that hitches, the watcher's picture then waited for seconds. | The stamp is real time; a second number says how much game time passed, and the watcher draws by that. | Two pages with the thrower frozen for 300 ms every other second: frames spent waiting fell from 656 of 900 to 88 of 900 (the 88 are the freezes themselves), 7 mm off the real path. |
+| After a dropped direct link the game still believed it was on it; failures were counted twice; a stale retry timer could fire. | Mode is set back to relay when the link drops; failures counted once from the last success; timers cleared. | Same check: 5 cuts, each back on the direct link in 1.5 to 4.5 s, on both sides. |
+| Several of my tests could not fail (one compared a formula with itself). | Rewritten to compare the real code with the real physics, and checked by breaking the code on purpose 14 different ways: every break is caught by a test. | 460 moments of a real run compared: worst 9 mm and 2.1 degrees. |
+| Only the first message said which version of the game it came from; a v1.15 phone joining a v1.16 phone would leave the watcher staring at an empty ramp. | Every message carries the version; one that does not is not acted on; a mismatch ends the game at once and says which phone needs the update. | Tests. Not tried with a real v1.15 phone. |
+| A hostile or broken sender could flood the event list, stamp updates years ahead, or claim impossible speeds. | Each is bounded and counted. | Tests. |
+| Diagnostics counters ran over all games. | Start again each round; updates thrown away as unusable and messages from another version are now shown and flagged. | Tests. |
+| Two chat buttons were still under 48 px. | 48 px. | The size check and the pictures at 915x412 and 640x360. |
+| The watcher's camera swept across the hill for half a second when the tyre came out of a cave; a hoop was marked and a boost shown before the watcher's delayed picture got there; the throw was heard before it was seen. | The camera jumps with the tyre (and is now moved after the tyre each frame, not before it); hoops, boosts and the throw sound wait for the picture. | Camera after a forced 85 m jump: looking 89 m away before, 0.7 m after. A boost: the news came 145 ms ahead of the picture and was acted on 8 ms after its moment. |
+
+One fault I introduced while fixing these and caught only because I ran the real two-page check, not just the
+tests: the version tag was first named `v`, the same name a tyre update uses for its velocity, so every update
+was refused. The unit tests passed. It is now `pv`, with a test that sends a full update through and compares
+every field. This is why rule 1 exists.
+
+**Found, not fixed yet** (they belong to later steps):
+
+- On the smallest phone size (640x360) the five throw-style buttons on the aim screen are 44 px wide and their
+  labels touch; the hint text runs under the LOFT slider; the garage's stat boxes cut their text short. For the
+  UI redesign (5.7).
+- The chat button sits on top of the aim hint ("...: straight") at the top left of the aim screen.
+- The camera's smoothing uses a fixed fraction per frame (`lerp(target, dt * k)`), which rule 9 forbids: its
+  feel changes with frame rate. For the camera work in 5.3.
+- Watching from the hilltop, the ramp fills the bottom third of the screen and the tyre is small. Same.
 
 ## 1. The short version
 
@@ -33,9 +125,9 @@ graphics, then models, then the real terrain. Each step ends in an APK you can t
   wrapper, took screenshots of every screen, and close-ups of 22 models. Findings marked **[code]** are things I
   read in the source; they are not guesses, but none were reproduced on a real phone.
 - **Six research threads** ran in parallel on: agent skills and rules for making games; netcode; graphics;
-  assets and real terrain; audio and game feel; mobile UI/UX and Android. Four reports are in this document. *(The
-  netcode and UI/UX threads were still running when this draft was written; those two sections rest on my code
-  audit, on the Gaffer On Games articles read by the first thread, and on my own knowledge. See section 9.)*
+  assets and real terrain; audio and game feel; mobile UI/UX and Android. All six finished; their reports are kept
+  as delivered in `docs/research/`, each with its own list of what it could not verify. A seventh pass read the
+  candidate skill files line by line before any were installed (`docs/research/skills-vetting.md`).
 - **A real limit**: this session's network only reaches GitHub, npm, anthropic.com, developer.android.com and the
   LINZ data buckets. MDN, threejs.org, Arm and Qualcomm's guides, GDC Vault, kenney.nl and most others were
   blocked. Where the same text exists on GitHub (MDN's source, Chromium's source, three.js itself, Gaffer On Games)
@@ -107,7 +199,15 @@ Glenn Fiedler's Gaffer On Games, Android's developer docs, three.js's own `llms.
     an accent, and a light story. Every colour reads from one palette. *(Unity: "Style is a system, not a shader
     on the hero.")*
 
-If you agree, step 0 puts these in a `CLAUDE.md` in the repository so that every later session works to them.
+**Done.** These are in `CLAUDE.md` at the top of the repository (reworded, with a table of which skill to load for
+which kind of work), so every session works to them. The skills themselves are in `.claude/skills/`: eleven on
+three.js (CloudAI-X/threejs-skills, MIT), eleven on game craft (gamedev-skills/awesome-gamedev-agent-skills,
+Apache-2.0: game feel, cameras, physics tuning, performance, UI, audio, procedural generation, shaders, saves,
+prototyping, scene set-up), one on three.js performance (OpusGameLabs/game-creator, MIT), and this project's own
+`tyreroll-verify`. Each third-party file starts with a note saying where it does not fit this game (most examples
+are for Godot or Unity; several load three.js from a CDN, which this game must never do). Rejected, with reasons in
+`.claude/THIRD_PARTY_SKILLS.md`: skills that tell the agent to install tools, to run outside the sandbox, or that
+assume a build step this game does not have.
 
 ## 4. Where the game is today
 
@@ -116,7 +216,7 @@ If you agree, step 0 puts these in a `CLAUDE.md` in the repository so that every
 | # | What the code does | What you see |
 |---|---|---|
 | N1 | The watcher stamps each update with its own arrival time (`ghostPush`, `main.js`). There is no send time in the message and no clock comparison. | Any variation in delivery becomes a speed-up or a pause of the tyre. |
-| N2 | 8 to 12 position updates a second, joined by straight lines, drawn 150 to 600 ms behind. | Bounces have their tops cut off; the path is a string of straight pieces. |
+| N2 | 8 to 12 position updates a second, joined by straight lines, drawn 150 to 600 ms behind. | Bounces have their tops cut off; the path is a string of straight pieces. *(Measured since: about 1 cm. Not the real problem; see section 0.)* |
 | N3 | Rotation is blended between those same samples. A car tyre turns more than half a revolution between samples above about 45 km/h (30 km/h on the relay). | The wheel appears to spin slowly, stop or run backwards. |
 | N4 | The watcher's camera follows a velocity worked out from frame-to-frame differences of that drawn position. | The camera jitters with the tyre. |
 | N5 | One data channel, ordered and reliable. | One lost packet holds up everything behind it, then it all arrives at once. |
@@ -169,7 +269,8 @@ Sizes: **S** = about one working session, **M** = a few, **L** = many, with real
 
 ### 5.1 Two-player
 
-**A. Make the watched tyre smooth (S to M). Fixes N1 to N5, N8.**
+**A. Make the watched tyre smooth (S to M). Fixes N1 to N5, N8.** *Built, except binary packing and a send timer
+separate from the frame loop (the messages are still JSON, sent from the frame loop at a fixed spacing).*
 - Stamp every update with the sender's simulation time; estimate the clock difference between the phones over the
   link; keep an adaptive buffer (roughly two send intervals plus measured jitter) instead of the fixed 150 to 600 ms.
 - Send velocity and spin rate with each update; draw with a curve through position *and* velocity (Hermite), and
@@ -179,10 +280,12 @@ Sizes: **S** = about one working session, **M** = a few, **L** = many, with real
   (about 40 bytes instead of about 150 of JSON). Send on a fixed timer at 20 to 30 a second on a direct link.
 - Give the camera the sent velocity, not a derived one.
 
-**B. Make the direct link actually form (S). Fixes N6.**
+**B. Make the direct link actually form (S). Fixes N6.** *Built; the reason is shown in the diagnostics panel.*
 - Acknowledge and retry the set-up messages; try again when it fails or drops; show the reason on screen.
 
-**C. Send what happened, not just where the tyre is (M). Fixes N9, N10.**
+**C. Send what happened, not just where the tyre is (M). Fixes N9, N10.** *First part built: bounces, splashes, rim
+strikes, awards, surface and wind. Not built: which object was hit and where it went, so fences and drums still
+differ between the phones (N9).*
 - A reliable, time-stamped event stream: each bounce (strength and surface), each thing hit (which one, how hard,
   which way it went), awards, boosts, fire. The watcher plays these on its own delayed timeline: same sounds,
   same sparks, same score pop-ups, and the *same* fence breaks and drums explode, because the sender's result is
@@ -199,8 +302,14 @@ Sizes: **S** = about one working session, **M** = a few, **L** = many, with real
 **E. A proper relay (S to M, needs a decision from you).**
 - When phones cannot connect directly (common on mobile data), replace the public test brokers with either a TURN
   relay or a small relay of our own near New Zealand. Both need an account with a provider, which I cannot create.
-  A to C help the relayed case a lot even without this. *(Current providers, limits and prices: netcode thread,
-  pending.)*
+  A to C help the relayed case a lot even without this.
+- What the netcode research found (providers' own pages, read 5 December 2026): **Cloudflare Realtime TURN** is
+  free for the first 1,000 GB a month, then $0.05 a GB; it needs a small free "Worker" to hand out short-lived
+  passwords. **Metered Open Relay**: their own pages disagree (20 GB a month free on one page, 500 MB on another).
+  **A relay of our own on Cloudflare Durable Objects**: free up to about 2 million messages a day, but it is still
+  an ordered connection, so one lost packet still holds up the rest. The public brokers used now say in their own
+  words that they are "not intended for private or production data". My recommendation is Cloudflare TURN. A game
+  sends roughly 6 kB a second, so 1,000 GB is far more than this game will ever use.
 
 **How it will be checked**: a two-tab test that injects delay, jitter, loss and reordering and measures how far the
 drawn tyre is from the true one, before and after; a recording of what the watcher sees and hears.
@@ -209,9 +318,9 @@ drawn tyre is from the true one, before and after; a recording of what the watch
 
 | Step | What | Size |
 |---|---|---|
-| 1 | One `ensureRunning()` called on state change, on returning to the app, on network events and on every kind of touch; a once-a-second watchdog; always catch the promise. Count and log dropped sounds instead of hiding them. Fixes A1, A4. | S |
-| 2 | A test-sound button and a small audio line in the diagnostics panel (state, sample rate, latency, sounds dropped), so that if it still fails on your phone we can see why. Volume keys set to control media volume. | S |
-| 3 | Rebalance for a phone speaker: cut the master below about 120 to 150 Hz before the compressor, and move each sound's character into 200 Hz to 6 kHz. Fixes A3. | S to M |
+| 1 (built) | One `ensureRunning()` called on state change, on returning to the app, on network events and on every kind of touch; a once-a-second watchdog; always catch the promise. Count and log dropped sounds instead of hiding them. Fixes A1, A4. | S |
+| 2 (built) | A test-sound button and a small audio line in the diagnostics panel (state, sample rate, latency, sounds dropped), so that if it still fails on your phone we can see why. Volume keys set to control media volume. | S |
+| 3 (first pass built) | Rebalance for a phone speaker: cut the master below about 120 to 150 Hz before the compressor, and move each sound's character into 200 Hz to 6 kHz. Fixes A3. | S to M |
 | 4 | Render every one-shot once at load into a buffer (about 9 MB of memory, nothing added to the download); a voice manager with two or three voices per sound, priorities and stealing. Fixes A5, A6. | M |
 | 5 | Position: sounds placed in the world, quieter with distance, panned left and right (the cheap panner, not the expensive head-model one). | S |
 | 6 | Recorded samples only where synthesis sounds fake: animal voices, an explosion layer, a cheer, a countryside background (birds, wind, distant surf). CC0 sources. About 1.6 to 2.5 MB. | M |
@@ -308,7 +417,11 @@ flocks, a surf line on the black sand.
 
 ### 5.7 UI and UX
 
-*(Based on my audit and the sourced rules above; the dedicated research thread is pending.)*
+*(My audit, plus the UI/UX research in `docs/research/ui-ux.md`, which read Android's own guidance, the Game
+Accessibility Guidelines, Xbox's accessibility guidelines and Nielsen Norman Group. Its ten changes "most likely to
+improve the feel for a new player" agree with the list below and add two things: a button alternative for every
+gesture (a Throw button and aim nudges, for people who cannot flick), and keeping sliders and the aim-drag start
+zone out of the left and right edge strips where Android's back gesture lives.)*
 
 1. **First run teaches by doing**: first launch goes straight to one tyre on the easiest hill with one prompt
    ("drag to aim, flick to throw"). Loft, spin, tilt and throw styles appear after a few runs.
@@ -321,12 +434,12 @@ flocks, a surf line on the black sand.
    automatic reconnection, one-tap rematch, quick emotes as well as typed chat.
 7. **Progress**: personal bests and medals per stage, a daily challenge with the same deal of objects for everyone,
    a ghost of your own best run to roll against.
-8. **Housekeeping**: 48 dp targets and safe-area insets everywhere, a credits screen (needed for the data and
+8. **Housekeeping**: 48 dp targets (done) and safe-area insets everywhere, a credits screen (needed for the data and
    asset licences), and an in-app notice when a newer build is on the release page.
 
 ### 5.8 Platform, performance and tooling
 
-- **Diagnostics panel** (hidden behind a setting): frame time, draw calls, triangles, detail level, audio state,
+- **Diagnostics panel** (built; on the title screen): frame time, draw calls, triangles, detail level, audio state,
   link type, delay and loss. This is how your phone tells us what is true.
 - **Heat**: Android reports how close the phone is to throttling; pass that through to the detail-level logic
   instead of waiting for the frame rate to fall.
@@ -346,8 +459,8 @@ Each step ends in a build you can install. Later steps do not start until you ha
 
 | Step | Contents | Why here |
 |---|---|---|
-| 0. Foundations | Rules file; diagnostics panel; text state and URL shortcuts; baseline screenshots; three.js r187. | Everything else is measured with these. |
-| 1. Fix what is broken | Two-player A, B, C; sound steps 1 to 5. | These are the faults you named. |
+| 0. Foundations | Rules file; diagnostics panel; text state and URL shortcuts; baseline screenshots; three.js r187. | Everything else is measured with these. **Done except the three.js upgrade.** |
+| 1. Fix what is broken | Two-player A, B, C; sound steps 1 to 5. | These are the faults you named. **A, B, the first part of C and sound steps 1 to 3 are built** (section 0). |
 | 2. Feel and first impressions | Game feel 1 to 7; vibration; first-run flow; settings; result screen; garage and stage cards. | Biggest change to how it plays for the least risk. |
 | 3. Light and atmosphere | G2 to G6, G8, G10. | The look of everything already in the game. |
 | 4. Models | Hard-surface rebuild, animals, vehicles, NZ plants; samples and music. | Needs the lighting from step 3 to judge. |
@@ -380,7 +493,11 @@ it as a run of 1.16 builds, or call step 5 "2.0". That is your call (section 8).
   figure is from one Arm demo.
 - The original "Juice it or lose it" and "Art of screenshake" talks (only second-hand summaries).
 - Refresh rates above 60 Hz inside a WebView.
-- Netcode and UI/UX outside sources: pending at the time of writing.
+- Two phones on a real network: every two-player number in section 0 comes from two pages on one machine.
+- Whether a direct link between two phones on mobile data forms more often now. The set-up no longer fails on a
+  lost message, but phone networks that block direct links still block them.
+- From the UI/UX research: whether a WebView draws at 90 or 120 frames a second on phones that can; whether the
+  web vibration call works inside the app.
 
 ## 10. Main sources
 

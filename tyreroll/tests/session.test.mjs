@@ -1,7 +1,8 @@
 // Two-player session logic over a fake pair of transports. Run: node --test tests/session.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Session } from '../js/net/session.js';
+import { Session, PROTOCOL } from '../js/net/session.js';
+const V = PROTOCOL;     // forged messages below speak the right version, so they are refused for what they say
 
 function pair() {
   const mk = () => ({ onOpen: null, onMessage: null, onClose: null, open: false, sent: [], other: null,
@@ -97,11 +98,11 @@ test('the joiner cannot drive the flow, and junk messages are ignored', async ()
   const host = new Session(ta, A.cb, noTimers), join = new Session(tb, B.cb, noTimers);
   await host.host(1); await join.join('x', 1); await tick();
   join.setSite('gully'); join.next('again');
-  tb.send({ t: 'start', siteId: 'gully', sels: { host: { tyreId: 'a' }, join: { tyreId: 'b' } }, round: 9 });
-  tb.send({ t: 'go', delay: 0 }); tb.send({ t: 'nonsense' }); tb.send({ nope: 1 }); tb.send(null);
+  tb.send({ t: 'start', pv: V, siteId: 'gully', sels: { host: { tyreId: 'a' }, join: { tyreId: 'b' } }, round: 9 });
+  tb.send({ t: 'go', pv: V, delay: 0 }); tb.send({ t: 'nonsense', pv: V }); tb.send({ nope: 1 }); tb.send(null);
   await tick();
   assert.equal(host.phase, 'setup'); assert.equal(host.siteId, null);
-  ta.send({ t: 'done', result: { total: '12abc', headline: 5 } });
+  ta.send({ t: 'done', pv: V, result: { total: '12abc', headline: 5 } });
   await tick();
   assert.equal(join.theirs.done.total, 0);
 });
@@ -209,7 +210,7 @@ test('taking turns: out-of-turn messages from the other phone are ignored; the s
   host.setReady({ tyreId: 'car', sizeIndex: 0, rimId: 'alloy' }); join.setReady({ tyreId: 'car', sizeIndex: 0, rimId: 'alloy' });
   await tick();
   // it is the host's turn: a 'throw' or 'done' from the joiner does nothing
-  tb.send({ t: 'throw' }); tb.send({ t: 'done', result: { total: 99999 } });
+  tb.send({ t: 'throw', pv: V }); tb.send({ t: 'done', pv: V, result: { total: 99999 } });
   await tick();
   assert.equal(host.theirs.thrown, false); assert.equal(host.theirs.done, null);
   assert.ok(!names(A).includes('onPeerThrown') && !names(A).includes('onTurn'));
@@ -244,8 +245,8 @@ test('chat: a line of text reaches the other player at any point in the game, cl
   assert.equal(last(A, 'onChat')[1].length, 120);
   // junk from the wire
   const n = names(A).filter((x) => x === 'onChat').length;
-  tb.send({ t: 'chat', text: { a: 1 } }); tb.send({ t: 'chat' }); tb.send({ t: 'chat', text: '\u0000\u0007' });
-  tb.send({ t: 'chat', text: '<b>hi</b>' + 'y'.repeat(300) });
+  tb.send({ t: 'chat', pv: V, text: { a: 1 } }); tb.send({ t: 'chat', pv: V }); tb.send({ t: 'chat', pv: V, text: '\u0000\u0007' });
+  tb.send({ t: 'chat', pv: V, text: '<b>hi</b>' + 'y'.repeat(300) });
   await tick();
   assert.equal(names(A).filter((x) => x === 'onChat').length, n + 1);
   assert.equal(last(A, 'onChat')[1].length, 120);
@@ -280,4 +281,81 @@ test('events (a bounce, an award) reach the other player during a run, in order,
   assert.equal(got.length, 2);
   assert.deepEqual([got[0].k, got[0].e, got[1].k, got[1].e], [1200, 'b', 1300, 'a']);
   assert.equal(got[1].label, 'Twanged a fence wire!');
+});
+
+test('every message says which version of the rules it speaks; one that does not is not acted on', async () => {
+  const [ta, tb] = pair();
+  const A = log(), B = log();
+  const host = new Session(ta, A.cb, noTimers), join = new Session(tb, B.cb, noTimers);
+  await host.host(1); await join.join('10.0.0.1', 1); await tick();
+  host.setSite('trig'); host.sendChat('hello'); await tick();
+  assert.ok(ta.sent.length >= 3);
+  for (const m of ta.sent) assert.equal(m.pv, PROTOCOL, `a "${m.t}" message carries the version`);
+  // a message from some other version (an old build sends none at all) changes nothing
+  const before = B.ev.length;
+  tb.onMessage({ t: 'site', siteId: 'beach', ramps: true });
+  tb.onMessage({ t: 'site', siteId: 'beach', ramps: true, pv: PROTOCOL + 1 });
+  tb.onMessage({ t: 'chat', text: 'from the past', pv: PROTOCOL - 1 });
+  assert.equal(join.siteId, 'trig');
+  assert.equal(B.ev.length, before, 'nothing was passed to the game');
+  assert.equal(join.stats.wrongVersion, 3);
+});
+
+test('two different versions do not start a game: both are told which phone needs the update, and the session ends', async () => {
+  const [ta, tb] = pair();
+  const A = log(), B = log();
+  const host = new Session(ta, A.cb, noTimers), join = new Session(tb, B.cb, noTimers);
+  await host.host(1);
+  // the joiner is an older build: it says hello with an older number and tags nothing else
+  join._send = function (m) { if (this.connected) this.t.send(m.t === 'hello' ? { ...m, v: PROTOCOL - 1 } : (({ pv, ...rest }) => rest)(m)); };
+  await join.join('10.0.0.1', 1); await tick();
+  join.setReady({ tyreId: 'car', sizeIndex: 1, rimId: 'none' }); await tick();
+  const mis = A.ev.find((e) => e[0] === 'onVersionMismatch');
+  assert.ok(mis, 'the newer phone is told');
+  assert.equal(mis[1].theirsIsOlder, true);
+  const closed = A.ev.find((e) => e[0] === 'onClosed');
+  assert.ok(closed, 'and the session ends there instead of carrying on half-working');
+  assert.match(String(closed[1]), /update/i);
+  assert.equal(host.connected, false);
+  assert.equal(host.phase, 'idle');
+  // the older phone hears that the other one left (v1.15 shows its own "different versions" message on our hello)
+  assert.ok(tb.open === false || B.ev.some((e) => e[0] === 'onClosed'));
+});
+
+test('a tyre update arrives exactly as it was sent: the version tag does not touch its own fields (v is velocity)', async () => {
+  const [ta, tb] = pair();
+  const A = log(), B = log();
+  const host = new Session(ta, A.cb, noTimers), join = new Session(tb, B.cb, noTimers);
+  await host.host(1); await join.join('10.0.0.1', 1); await tick();
+  host.setSite('trig'); host.setReady({ tyreId: 'car', sizeIndex: 0, rimId: 'none' }); join.setReady({ tyreId: 'car', sizeIndex: 0, rimId: 'none' });
+  await tick();
+  assert.equal(host.phase, 'aim');
+  const update = { k: 1234, sk: 1200, p: [1, 2, 3], q: [0, 0, 0, 1], v: [4.5, -1, 20], w: [0, 3, 0], fl: 1, d: 12, sc: 300, a: 0.1, g: 'pasture' };
+  host.sendState({ ...update });
+  await tick();
+  const got = B.ev.find((e) => e[0] === 'onPeerState');
+  assert.ok(got, 'the update reached the game');
+  for (const key of Object.keys(update)) assert.deepEqual(got[1][key], update[key], `field "${key}"`);
+  // and it passes the same check the game puts every update through
+  const { cleanSample } = await import('../js/net/playout.js');
+  assert.ok(cleanSample(got[1]), 'the game accepts it');
+  assert.equal(join.stats.wrongVersion, 0);
+});
+
+test('a hoop hit and a boost say when they happened on the sender\'s clock, and odd ones are not passed on', async () => {
+  const [ta, tb] = pair();
+  const A = log(), B = log();
+  const host = new Session(ta, A.cb, noTimers), join = new Session(tb, B.cb, noTimers);
+  await host.host(1); await join.join('10.0.0.1', 1); await tick();
+  host.setSite('trig'); host.setReady({ tyreId: 'car', sizeIndex: 0, rimId: 'none' }); join.setReady({ tyreId: 'car', sizeIndex: 0, rimId: 'none' });
+  await tick(); host.throwNow(); join.throwNow(); await tick();
+  assert.equal(host.phase, 'run');
+  host.sendHit('t2', 4321); host.sendBoost('hop', 5000); host.sendHit('t3');
+  await tick();
+  const hits = B.ev.filter((e) => e[0] === 'onPeerHit'), boosts = B.ev.filter((e) => e[0] === 'onPeerBoost');
+  assert.deepEqual(hits.map((e) => e.slice(1)), [['t2', 4321], ['t3']]);
+  assert.deepEqual(boosts.map((e) => e.slice(1)), [['hop', 5000]]);
+  ta.send({ t: 'hit', pv: V, id: { a: 1 } }); ta.send({ t: 'hit', pv: V, id: 'y'.repeat(40) }); ta.send({ t: 'hit', pv: V });
+  await tick();
+  assert.equal(B.ev.filter((e) => e[0] === 'onPeerHit').length, 2, 'a hit with no proper id is dropped');
 });

@@ -8,6 +8,9 @@
 //            (now and then one is 4x later: a burst). Default 80,60,5. Other messages arrive late but in order.
 //   --mode   lan | direct | relay: which kind of link the game is told it is on (sets send rate and buffer). Default direct
 //   --root   serve another copy of the game (for example the last release, unpacked with git archive) to compare
+//   --hitch  MS: freeze the thrower's page for that long every other second (a slow phone)
+//   --boost  the thrower uses a boost at 2 s; reports how far ahead of the watcher's picture the news came, and when it was acted on
+//   --warp   move the thrower's tyre 85 m in one step at 3 s (what a cave does), and report where the watcher's camera looked
 //   --trace  FILE: one line per watcher frame (ms since the throw, frame ms, picture ms, speed, lurch m, off path m)
 //   --raw    FILE: every frame both pages wrote down (wall-clock ms, x, y, z[, speed]), as JSON
 //   --shots  save a picture of the watcher's screen every second (the pages then draw, at a few frames a second:
@@ -17,7 +20,8 @@
 //   behind       how far in the past the watcher's picture is (ms)
 //   off path     how far the drawn tyre is from where the real one went (m): typical and worst
 //   lurch        the worst single-frame jump along its path beyond the tyre's own movement (m), and the level
-//                99 frames in 100 stay under. Where the game itself moves the tyre (a cave) is left out.
+//                99 frames in 100 stay under. Where the game itself moves the tyre (a cave), and where the
+//                thrower's own page missed frames, is left out and counted.
 //   stalls       times the picture stood still for 100 ms or more while the real tyre was moving
 //   sounds       sounds the watcher's phone played during the run
 //
@@ -30,8 +34,8 @@ const fs = require('fs');
 const path = require('path');
 
 const args = process.argv.slice(2);
-const opt = { link: '80,60,5', secs: '12', mode: 'direct', root: path.resolve(__dirname, '..'), shots: '' };
-for (let i = 0; i < args.length; i++) if (args[i] === '--json') opt.json = true; else if (args[i].startsWith('--')) opt[args[i].slice(2)] = args[++i];
+const opt = { link: '80,60,5', secs: '12', mode: 'direct', hitch: '0', root: path.resolve(__dirname, '..'), shots: '' };
+for (let i = 0; i < args.length; i++) if (args[i] === '--json') opt.json = true; else if (args[i] === '--warp') opt.warp = true; else if (args[i] === '--boost') opt.boost = true; else if (args[i].startsWith('--')) opt[args[i].slice(2)] = args[++i];
 const ROOT = path.resolve(opt.root);
 const LINK = opt.link.split(',').map(Number);
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg' };
@@ -85,7 +89,7 @@ function record(which) {
       if (b && t.state === 'run') rows.push([wall(), w.position.x, w.position.y, w.position.z, Math.hypot(b.velocity.x, b.velocity.y, b.velocity.z), t.snapshot ? t.snapshot().run.t * 1000 : 0, b.stats.airborne ? 1 : 0]);
     } else {
       const g = t.ghost;
-      if (g && g.has && t.watch === 'run') rows.push([wall(), g.position.x, g.position.y, g.position.z, g.po ? g.po.out.k : 0, g.po ? g.po.out.fl : 0, g.po && g.po.out.starved ? 1 : 0]);
+      if (g && g.has && t.watch === 'run') rows.push([wall(), g.position.x, g.position.y, g.position.z, g.po ? g.po.out.k : 0, g.po ? g.po.out.fl : 0, g.po && g.po.out.starved ? 1 : 0, t.rig && t.rig.lookSmooth ? t.rig.lookSmooth.distanceTo(g.position) : 0]);
     }
     requestAnimationFrame(tick);
   };
@@ -94,7 +98,7 @@ function record(which) {
 
 function analyse(truth, seen) {
   // for each frame the watcher drew, the place on the real path nearest to it, searching forward from the last one
-  const out = { frames: 0, behind: [], off: [], lurch: 0, stalls: 0, back: 0, teleports: 0, trace: [] };
+  const out = { frames: 0, behind: [], off: [], lurch: 0, stalls: 0, back: 0, teleports: 0, hitches: 0, trace: [] };
   const t00 = truth.length ? truth[0][0] : 0;
   if (truth.length < 10 || seen.length < 10) return out;
   let i = 0, lastTau = NaN, lastW = NaN, still = 0, last = null, away = false;
@@ -118,6 +122,11 @@ function analyse(truth, seen) {
     for (let j = Math.max(0, bi - 4); j < Math.min(truth.length - 1, bi + 5); j++) if (Math.hypot(truth[j + 1][1] - truth[j][1], truth[j + 1][2] - truth[j][2], truth[j + 1][3] - truth[j][3]) > 5) jump = true;
     if (jump) { if (!out._inJump) out.teleports++; out._inJump = true; lastTau = NaN; last = null; still = 0; continue; }
     out._inJump = false;
+    // likewise where the thrower's own page missed frames (this machine was busy): its tyre jumped on its own screen
+    let hitch = false;
+    for (let j = Math.max(0, bi - 4); j < Math.min(truth.length - 1, bi + 5); j++) if (truth[j + 1][0] - truth[j][0] > 40) hitch = true;
+    if (hitch) { if (!out._inHitch) out.hitches++; out._inHitch = true; lastTau = NaN; last = null; still = 0; continue; }
+    out._inHitch = false;
     if (speed < 3 || g[0] > truth[truth.length - 1][0]) { lastTau = NaN; last = null; still = 0; continue; }   // only while the real tyre is properly moving
     // The watcher is told "thrown" at once, but its picture runs a little behind: until the drawn tyre has left the
     // hand there is nothing to judge (it is rightly still while the real one is already away).
@@ -178,27 +187,45 @@ const p95 = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s
   if (opt.shots) fs.mkdirSync(opt.shots, { recursive: true });
   for (let s = 1; s <= secs; s++) {
     await B.waitForTimeout(1000);
+    // --hitch MS: the thrower's page freezes for that long every other second (a slow phone, a notification)
+    if (+opt.hitch > 0 && s % 2 === 0) await A.evaluate((ms) => { const t = performance.now(); while (performance.now() - t < ms); }, +opt.hitch);
+    // --boost: at 2 s the thrower uses a boost; the watcher writes down when the news came and when it acted on it
+    if (opt.boost && s === 1) await B.evaluate(() => {
+      const q = window.__tyre.ghost.events, log = window.__timed = [], push = q.push, play = q.play;
+      q.push = function (m) { if (m && (m.e === 'h' || m.e === 'x')) log.push({ e: m.e, id: m.id, cameAheadOfPictureMs: Math.round(m.k - window.__tyre.ghost.po.out.k) }); return push.call(this, m); };
+      q.play = function (k, late, fn) { return play.call(this, k, late, (ev, lateMs) => { if (ev.e === 'h' || ev.e === 'x') log.push({ e: ev.e, id: ev.id, actedAfterItsMomentMs: Math.round(lateMs) }); fn(ev, lateMs); }); };
+    });
+    if (opt.boost && s === 2) await A.evaluate(() => { const t = window.__tyre; t.wallet.earn(50); t.wallet.buy && t.wallet.buy('hop'); window.__boosted = t.useBoost('hop'); });
+    // --warp: at 3 s the thrower's tyre is moved 85 m in one step, the way a cave does it
+    if (opt.warp && s === 3) await A.evaluate(() => { const t = window.__tyre, b = t.body; if (!b) return; const x = b.position.x + 60, z = b.position.z - 60; b.warp(x, t.terrain.heightAt(x, z) + 1, z, 0, -1, 12); t.mayhem.warped = true; });
     if (opt.shots) await B.screenshot({ path: path.join(opt.shots, `watcher-${String(s).padStart(2, '0')}.png`) });
   }
   const truth = await A.evaluate(() => window.__rows);
   const seen = await B.evaluate(() => window.__rows);
   const link = await A.evaluate(() => window.__link);
+  const timed = opt.boost ? { used: await A.evaluate(() => window.__boosted), log: await B.evaluate(() => window.__timed) } : undefined;
   const snapB = await B.evaluate(() => { const t = window.__tyre; return { snap: t.snapshot ? t.snapshot() : null, played: t.sfx && t.sfx.stats ? t.sfx.stats.played : null, audio: t.sfx && t.sfx.ctx ? t.sfx.ctx.state : null }; });
   const three = await A.evaluate(() => (window.__tyre.snapshot ? window.__tyre.snapshot().three : null));
   await browser.close(); srv.close();
 
   if (opt.raw) fs.writeFileSync(opt.raw, JSON.stringify({ truth, seen }));
   const r = analyse(truth, seen);
+  // after the game moved the tyre somewhere else in one step: how far from it the watcher's camera was still looking
+  let camOff = null;
+  for (let i = 1; i < seen.length; i++) {
+    if (Math.hypot(seen[i][1] - seen[i - 1][1], seen[i][2] - seen[i - 1][2], seen[i][3] - seen[i - 1][3]) < 20) continue;
+    for (let j = i; j < Math.min(seen.length, i + 6); j++) camOff = Math.max(camOff || 0, seen[j][7] || 0);
+  }
   const fps = (rows) => (rows.length > 1 ? (rows.length - 1) / ((rows[rows.length - 1][0] - rows[0][0]) / 1000) : 0);
   const res = {
     build: ROOT, mode: opt.mode, link: { delayMs: LINK[0], jitterMs: LINK[1], lossPct: LINK[2], sent: link.sent, lost: link.lost },
     throwerFrames: truth.length, throwerFps: +fps(truth).toFixed(1), watcherFrames: seen.length, watcherFps: +fps(seen).toFixed(1),
     measuredFrames: r.frames,
     behindMs: Math.round(med(r.behind)), offPathTypicalM: +med(r.off).toFixed(3), offPath95M: +p95(r.off).toFixed(3), offPathWorstM: +Math.max(0, ...r.off).toFixed(3),
-    worstLurchM: +r.lurch.toFixed(3), lurch99M: +pct(r.trace.map((x) => x[4]), 0.99).toFixed(3), stalls: r.stalls, wentBackwards: r.back, teleportsInRun: r.teleports,
+    worstLurchM: +r.lurch.toFixed(3), lurch99M: +pct(r.trace.map((x) => x[4]), 0.99).toFixed(3), stalls: r.stalls, wentBackwards: r.back, teleportsInRun: r.teleports, cameraOffAfterJumpM: camOff == null ? null : +camOff.toFixed(1), throwerHitches: r.hitches,
     watcherSoundsPlayed: snapB.played === null || sounds0 === null ? null : snapB.played - sounds0, watcherAudio: snapB.audio,
     playout: snapB.snap && snapB.snap.mp ? snapB.snap.mp.playout : null, events: snapB.snap && snapB.snap.mp ? snapB.snap.mp.events : null,
-    three, errors: errs,
+    timed, three, errors: errs,
   };
   if (opt.trace) fs.writeFileSync(opt.trace, r.trace.map((x) => x.join('\t')).join('\n'));
   console.log(opt.json ? JSON.stringify(res) : JSON.stringify(res, null, 1));

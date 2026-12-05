@@ -54,3 +54,20 @@ test('the one-line readout names frame rate, draws, sound and, in a two-player g
   s.audio.dropped = 2; s.mp = { active: true, mode: 'direct', playout: { delayMs: 140, starvedFrames: 3 } };
   assert.equal(diagLine(s), '58 fps · worst 21 ms · 150 draws · sound running (2 lost) · direct 140 ms behind, waited 3');
 });
+
+test('updates that were thrown away as unusable are shown and flagged (a build that sends nonsense shows up here)', () => {
+  const s = base();
+  s.mp = { active: true, mode: 'lan', playout: { delayMs: 120, received: 0, late: 0, duplicate: 0, refused: 218, jitterMs: 4, peakLateMs: 30, starvedFrames: 0, frames: 0 }, events: { received: 8, played: 0, dropped: 0, refused: 0 }, link: null, wrongVersion: 3 };
+  const rows = diagRows(s);
+  const r = find(rows, 'Two players', 'Updates received / late / repeated / unusable');
+  assert.equal(r[1], '0 / 0 / 0 / 218');
+  assert.equal(r[2], true);
+  const v = find(rows, 'Two players', 'Messages in another version of the game');
+  assert.equal(v[1], '3'); assert.equal(v[2], true);
+  assert.match(diagText(s), /unusable: 0 \/ 0 \/ 0 \/ 218 +<-- look at this/);
+  // a healthy link flags neither
+  s.mp.playout.refused = 0; s.mp.playout.received = 300; s.mp.wrongVersion = 0;
+  const ok = diagRows(s);
+  assert.ok(!find(ok, 'Two players', 'Updates received / late / repeated / unusable')[2]);
+  assert.ok(!find(ok, 'Two players', 'Messages in another version of the game')[2]);
+});

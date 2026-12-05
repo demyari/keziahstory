@@ -20,6 +20,7 @@
 //   next {action}  chat {text}  bye  p (keep-alive)
 
 export const PROTOCOL = 8;      // 8: updates carry the sender's clock, velocity and spin; events (bounces, awards) travel too. 7: loose stuff dealt out again each roll (the seed comes with the round), more fences and trees. 6: the night stage, bulls, turbines and the rest (the world changed). 5: fire, caves, five more stages. 4: taking turns, chat. 3: boosts. 2: launch ramps, the Big Air stage, pressure and wheel weights
+const okTime = (k) => (typeof k === 'number' && Number.isFinite(k) && k >= 0 && k <= 4e9 ? [k] : []);   // a clock reading from the network, if it is one
 const PING_MS = 2000, DEAD_MS = 20000, GO_DELAY_MS = 1200;   // 20 s of silence before giving up (a glance at another app is fine)
 
 export const CHAT_MAX = 120;
@@ -67,6 +68,7 @@ export class Session {
     this._lastRx = 0;
     this._ping = null;
     this._goSent = false;
+    this.stats = { wrongVersion: 0 };   // messages not acted on because they spoke another version
     transport.onOpen = (addr) => this._onOpen(addr);
     transport.onMessage = (m) => this._onMessage(m);
     transport.onClose = (reason) => this._onClose(reason);
@@ -138,9 +140,10 @@ export class Session {
   sendState(s) { if (this.phase === 'aim' || this.phase === 'run' || this.phase === 'results') this._send({ t: 's', ...s }); }
   /** Something happened to my tyre (a bounce, an award...): must arrive, and carries my clock. */
   sendEvent(ev) { if (this.phase === 'run' || this.phase === 'results') this._send({ t: 'ev', ...ev }); }
-  sendHit(id) { this._send({ t: 'hit', id }); }
+  // (k: when it happened on my clock, so the other phone can act on it when its picture of my tyre gets there)
+  sendHit(id, k) { const m = { t: 'hit', id }; if (Number.isFinite(k)) m.k = k; this._send(m); }
   /** I fired a boost (the other phone shows it on my tyre; the effect itself is already in my tyre's stream). */
-  sendBoost(id) { if (this.phase === 'run') this._send({ t: 'boost', id: String(id) }); }
+  sendBoost(id, k) { if (this.phase !== 'run') return; const m = { t: 'boost', id: String(id) }; if (Number.isFinite(k)) m.k = k; this._send(m); }
 
   /** My tyre has stopped. result = { total, headline, distance, ... } (small, plain data). */
   finish(result) {
@@ -167,7 +170,9 @@ export class Session {
   }
 
   // ---- internals -------------------------------------------------------------------------------
-  _send(m) { if (this.connected) this.t.send(m); }
+  // Every message carries the version as `pv`, so one from another build is never half-understood. (Not `v`: that is
+  // the velocity in a tyre update. `hello` also says it as `v`, which is where builds before 1.16 look.)
+  _send(m) { if (this.connected) { m.pv = PROTOCOL; this.t.send(m); } }
   _call(name, ...args) { const f = this.cb[name]; if (f) try { return f(...args); } catch (e) { console.error(e); } return undefined; }
   _setPhase(p) { if (this.phase !== p) { this.phase = p; this._call('onPhase', p); } }
 
@@ -267,11 +272,21 @@ export class Session {
   _onMessage(m) {
     this._lastRx = this.now();
     if (!m || typeof m.t !== 'string') return;
+    if (m.t === 'hello') {
+      this.theirs.name = typeof m.name === 'string' ? m.name.slice(0, 24) : '';
+      if (m.v !== PROTOCOL) {
+        // Two versions cannot play each other: say which phone needs the update and stop here, rather than start a
+        // game in which one side's messages mean nothing to the other.
+        const theirs = Number.isInteger(m.v) && m.v > 0 && m.v < 1e6 ? m.v : 0;
+        const theirsIsOlder = theirs < PROTOCOL;
+        this._call('onVersionMismatch', { theirs, mine: PROTOCOL, theirsIsOlder });
+        this._send({ t: 'bye' });
+        this._onClose(theirsIsOlder ? 'the other phone has an older version of the game. Update the game on that phone' : 'this phone has an older version of the game. Update the game on this phone');
+      }
+      return;
+    }
+    if (m.pv !== PROTOCOL) { this.stats.wrongVersion++; return; }
     switch (m.t) {
-      case 'hello':
-        this.theirs.name = typeof m.name === 'string' ? m.name.slice(0, 24) : '';
-        if ((m.v | 0) !== PROTOCOL) this._call('onVersionMismatch', m.v);
-        break;
       case 'site':
         if (!this.isHost && typeof m.siteId === 'string') { this.siteId = m.siteId; this.ramps = !!m.ramps; this.turns = !!m.turns; this._call('onSite', m.siteId, this.ramps); }
         break;
@@ -308,10 +323,10 @@ export class Session {
         if (this.phase === 'run' || this.phase === 'results' || this.phase === 'aim') this._call('onPeerEvent', m);
         break;
       case 'hit':
-        this._call('onPeerHit', m.id);
+        if (typeof m.id === 'string' && m.id.length > 0 && m.id.length <= 16) this._call('onPeerHit', m.id, ...okTime(m.k));
         break;
       case 'boost':
-        if (typeof m.id === 'string' && m.id.length <= 16 && (this.phase === 'run' || this.phase === 'results')) this._call('onPeerBoost', m.id);
+        if (typeof m.id === 'string' && m.id.length <= 16 && (this.phase === 'run' || this.phase === 'results')) this._call('onPeerBoost', m.id, ...okTime(m.k));
         break;
       case 'chat': {
         const text = cleanChat(m.text);

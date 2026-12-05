@@ -8,6 +8,7 @@
 //   run        a fixed throw from a fixed spot with a fixed seed: shots and state at set times
 //   sizes      title, garage, aim and run HUD at each phone size (clipped and overlapping UI shows up here)
 //   closeups   one close picture of each kind of model on the hill
+//   chat       the two-player chat panel, open, at two phone sizes
 //   diag       the diagnostics panel, its test-sound button, and the one-line readout during a run
 //   look=x,y,z,tx,ty,tz   one picture from a camera at x,y,z looking at tx,ty,tz
 //
@@ -145,6 +146,17 @@ const PHONE_SIZES = [[915, 412], [780, 360], [960, 432], [1280, 720], [640, 360]
       page = await open('640x360', 'diag');
       await settle(page, 2500); await shot(page, dir, '3-diag-small', 'the panel on the smallest phone'); await checkTargets(page, 'diagnostics 640x360');
       await page.close();
+    },
+    async chat() {
+      // the two-player chat panel, opened without a second player, on a usual phone and on the smallest
+      const dir = outDir('chat');
+      for (const size of [opt.size, '640x360']) {
+        const page = await open(size, `go=aim&site=${opt.site}&tyre=${opt.tyre}&seed=${opt.seed}`);
+        await settle(page, 2000);
+        await page.evaluate(() => { const c = window.__tyre.chat; c.show(); c.place('aim'); c.add('them', 'Nice roll!'); c.add('me', 'Watch this one'); c.open(); });
+        await settle(page, 600); await shot(page, dir, `chat-${size}`, 'chat panel open on the aim screen'); await checkTargets(page, `chat ${size}`);
+        await page.close();
+      }
     },
     async run() {
       const dir = outDir('run'), page = await open(opt.size, `go=aim&site=${opt.site}&tyre=${opt.tyre}&seed=${opt.seed}`);

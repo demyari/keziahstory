@@ -107,7 +107,7 @@ export class InternetTransport {
     this.sdc = null;                   // the second direct channel: positions only, never waits for a lost packet
     // the direct link: which attempt this is, how far it got and why it failed (shown in the diagnostics panel)
     this.rtc = { attempt: 0, fails: 0, state: rtc ? 'not started' : 'off', reason: '', skipped: 0 };
-    this._rtcTimer = null; this._rtcAgain = null; this._offer = null; this._answer = null;
+    this._rtcTimer = null; this._rtcAgain = null; this._offer = null; this._answer = null; this._myIce = [];
     this._knock = null; this._closed = false; this._pendingJoin = null; this._ice = [];
     // encryption is asynchronous: these chains keep messages in the order they were sent and received
     this._outChain = Promise.resolve(); this._inChain = Promise.resolve();
@@ -160,33 +160,48 @@ export class InternetTransport {
 
   send(obj) {
     if (!this.open) return;
-    if (obj && obj.t === 's' && this.sdc && this.sdc.readyState === 'open') {
-      // positions: if the channel is backing up, this one is skipped (the next replaces it) rather than queued
-      if (this.sdc.bufferedAmount > 16384) { this.rtc.skipped++; return; }
-      try { this.sdc.send(JSON.stringify(obj)); return; } catch (e) { /* fall through */ }
+    if (obj && obj.t === 's') {
+      // positions: the next one replaces this one, so it is never queued and never re-sent
+      const sdc = this.sdc;
+      if (sdc && sdc.readyState === 'open') {
+        if (sdc.bufferedAmount > 16384) { this.rtc.skipped++; return; }
+        try { sdc.send(JSON.stringify(obj)); return; } catch (e) { /* fall through to the relay */ }
+      }
+      this._publish({ k: 'g', d: obj }, false);
+      return;
     }
-    if (this.dc && this.dc.readyState === 'open') {
-      try { this.dc.send(JSON.stringify(obj)); return; } catch (e) { /* fall through to the relay */ }
+    if (obj && obj.t === 'p') {             // keep-alives: disposable too
+      if (!this._direct({ k: 'g', d: obj })) this._publish({ k: 'g', d: obj }, false);
+      return;
     }
-    // position updates ('s') and keep-alives ('p') are disposable; everything else must get there
-    if (obj && (obj.t === 's' || obj.t === 'p')) { this._publish({ k: 'g', d: obj }, false); return; }
+    // Everything else must get there, once and in order, whichever path it takes and even if the path changes on
+    // the way: it is numbered, kept until the other side says it has it, and said again until then.
     const r = ++this._rid;
     this._pending.set(r, { d: obj, tries: 0 });
-    this._publish({ k: 'g', d: obj, r }, true);
+    if (!this._direct({ k: 'g', d: obj, r })) this._publish({ k: 'g', d: obj, r }, true);
     if (!this._resend) this._resend = setInterval(() => this._resendPending(), 500);
+  }
+
+  /** Write to the direct link if there is one. Returns false if there is not (or it would not take it). */
+  _direct(msg) {
+    const dc = this.dc;
+    if (!dc || dc.readyState !== 'open') return false;
+    try { dc.send(JSON.stringify(msg)); return true; } catch (e) { return false; }
   }
 
   _resendPending() {
     if (this._closed || !this._pending.size) { clearInterval(this._resend); this._resend = null; return; }
     for (const [r, p] of this._pending) {
       if (++p.tries > 40) { this._pending.delete(r); continue; }      // 20 s: the session's own time-out takes over
+      // not acknowledged in half a second: say it again, down the direct link and (it may have died quietly) the relay
+      this._direct({ k: 'g', d: p.d, r });
       this._publish({ k: 'g', d: p.d, r }, true);
     }
   }
 
   /** A numbered game message arrived: acknowledge it, and hand messages on strictly in order, each once. */
-  _reliableIn(m) {
-    this._publish({ k: 'ga', r: m.r }, true);
+  _reliableIn(m, direct = false) {
+    if (!(direct && this._direct({ k: 'ga', r: m.r }))) this._publish({ k: 'ga', r: m.r }, true);
     if (m.r < this._expect || this._held.has(m.r)) return;             // a repeat
     this._held.set(m.r, m.d);
     while (this._held.has(this._expect)) {
@@ -387,10 +402,18 @@ export class InternetTransport {
       const pc = new PC({ iceServers: [{ urls: this.stun }] });
       const a = this.rtc.attempt;
       // the set-up messages go through every broker (one lost message used to leave the game relayed for good)
-      pc.onicecandidate = (ev) => { if (ev.candidate && this.pc === pc) this._publish({ k: 'rtc', d: { a, ice: ev.candidate.toJSON ? ev.candidate.toJSON() : ev.candidate } }, true); };
+      this._myIce = [];
+      pc.onicecandidate = (ev) => {
+        if (!ev.candidate || this.pc !== pc) return;
+        const ice = ev.candidate.toJSON ? ev.candidate.toJSON() : ev.candidate;
+        if (this._myIce.length < 24) this._myIce.push(ice);      // kept, to be said again until the link is up (see _rtcRepeat)
+        this._publish({ k: 'rtc', d: { a, ice } }, true);
+      };
       pc.onconnectionstatechange = () => {
         if (this.pc !== pc) return;
-        if (pc.connectionState === 'failed' || pc.connectionState === 'closed') this._rtcLost('the phones could not reach each other directly (' + pc.connectionState + ')');
+        if (pc.connectionState === 'failed' || pc.connectionState === 'closed') this._rtcLost('the phones could not reach each other directly (' + pc.connectionState + ')', pc);
+        // "disconnected" can mend itself; one that has not after 4 s is treated as lost (the relay is better than nothing)
+        else if (pc.connectionState === 'disconnected') setTimeout(() => { if (this.pc === pc && pc.connectionState === 'disconnected') this._rtcLost('the direct link went quiet', pc); }, 4000);
       };
       this.pc = pc;
       return pc;
@@ -399,40 +422,53 @@ export class InternetTransport {
 
   /** Both channels are agreed by number on both sides, so neither depends on a message arriving to exist. */
   _channels(pc) {
-    this._wire(pc.createDataChannel('game', { ordered: true, negotiated: true, id: 0 }));
+    this._wire(pc, pc.createDataChannel('game', { ordered: true, negotiated: true, id: 0 }));
     const sdc = pc.createDataChannel('state', { ordered: false, maxRetransmits: 0, negotiated: true, id: 1 });
     this.sdc = sdc;
     sdc.onclose = () => { if (this.sdc === sdc) this.sdc = null; };
     sdc.onerror = () => {};
     sdc.onmessage = (ev) => {
-      if (typeof ev.data !== 'string') return;
+      if (this.sdc !== sdc || typeof ev.data !== 'string') return;
       let obj = null;
       try { obj = JSON.parse(ev.data); } catch (e) { return; }
       if (obj && obj.t === 's') this._deliver(obj);       // positions only on this channel
     };
   }
 
-  _wire(dc) {
+  _wire(pc, dc) {
     this.dc = dc;
-    dc.onopen = () => { this.rtc.state = 'connected'; this.rtc.reason = ''; this.rtc.fails = 0; clearInterval(this._rtcTimer); this._setMode('direct'); };
-    dc.onclose = () => { if (this.dc === dc) { this.dc = null; this._rtcLost('the direct link closed'); } };
+    dc.onopen = () => {
+      if (this.dc !== dc) return;                    // a link that was given up on: it must not come back to life
+      this.rtc.state = 'connected'; this.rtc.reason = ''; this.rtc.fails = 0;
+      clearInterval(this._rtcTimer); clearTimeout(this._rtcAgain);
+      this._setMode('direct');
+    };
+    dc.onclose = () => { if (this.dc === dc) this._rtcLost('the direct link closed', pc); };
     dc.onerror = () => {};
     dc.onmessage = (ev) => {
-      if (typeof ev.data !== 'string') return;
-      let obj = null;
-      try { obj = JSON.parse(ev.data); } catch (e) { return; }
-      this._deliver(obj);
+      if (this.dc !== dc || typeof ev.data !== 'string') return;
+      let m = null;
+      try { m = JSON.parse(ev.data); } catch (e) { return; }
+      if (!m || typeof m !== 'object') return;
+      if (m.k === 'g') { if (Number.isInteger(m.r) && m.r > 0) this._reliableIn(m, true); else this._deliver(m.d); }
+      else if (m.k === 'ga') this._pending.delete(m.r);
     };
   }
 
-  /** The direct link failed or dropped: carry on through the relay, and (host) try again a few times. */
-  _rtcLost(reason) {
-    if (this._closed) return;
+  /**
+   * The direct link (the one made with pc) failed or dropped: close it, carry on through the relay, and (host) try
+   * again a few times. Reports about a link that has already been replaced or given up on are ignored, so one drop
+   * is one failure however many ways the browser announces it.
+   */
+  _rtcLost(reason, pc) {
+    if (this._closed || !pc || this.pc !== pc) return;
+    // tell the other phone, whose browser may take half a minute to notice by itself and would send positions into
+    // the dead link until then
+    this._publish({ k: 'rtc', d: { a: this.rtc.attempt, lost: 1 } }, true);
+    this._dropRtc();                                 // nothing more is written to it; what it never delivered is re-sent
     this.rtc.state = 'failed'; this.rtc.reason = reason;
-    this._setMode('relay');
     if (this.debug) this.debug('rtc lost', reason);
     if (this.role !== 'host' || !this.open) return;
-    clearInterval(this._rtcTimer); clearTimeout(this._rtcAgain);
     // four tries in a row, counted from the last time it worked (a link that drops once a minute is still worth having)
     this.rtc.fails++;
     if (this.rtc.fails <= 4) this._rtcAgain = setTimeout(() => this._startRtc(), 1500 * this.rtc.fails);
@@ -453,21 +489,34 @@ export class InternetTransport {
         if (this.pc !== pc) return;
         this._offer = { a: attempt, sdp: { type: pc.localDescription.type, sdp: pc.localDescription.sdp } };
         this._publish({ k: 'rtc', d: this._offer }, true);
-      }).catch((e) => this._rtcLost('could not make an offer: ' + (e && e.message || e)));
-    } catch (e) { this._rtcLost('could not start: ' + (e && e.message || e)); return; }
+      }).catch((e) => this._rtcLost('could not make an offer: ' + (e && e.message || e), pc));
+    } catch (e) { this._rtcLost('could not start: ' + (e && e.message || e), pc); return; }
     // The offer is repeated until it is answered; an attempt that has not connected in 15 s is abandoned.
     let n = 0;
     this._rtcTimer = setInterval(() => {
       if (this._closed || this.pc !== pc || this.mode === 'direct') { clearInterval(this._rtcTimer); return; }
       n++;
-      if (!pc.remoteDescription && this._offer && n <= 6) this._publish({ k: 'rtc', d: this._offer }, true);
-      if (n >= 10) { clearInterval(this._rtcTimer); this._rtcLost(pc.remoteDescription ? 'answered, but no path between the phones was found' : 'the other phone did not answer the offer'); }
+      if (n <= 6) this._rtcRepeat(pc, this._offer, !pc.remoteDescription);
+      if (n >= 10) { clearInterval(this._rtcTimer); this._rtcLost(pc.remoteDescription ? 'answered, but no path between the phones was found' : 'the other phone did not answer the offer', pc); }
     }, 1500);
+  }
+
+  /**
+   * Say the set-up again: the brokers lose messages, and one lost address used to cost a whole 15 s attempt.
+   * The description only while it is unanswered; the addresses (ICE candidates) every time. Repeats are harmless.
+   */
+  _rtcRepeat(pc, desc, withDesc) {
+    if (this.pc !== pc || !desc) return;
+    if (withDesc) this._publish({ k: 'rtc', d: desc }, true);
+    for (const ice of this._myIce) this._publish({ k: 'rtc', d: { a: desc.a, ice } }, true);
   }
 
   _onRtc(d) {
     if (!d || typeof d !== 'object') return;
-    const a = d.a | 0;
+    // (from the network: the attempt number must be a small whole number, or a wild one would shut out every later offer)
+    if (!Number.isInteger(d.a) || d.a < 1 || d.a > this.rtc.attempt + 64) return;
+    const a = d.a;
+    if (d.lost) { if (a === this.rtc.attempt && this.pc) this._rtcLost('the other phone lost the direct link', this.pc); return; }
     try {
       if (d.sdp && d.sdp.type === 'offer' && this.role === 'join') {
         if (typeof d.sdp.sdp !== 'string' || d.sdp.sdp.length > 20000) return;
@@ -484,12 +533,19 @@ export class InternetTransport {
           this._answer = { a, sdp: { type: pc.localDescription.type, sdp: pc.localDescription.sdp } };
           this._publish({ k: 'rtc', d: this._answer }, true);
           for (const c of this._ice.splice(0)) if (c.a === a) pc.addIceCandidate(c.ice).catch(() => {});
-        }).catch((e) => { this.rtc.state = 'failed'; this.rtc.reason = 'could not answer: ' + (e && e.message || e); });
+          // until the link is up, say the answer and our addresses again a few times (the host ignores repeats)
+          let n = 0;
+          clearInterval(this._rtcTimer);
+          this._rtcTimer = setInterval(() => {
+            if (this._closed || this.pc !== pc || this.mode === 'direct' || ++n > 6) { clearInterval(this._rtcTimer); return; }
+            this._rtcRepeat(pc, this._answer, true);
+          }, 1500);
+        }).catch((e) => this._rtcLost('could not answer: ' + (e && e.message || e), pc));
       } else if (d.sdp && d.sdp.type === 'answer' && this.role === 'host' && this.pc) {
         if (a !== this.rtc.attempt || this.pc.remoteDescription || typeof d.sdp.sdp !== 'string' || d.sdp.sdp.length > 20000) return;
         const pc = this.pc;
         pc.setRemoteDescription(d.sdp).then(() => { for (const c of this._ice.splice(0)) if (c.a === a) pc.addIceCandidate(c.ice).catch(() => {}); })
-          .catch((e) => this._rtcLost('could not use the answer: ' + (e && e.message || e)));
+          .catch((e) => this._rtcLost('could not use the answer: ' + (e && e.message || e), pc));
       } else if (d.ice && typeof d.ice === 'object') {
         if (a < this.rtc.attempt) return;                 // left over from an attempt that was dropped
         if (this.pc && this.pc.remoteDescription && a === this.rtc.attempt) this.pc.addIceCandidate(d.ice).catch(() => {});
@@ -505,5 +561,7 @@ export class InternetTransport {
     try { if (sdc) { sdc.onclose = null; sdc.close(); } } catch (e) { /* ignore */ }
     try { if (dc) { dc.onclose = null; dc.close(); } } catch (e) { /* ignore */ }
     try { if (pc) pc.close(); } catch (e) { /* ignore */ }
+    this._myIce = [];
+    if (this._closed) this.mode = 'relay'; else this._setMode('relay');      // (says so only if it was direct)
   }
 }

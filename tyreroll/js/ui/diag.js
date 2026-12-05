@@ -56,11 +56,12 @@ export function diagRows(s) {
     const rows = [
       ['Link', ({ lan: 'same Wi-Fi', direct: 'straight between the phones', relay: 'relayed through the game service' })[mp.mode] || mp.mode || 'two tabs', mp.mode === 'relay'],
       ['Their picture is behind by', `${num(po.delayMs)} ms`, po.delayMs > 400],
-      ['Updates received / late / repeated', `${po.received || 0} / ${po.late || 0} / ${po.duplicate || 0}`],
+      ['Updates received / late / repeated / unusable', `${po.received || 0} / ${po.late || 0} / ${po.duplicate || 0} / ${po.refused || 0}`, po.refused > 0],
       ['Unevenness of the link', `${num(po.jitterMs)} ms (worst lately ${num(po.peakLateMs)} ms)`, po.peakLateMs > 300],
       ['Frames spent waiting for an update', `${po.starvedFrames || 0} of ${po.frames || 0}`, po.frames > 300 && po.starvedFrames > po.frames * 0.05],
       ['Their events received / played / too late', `${ev.received || 0} / ${ev.played || 0} / ${ev.dropped || 0}`, ev.dropped > 0],
     ];
+    rows.push(['Messages in another version of the game', String(mp.wrongVersion || 0), mp.wrongVersion > 0]);
     if (rtc) {
       rows.push(['Direct link', `${rtc.state}${rtc.reason ? ': ' + rtc.reason : ''} (try ${rtc.attempt})`, rtc.state === 'failed']);
       rows.push(['Game service connections', `${net.brokers} of ${net.brokersTotal}`, net.brokers === 0]);

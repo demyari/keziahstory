@@ -279,7 +279,7 @@ test('two players: a fired boost is announced to the other phone during the run,
   await tick();
   assert.deepEqual(got.join, ['rocket']); assert.deepEqual(got.host, ['hop']);
   // junk is dropped
-  tb.send({ t: 'boost', id: 42 }); tb.send({ t: 'boost', id: 'x'.repeat(40) }); tb.send({ t: 'boost' });
+  tb.send({ t: 'boost', pv: PROTOCOL, id: 42 }); tb.send({ t: 'boost', pv: PROTOCOL, id: 'x'.repeat(40) }); tb.send({ t: 'boost', pv: PROTOCOL });
   await tick();
   assert.deepEqual(got.host, ['hop']);
   // the run goes on to the results as before

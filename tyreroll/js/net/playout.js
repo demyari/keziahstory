@@ -1,6 +1,7 @@
 // Tyre Roll: Awhitu — drawing the other player's tyre smoothly from updates that arrive late, bunched or not at all.
 //
-// The sender stamps each update with its own game clock (milliseconds) and sends position, velocity, orientation
+// The sender stamps each update with its own clock (k, real milliseconds) and with how much game time has passed
+// (sk: the game runs slower than the clock when its frames are long), and sends position, velocity, orientation
 // and spin. This module keeps a steady playback clock a little behind the sender's, and for any moment on that
 // clock gives the tyre's position and orientation along a curve through the updates, so that:
 //   - network jitter moves nothing: an update is placed by when it was made, never by when it arrived;
@@ -11,7 +12,7 @@
 // Pure logic: no rendering, no DOM, no allocation while running. Positions in metres, time in milliseconds.
 //
 //   const po = new Playout(LINK.direct);
-//   po.push({ k, p: [x, y, z], v: [x, y, z], q: [x, y, z, w], w: [x, y, z], fl }, performance.now());
+//   po.push({ k, sk, p: [x, y, z], v: [x, y, z], q: [x, y, z, w], w: [x, y, z], fl }, performance.now());
 //   const out = po.update(performance.now());      // out.ok, out.p, out.v, out.q, out.k, out.fl, out.starved
 //
 // Sources for the method: G. Fiedler, "Snapshot Interpolation" and "State Synchronization" (gafferongames.com);
@@ -31,6 +32,7 @@ const G = -9.81;
 const KEEP = 64;            // samples kept (about 2 s at 30 a second)
 const EXTRAPOLATE_MS = 100; // how long to coast on the last velocity when updates stop, before holding still
 const JUMP_M = 30;          // further than this between two updates is a teleport (a cave), not a dash
+const MAX_SPEED = 450;      // m/s: two updates that would need more than this between them are a teleport too
 
 function quatMul(a, b, out) {
   const ax = a[0], ay = a[1], az = a[2], aw = a[3], bx = b[0], by = b[1], bz = b[2], bw = b[3];
@@ -77,8 +79,10 @@ export function cleanSample(m, into = null) {
   for (let i = 0; i < 3; i++) if (Math.abs(m.p[i]) > 5000 || Math.abs(m.v[i]) > 400 || Math.abs(m.w[i]) > 2000) return null;
   const ql = Math.sqrt(m.q[0] * m.q[0] + m.q[1] * m.q[1] + m.q[2] * m.q[2] + m.q[3] * m.q[3]);
   if (!(ql > 0.5 && ql < 1.5)) return null;
-  const s = into || { k: 0, p: [0, 0, 0], v: [0, 0, 0], q: [0, 0, 0, 1], w: [0, 0, 0], fl: 0 };
+  const s = into || { k: 0, sk: 0, p: [0, 0, 0], v: [0, 0, 0], q: [0, 0, 0, 1], w: [0, 0, 0], fl: 0 };
   s.k = m.k;
+  // game time: optional (without it the game is taken to have kept up with the clock)
+  s.sk = typeof m.sk === 'number' && Number.isFinite(m.sk) && m.sk >= 0 && m.sk <= 4e9 ? m.sk : m.k;
   for (let i = 0; i < 3; i++) { s.p[i] = m.p[i]; s.v[i] = m.v[i]; s.w[i] = m.w[i]; }
   for (let i = 0; i < 4; i++) s.q[i] = m.q[i] / ql;
   s.fl = (m.fl | 0) & 63;
@@ -91,7 +95,7 @@ export class Playout {
     this._pool = [];
     this._qa = [0, 0, 0, 1]; this._qb = [0, 0, 0, 1]; this._qc = [0, 0, 0, 1]; this._qd = [0, 0, 0, 1];
     this._fix = [0, 0, 0];
-    this.stats = { received: 0, late: 0, duplicate: 0, starvedFrames: 0, frames: 0, snaps: 0, delayMs: 0, jitterMs: 0, aheadMs: 0, rate: 1 };
+    this.stats = { received: 0, refused: 0, late: 0, duplicate: 0, starvedFrames: 0, frames: 0, snaps: 0, delayMs: 0, jitterMs: 0, aheadMs: 0, rate: 1 };
     this.configure(link);
     this.reset();
   }
@@ -113,20 +117,31 @@ export class Playout {
     this.peak = 0; this._peakAt = 0;
     this.delay = this.startDelay;
     this._fix[0] = 0; this._fix[1] = 0; this._fix[2] = 0;
-    this._wasStarved = false;
+    this._wasStarved = false; this._early = 0;
     this.out.ok = false; this.out.starved = false;
+    // a new round counts from nothing (the diagnostics panel shows these)
+    const st = this.stats;
+    st.received = 0; st.refused = 0; st.late = 0; st.duplicate = 0; st.starvedFrames = 0; st.frames = 0; st.snaps = 0; st.aheadMs = 0; st.rate = 1;
   }
 
   /** An update has arrived. recvMs is the local clock (performance.now()). Returns false if it was not used. */
   push(m, recvMs) {
     const spare = this._pool.pop() || null;
     const s = cleanSample(m, spare);
-    if (!s) { if (spare) this._pool.push(spare); return false; }
-    this.stats.received++;
+    if (!s) { if (spare) this._pool.push(spare); this.stats.refused++; return false; }
     const b = this.buf;
 
     // the clock: how late did this one arrive, compared with the quickest lately?
     const offset = recvMs - s.k;
+    // Stamped seconds ahead of everything else: a broken update (it would sit in the buffer as "the newest" for the
+    // rest of the round). Refused, unless it keeps happening, which means the sender's clock really has moved.
+    if (Number.isFinite(this.base) && offset < this.base - 2000) {
+      if (++this._early < 3) { this._pool.push(s); this.stats.refused++; return false; }
+      for (const old of b) this._pool.push(old);
+      b.length = 0; this.base = NaN; this.playK = NaN; this._lastOffset = NaN;
+    }
+    this._early = 0;
+    this.stats.received++;
     if (!Number.isFinite(this.base)) { this.base = offset; this._minA = offset; this._minB = Infinity; this._minAt = recvMs; }
     if (recvMs - this._minAt > 5000) { this._minB = this._minA; this._minA = Infinity; this._minAt = recvMs; }   // two 5 s windows
     if (offset < this._minA) this._minA = offset;
@@ -205,9 +220,14 @@ export class Playout {
       quatMul(quatFromSpin(s0.w[0], s0.w[1], s0.w[2], e, this._qa), s0.q, o.q);
       o.fl = s0.fl;
     } else {
-      const T = (s1.k - s0.k) / 1000, t = (k - s0.k) / 1000, u = t / T;
-      const dx = s1.p[0] - s0.p[0], dy = s1.p[1] - s0.p[1], dz = s1.p[2] - s0.p[2];
-      if ((s1.fl & FL.JUMP) || dx * dx + dy * dy + dz * dz > JUMP_M * JUMP_M) {
+      // Tw: the time between the two updates on the sender's clock. T: the game time that passed in it, which is
+      // less when the sender's frames were long (the game does at most 50 ms of work a frame). The velocities are
+      // per second of game time, so the curve is built with T and played back over Tw.
+      const Tw = (s1.k - s0.k) / 1000, u = (k - s0.k) / (s1.k - s0.k);
+      const T = Math.max(0, Math.min(Tw, (s1.sk - s0.sk) / 1000)), t = u * T;
+      const dx = s1.p[0] - s0.p[0], dy = s1.p[1] - s0.p[1], dz = s1.p[2] - s0.p[2], d2 = dx * dx + dy * dy + dz * dz;
+      const reach = MAX_SPEED * T + 1;
+      if ((s1.fl & FL.JUMP) || d2 > JUMP_M * JUMP_M || d2 > reach * reach) {
         // out of a cave: stay, then be there
         for (let a = 0; a < 3; a++) { o.p[a] = s0.p[a]; o.v[a] = 0; }
         o.q[0] = s0.q[0]; o.q[1] = s0.q[1]; o.q[2] = s0.q[2]; o.q[3] = s0.q[3];
@@ -219,7 +239,7 @@ export class Playout {
           for (let a = 0; a < 3; a++) {
             const d = s1.p[a] - s0.p[a], c = d - s0.v[a] * T;
             o.p[a] = s0.p[a] + s0.v[a] * T * u + c * u * u;
-            o.v[a] = s0.v[a] + 2 * c * u / T;
+            o.v[a] = (s0.v[a] * T + 2 * c * u) / Tw;
           }
         } else {
           // cubic through both positions and both velocities
@@ -228,13 +248,13 @@ export class Playout {
           const d00 = 6 * u2 - 6 * u, d10 = 3 * u2 - 4 * u + 1, d01 = -d00, d11 = 3 * u2 - 2 * u;
           for (let a = 0; a < 3; a++) {
             o.p[a] = h00 * s0.p[a] + h10 * T * s0.v[a] + h01 * s1.p[a] + h11 * T * s1.v[a];
-            o.v[a] = (d00 * s0.p[a] + d01 * s1.p[a]) / T + d10 * s0.v[a] + d11 * s1.v[a];
+            o.v[a] = (d00 * s0.p[a] + d01 * s1.p[a] + T * (d10 * s0.v[a] + d11 * s1.v[a])) / Tw;
           }
         }
         // orientation: turn s0 at the measured spin (which changes evenly from s0's to s1's), then close
         // whatever small difference is left by the time we reach s1
         const w0 = s0.w, w1 = (s1.fl & FL.IMPACT) ? s0.w : s1.w;
-        const a1 = t - t * t / (2 * T), a2 = t * t / (2 * T);                       // integral of the blend up to t
+        const a2 = T > 1e-6 ? t * t / (2 * T) : 0, a1 = t - a2;                     // integral of the blend up to t
         const sx = w0[0] * a1 + w1[0] * a2, sy = w0[1] * a1 + w1[1] * a2, sz = w0[2] * a1 + w1[2] * a2;
         const ex = (w0[0] + w1[0]) * T / 2, ey = (w0[1] + w1[1]) * T / 2, ez = (w0[2] + w1[2]) * T / 2;
         const qa = quatMul(quatFromSpin(sx, sy, sz, 1, this._qa), s0.q, this._qb);     // where spin alone has taken it
@@ -268,7 +288,7 @@ export class Playout {
   /** For the diagnostics panel. */
   report() {
     const s = this.stats;
-    return { samples: this.buf.length, delayMs: Math.round(s.delayMs), jitterMs: +s.jitterMs.toFixed(1), peakLateMs: Math.round(this.peak), aheadMs: Math.round(s.aheadMs),
+    return { samples: this.buf.length, refused: s.refused, delayMs: Math.round(s.delayMs), jitterMs: +s.jitterMs.toFixed(1), peakLateMs: Math.round(this.peak), aheadMs: Math.round(s.aheadMs),
       rate: +s.rate.toFixed(3), received: s.received, late: s.late, duplicate: s.duplicate, starvedFrames: s.starvedFrames, frames: s.frames, snaps: s.snaps };
   }
 }
@@ -277,15 +297,21 @@ export class Playout {
 // These travel on the path that must arrive, stamped with the sender's clock, and are played when the picture
 // (which runs a little behind) reaches that moment: the thud is heard as the tyre is seen to land.
 
-const EVENT_KINDS = { b: 1, s: 1, r: 1, a: 1 };      // bounce, splash, rim strike, award
+const isEventKind = (e) => e === 'b' || e === 's' || e === 'r' || e === 'a' || e === 'h' || e === 'x';      // bounce, splash, rim strike, award, hoop taken, boost used
+const mustHappen = (e) => e === 'h' || e === 'x';       // these change the game, so they are acted on however late
 const word = (v, max) => (typeof v === 'string' ? v.slice(0, max).replace(/[^\w]/g, '') : '');
 const range = (v, lo, hi, or) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : or);
 
 /** An event from the network, with every field checked. Returns a new plain object, or null. */
 export function cleanEvent(m) {
-  if (!m || typeof m !== 'object' || !EVENT_KINDS[m.e]) return null;
+  if (!m || typeof m !== 'object' || !isEventKind(m.e)) return null;
   if (typeof m.k !== 'number' || !Number.isFinite(m.k) || m.k < 0 || m.k > 4e9) return null;
   const ev = { e: m.e, k: m.k };
+  if (mustHappen(m.e)) {
+    if (typeof m.id !== 'string' || !/^\w{1,16}$/.test(m.id)) return null;
+    ev.id = m.id;
+    return ev;
+  }
   if (m.e === 'a') {
     ev.kind = word(m.kind, 24);
     ev.label = typeof m.label === 'string' ? m.label.slice(0, 60) : '';
@@ -302,14 +328,28 @@ export function cleanEvent(m) {
 export class EventQueue {
   constructor(max = 64) { this.max = max; this.q = []; this.stats = { received: 0, played: 0, dropped: 0, refused: 0 }; }
   get length() { return this.q.length; }
-  reset() { this.q.length = 0; }
+  reset() { this.q.length = 0; const st = this.stats; st.received = 0; st.played = 0; st.dropped = 0; st.refused = 0; }
   /** From the network. Returns false if it was not kept. */
   push(m) {
-    const ev = this.q.length < this.max ? cleanEvent(m) : null;
+    const ev = cleanEvent(m);
     if (!ev) { this.stats.refused++; return false; }
+    const q = this.q;
+    if (q.length >= this.max) {
+      // full: the one furthest in the future makes way (a sender stamping events years ahead cannot shut out real ones)
+      let far = 0;
+      for (let i = 1; i < q.length; i++) if (q[i].k > q[far].k) far = i;
+      if (q[far].k <= ev.k) { this.stats.refused++; return false; }
+      q.splice(far, 1); this.stats.refused++;
+    }
     this.stats.received++;
-    this.q.push(ev);
+    q.push(ev);
     return true;
+  }
+  /** The round is over or the picture is gone: hand over what must still happen (fn(ev)), and forget the rest. */
+  flush(fn) {
+    const q = this.q;
+    for (let i = 0; i < q.length; i++) if (mustHappen(q[i].e)) { this.stats.played++; fn(q[i], 0); }
+    q.length = 0;
   }
   /** Call fn(ev, lateMs) for each event whose moment (k) the picture has reached. Older than tooLateMs: dropped unplayed. */
   play(k, tooLateMs, fn) {
@@ -318,7 +358,7 @@ export class EventQueue {
       const ev = q[i];
       if (ev.k > k) continue;
       q.splice(i--, 1);
-      if (k - ev.k > tooLateMs) { this.stats.dropped++; continue; }
+      if (k - ev.k > tooLateMs && !mustHappen(ev.e)) { this.stats.dropped++; continue; }
       this.stats.played++;
       fn(ev, k - ev.k);
     }
