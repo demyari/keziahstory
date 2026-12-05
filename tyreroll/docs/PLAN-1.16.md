@@ -186,9 +186,12 @@ and score as before the changes; 0 errors.
 
 **Found, not fixed yet** (they belong to later steps):
 
-- On the smallest phone size (640x360) the five throw-style buttons on the aim screen are 44 px wide and their
-  labels touch; the hint text runs under the LOFT slider; the garage's stat boxes cut their text short. For the
-  UI redesign (5.7).
+- Fixed since this list was first written (looked at in pictures at five phone sizes, 0 errors): on a 640x360
+  phone the five throw-style buttons were 44 px wide with their labels touching (now 48 or more, labels clear);
+  the second hint ran under the LOFT slider (the hints now sit side by side); the garage's stat boxes cut their
+  values short, at 780x360 too ("205 mm" showed as "20..."): the unit is now set smaller than the number, and all
+  232 values the garage can show were measured to fit at four sizes.
+- Still there at 640x360: the garage's "Rim" tab cuts its sub-label short ("Cast all..."). For the UI redesign (5.7).
 - The chat button sits on top of the aim hint ("...: straight") at the top left of the aim screen.
 - Watching from the hilltop, the ramp fills the bottom third of the screen and the tyre is small. Same.
 

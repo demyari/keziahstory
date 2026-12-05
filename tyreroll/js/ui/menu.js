@@ -595,7 +595,11 @@ export class Menu {
     this.previewWin.querySelector('.tr-preview-name').textContent = tyre ? tyre.name : '';
     this.previewWin.querySelector('.tr-preview-size').textContent = size ? size.label || '' : '';
     const strip = this.previewWin.querySelector('.tr-statstrip');
-    const tile = (k, v) => el('div.tr-stat', {}, el('div.tr-stat-v', { text: v }), el('div.tr-stat-k', { text: k }));
+    // (the unit is set smaller than the number, so that "1016 mm" fits a tile 43 px wide on a small phone)
+    const tile = (k, v) => {
+      const m = /^(\S+) (\S+)$/.exec(v);
+      return el('div.tr-stat', {}, m ? el('div.tr-stat-v', {}, m[1], el('small', { text: m[2] })) : el('div.tr-stat-v', { text: v }), el('div.tr-stat-k', { text: k }));
+    };
     if (!spec) {
       strip.replaceChildren(tile('Diam.', '—'), tile('Mass', '—'));
       for (const f of Object.values(this.meterFills)) f.style.width = '0%';

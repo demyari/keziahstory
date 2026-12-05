@@ -201,6 +201,7 @@ html, body { overscroll-behavior: none; }
   min-width: 0;
 }
 .tr-stat-v { font-size: 15px; font-weight: 900; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tr-stat-v small { font-size: 0.7em; font-weight: 800; margin-left: 2px; }
 .tr-stat-k { font-size: 10.5px; font-weight: 700; color: var(--tr-text-dim); text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* three quick bars over the preview: bounce, roll, heft */
@@ -685,8 +686,9 @@ html, body { overscroll-behavior: none; }
   .tr-split { grid-template-rows: minmax(0, 1fr); grid-template-columns: 38% minmax(0, 1fr); }
   .tr-preview-window { padding-bottom: 0; }
   .tr-statstrip { gap: 4px; }
-  .tr-stat { padding: 4px 3px; border-radius: 10px; }
-  .tr-stat-v { font-size: 14px; }
+  .tr-stat { padding: 4px 3px; border-radius: 10px; container-type: inline-size; }
+  /* (sized to the tile, so "205 mm" is not cut to "20..." on a narrow phone; a WebView without container units keeps 14px) */
+  .tr-stat-v { font-size: 14px; font-size: clamp(11px, 27cqw, 14px); }
   .tr-stat-k { font-size: 9.5px; letter-spacing: 0.02em; }
   .tr-meters { gap: 8px; padding: 4px 8px; }
   /* wide panel: up to four tyres side by side, picture over name */
@@ -721,7 +723,10 @@ html, body { overscroll-behavior: none; }
   .tr-res-btns .tr-res-again { min-height: 48px; font-size: 18px; }
   .tr-flick { --tr-vs-h: 92px; }
   .tr-throw-right { bottom: var(--tr-sab); flex-direction: row; align-items: flex-end; }
-  .tr-throw-presets { right: auto; max-width: calc(50% - var(--tr-sal) - 70px); }
+  /* (five holds at 48 px or more each, with room for the longest name, even on a 640 px wide phone) */
+  .tr-throw-presets { right: auto; max-width: max(calc(50% - var(--tr-sal) - 70px), 318px); }
+  /* (the two hints side by side: stacked, the second ran under the loft slider on a 360 px high screen) */
+  .tr-flick-hint { flex-direction: row; flex-wrap: wrap; }
   .tr-throw-left { bottom: calc(var(--tr-sab) + var(--tr-chips-h) + 8px); }
   .tr-vs { padding: 4px 4px; gap: 1px; }
   .tr-vs-glyph { height: 24px; }
