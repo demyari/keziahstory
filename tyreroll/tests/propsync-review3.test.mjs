@@ -273,3 +273,25 @@ test('where a burning tyre sets the grass alight, and for how long, does not com
   assert.deepEqual({ x: got[0].x, z: got[0].z, t: got[0].t }, { x: got[1].x, z: got[1].z, t: got[1].t });
   assert.ok(got[0].t >= 4.5 && got[0].t <= 8);
 });
+
+// ---------------------------------------------------------------------------------------------- found on the way
+
+test('a burning tyre lights the animal it hits, not one that something else knocked while the tyre was far away', () => {
+  const hitBy = (how) => {
+    fresh(false);
+    const beast = B.animals.list.find((a) => a.kind === 'bull' && !a.hidden && !a.night && !a.dead);
+    B.tyre = { x: beast.x + 300, y: beast.cy, z: beast.z, r: 0.4, vx: 0, vz: 0, speed: 0, onFire: true };
+    const log = []; wire(log);
+    if (how === 'crush') B.animals.crush(beast.x - 3, beast.z, beast.x + 3, beast.z, 1.3, false);      // my own toppled thing
+    else {
+      const c = beast.collider;
+      c.onContact({ impulse: beast.S.mass * 3, force: 0, dt: 0.001, relSpeed: 10, penetration: 0.05, point: { x: beast.x - 0.3, y: beast.cy, z: beast.z }, normal: { x: 1, y: 0, z: 0 }, tyreVelocity: { x: 10, y: 0, z: 0 }, collider: c });
+    }
+    run(0.1);
+    B.tyre = null;
+    assert.ok(log.some((e) => /Hit$/.test(e.type)), how + ': it was knocked');
+    return beast.fireT > 0 || !!beast.roast;
+  };
+  assert.equal(hitBy('tyre'), true, 'the burning tyre hit it: it catches (or roasts)');
+  assert.equal(hitBy('crush'), false, 'a thing fell on it 300 m from the burning tyre: it does not');
+});

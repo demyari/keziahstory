@@ -204,12 +204,12 @@ earlier tests were blind: they checked that an event carried no award, not that 
 | A late touch was refused when the watched tyre had stood still between two drawn frames (the path check skipped a path of no length), and a touch a few milliseconds late could be refused in the frame the tyre came out of a cave. | Standing still counts as being there; a touch late by less than the allowed slack is also checked against where the tyre is drawn now. A touch half a second late and 80 m from anywhere the tyre was is still refused. |
 | Where a burning tyre lights the grass, and for how long, came from `Math.random` (rule 8); animals that walk into it catch. | From a generator seeded by the hill. |
 
-OBSERVED: 13 new tests (`tests/propsync-review3.test.mjs`), 11 of them seen failing before the fixes (the other two
+OBSERVED: 14 new tests (`tests/propsync-review3.test.mjs`), 12 of them seen failing before the fixes (the other two
 close gaps in my tests: nothing was wrong in the game). 18 deliberate reversals of the fixes, one at a time: 17
 caught at once, and one (the player's own tyre taking over an animal shoved in the same frame) got past, so a test
-was added and it is caught now. 446 tests pass. Left alone, knowingly: an animal shoved by anything other than the
-tyre while the tyre is burning can catch fire as if the tyre had touched it (older than the two-player work; it
-needs its own test and fix). NOT VERIFIED: two phones on a real network; the two-page run has not been repeated
+was added and it is caught now. Found on the way and fixed the same way (test first): a bull or a person that a
+falling thing knocked while the tyre was burning anywhere on the hill caught fire as if the tyre had touched it;
+now only the tyre's own touch does that. 447 tests pass. NOT VERIFIED: two phones on a real network; the two-page run has not been repeated
 since these fixes (they change scoring and which late touches are accepted, not what breaks).
 
 *The camera and the shake setting.*
@@ -278,7 +278,7 @@ on the title screen with three layers, two in the menus, one while aiming; the r
 coming in; the ending and the waiting tune after it; the Music button (48 px high, fits at 640x360) cycling full,
 half (measured 7 dB quieter), off (silent, stored), full again; the diagnostics rows; 0 page errors. OBSERVED
 with two pages over a bad link: the watcher's music plays the roll tune with the same layers as the thrower's.
-446 tests pass (47 of them for the music).
+447 tests pass (47 of them for the music).
 
 NOT VERIFIED, and only you can tell: **whether it is a good tune, whether it is funny, and whether the mix is
 right**. I cannot hear. I have sent four listening files. Also not verified: on a real phone, how long the music

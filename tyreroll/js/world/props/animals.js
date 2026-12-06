@@ -362,6 +362,7 @@ export class AnimalSystem {
     const J = info.impulse > 0 ? info.impulse : (info.force > 0 ? info.force * (info.dt > 0 ? info.dt : 0.001) : 0);
     if (!J) return;
     if (a.nsHit && !this.props.puppet) a.nsHit = false;      // (this player's own tyre has hit it: the knock is theirs)
+    a.byTyre = true;
     const n = info.normal;
     // n = direction the animal is pushed (physics contract: from the tyre into the collider)
     if (n) { a.Jx += n.x * J; a.Jy += n.y * J; a.Jz += n.z * J; }
@@ -534,6 +535,7 @@ export class AnimalSystem {
         const dvx = a.Jx / S.mass, dvy = a.Jy / S.mass, dvz = a.Jz / S.mass;
         a.Jx = a.Jy = a.Jz = 0;
         const nsHit = a.nsHit; a.nsHit = false;            // (shoved by something the other player set going)
+        const byTyre = a.byTyre; a.byTyre = false;         // (or by the tyre itself, and not by a thing falling on it)
         const dvh = Math.hypot(dvx, dvz), dv = Math.hypot(dvx, dvy, dvz);
         if (a.cool <= 0 && dv > 0.15) {
           a.cool = 1.5;
@@ -544,7 +546,7 @@ export class AnimalSystem {
           });
           if (S.feathers) P.fx('feathers', a.x, a.cy, a.z, 8, S.feathers, S.r, 0, 0);
           // (watching the other player's burning tyre, this phone is told what it lit and what it roasted)
-          if (onFire && !a.roast && !(a.fireT > 0) && !P.puppet) { a.ns = false; if (!S.burns || !this._light(a, true)) this._roast(a); }
+          if (onFire && byTyre && !a.roast && !(a.fireT > 0) && !P.puppet) { a.ns = false; if (!S.burns || !this._light(a, true)) this._roast(a); }
         }
         if (dv > S.tumbleDv || a.state === 'tumble') {
           if (a.state !== 'tumble') { a.vx = 0; a.vy = 0; a.vz = 0; }
@@ -761,7 +763,7 @@ export class AnimalSystem {
       a.state = 'graze'; a.timer = this.rng.range(0, 6); a.speed = 0;
       a.vx = a.vy = a.vz = a.wx = a.wy = a.wz = 0; a.Jx = a.Jy = a.Jz = 0; a.cool = 0; a.hitCount = 0;
       a.Jacc = 0; a.hitSpeed = 0; a.jAge = 9; a.lift = 0; a.roastT = 0;
-      a.fireT = 0; a.ns = false; a.nsHit = false; a.cool2 = 0; a.swoops = 0; a.pass = 0; a.paper = 0; a.tosses = 0; a.hidden = a.hidden0; a.netT = 0;
+      a.fireT = 0; a.ns = false; a.nsHit = false; a.byTyre = false; a.cool2 = 0; a.swoops = 0; a.pass = 0; a.paper = 0; a.tosses = 0; a.hidden = a.hidden0; a.netT = 0;
       a.dead = false; a.collider.broken = this._away(a);
       if (a.roast) { a.roast = false; if (a.mesh) { a.mesh.setColorAt(a.inst, _col.setHex(a.tint)); if (a.mesh.instanceColor) a.mesh.instanceColor.needsUpdate = true; } }
       this._stand(a);
