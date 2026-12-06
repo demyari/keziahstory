@@ -71,7 +71,7 @@ export class Hud {
     this.skipBtn = el('button.tr-btn.tr-btn-ghost.tr-btn-sm.tr-skip', { type: 'button', onclick: () => { try { this.onSkip(); } catch (e) { console.error(e); } } }, 'Skip');
     this.scoreV = el('span.tr-hud-score-v', { text: '0' });
     this.groundPill = el('div.tr-hud-ground');
-    this.airPill = el('div.tr-hud-air.is-gone', { text: 'Air 0.0 s' });
+    this.airPill = el('div.tr-hud-air.is-gone', { text: 'Air 0.0 s', 'aria-hidden': 'true' });
     this.bar = el('div.tr-hud-bar', {},
       el('div.tr-hud-stats', {},
         stat('speed', 'km/h'),
@@ -143,12 +143,18 @@ export class Hud {
     return !this.hudEl.hidden;
   }
 
+  /** The run is over (or handed on): the air and chain badges go now, not after their hold. */
+  settle() {
+    this._airHold.reset(); this._comboHold.reset();
+    this.setCombo(null);
+    this.airPill.classList.add('is-gone'); this.airPill.classList.remove('is-on'); this.airPill.setAttribute('aria-hidden', 'true');
+    this._shown.airCls = '0';
+  }
+
   reset() {
     this._shown = {};
     this._pending = null;
-    this._airHold.reset(); this._comboHold.reset();
-    this.setCombo(null);
-    this.airPill.classList.add('is-gone'); this.airPill.classList.remove('is-on');
+    this.settle();
     this.tickerEl.replaceChildren();
     this.update({ speed: 0, distance: 0, height: 0, airTime: 0, ground: '', score: 0 }, true);
   }
@@ -179,19 +185,20 @@ export class Hud {
     this._set('height', this._height, h < 10 ? h.toFixed(1) : String(Math.round(h)));
     this._set('score', this.scoreV, String(Math.round(s.score || 0)));
     const g = groundLabel(s.ground);
-    this._set('ground', this.groundPill, g);
+    if (g) this._set('ground', this.groundPill, g);      // (no ground under it: the pill fades but keeps its place)
     const ah = this._airHold.out, air = ah.show;
     if (air) this._set('airOn', this.airPill, `Air ${ah.value.toFixed(1)} s`);
     const on = air ? '1' : '0';
     if (this._shown.airCls !== on) {
       this._shown.airCls = on;
       this.airPill.classList.toggle('is-gone', !air);
-      this.airPill.classList.toggle('is-on', air);
+      this.airPill.setAttribute('aria-hidden', air ? 'false' : 'true');
+      if (air) this.airPill.classList.add('is-on');        // (kept while it fades out, so it does not change colour)
       this.groundPill.classList.toggle('is-dim', air);
     }
     if (this._shown.gHidden !== !g) {
       this._shown.gHidden = !g;
-      this.groundPill.hidden = !g;
+      this.groundPill.classList.toggle('is-gone', !g);
     }
   }
 
@@ -202,7 +209,7 @@ export class Hud {
   setCombo(raw, dt = 0) {
     const v = this._comboHold.step(raw, dt), c = this._combo, show = v.show;
     this._sincePunch = Math.min(1, (this._sincePunch ?? 1) + (Number.isFinite(dt) && dt > 0 ? dt : 0));
-    if (show !== c.show) { c.show = show; this.comboEl.classList.toggle('is-gone', !show); if (!show) { c.count = -1; c.lit = -1; } }
+    if (show !== c.show) { c.show = show; this.comboEl.classList.toggle('is-gone', !show); this.comboEl.setAttribute('aria-hidden', show ? 'false' : 'true'); if (!show) { c.count = -1; c.lit = -1; } }
     if (v.ending !== c.ending) { c.ending = v.ending; this.comboEl.classList.toggle('is-ending', v.ending); }
     if (!show) return;
     if (v.count !== c.count) {

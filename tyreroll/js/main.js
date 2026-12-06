@@ -943,6 +943,7 @@ function finishRun() {
   if (state !== 'run' || finished) return;
   finished = true;
   state = 'result';
+  hud.settle();
   sfx.rolling(0, '', true); sfx.wind(0);
   const result = scoring.finish(body.stats);
   lastResult = result;
@@ -1302,7 +1303,7 @@ function watchUpdate(dt) {
   if (ghost.jumped) { ghost.jumped = false; rig.snap(ghost, R); }
   rig.follow(dt, ghost, R, realDt);
   const up = Math.max(0, p.y - R - terrain.heightAt(p.x, p.z)), air = ghost.air;
-  hud.update({ speed: ghost.speed || 0, distance: ghost.distance, height: up, airTime: 0, airborne: false, ground: '', score: ghost.score });
+  hud.update({ speed: ghost.speed || 0, distance: ghost.distance, height: up, airTime: 0, airborne: false, ground: '', score: ghost.score }, false, realDt);
   sfx.tyreAt(p.x, p.y, p.z);
   sfx.rolling(ghost.speed || 0, ghost.groundId || 'pasture', air, R);
   sfx.wind(air ? ghost.speed || 0 : 0);

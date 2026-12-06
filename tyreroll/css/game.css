@@ -616,10 +616,13 @@ html, body { overscroll-behavior: none; }
   font-size: 14px; font-weight: 800; padding: 6px 12px; border-radius: 999px; background: var(--tr-glass);
   backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
 }
+.tr-hud-ground { min-width: 9em; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: opacity 0.18s ease-out; }
 .tr-hud-ground.is-dim { opacity: 0.55; }
+.tr-hud-ground.is-gone { opacity: 0; }
+.tr-hud-air { font-variant-numeric: tabular-nums; }
 .tr-hud-air, .tr-combo { transition: opacity 0.18s ease-out; }
 .tr-hud-air.is-gone, .tr-combo.is-gone { opacity: 0; }
-.tr-combo.is-ending { opacity: 0.45; }
+.tr-combo.is-ending .tr-combo-seg { opacity: 0.15; }      /* (the ring empties; the words stay readable) */
 .tr-hud-air.is-on { background: var(--tr-accent); color: var(--tr-accent-ink); }
 .tr-ticker {
   position: absolute;
