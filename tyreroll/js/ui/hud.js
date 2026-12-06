@@ -355,6 +355,9 @@ export class Hud {
   }
 
   /** Result-card buttons: null = the single-player set, or [{ label, primary, onClick }] plus an optional note line. */
+  /** Change the result card's buttons and the line above them while it is up (two-player: "waiting for the other phone"). */
+  setResultButtons(list, note = '') { this._setResultButtons(list, note); }
+
   _setResultButtons(list, note = '') {
     const kids = [];
     if (!list) {
@@ -365,7 +368,7 @@ export class Hud {
     } else {
       if (note) kids.push(el('div.tr-res-note', { text: note }));
       list.forEach((b, i) => kids.push(el(`button.tr-btn.${b.primary ? 'tr-btn-primary.tr-res-again' : 'tr-btn-ghost'}${b.full || b.primary || list.length === 1 ? '.tr-res-full' : ''}`,
-        { type: 'button', onclick: () => this._act(b.onClick) }, b.label)));
+        { type: 'button', onclick: () => { if (b.keep) { try { b.onClick(); } catch (e) { console.error(e); } } else this._act(b.onClick); } }, b.label)));      // (keep: the card stays up; the caller takes it down)
     }
     this._customButtons = !!list;
     this.resBtns.replaceChildren(...kids);

@@ -10,9 +10,13 @@
 //   - the wheel turns at its true rate at any speed (it is turned from the spin rate, then nudged to the sample).
 //
 // Taking turns, nobody is waiting on the watcher, so the picture is a recording instead (configure(link, true)):
-// every update must arrive (they travel in bundles on the path that re-sends), the clock never skips and never races
-// to catch up, and when the link stalls the picture waits where it is and then carries on from there, further
-// behind. Everything is played; the price is being a little late.
+// every update must arrive (they travel in bundles on the path that re-sends), the clock never skips anything that
+// happened and never races to catch up, and when the link stalls the picture waits where it is and then carries on
+// from there, further behind. Everything is played; the price is being a little late.
+// The one thing a recording does not play out is time in which the thrower's own phone stood still (they looked at
+// another app; one frame took a second). Each update says how much game time has passed as well as what the clock
+// read, so such a stretch can be told from slow going: the picture holds still for it, as their screen did, the wait
+// is cut short if the recording is behind, and the little the game did do in that frame is played at its true speed.
 //
 // Pure logic: no rendering, no DOM, no allocation while running. Positions in metres, time in milliseconds.
 //
@@ -26,23 +30,33 @@
 import { cleanContacts, cleanOutcome, cleanAnimals } from './propSync.js';
 
 /** Flags carried in a sample's `fl`. */
-export const FL = { AIR: 1, IMPACT: 2, FIRE: 4, REST: 8, JUMP: 16, AIM: 32 };
+export const FL = { AIR: 1, IMPACT: 2, FIRE: 4, REST: 8, JUMP: 16, AIM: 32, WET: 64 };
 
 /**
  * How far behind to play, by kind of link. sendMs is how often the sender sends while the tyre is moving.
- * turns: taking turns, the watcher plays a recording. The tyre is sampled every sendMs on every kind of link and
- * `pack` samples travel together in one message that must arrive (so a relayed game sends 5 messages a second, not 15,
- * and still gets 30 samples a second). The delays are longer: nobody is waiting, and a longer buffer rides out more.
+ * turns: taking turns, the watcher plays a recording. `pack` samples travel together in one message that must arrive,
+ * with whatever happened to the tyre in that time (session.js), so a relayed game sends 5 messages a second however
+ * busy the hill is: the public brokers are paid for by the message. Through the relay that is 15 samples a second, as
+ * it is when both throw at once; phone to phone it is 30. The delays are longer than for a live picture: nobody is
+ * waiting, and a longer buffer rides out more.
  */
 export const LINK = {
   lan: { sendMs: 33, startDelay: 100, minDelay: 70, maxDelay: 250, turns: { sendMs: 33, pack: 3, startDelay: 300, minDelay: 250, maxDelay: 6000 } },
   direct: { sendMs: 33, startDelay: 150, minDelay: 100, maxDelay: 300, turns: { sendMs: 33, pack: 3, startDelay: 450, minDelay: 350, maxDelay: 6000 } },
-  relay: { sendMs: 66, startDelay: 400, minDelay: 250, maxDelay: 1000, turns: { sendMs: 33, pack: 6, startDelay: 1000, minDelay: 700, maxDelay: 6000 } },
+  relay: { sendMs: 66, startDelay: 400, minDelay: 250, maxDelay: 1000, turns: { sendMs: 66, pack: 3, startDelay: 1000, minDelay: 700, maxDelay: 6000 } },
 };
+
+/**
+ * The stamp for an update made now: the clock in whole milliseconds, but always later than the last one given. (Two
+ * made in the same frame, the tyre's last moving one and the one that says it has stopped, would share a stamp, and
+ * the second would be taken for a copy of the first.)
+ */
+export function nextStamp(clockMs, lastK) { const k = Math.round(clockMs); return lastK >= k ? lastK + 1 : k; }
 
 const G = -9.81;
 const KEEP = 64;            // samples kept (about 2 s at 30 a second)
 const KEEP_RECORDING = 3600; // a recording keeps everything not yet played: two minutes of it at 30 a second
+const STOPPED_MS = 200;     // a recording: the clock ran this much further than the game between two updates: their phone stood still
 const CATCH_UP = 0.06;      // a recording that is behind where it means to be runs this much fast, no more (it is not noticed)
 const EXTRAPOLATE_MS = 100; // how long to coast on the last velocity when updates stop, before holding still
 const JUMP_M = 30;          // further than this between two updates is a teleport (a cave), not a dash
@@ -99,7 +113,7 @@ export function cleanSample(m, into = null) {
   s.sk = typeof m.sk === 'number' && Number.isFinite(m.sk) && m.sk >= 0 && m.sk <= 4e9 ? m.sk : m.k;
   for (let i = 0; i < 3; i++) { s.p[i] = m.p[i]; s.v[i] = m.v[i]; s.w[i] = m.w[i]; }
   for (let i = 0; i < 4; i++) s.q[i] = m.q[i] / ql;
-  s.fl = (m.fl | 0) & 63;
+  s.fl = (m.fl | 0) & 127;
   // what the sender's HUD showed at that moment (the watcher's shows it when the picture gets there, not on arrival)
   s.d = Number.isFinite(m.d) ? Math.max(0, Math.min(1e5, m.d)) : 0;
   s.sc = Number.isFinite(m.sc) ? Math.max(-1e6, Math.min(1e7, m.sc)) : 0;
@@ -144,7 +158,8 @@ export class Playout {
     this._fix[0] = 0; this._fix[1] = 0; this._fix[2] = 0;
     this._wasStarved = false; this._early = 0; this._earlyOffset = NaN;
     this._still = false; this._held = false;
-    this.out.ok = false; this.out.starved = false; this.out.held = false;
+    const o = this.out;
+    o.ok = false; o.starved = false; o.held = false; o.k = 0; o.fl = 0; o.d = 0; o.sc = 0; o.a = NaN; o.g = '';      // (nothing of the last round's)
     // a new round counts from nothing (the diagnostics panel shows these)
     const st = this.stats;
     st.received = 0; st.refused = 0; st.late = 0; st.duplicate = 0; st.starvedFrames = 0; st.frames = 0; st.snaps = 0; st.aheadMs = 0; st.rate = 1;
@@ -248,15 +263,27 @@ export class Playout {
     const reach = rec ? lastS.k : lastS.k + EXTRAPOLATE_MS;
     let held = false;
     if (this.playK >= reach) { held = rec && this.playK > reach && (lastS.fl & (FL.REST | FL.AIM)) === 0; this.playK = reach; }
-    const k = this.playK;
-    st.aheadMs = lastS.k - k; st.behindMs = nowMs - this.base - k;
+    let k = this.playK;
     if (held) { st.heldFrames++; if (!this._held) st.holds++; }
     this._held = held; o.held = held;
-    if (rec) while (b.length > 2 && b[1].k <= k) this._pool.push(b.shift());      // (played: let go)
 
     let i = b.length - 1;
     while (i > 0 && b[i].k > k) i--;
-    const s0 = b[i], s1 = b[i + 1] || null;
+    let s0 = b[i], s1 = b[i + 1] || null;
+    // A recording: between these two updates their phone stood still (the clock ran on, the game did not: see the top
+    // of this file). The stop is at the front of the stretch; what the game did do is the last `live` ms of it. If the
+    // recording is behind where it means to be, the rest of the stop is not sat through.
+    let live = -1;
+    while (rec && s1) {
+      const tw = s1.k - s0.k, tg = Math.max(0, Math.min(tw, s1.sk - s0.sk));
+      if (tw - tg <= STOPPED_MS) break;
+      const from = s1.k - tg;
+      if (k < from && target > k) k = this.playK = Math.min(target, from);
+      if (k < s1.k) { live = tg; break; }
+      i++; s0 = s1; s1 = b[i + 1] || null;
+    }
+    st.aheadMs = lastS.k - k; st.behindMs = nowMs - this.base - k;
+    if (rec) while (i > 0 && b.length > 2) { this._pool.push(b.shift()); i--; }      // (played: let go)
     let starved = false;
     this._still = (s0.fl & (FL.REST | FL.AIM)) !== 0 && (!s1 || (s1.fl & (FL.REST | FL.AIM)) !== 0);
     o.d = s0.d; o.sc = s0.sc; o.g = s0.g; if (s0.a === s0.a) o.a = s0.a;
@@ -277,11 +304,18 @@ export class Playout {
       // Tw: the time between the two updates on the sender's clock. T: the game time that passed in it, which is
       // less when the sender's frames were long (the game does at most 50 ms of work a frame). The velocities are
       // per second of game time, so the curve is built with T and played back over Tw.
-      const Tw = (s1.k - s0.k) / 1000, u = (k - s0.k) / (s1.k - s0.k);
-      const T = Math.max(0, Math.min(Tw, (s1.sk - s0.sk) / 1000)), t = u * T;
+      let Tw = (s1.k - s0.k) / 1000, u = (k - s0.k) / (s1.k - s0.k);
+      let T = Math.max(0, Math.min(Tw, (s1.sk - s0.sk) / 1000));
+      // (their phone stood still for the front of this stretch: `still` while the picture is in that part of it)
+      const still = live >= 0 && (live < 1 || k < s1.k - live);
+      if (live >= 1 && !still) { u = (k - (s1.k - live)) / live; Tw = T = live / 1000; }
+      const t = u * T;
       const dx = s1.p[0] - s0.p[0], dy = s1.p[1] - s0.p[1], dz = s1.p[2] - s0.p[2], d2 = dx * dx + dy * dy + dz * dz;
       const far = MAX_SPEED * T + 1;
-      if ((s1.fl & FL.JUMP) || d2 > JUMP_M * JUMP_M || d2 > far * far) {
+      if (still) {
+        for (let a = 0; a < 3; a++) { o.p[a] = s0.p[a]; o.v[a] = 0; }
+        o.q[0] = s0.q[0]; o.q[1] = s0.q[1]; o.q[2] = s0.q[2]; o.q[3] = s0.q[3];
+      } else if ((s1.fl & FL.JUMP) || d2 > JUMP_M * JUMP_M || d2 > far * far) {
         // out of a cave: stay, then be there
         for (let a = 0; a < 3; a++) { o.p[a] = s0.p[a]; o.v[a] = 0; }
         o.q[0] = s0.q[0]; o.q[1] = s0.q[1]; o.q[2] = s0.q[2]; o.q[3] = s0.q[3];

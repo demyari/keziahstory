@@ -8,6 +8,9 @@
 //   each throws when they like; the tyre is held until BOTH have thrown, then both are released together
 //   each game simulates its own tyre and streams it to the other, which shows it as a ghost
 //   both tyres stopped -> both see both scores -> the host chooses what's next
+//     (each phone says when the scores are on its screen ('seen'). The host's choice waits for the other phone's: taking
+//      turns, that phone may still be watching its recording of the last go. And a new round that reaches a phone before
+//      it has shown the scores is kept, with everything after it, until it has: see _dispatch)
 //
 // Taking turns (the host's switch): one player throws while the other watches, then they swap.
 //   start says who goes first (it alternates each round). A throw goes straight away; when that tyre stops ('done')
@@ -15,14 +18,21 @@
 //
 // Messages (JSON objects, field t = type):
 //   hello {v,name}  site {siteId}  ready {sel}  unready  start {siteId, sels:{host,join}, round}
-//   throw  go {delay}  s {k,p,v,q,w,fl,...} (state: see playout.js)  ev {k,e,...} (something happened)  hit {id} (a target was hit)  boost {id} (a boost was fired)
-//   sb {b:[state, ...]} (taking turns: states travel a few at a time and must all arrive, in order: the watcher plays a recording)
-//   done {result, k} (k: when my tyre stopped, on my clock)
+//   throw  go {delay}  s {r,k,p,v,q,w,fl,...} (state: see playout.js; r: the round)  ev {k,e,...,r} (something happened)  hit {id} (a target was hit)  boost {id} (a boost was fired)
+//   sb {r, b:[state, ...], e:[event, ...]} (taking turns: states travel a few at a time, with what happened in that time,
+//      and must all arrive, in order: the watcher plays a recording)
+//   done {result, k} (k: when my tyre stopped, on my clock)  seen {r} (the scores of round r are on my screen)
 //   next {action}  chat {text}  bye  p (keep-alive)
 
-export const PROTOCOL = 11;     // 11: taking turns, states travel in bundles that must arrive ('sb') and 'done' says when; the watcher plays a recording. 10: events carry the round they belong to; fire, the plane and the balloon are told too. 9: taking turns, the thrower's phone tells the watcher's what its tyre touched and what broke. 8: updates carry the sender's clock, velocity and spin; events (bounces, awards) travel too. 7: loose stuff dealt out again each roll (the seed comes with the round), more fences and trees. 6: the night stage, bulls, turbines and the rest (the world changed). 5: fire, caves, five more stages. 4: taking turns, chat. 3: boosts. 2: launch ramps, the Big Air stage, pressure and wheel weights
+export const PROTOCOL = 11;     // 11: taking turns, states and events travel in bundles that must arrive ('sb') and 'done' says when; the watcher plays a recording. States say their round; 'seen'. 10: events carry the round they belong to; fire, the plane and the balloon are told too. 9: taking turns, the thrower's phone tells the watcher's what its tyre touched and what broke. 8: updates carry the sender's clock, velocity and spin; events (bounces, awards) travel too. 7: loose stuff dealt out again each roll (the seed comes with the round), more fences and trees. 6: the night stage, bulls, turbines and the rest (the world changed). 5: fire, caves, five more stages. 4: taking turns, chat. 3: boosts. 2: launch ramps, the Big Air stage, pressure and wheel weights
 const okTime = (k) => (typeof k === 'number' && Number.isFinite(k) && k >= 0 && k <= 4e9 ? [k] : []);   // a clock reading from the network, if it is one
 export const PACK_MAX = 16;     // the most states one bundle may carry
+export const EV_MAX = 24;       // the most events one bundle may carry
+const EV_NUMBERS = 600;         // ...and about how many numbers (a contact event is up to 192 of them): a message stays under about 8 kB
+/** How long the host's choice waits for the other phone to show the scores (its gate holds for 30 s at most). */
+export const NEXT_WAIT_MS = 35000;
+/** How many messages a phone keeps while it finishes watching, before it lets them through as they are. */
+export const HELD_MAX = 4096;
 const PING_MS = 2000, DEAD_MS = 20000, GO_DELAY_MS = 1200;   // 20 s of silence before giving up (a glance at another app is fine)
 
 export const CHAT_MAX = 120;
@@ -65,12 +75,20 @@ export class Session {
     this.turns = false;          // the host's "Take turns" switch (the game's own switch starts switched on)
     this.turn = null;            // taking turns: 'mine' | 'theirs' (null when both throw together)
     this.round = 0;
-    this.mine = { sel: null, thrown: false, done: null };
-    this.theirs = { sel: null, thrown: false, done: null, name: '' };
+    this.mine = { sel: null, thrown: false, done: null, seen: false };       // seen: the scores are on my screen
+    this.theirs = { sel: null, thrown: false, done: null, seen: false, name: '' };
     this._lastRx = 0;
     this._ping = null;
     this._goSent = false;
     this._pack = [];             // taking turns: states waiting to travel together
+    this._evs = [];              // ...and what happened in that time
+    this._evSize = 0;
+    this._flushK = NaN;          // the stamp of the last state that went / of the last one given
+    this._lastK = NaN;
+    this._resultsAt = 0;         // when the scores came up
+    this._wantNext = null;       // host: what was chosen, waiting for the other phone to have shown the scores
+    this._held = null;           // a new round that came before I had shown the scores, and everything after it
+    this._noHold = false;        // ...unless that grew too long this round
     this.stats = { wrongVersion: 0, stale: 0 };   // messages not acted on: they spoke another version / they were events from another round
     transport.onOpen = (addr) => this._onOpen(addr);
     transport.onMessage = (m) => this._onMessage(m);
@@ -143,17 +161,40 @@ export class Session {
   /**
    * Where my tyre is. Both at once, it goes straight away on the path that may lose it (the next one replaces it).
    * Taking turns, the watcher plays a recording and needs every one: `pack` of them travel together on the path that
-   * must arrive (1: this one goes now, with any that were waiting).
+   * must arrive (1: this one goes now, with any that were waiting). sendMs: how often they are meant to be made. A
+   * phone whose frames are long makes them less often, so a bundle is also closed when waiting for one more would
+   * make it late (the time is read from the states' own stamps).
    */
-  sendState(s, pack = 1) {
+  sendState(s, pack = 1, sendMs = 0) {
     if (!(this.phase === 'aim' || this.phase === 'run' || this.phase === 'results')) return;
-    if (!this.turns) { this._send({ t: 's', ...s }); return; }
+    if (!this.turns) { this._send({ t: 's', r: this.round, ...s }); return; }
+    const n = Math.min(PACK_MAX, Math.max(1, pack | 0)), k = s.k;
     this._pack.push(s);
-    if (this._pack.length >= Math.min(PACK_MAX, Math.max(1, pack | 0))) this.flushState();
+    // (late: by the time the next one is made, at the rate they are coming, this bundle would span half as much again as it is meant to)
+    const late = sendMs > 0 && (k - this._flushK) + Math.min(1000, k - this._lastK) > n * sendMs * 1.5;
+    this._lastK = k;
+    if (this._pack.length >= n || late) this.flushState();
   }
-  flushState() { if (this._pack.length) { const b = this._pack; this._pack = []; this._send({ t: 'sb', b }); } }
-  /** Something happened to my tyre (a bounce, an award...): must arrive, and carries my clock. */
-  sendEvent(ev) { if (this.phase === 'run' || this.phase === 'results') this._send({ t: 'ev', ...ev, r: this.round }); }
+  flushState() {
+    if (!this._pack.length && !this._evs.length) return;
+    const b = this._pack, e = this._evs;
+    this._pack = []; this._evs = []; this._evSize = 0;
+    if (b.length) this._flushK = b[b.length - 1].k;
+    const m = { t: 'sb', r: this.round, b };
+    if (e.length) m.e = e;
+    this._send(m);
+  }
+  /**
+   * Something happened to my tyre (a bounce, an award...): must arrive, and carries my clock. Taking turns it travels
+   * with the states of that moment, in one message (a relayed game pays the public brokers by the message).
+   */
+  sendEvent(ev) {
+    if (!(this.phase === 'run' || this.phase === 'results')) return;
+    if (!this.turns) { this._send({ t: 'ev', ...ev, r: this.round }); return; }
+    this._evs.push(ev);
+    this._evSize += Array.isArray(ev.c) ? ev.c.length : Array.isArray(ev.a) ? ev.a.length + 4 : 8;
+    if (this._evs.length >= EV_MAX || this._evSize >= EV_NUMBERS) this.flushState();
+  }
   // (k: when it happened on my clock, so the other phone can act on it when its picture of my tyre gets there)
   sendHit(id, k) { const m = { t: 'hit', id }; if (Number.isFinite(k)) m.k = k; this._send(m); }
   /** I fired a boost (the other phone shows it on my tyre; the effect itself is already in my tyre's stream). */
@@ -171,9 +212,32 @@ export class Session {
     this._maybeResults();
   }
 
-  /** Host only: what happens after the results: 'again' (same spot and tyres), 'garage' (change tyres), 'sites' (new spot). */
+  /** The scores of this round are on my screen (the game says so: taking turns, that is after the recording has played out). */
+  seen() {
+    if (this.phase !== 'results' || this.mine.seen) return;
+    this.mine.seen = true;
+    this._send({ t: 'seen', r: this.round });
+    this._release();
+  }
+
+  /**
+   * Host only: what happens after the results: 'again' (same spot and tyres), 'garage' (change tyres), 'sites' (new spot).
+   * Returns false if it is waiting for the other phone to show the scores (onNextWaiting(true); it goes by itself when
+   * that phone says so, or after NEXT_WAIT_MS, and a later choice replaces this one).
+   */
   next(action) {
-    if (!this.isHost || !this.connected) return;
+    if (!this.isHost || !this.connected) return false;
+    if (this.phase === 'results' && !this.theirs.seen && this.now() - this._resultsAt < NEXT_WAIT_MS) {
+      const was = this._wantNext;
+      this._wantNext = action;
+      if (was === null) this._call('onNextWaiting', true);
+      return false;
+    }
+    this._doNext(action);
+    return true;
+  }
+  _doNext(action) {
+    if (this._wantNext !== null) { this._wantNext = null; this._call('onNextWaiting', false); }
     this._send({ t: 'next', action });
     this._applyNext(action);
   }
@@ -189,7 +253,12 @@ export class Session {
   // ---- internals -------------------------------------------------------------------------------
   // Every message carries the version as `pv`, so one from another build is never half-understood. (Not `v`: that is
   // the velocity in a tyre update. `hello` also says it as `v`, which is where builds before 1.16 look.)
-  _send(m) { if (this.connected) { m.pv = PROTOCOL; this.t.send(m); } }
+  _send(m) {
+    if (!this.connected) return;
+    // (taking turns: whatever was waiting to travel together goes first, so nothing overtakes it. Not for a keep-alive)
+    if ((this._pack.length || this._evs.length) && m.t !== 'sb' && m.t !== 'p') this.flushState();
+    m.pv = PROTOCOL; this.t.send(m);
+  }
   _call(name, ...args) { const f = this.cb[name]; if (f) try { return f(...args); } catch (e) { console.error(e); } return undefined; }
   _setPhase(p) { if (this.phase !== p) { this.phase = p; this._call('onPhase', p); } }
 
@@ -200,7 +269,8 @@ export class Session {
     this._ping = this.setIntervalFn(() => {
       if (!this.connected) return;
       this._send({ t: 'p' });
-      if (this.now() - this._lastRx > DEAD_MS) this._onClose('the other player stopped responding');
+      if (this.now() - this._lastRx > DEAD_MS) { this._onClose('the other player stopped responding'); return; }
+      if (this._wantNext !== null && this.now() - this._resultsAt >= NEXT_WAIT_MS) this._doNext(this._wantNext);
     }, PING_MS);
     this._resetRound(true);
     this._setPhase('setup');
@@ -214,6 +284,7 @@ export class Session {
     if (!this.connected) return;
     this.connected = false;
     this._stop();
+    this._wantNext = null; this._held = null;
     try { this.t.close(); } catch (e) { /* ignore */ }
     this._setPhase('idle');
     this._call('onClosed', reason || 'connection lost');
@@ -222,8 +293,10 @@ export class Session {
   _resetRound(all) {
     this.mine.thrown = false; this.mine.done = null;
     this.theirs.thrown = false; this.theirs.done = null;
+    this.mine.seen = false; this.theirs.seen = false;
     this._goSent = false;
-    this._pack.length = 0;
+    this._pack.length = 0; this._evs.length = 0; this._evSize = 0; this._flushK = NaN; this._lastK = NaN;
+    this._wantNext = null; this._noHold = false;
     this.turn = null;
     if (all) { this.mine.sel = null; this.theirs.sel = null; }
   }
@@ -268,6 +341,7 @@ export class Session {
 
   _maybeResults() {
     if (this.phase !== 'run' || !this.mine.done || !this.theirs.done) return;
+    this._resultsAt = this.now();
     this._setPhase('results');
     this._call('onBothDone', { mine: this.mine.done, theirs: this.theirs.done });
   }
@@ -304,6 +378,32 @@ export class Session {
       return;
     }
     if (m.pv !== PROTOCOL) { this.stats.wrongVersion++; return; }
+    this._dispatch(m);
+  }
+
+  // The host starts the next round when the other phone has said the scores are up, or after waiting long enough. In
+  // that second case the new round can reach a phone that is still watching its recording of the last go. Acted on
+  // there and then, the new round's updates would go into the old recording and be thrown away with it. So from that
+  // 'start' (or 'next') on, everything is kept, in order, until the game has shown the scores (seen()).
+  _dispatch(m) {
+    if (this._held) {
+      if (m.t === 'p') return;
+      if (m.t !== 'chat' && m.t !== 'bye') {
+        this._held.push(m);
+        if (this._held.length > HELD_MAX) { this._noHold = true; this._release(); }      // (something is wrong at one end: let it through as it is)
+        return;
+      }
+    } else if (!this.isHost && this.phase === 'results' && !this.mine.seen && !this._noHold && (m.t === 'start' || m.t === 'next')) { this._held = [m]; return; }
+    this._handle(m);
+  }
+  _release() {
+    const h = this._held;
+    if (!h) return;
+    this._held = null;
+    for (let i = 0; i < h.length; i++) { if (this._held) this._held.push(h[i]); else this._dispatch(h[i]); }
+  }
+
+  _handle(m) {
     switch (m.t) {
       case 'site':
         if (!this.isHost && typeof m.siteId === 'string') { this.siteId = m.siteId; this.ramps = !!m.ramps; this.turns = !!m.turns; this._call('onSite', m.siteId, this.ramps); }
@@ -335,13 +435,19 @@ export class Session {
         if (!this.isHost && this.phase === 'aim') this._go(m.delay);
         break;
       case 's':
+        // (r: the round it was made in. Their tyre lying where it stopped last round is not where it is in this one)
+        if (m.r !== this.round) { this.stats.stale++; break; }
         this._call('onPeerState', m);
         break;
-      case 'sb':
-        // (taking turns only; oldest first. Each state is checked where it is used: playout.js cleanSample)
-        if (this.turns && Array.isArray(m.b) && m.b.length >= 1 && m.b.length <= PACK_MAX) this._call('onPeerStates', m.b);
-        else this.stats.stale++;
+      case 'sb': {
+        // (taking turns only; oldest first. Each state is checked where it is used: playout.js cleanSample, and each
+        // event in playout.js cleanEvent. The events go first: they are waiting when the picture gets to their moment)
+        const b = m.b === undefined ? [] : m.b, e = m.e === undefined ? [] : m.e;
+        if (!this.turns || m.r !== this.round || !Array.isArray(b) || !Array.isArray(e) || b.length > PACK_MAX || e.length > EV_MAX || b.length + e.length < 1) { this.stats.stale++; break; }
+        if (this.phase === 'run' || this.phase === 'results' || this.phase === 'aim') for (let i = 0; i < e.length; i++) { const ev = e[i]; if (ev && typeof ev === 'object') { ev.r = m.r; this._call('onPeerEvent', ev); } }
+        if (b.length) this._call('onPeerStates', b);
         break;
+      }
       case 'ev':
         // (r: the round it happened in. One left over from the last round would be acted on in this one: on the hill
         // as it is now, and at the wrong moment, because each round's clock starts again)
@@ -368,6 +474,11 @@ export class Session {
           if (this.turns && this.turn === 'theirs' && !this.mine.thrown) { this.turn = 'mine'; this._call('onTurn', true, this.theirs.done); }
           this._maybeResults();
         }
+        break;
+      case 'seen':
+        if (m.r !== this.round || this.phase !== 'results') { this.stats.stale++; break; }
+        this.theirs.seen = true;
+        if (this._wantNext !== null) this._doNext(this._wantNext);
         break;
       case 'next':
         if (!this.isHost && ['again', 'garage', 'sites'].includes(m.action)) this._applyNext(m.action);

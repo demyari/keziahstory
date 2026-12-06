@@ -15,6 +15,9 @@
 //   --boost  the thrower uses a boost at 2 s; reports how far ahead of the watcher's picture the news came, and when it was acted on
 //   --tyre ID --rim ID --size N --site ID --yaw RAD --power 0..1   what is thrown, from where (default a car tyre from the trig)
 //   --turn2  after the first throw the watcher throws too (over what the first left broken) and the hills are compared again
+//   --again  (with --turn2) then two more rounds, to check the round changing hands: in round 2 the host throws
+//            second over a link that goes quiet for 3 s, so the other phone is still watching its recording when the
+//            host has the scores and presses "Again!"; round 3 must then be a whole, ordinary round on both phones
 //   --mayhem on the thrower's page: at 2 s the nearest thing that can burn is set alight, at 3 s the plane is brought
 //            down, at 4 s the balloon is popped (through the game's own code, as if the tyre had done it). Reports
 //            how far apart the two pages had the plane just before, and the hills are compared as usual
@@ -33,6 +36,10 @@
 //   stalls       times the picture stood still for 100 ms or more while the real tyre was moving
 //   sounds       sounds the watcher's phone played during the run
 //
+// Taking turns the tool ends with a verdict and exits 1 if the recording misbehaved: an event left unplayed or dropped,
+// an update lost, the picture skipping or going backwards, the turn given before the recording got to the end, the two
+// hills different, nothing said during a long stall, or (--again) a round that did not hand over cleanly.
+//
 // Headless Chromium draws in software, about two frames a second for two pages, so for measuring the pages run
 // with ?nodraw: the whole game runs each frame but the picture is not drawn. These are real pages and real
 // messages, not phones on a real network.
@@ -43,7 +50,7 @@ const path = require('path');
 
 const args = process.argv.slice(2);
 const opt = { link: '80,60,5', secs: '12', mode: 'direct', hitch: '0', stall: '0', root: path.resolve(__dirname, '..'), shots: '', tyre: 'car', rim: 'none', size: '1', site: 'trig', yaw: '0', power: '0.92' };
-for (let i = 0; i < args.length; i++) if (args[i] === '--json') opt.json = true; else if (args[i] === '--warp') opt.warp = true; else if (args[i] === '--boost') opt.boost = true; else if (args[i] === '--turn2') opt.turn2 = true; else if (args[i] === '--mayhem') opt.mayhem = true; else if (args[i].startsWith('--')) opt[args[i].slice(2)] = args[++i];
+for (let i = 0; i < args.length; i++) if (args[i] === '--json') opt.json = true; else if (args[i] === '--warp') opt.warp = true; else if (args[i] === '--boost') opt.boost = true; else if (args[i] === '--turn2') opt.turn2 = true; else if (args[i] === '--again') { opt.again = true; opt.turn2 = true; } else if (args[i] === '--mayhem') opt.mayhem = true; else if (args[i].startsWith('--')) opt[args[i].slice(2)] = args[++i];
 const ROOT = path.resolve(opt.root);
 const LINK = opt.link.split(',').map(Number);
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg' };
@@ -69,7 +76,7 @@ function badLink(delay, jitter, loss) {
   let seed = 4242, due = 0;
   const rand = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
   const real = BroadcastChannel.prototype.postMessage;
-  window.__link = { sent: 0, lost: 0, bundles: 0, events: 0 };
+  window.__link = { sent: 0, lost: 0, bundles: 0, events: 0, states: 0, mustArrive: 0 };
   window.__stall = (ms) => { due = Math.max(due, performance.now() + ms); };
   BroadcastChannel.prototype.postMessage = function (m) {
     const post = () => { try { real.call(this, m); } catch (e) { /* closed */ } };
@@ -79,7 +86,9 @@ function badLink(delay, jitter, loss) {
       if (rand() < loss) { window.__link.lost++; return; }
       setTimeout(post, delay + rand() * jitter + (rand() < 0.03 ? jitter * 4 : 0));
     } else {
-      if (m.d && m.d.t === 'sb') window.__link.bundles++; else if (m.d && m.d.t === 'ev') window.__link.events++;
+      // (mustArrive: every message on the path that re-sends; through the relay each one is a publish to every broker)
+      if (m.d && m.d.t !== 'p') window.__link.mustArrive++;
+      if (m.d && m.d.t === 'sb') { window.__link.bundles++; window.__link.states += Array.isArray(m.d.b) ? m.d.b.length : 0; window.__link.events += Array.isArray(m.d.e) ? m.d.e.length : 0; } else if (m.d && m.d.t === 'ev') window.__link.events++;
       const now = performance.now();
       due = Math.max(due + 1, now + delay + rand() * jitter);
       setTimeout(post, due - now);
@@ -283,6 +292,67 @@ const p95 = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s
     const cnt = (h) => (h ? Object.values(h.broken).reduce((n, a) => n + a.length, 0) : null);
     turn2 = { brokenBefore: cnt(before), brokenAfter: cnt(hb), sync: await A.evaluate(() => { const s = window.__tyre.snapshot(); return s.mp ? s.mp.props : null; }) };
   }
+  // --again: the round changes hands while one phone is still watching (A is the host, B the other phone)
+  let rounds = null;
+  if (opt.again) {
+    rounds = {};
+    const T = (p, f, ms = 60000) => p.waitForFunction(f, null, { timeout: ms }).then(() => true, () => false);
+    const stop = (p) => p.evaluate(() => { if (window.__tyre.state === 'run') window.__tyre.finishRun(); });
+    const sent = (p) => p.evaluate(() => ({ ...window.__link }));
+    // one line per change of (state, watch, round, phase) on each page
+    const watchLog = (p) => p.evaluate(() => {
+      const log = window.__changes = []; let was = '';
+      const tick = () => { const t = window.__tyre, m = t.mp; const now = [t.state, t.watch || '-', m ? m.round : 0, m ? m.phase : '-'].join(' '); if (now !== was) { was = now; log.push([Math.round(performance.now()), now]); } requestAnimationFrame(tick); };
+      requestAnimationFrame(tick);
+    });
+    await watchLog(A); await watchLog(B);
+    // round 1 ends: B threw second, so B has the scores at once and A when its recording has played out
+    await stop(B);
+    rounds.round1Scores = [await T(A, () => window.__tyre.state === 'result'), await T(B, () => window.__tyre.state === 'result')];
+    rounds.againAfterRound1WentAtOnce = await A.evaluate(() => window.__tyre.mp.next('again'));
+    // round 2: B first, then A (the host) second, over a link that goes quiet for 3 s
+    rounds.round2Started = (await T(B, () => window.__tyre.state === 'aim' && window.__tyre.mp.round === 2)) && (await T(A, () => window.__tyre.watch === 'aim'));
+    await B.waitForTimeout(1000);
+    await B.evaluate((o) => window.__tyre.launch({ power: +o.power, aimYaw: +o.yaw - 0.1, loft: 0.2 }), opt);
+    await B.waitForTimeout(4000); await stop(B);
+    rounds.hostTurnCame = await T(A, () => window.__tyre.state === 'aim');
+    await A.waitForTimeout(800);
+    await A.evaluate((o) => window.__tyre.launch({ power: +o.power, aimYaw: +o.yaw + 0.2, loft: 0.2 }), opt);
+    await A.waitForTimeout(2000);
+    await A.evaluate(() => window.__stall(3000));
+    await A.waitForTimeout(4500);
+    // the host's tyre stops: it has the scores at once and presses "Again!" straight away
+    const pressed = await A.evaluate(() => {
+      const t = window.__tyre; if (t.state === 'run') t.finishRun();
+      // (pressed the way the player does it: the card's own button)
+      const again = [...document.querySelectorAll('.tr-res-again')].find((b) => b.offsetParent !== null);
+      if (again) again.click();
+      const note = document.querySelector('.tr-res-note'), box = note && note.getBoundingClientRect();
+      return { at: Math.round(performance.timeOrigin + performance.now()), hostState: t.state, pressed: !!again, wentAtOnce: t.mp.round !== 2 || t.mp.phase !== 'results',
+        told: note ? note.textContent : null, toldFits: !!box && box.width > 0 && box.left >= 0 && box.right <= innerWidth && note.scrollWidth <= note.clientWidth + 1,
+        buttonsLeft: [...document.querySelectorAll('.tr-result .tr-btn, .tr-res-full')].filter((b) => b.offsetParent !== null).map((b) => b.textContent), round: t.mp.round };
+    });
+    rounds.hostPressedAgain = pressed;
+    rounds.otherPhoneThen = await B.evaluate(() => { const t = window.__tyre; return { state: t.state, watch: t.watch, round: t.mp.round, phase: t.mp.phase, gateHolding: t.snapshot().mp.gate.holding, recordingBehindMs: t.snapshot().mp.playout.behindMs }; });
+    if (opt.againshot) { await A.waitForTimeout(700); await A.screenshot({ path: opt.againshot }); }
+    rounds.round3Started = await T(A, () => window.__tyre.mp.round === 3 && window.__tyre.state === 'aim', 45000);
+    rounds.hostWaitedMs = await A.evaluate((at) => Math.round(performance.timeOrigin + performance.now()) - at, pressed.at);
+    rounds.otherPhoneWatching = await T(B, () => window.__tyre.mp.round === 3 && window.__tyre.watch === 'aim', 20000);
+    // round 3: the host throws first, as soon as it can
+    const sent0 = await sent(A);
+    await A.waitForTimeout(600);
+    await A.evaluate((o) => window.__tyre.launch({ power: +o.power, aimYaw: +o.yaw - 0.2, loft: 0.2 }), opt);
+    await A.waitForTimeout(1500);
+    rounds.duringRound3 = await B.evaluate(() => { const t = window.__tyre; return { watch: t.watch, hillToldByTheirPhone: t.hill().puppet, ghostHas: t.ghost.has }; });
+    await A.waitForTimeout(4500); await stop(A);
+    rounds.otherPhoneTurnCame = await T(B, () => window.__tyre.state === 'aim' && window.__tyre.mp.round === 3, 45000);
+    const sent1 = await sent(A);
+    rounds.round3 = await B.evaluate(() => { const s = window.__tyre.snapshot().mp; return { gate: s.gate, playout: s.playout, events: { ...s.events }, eventsWaiting: s.eventsWaiting, stale: s.stale }; });
+    rounds.round3.statesSent = sent1.states - sent0.states;
+    rounds.hill3 = await settle(A, B);
+    rounds.hostChanges = await A.evaluate(() => window.__changes.map((c) => c[1]));
+    rounds.otherChanges = await B.evaluate(() => window.__changes.map((c) => c[1]));
+  }
   await browser.close(); srv.close();
 
   if (opt.raw) fs.writeFileSync(opt.raw, JSON.stringify({ truth, seen }));
@@ -296,6 +366,7 @@ const p95 = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s
   const fps = (rows) => (rows.length > 1 ? (rows.length - 1) / ((rows[rows.length - 1][0] - rows[0][0]) / 1000) : 0);
   const res = {
     build: ROOT, mode: opt.mode, link: { delayMs: LINK[0], jitterMs: LINK[1], lossPct: LINK[2], sent: link.sent, lost: link.lost, bundles: link.bundles, events: link.events, stallMs: +opt.stall || undefined },
+    mustArrivePerSecond: +(link.mustArrive / Math.max(1, secs + 1.2)).toFixed(1), statesInBundles: link.states,
     throwerFrames: truth.length, throwerFps: +fps(truth).toFixed(1), watcherFrames: seen.length, watcherFps: +fps(seen).toFixed(1),
     measuredFrames: r.frames,
     behindMs: Math.round(med(r.behind)), offPathTypicalM: +med(r.off).toFixed(3), offPath95M: +p95(r.off).toFixed(3), offPathWorstM: +Math.max(0, ...r.off).toFixed(3),
@@ -304,10 +375,65 @@ const p95 = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s
     music: musicLog, watcherMusic: snapB.snap ? snapB.snap.music : undefined,
     playout: snapB.snap && snapB.snap.mp ? snapB.snap.mp.playout : null, events: snapB.snap && snapB.snap.mp ? snapB.snap.mp.events : null,
     mayhem: opt.mayhem ? mayhemLog : undefined,
-    handover, stall: +opt.stall > 0 ? stallLog : undefined, hill, propSync: snapB.snap && snapB.snap.mp ? snapB.snap.mp.props : undefined, hill2, turn2,
+    handover, stall: +opt.stall > 0 ? stallLog : undefined, hill, propSync: snapB.snap && snapB.snap.mp ? snapB.snap.mp.props : undefined, hill2, turn2, rounds,
     timed, three, errors: errs,
   };
   if (opt.trace) fs.writeFileSync(opt.trace, r.trace.map((x) => x.join('\t')).join('\n'));
+  // ---- the verdict (taking turns: the picture is a recording, and a recording has rules it can be held to)
+  const failed = [];
+  if (errs.length) failed.push(`${errs.length} page errors`);
+  if (r.frames < 20) failed.push('too few frames measured');
+  const po = res.playout;
+  if (po && po.recording) {
+    const ev = handover ? handover.events : res.events, pf = handover ? handover.playout : po;
+    if (pf.lost) failed.push(`${pf.lost} updates lost from the recording`);
+    if (pf.snaps) failed.push(`the recording skipped ${pf.snaps} times`);
+    if (r.back) failed.push(`the picture went backwards ${r.back} times`);
+    if (ev && (ev.dropped || ev.lost || ev.refused)) failed.push(`events not played: dropped ${ev.dropped}, lost ${ev.lost}, refused ${ev.refused}`);
+    if (!handover) failed.push('the watcher\'s turn was not looked at');
+    else {
+      if (handover.state !== 'aim') failed.push(`the watcher's turn never came (state ${handover.state})`);
+      if (handover.eventsWaiting) failed.push(`${handover.eventsWaiting} events still waiting when the turn came`);
+      if (handover.gate && handover.gate.gaveUp) failed.push('the turn was given before the recording got to the end (the gate gave up)');
+      if (handover.gate && !handover.gate.held) failed.push('the news that their tyre had stopped did not wait for the recording');
+    }
+    if (hill && !hill.same) failed.push('the two hills differ after the first go');
+    if (hill2 && !hill2.same) failed.push('the two hills differ after the second go');
+    if (+opt.stall >= 2500) {
+      if (!po.holds && !(handover && handover.playout.holds)) failed.push('a long stall, and the recording never waited');
+      if (!stallLog.during || !/waiting for their phone/.test(stallLog.during.text)) failed.push(`during the stall the watcher was told: ${stallLog.during ? stallLog.during.text : 'nothing'}`);
+      else if (!stallLog.during.fits) failed.push('the waiting notice does not fit its pill');
+      if (stallLog.after && /waiting for their phone/.test(stallLog.after.text)) failed.push('the waiting notice was still up after the link came back');
+    }
+    if (rounds) {
+      const R = rounds, order = R.otherChanges || [];
+      const need = (ok, what) => { if (!ok) failed.push(`rounds: ${what}`); };
+      need(R.round1Scores && R.round1Scores[0] && R.round1Scores[1], 'round 1 did not get to the scores on both phones');
+      need(R.againAfterRound1WentAtOnce === true, 'after round 1 the other phone had the scores first, yet the host\'s "Again!" waited');
+      need(R.round2Started && R.hostTurnCame, 'round 2 did not get going');
+      need(R.hostPressedAgain && R.hostPressedAgain.hostState === 'result', 'the host did not have the scores when its own tyre stopped in round 2');
+      // (the point of the test: the other phone was still watching when the host pressed)
+      if (R.otherPhoneThen && R.otherPhoneThen.state !== 'result') {
+        need(R.hostPressedAgain.wentAtOnce === false, 'the host started the next round while the other phone was still watching');
+        need(R.hostPressedAgain.pressed, 'no "Again!" button was there to press');
+        need(R.hostPressedAgain.told && /Waiting for the other phone/.test(R.hostPressedAgain.told) && R.hostPressedAgain.toldFits, `the host was not told it was waiting (the card says: ${R.hostPressedAgain.told}, fits: ${R.hostPressedAgain.toldFits})`);
+      } else failed.push('rounds: the other phone already had the scores when the host pressed (the stall did not make it late: nothing was tested)');
+      need(R.round3Started && R.otherPhoneWatching, 'round 3 did not start on both phones');
+      const iScores = order.findIndex((c) => /^result \S+ 2 /.test(c)), i3 = order.findIndex((c) => / 3 /.test(c));
+      need(iScores >= 0 && i3 > iScores, `the other phone did not show round 2's scores before round 3 (${order.join(' | ')})`);
+      need(R.duringRound3 && R.duringRound3.watch === 'run' && R.duringRound3.hillToldByTheirPhone && R.duringRound3.ghostHas, `in round 3 the other phone was not following the host's tyre (${JSON.stringify(R.duringRound3)})`);
+      need(R.otherPhoneTurnCame, 'in round 3 the other phone\'s turn never came');
+      if (R.round3) {
+        const p3 = R.round3.playout, g3 = R.round3.gate;
+        need(!p3.lost && !p3.snaps, 'round 3\'s recording lost or skipped something');
+        need(p3.received + p3.duplicate + p3.late >= R.round3.statesSent - 12, `round 3's recording got ${p3.received} of the ${R.round3.statesSent} updates the host sent`);
+        need(!g3.gaveUp, 'round 3: the gate gave up');
+        need(!R.round3.events.dropped && !R.round3.events.lost, 'round 3: events not played');
+      }
+      need(R.hill3 && R.hill3.same, 'the two hills differ after round 3');
+    }
+  }
+  res.verdict = failed.length ? { ok: false, failed } : { ok: true };
   console.log(opt.json ? JSON.stringify(res) : JSON.stringify(res, null, 1));
-  process.exit(errs.length || r.frames < 20 ? 1 : 0);
+  process.exit(failed.length ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

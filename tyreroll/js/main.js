@@ -27,7 +27,7 @@ import { PathPredictor } from './game/predict.js';
 import { Mayhem } from './game/mayhem.js';
 import { makeLink, hasNativeLink, isLanAddress, DEFAULT_PORT } from './net/transport.js';
 import { Session } from './net/session.js';
-import { Playout, EventQueue, LINK, FL } from './net/playout.js';
+import { Playout, EventQueue, LINK, FL, nextStamp } from './net/playout.js';
 import { TurnGate } from './net/turnGate.js';
 import { brokenOn } from './net/propState.js';
 import { ContactTap, Trail, outcomeOf, applyOutcome, hillEvent, nearbyAnimals, planeFrac, REC, MAX_RECS } from './net/propSync.js';
@@ -323,6 +323,9 @@ let ghostMoved = false;          // their tyre has already been moved this frame
 // not lose time when a frame runs long. mpGame is how much game time has passed: on a long frame the game advances
 // 50 ms at most, and the watcher needs to know the tyre moved for 50 ms, not for the 300 ms the clock says.
 let mpClock = 0, mpGame = 0, mpFlag = 0;     // (mpFlag: flags for the next update: an impact, a jump)
+let mpLastK = NaN;             // the stamp on the last update sent (no two share one: net/playout.js nextStamp)
+let mpGone = '';               // the other player left while my recording of their go was still playing: why (it plays out first)
+let watchSay = 'Their turn';   // what the pill says while I watch
 let mpMode = '';               // 'lan' (same Wi-Fi) | 'direct' (internet, phone to phone) | 'relay' (internet, passed along)
 const MODE_LABEL = { lan: 'same Wi-Fi', direct: 'direct link', relay: 'relayed' };
 const mpTag = () => (mpMode && MODE_LABEL[mpMode] ? `2P ${MODE_LABEL[mpMode]}` : '2P');
@@ -513,7 +516,7 @@ function cleanupRun() {
   targets.reset();
   mpThrow = null; mpResult = null;
   clearTimeout(mpGoTimer);
-  ghost.po.reset(); ghostAt.trail.clear(); ghostAt.k = NaN; ghost.events.flush(ghostLeftOver); ghost.events.reset(); ghost.whooshDue = false; ghost.jumped = false; ghost.has = false; ghost.moving = false; ghost.fire = false; ghost.thrown = false; ghost.heldFor = 0; ghost.waiting = false;
+  ghost.po.reset(); ghostAt.trail.clear(); ghostAt.k = NaN; ghost.events.flush(ghostLeftOver); ghost.events.reset(); ghost.whooshDue = false; ghost.jumped = false; ghost.has = false; ghost.moving = false; ghost.fire = false; ghost.wet = false; ghost.thrown = false; ghost.heldFor = 0; ghost.waiting = false;
   propSyncReset();
 }
 
@@ -915,9 +918,10 @@ function finishRun() {
     // (taking turns: one last update, "stopped, here, now", so the watcher's recording ends on the very moment)
     if (mpTurns) { mpContacts(); mpStream(0, true); }
     mp.finish({ total: result.total, headline: result.headline, distance: body.stats.distance, topSpeed: body.stats.maxSpeed,
-      targets: scoring.targetsHit || 0, tyreName: spec.name || tyre?.name || '' }, Math.round(mpClock));
+      targets: scoring.targetsHit || 0, tyreName: spec.name || tyre?.name || '' }, mpLastK >= mpClock ? mpLastK : Math.round(mpClock));
     if (state === 'mpwait') {
-      lobby.status(`You: ${Math.round(result.total)} pts · ${mpTurns && watch ? 'their turn' : 'theirs is still rolling'}`);
+      watchSay = `You: ${Math.round(result.total)} pts · ${mpTurns && watch ? 'their turn' : 'theirs is still rolling'}`;
+      lobby.status(watchSay);
       // my go is over; the ending is played when both scores are in. (Both at once, with their tyre still on its
       // way: the roll tune goes on for theirs, so it is not wound down here.)
       if (musicScene() !== 'roll') music.finish('none');
@@ -944,7 +948,7 @@ async function mpSession() {
   // (tests: ?mp=tab&mpmode=direct|relay makes the two tabs behave as if they were on that kind of link)
   const pretend = transport.kind === 'tab' ? params.get('mpmode') : null;
   mpMode = pretend && LINK[pretend] ? pretend : '';
-  gate.clear();
+  gate.clear(); mpGone = ''; mpLastK = NaN;
   mpLink();
   transport.onMode = (m) => { mpMode = m || ''; mpLink(); };
   let lastService = null;
@@ -988,7 +992,7 @@ async function mpSession() {
     },
     // taking turns: the other player's tyre has stopped and it is my go (mine), or mine has and it is theirs
     onTurn: gated((mine, r) => {
-      if (!mpTurns) return;
+      if (!mpTurns || !mpOn()) return;       // (not on: they left while my recording of their go was playing out)
       if (mine) {
         startAim(mpSel, true);
         lobby.status(null);
@@ -1006,7 +1010,12 @@ async function mpSession() {
     },
     onPeerState: (m) => { sfx.ensureRunning('net'); peerState(m, true); },   // (the watcher never touches the screen: news from the other phone wakes the sound)
     // taking turns: a few at a time, oldest first. The newest goes in first: it is the one that says how late the link is.
-    onPeerStates: (list) => { sfx.ensureRunning('net'); for (let i = list.length - 1; i >= 0; i--) peerState(list[i], i === list.length - 1); },
+    // (what rides on them, where the animals and the plane are, is queued oldest first, the order it is played in)
+    onPeerStates: (list) => {
+      sfx.ensureRunning('net');
+      for (let i = list.length - 1; i >= 0; i--) ghostPush(list[i], i === list.length - 1);
+      for (let i = 0; i < list.length; i++) peerExtras(list[i]);
+    },
     onPeerEvent: (m) => { ghost.events.push(m); },
     onPeerHit: (id, k) => ghostWhen({ e: 'h', id, k }),
     onPeerBoost: (id, k) => ghostWhen({ e: 'x', id, k }),
@@ -1016,6 +1025,12 @@ async function mpSession() {
       if (mpTurns && watch === 'run' && ghost.wheel && ghost.po.out.ok) gate.hold(k, ghost.po.playK, performance.now());
     },
     onBothDone: gated(({ mine, theirs }) => mpShowResults(mine, theirs)),
+    // the host chose what is next before the other phone had shown the scores (taking turns, it is still watching)
+    // (said on the card itself, in place of the choices; what was chosen happens by itself when that phone is ready)
+    onNextWaiting: (on) => {
+      if (on && state === 'result') hud.setResultButtons([{ label: 'Leave game', full: true, onClick: () => mpLeave('You left the game') }], 'Waiting for the other phone to catch up…');
+      else if (!on) hud.hideResult();
+    },
     onNext: gated((action) => { removeGhost(); cleanupRun(); hud.hide(); hud.hideResult(); mpToSetup(mp.isHost && action === 'sites' ? 'sites' : 'garage'); }),
     onVersionMismatch: (info) => console.info('two-player: different versions', info),   // (the session ends itself and says why: see mpEnded)
     onClosed: (reason) => mpEnded(reason),
@@ -1090,15 +1105,22 @@ function mpShowResults(mine, theirs) {
   state = 'result';
   const result = mpResult || { total: mine.total, lines: [], medals: [], headline: mine.headline };
   const tyre = TYRES.find(t => t.id === selection.tyreId);
-  const buttons = mp.isHost
-    ? [{ label: 'Again!', primary: true, onClick: () => mp.next('again') },
-       { label: 'Change tyres', onClick: () => mp.next('garage') },
-       { label: 'New spot', onClick: () => mp.next('sites') },
+  // (they may have left while my recording of their go played out: the scores are still shown, with the game's
+  // ordinary buttons, since there is nobody to play the next round with)
+  // (the host's choice may have to wait for the other phone to show the scores: the card stays up, saying so, until
+  // the choice goes. See onNextWaiting)
+  const live = mpOn(), next = (action) => { if (!mp || mp.next(action)) hud.hideResult(); };
+  const buttons = !live ? undefined : mp.isHost
+    ? [{ label: 'Again!', primary: true, keep: true, onClick: () => next('again') },
+       { label: 'Change tyres', keep: true, onClick: () => next('garage') },
+       { label: 'New spot', keep: true, onClick: () => next('sites') },
        { label: 'Leave game', full: true, onClick: () => mpLeave('You left the game') }]
     : [{ label: 'Leave game', full: true, onClick: () => mpLeave('You left the game') }];
   const res = hud.showResult(result, { tyreId: selection.tyreId, siteId: selection.siteId, tyreName: spec.name || tyre?.name, siteName: site.name,
     versus: { total: theirs.total, tyreName: theirs.tyreName, who: 'Them' }, buttons,
-    note: mp.isHost ? '' : 'Host picks next' });
+    note: !live || mp.isHost ? '' : 'Host picks next' });
+  // the scores are on my screen: the other phone's choice of what is next has been waiting for this
+  if (live) mp.seen();
   payout(result.total, { personalBest: !!(res && res.personalBest), won: mine.total > theirs.total });
   if (mine.total >= theirs.total) sfx.cheer(); else sfx.ding();
   music.finish(mine.total > theirs.total ? 'fanfare' : mine.total < theirs.total ? 'sad' : 'button');
@@ -1115,9 +1137,21 @@ function mpLeave(message) {
 /** The other side went away. */
 function mpEnded(reason) {
   if (!mp) return;
+  // They left while my recording of their go is still playing, with what follows it put aside (the scores, my turn).
+  // All of it had arrived before they left: it plays out first, and this is done after it.
+  if (gate.holding && !mpGone) { mpGone = reason || 'connection lost'; gate.defer(() => mpEnded(mpGone)); return; }
+  const late = !!mpGone; mpGone = '';
   console.info('two-player game ended:', reason);
   mp = null;
   gate.clear();
+  if (late && state === 'result') {
+    // (the scores of the last round are up, and stay up: they are what happened)
+    mpBusy(false);
+    removeGhost(); lobby.status(null); menu.setFlow(null);
+    chat.hide(); mpTurns = false;
+    hud.toast(`Game ended: ${reason}`, 3000);
+    return;
+  }
   if (state === 'run' || state === 'mpwait') {
     // carry on alone: the run in progress finishes as a normal single-player run
     mpBusy(false);
@@ -1135,7 +1169,7 @@ function mpEnded(reason) {
 }
 
 function mpTidy(message) {
-  gate.clear();
+  gate.clear(); mpGone = '';
   mpBusy(false);
   removeGhost();
   chat.hide(); chat.clear(); mpTurns = false;
@@ -1167,7 +1201,7 @@ window.tyreResume = () => { if (sfx) sfx.setVisible(true); if (music) music.setV
 function removeGhost() {
   if (ghost.wheel) { scene.remove(ghost.wheel); disposeWheel(ghost.wheel); ghost.wheel = null; }
   if (ghost.marker) ghost.marker.visible = false;
-  ghost.po.reset(); ghostAt.trail.clear(); ghostAt.k = NaN; ghost.events.flush(ghostLeftOver); ghost.events.reset(); ghost.whooshDue = false; ghost.jumped = false; ghost.has = false; ghost.moving = false; ghost.fire = false; ghost.thrown = false; ghost.heldFor = 0; ghost.waiting = false;
+  ghost.po.reset(); ghostAt.trail.clear(); ghostAt.k = NaN; ghost.events.flush(ghostLeftOver); ghost.events.reset(); ghost.whooshDue = false; ghost.jumped = false; ghost.has = false; ghost.moving = false; ghost.fire = false; ghost.wet = false; ghost.thrown = false; ghost.heldFor = 0; ghost.waiting = false;
   propSyncReset();
   stopWatch();
   if (props) props.puppet = false;       // (they have gone: nobody is left to tell this phone what breaks)
@@ -1184,7 +1218,8 @@ function startWatch(message) {
   hud.show(); hud.setWatching(true); hud.setBoosts(null); hud.setCamera(rig.mode);
   watchLimits = throwLimits(ghost.spec);
   rig.setAim(site, site.heading + (ghost.aim || 0), ghost.spec.outerRadius, watchLimits.releaseHeight, 0);
-  lobby.status('Their turn');
+  watchSay = 'Their turn';
+  lobby.status(watchSay);
   if (message) hud.toast(message, 1800);
 }
 
@@ -1238,8 +1273,9 @@ function setGhost(sel, siteId) {
 }
 
 /** An update from their phone. clock: it says how late the link is (false for the older ones of a bundle). */
-function peerState(m, clock) {
-  ghostPush(m, clock);
+function peerState(m, clock) { ghostPush(m, clock); peerExtras(m); }
+/** What rides on an update while I watch: where the animals near their tyre are, and the plane. */
+function peerExtras(m) {
   if (watch && m) { if (m.an) ghost.events.push({ e: 'n', k: m.k, a: m.an }); if (m.pl != null) ghost.events.push({ e: 'f', k: m.k, s: m.pl }); }
 }
 
@@ -1272,6 +1308,7 @@ function ghostUpdate(dt) {
     ghost.moving = ghost.speed > 0.3;
     ghost.air = (o.fl & FL.AIR) !== 0;
     ghost.fire = (o.fl & FL.FIRE) !== 0;
+    ghost.wet = (o.fl & FL.WET) !== 0;
     ghost.thrown = (o.fl & FL.AIM) === 0;
     ghost.distance = o.d; ghost.score = o.sc; ghost.groundId = o.g;
     if (o.a === o.a && o.a !== ghost.aim) {
@@ -1282,7 +1319,7 @@ function ghostUpdate(dt) {
     // a recording that has run out of link waits where it is: say so (silence and a frozen tyre would read as broken)
     ghost.heldFor = o.held ? (ghost.heldFor || 0) + dt : 0;
     const waiting = ghost.heldFor > 0.3;
-    if (waiting !== !!ghost.waiting) { ghost.waiting = waiting; if (watch === 'run') lobby.status(waiting ? 'Their turn · waiting for their phone…' : 'Their turn'); }
+    if (waiting !== !!ghost.waiting) { ghost.waiting = waiting; if (watch === 'run') lobby.status(waiting ? `${watchSay} · waiting for their phone…` : watchSay); }
     if (waiting) { ghost.speed = 0; ghost.moving = false; }
     ghost.wheel.position.copy(ghost.position); ghost.wheel.quaternion.copy(ghost.quaternion);
     // the throw is heard when their tyre is seen to leave the hand, not when the news of it arrived
@@ -1305,12 +1342,12 @@ function ghostUpdate(dt) {
 }
 
 /** Send my tyre to the other player: about 30 times a second while it is moving (15 through the relay), 4 while held. */
+// (taking turns they travel a few to a message, with what happened in that time: net/session.js sendState)
 function mpStream(dt, now = false) {
   if (!mpOn() || !wheel) return;
   mpGame += dt * 1000;
   mpSendAcc += dt * 1000;
   const moving = state === 'run' && body && !finished;
-  // (taking turns the watcher plays a recording: 30 samples a second on any link, a few to a message: net/playout.js)
   const L = LINK[mpMode] || LINK.lan, T = mpTurns ? L.turns : L;
   const every = moving ? T.sendMs : 250;
   // (a few ms early is "this frame": on a 60 Hz screen every 33 ms has to mean every second frame, not every third)
@@ -1320,13 +1357,14 @@ function mpStream(dt, now = false) {
   const p = wheel.position, q = wheel.quaternion;
   const r3 = (v) => Math.round(v * 1000) / 1000, r2 = (v) => Math.round(v * 100) / 100, r4 = (v) => Math.round(v * 10000) / 10000;
   let fl = mpFlag; mpFlag = 0;
-  const m = { k: Math.round(mpClock), sk: Math.round(mpGame), p: [r3(p.x), r3(p.y), r3(p.z)], q: [r4(q.x), r4(q.y), r4(q.z), r4(q.w)], v: [0, 0, 0], w: [0, 0, 0], fl: 0,
+  const m = { k: (mpLastK = nextStamp(mpClock, mpLastK)), sk: Math.round(mpGame), p: [r3(p.x), r3(p.y), r3(p.z)], q: [r4(q.x), r4(q.y), r4(q.z), r4(q.w)], v: [0, 0, 0], w: [0, 0, 0], fl: 0,
     d: body ? Math.round(body.stats.distance) : 0, sc: scoring ? Math.round(scoring.liveScore) : 0, a: r3(aimYaw) };
   if (moving) {
     const v = body.velocity, w = body.angularVelocity;
     m.v = [r2(v.x), r2(v.y), r2(v.z)]; m.w = [r2(w.x), r2(w.y), r2(w.z)];
     if (body.stats.airborne) fl |= FL.AIR;
     if (body.state === 'stopped' || body.state === 'sunk') fl |= FL.REST;
+    if (body.waterState === 'floating' || body.submerged) fl |= FL.WET;
     m.g = body.ground ? body.ground.id : '';
     // the animals near my tyre wander by themselves, differently on each phone: the watcher's are led to where mine are
     // (and each phone flies the plane on its own clock: the watcher's is put where mine is)
@@ -1338,7 +1376,7 @@ function mpStream(dt, now = false) {
   } else fl = state === 'aim' ? FL.AIM : FL.REST;
   if (mayhem.onFire) fl |= FL.FIRE;
   m.fl = fl;
-  mp.sendState(m, mpTurns && moving ? T.pack : 1);
+  mp.sendState(m, mpTurns && moving ? T.pack : 1, T.sendMs);
 }
 
 /** Scoring hoops: passing through one scores and nothing else (they are not solid). */

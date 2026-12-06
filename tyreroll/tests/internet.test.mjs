@@ -176,6 +176,7 @@ test('a lossy service: game events still arrive, once each and in order; a whole
   await until(() => host.phase === 'run' && join.phase === 'run', 20000);
   join.finish({ total: 5 }); host.finish({ total: 6 });
   await until(() => host.phase === 'results' && join.phase === 'results', 20000);
+  join.seen();                 // (the scores are on the other phone's screen: the host's choice waits for that)
   host.next('again');
   await until(() => host.phase === 'aim' && join.phase === 'aim', 20000);
   host.leave(); join.leave();

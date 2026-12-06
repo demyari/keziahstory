@@ -221,9 +221,10 @@ tyre should be *thrown*, with the player choosing its orientation.
 
 ## Two-player — `js/net/*`, and the `mp*` / `ghost*` functions in `js/main.js`
 
-Single-player never touches any of this. Every message carries `pv` (`PROTOCOL` in `session.js`, now 10) and every
-field read from the network is range-checked before use (`playout.js` `cleanEvent`, `propSync.js` `clean*`). Every
-event also carries the round it belongs to (`r`); one from another round is counted (`stats.stale`) and not acted on.
+Single-player never touches any of this. Every message carries `pv` (`PROTOCOL` in `session.js`, now 11) and every
+field read from the network is range-checked before use (`playout.js` `cleanSample`, `cleanEvent`, `propSync.js`
+`clean*`). Every event, state and bundle also carries the round it belongs to (`r`); one from another round is
+counted (`stats.stale`) and not acted on.
 
 - `session.js`: lobby, turns, the reliable and unreliable paths (`sendEvent`, `sendState`); transports under it
   (`transport.js`, `internet.js`, `mqtt.js`).
@@ -236,14 +237,29 @@ event also carries the round it belongs to (`r`); one from another round is coun
   diagnostics panel flags.
 - Taking turns, the picture is a **recording** (`Playout.configure(link, true)`, `LINK.*.turns`). Nobody is waiting
   on the watcher, so it gives up being nearly live in exchange for playing everything: states travel `pack` at a time
-  on the must-arrive path (`Session.sendState(s, pack)`, message `sb`, 30 samples a second on any link), the clock
-  never snaps and never runs more than 6% fast while the tyre moves (quickly while it is still), and when the link
-  stalls the picture is `held` on the last update and carries on from there, further behind. Nothing is extrapolated,
-  no sample is dropped before it is played, and events are never "too late" (`EventQueue.play(k, Infinity)`,
-  `limit(4096)`). The HUD's distance, score, aim and ground come out of the playout with the picture
-  (`out.d/sc/a/g`). Because the news that their tyre stopped (`done {k}`) outruns the recording, `turnGate.js` holds
-  what follows (`onTurn`, `onBothDone`, `onStartAim`, `onNext`, wrapped by `gated()` in `main.js`) until the recording
-  reaches `k`, with a deadline so it can never wait for ever. Both at once still uses the live picture.
+  on the must-arrive path, together with the events of that stretch (`Session.sendState(s, pack, sendMs)` and
+  `sendEvent`, one message `sb {r, b, e}`; 30 samples a second phone to phone, 15 through the relay, 5 to 10 messages
+  a second however busy the hill is; a bundle is also closed by time, so a phone with long frames does not hold it
+  back; any other must-arrive message flushes the bundle first, so nothing overtakes it). The clock never snaps and
+  never runs more than 6% fast while the tyre moves (quickly while it is still), and when the link stalls the picture
+  is `held` on the last update and carries on from there, further behind. Nothing is extrapolated, no sample is
+  dropped before it is played, and events are never "too late" (`EventQueue.play(k, Infinity)`, `limit(4096)`). The
+  HUD's distance, score, aim and ground come out of the playout with the picture (`out.d/sc/a/g`).
+  - The one thing not played out is time in which the thrower's own page stood still. A sample carries the clock (`k`)
+    and the game time (`sk`, at most 50 ms a frame); where `k` ran more than `STOPPED_MS` (200) further than `sk`
+    between two samples, the picture holds on the first (as their screen did), the hold is cut short if the recording
+    is behind its target, and the game time that did pass is played at true speed at the end of the stretch. Without
+    this a 5 s glance at another app left the recording 4.6 s behind for the rest of the go.
+  - No two samples share a stamp (`nextStamp`): the last moving one and the "stopped" one are made in the same frame.
+  - Because the news that their tyre stopped (`done {k}`) outruns the recording, `turnGate.js` holds what follows
+    (`onTurn`, `onBothDone`, `onStartAim`, `onNext`, and the session ending, wrapped by `gated()` in `main.js`) until
+    the recording reaches `k`, with a deadline so it can never wait for ever.
+  - The round changes hands by a handshake. Each game calls `Session.seen()` when the scores are on its screen
+    (`mpShowResults`); the host's `next()` returns false and waits (`onNextWaiting`) until the other phone has said
+    so, or `NEXT_WAIT_MS` (35 s) has passed since the scores. Should a `start` or `next` still reach a phone that has
+    not shown the scores, `Session._dispatch` keeps it and everything after it (chat and `bye` excepted, at most
+    `HELD_MAX` messages), and `seen()` lets them through in order: a new round is never fed into the old recording.
+  Both at once still uses the live picture (and the same handshake).
 - `propSync.js` (taking turns only): what the thrower's tyre did to the hill.
   - `ContactTap` (thrower): `TyreBody.onPropContact` feeds it every 1 ms substep in contact; per collider it adds up
     impulse, peak force, deepest dent, last point; `take()` once per send tick gives flat 16-number records.

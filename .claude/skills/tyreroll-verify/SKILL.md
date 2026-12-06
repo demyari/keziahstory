@@ -116,7 +116,13 @@ Taking turns, the watcher's picture is a recording that plays everything, a litt
 `tyreroll/ARCHITECTURE.md`). `node tools/mp-check.cjs --stall 3000` makes the link go quiet for that long 3 s into
 the roll: expect one wait (`playout.holds`), `snaps`, `late` and `lost` all 0, every event played
 (`handover.events`: received = played, dropped 0), `handover.gate.gaveUp` 0, and `stall.during.text` saying the
-recording is waiting. `--mode relay` and `--turn2 --mayhem` as before.
+recording is waiting. `--mode relay` and `--turn2 --mayhem` as before. The tool now ends with a `verdict` and exits 1
+when any of those is not so, so read the verdict first. `--turn2 --again` plays two more rounds to check the round
+changing hands: in round 2 the host throws second over a stalled link and presses the card's own "Again!" while the
+other phone is still watching; expect `rounds.hostPressedAgain.wentAtOnce` false with the card saying it is waiting
+(`--againshot FILE` takes the picture: look at it), the other phone's `otherChanges` showing `result ... 2` before
+anything of round 3, and round 3 a whole ordinary round (`duringRound3.watch` "run", `hill3.same`).
+`mustArrivePerSecond` is what a relayed game costs the public brokers: about 5 a second relayed, 10 phone to phone.
 
 ## Reporting
 

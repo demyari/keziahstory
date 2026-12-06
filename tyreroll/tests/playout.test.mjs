@@ -90,7 +90,7 @@ test('nothing from the network is used unchecked', () => {
     { ...good, v: [1000, 0, 0] }, { ...good, q: [0, 0, 0, 0] }, { ...good, q: [0, 0, 0] }, { ...good, w: 'x' }, { ...good, q: [9, 9, 9, 9] }, { ...good, p: 'abc' }]) {
     assert.equal(cleanSample(bad), null, JSON.stringify(bad));
   }
-  assert.equal(cleanSample({ ...good, fl: 4095 }).fl, 63, 'unknown flag bits are dropped');
+  assert.equal(cleanSample({ ...good, fl: 4095 }).fl, 127, 'unknown flag bits are dropped');
   const po = new Playout(LINK.direct);
   assert.equal(po.push({ ...good, p: [NaN, 0, 0] }, 1000), false);
   assert.equal(po.update(1016).ok, false);

@@ -76,6 +76,9 @@ test('full round: host picks spot then tyre, joiner picks tyre, both throw, both
   assert.equal(rb.mine.total, 1200); assert.equal(rb.theirs.total, 900);
 
   // host says again: both go back to aiming with the same picks, a new round number
+  // (each game says when the scores are on its screen; the host's choice waits for the other phone's: see
+  // tests/buffered-review.test.mjs)
+  join.seen(); host.seen(); await tick();
   host.next('again');
   await tick();
   assert.equal(host.phase, 'aim'); assert.equal(join.phase, 'aim');
@@ -85,6 +88,7 @@ test('full round: host picks spot then tyre, joiner picks tyre, both throw, both
   // host wants a new spot: both back to set-up, picks cleared
   host.throwNow(); join.throwNow(); await tick();
   host.finish({ total: 1 }); join.finish({ total: 2 }); await tick();
+  join.seen(); await tick();
   host.next('sites');
   await tick();
   assert.equal(host.phase, 'setup'); assert.equal(join.phase, 'setup');
@@ -187,6 +191,7 @@ test('taking turns: the host throws while the joiner watches, then they swap, th
   assert.equal(last(A, 'onBothDone')[1].theirs.total, 900); assert.equal(last(B, 'onBothDone')[1].theirs.total, 1500);
 
   // rematch: the other player goes first this time
+  join.seen(); await tick();
   host.next('again'); await tick();
   assert.equal(host.phase, 'aim'); assert.equal(join.phase, 'aim');
   assert.equal(last(A, 'onStartAim')[1].myTurn, false); assert.equal(last(B, 'onStartAim')[1].myTurn, true);

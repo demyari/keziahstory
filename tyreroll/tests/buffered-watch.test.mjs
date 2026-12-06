@@ -277,10 +277,10 @@ test('a bundle that is not a short list of states is not passed on; a go that en
   const { tb, A, B, host, join } = await round(true);
   host.throwNow(); await tick();
   const n = () => B.ev.filter((e) => e[0] === 'onPeerStates').length;
-  for (const b of [null, 'x', {}, [], Array.from({ length: PACK_MAX + 1 }, (_, i) => st(i))]) host.t.send({ t: 'sb', pv: PROTOCOL, b });
+  for (const b of [null, 'x', {}, [], Array.from({ length: PACK_MAX + 1 }, (_, i) => st(i))]) host.t.send({ t: 'sb', pv: PROTOCOL, r: 1, b });
   await tick();
   assert.equal(n(), 0);
-  host.t.send({ t: 'sb', pv: PROTOCOL, b: Array.from({ length: PACK_MAX }, (_, i) => st(i)) });
+  host.t.send({ t: 'sb', pv: PROTOCOL, r: 1, b: Array.from({ length: PACK_MAX }, (_, i) => st(i)) });      // (r: the round; see buffered-review.test.mjs)
   await tick();
   assert.equal(n(), 1);
   // asking for more in a bundle than a bundle may carry sends at the limit
@@ -304,11 +304,12 @@ test('states left waiting when a round ends do not turn up in the next one', asy
   assert.equal(host.phase, 'results');
   host.sendState(st(9), 3);                 // (the results screen: one more, left waiting)
   ta.sent.length = 0;
+  join.seen(); await tick();                // (the other phone has shown the scores: the host's choice goes at once)
   host.next('again'); await tick();
   assert.equal(host.phase, 'aim');
   host.sendState(st(20), 1);
-  const sb = ta.sent.filter((m) => m.t === 'sb');
-  assert.deepEqual(sb.map((m) => m.b.map((s) => s.k).join(',')), ['20']);
+  // (the one left waiting goes out before the news of the new round, marked as last round's; nothing of it is in round 2)
+  assert.deepEqual(ta.sent.filter((m) => m.t !== 'p').map((m) => (m.t === 'sb' ? `sb r${m.r} ${m.b.map((s) => s.k).join(',')}` : m.t)), ['sb r1 9', 'next', 'start', 'sb r2 20']);
 });
 
 // ---------------------------------------------------------------------------------------------- the gate

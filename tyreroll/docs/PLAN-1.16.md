@@ -280,8 +280,36 @@ half (measured 7 dB quieter), off (silent, stored), full again; the diagnostics 
 with two pages over a bad link: the watcher's music plays the roll tune with the same layers as the thrower's.
 447 tests passed at that point (47 of them for the music).
 
+**After an independent review** (a separate reviewer, given the code and not my conclusions) eight faults were found
+and fixed, each with a test that failed first (`tests/music-review.test.mjs`, 20 tests):
+
+1. Orchestra hits and the flock were pitched for the tune at its written speed: with the tune playing 7% fast they
+   came out more than a semitone flat. They are now told the tune's speed. OBSERVED: 0.3 and 0 cents off a tune at
+   x1.07 (as first written they would be 117 flat).
+2. A layer that came in late started at full strength in the middle of a fade (a click). It now fades in from
+   nothing. OBSERVED: its first 10 ms are 24.5 dB below the same layer already playing; it is 0.02 ms from its place.
+3. A flight of 1 to 2.5 s got the slide whistle but its landing hit could be refused for being too soon after it.
+   The landing now always gets through.
+4. Throwing again while the last ending was still ringing left the ending playing over the new roll. It is hushed.
+5. The tune's speed fluttered between two values when the tyre's speed sat on a boundary. It now needs a real change.
+6. Layers placed left or right were about 3 dB quieter than written (the placing costs that). Made up; the overall
+   level was then turned down a little to stay where it was: -20.4 LUFS, true peak -1.9 dB, compressor busy 4%.
+7. The whistler's last note of bars 1 and 5 was a semitone from the tuba's. Moved to a note of the chord.
+8. With the page hidden and sound suspended, music commands were being saved up and all played on return. They are
+   not saved while the sound clock is standing still.
+
+Also from the review: watching, the music now goes under water when *their* tyre does (their phone says so: one
+more flag in each update); both at once, the phone whose tyre stops first keeps the roll tune going for the tyre it
+is still watching and both get the ending together (OBSERVED with two pages). 36 deliberate breaks of these fixes
+were each caught by a test.
+
+A limit left as it is, on purpose: the music is made at 24,000 samples a second and stretched to the phone's rate
+by the browser, which leaves a faint copy of its top octave above 12 kHz (8 to 19 dB down, measured). Making it at
+the full rate would cost about 15 MB more memory for something a phone speaker does not reproduce. Say if you hear
+a fizz on headphones.
+
 NOT VERIFIED, and only you can tell: **whether it is a good tune, whether it is funny, and whether the mix is
-right**. I cannot hear. I have sent four listening files. Also not verified: on a real phone, how long the music
+right**. I cannot hear. I have sent four listening files (and four new ones after the fixes above). Also not verified: on a real phone, how long the music
 takes to be made at start-up (here 1.7 to 2.6 s on an idle page; while the title screen is being drawn in
 software it took 25 to 30 s, which says nothing about a phone) and whether making it causes a visible hitch (the
 longest piece of work on the page's own thread was 9 to 13 ms here; the diagnostics panel shows it as "longest

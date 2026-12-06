@@ -6,6 +6,7 @@
 // Pure logic: no DOM, no timers. Times in milliseconds.
 //
 //   gate.hold(doneK, playK, now)      their tyre stopped at doneK on their clock; my recording is at playK
+//                                     (a time that is not a number is nothing to wait for; a later one moves the gate on)
 //   gate.defer(fn)  -> true           (while holding) fn is put aside; false: nothing is held, do it now
 //   gate.update(playK, now)           each frame: lets go, in order, once the recording is there (or has had long enough)
 //   gate.clear()                      the game is over: forget what was put aside
@@ -18,12 +19,20 @@ export const GATE_MAX_MS = 30000;
 export class TurnGate {
   constructor() { this.k = NaN; this.deadline = NaN; this.q = []; this.stats = { held: 0, gaveUp: 0, lastWaitMs: 0 }; this._at = 0; }
   get holding() { return this.k === this.k; }
-  /** Returns true if it is now holding (false: there was nothing to wait for). */
+  /**
+   * Returns true if it is now holding (false: there was nothing to wait for). Asked again while it is holding, with
+   * a later moment, it waits for that one (and for as long as that one needs).
+   */
   hold(k, playK, nowMs) {
-    if (!(k === k) || !(playK === playK) || playK >= k) return false;
-    if (this.holding) return true;
+    if (!Number.isFinite(k) || !Number.isFinite(playK)) return false;
+    const until = nowMs + Math.min(GATE_MAX_MS, (k - playK) + GATE_GRACE_MS);
+    if (this.holding) {
+      if (k > this.k) { this.k = k; if (until > this.deadline) this.deadline = until; }
+      return true;
+    }
+    if (playK >= k) return false;
     this.k = k; this._at = nowMs;
-    this.deadline = nowMs + Math.min(GATE_MAX_MS, (k - playK) + GATE_GRACE_MS);
+    this.deadline = until;
     this.stats.held++;
     return true;
   }
