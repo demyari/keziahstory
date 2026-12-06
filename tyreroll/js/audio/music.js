@@ -1,0 +1,313 @@
+// The music, as the game hears it. The tunes are written down in songs.js, played by the band in musicSynth.js into
+// memory one layer at a time, and what should be heard at any moment is decided by the Director (musicDirector.js).
+// This file does what the director asks, on top of the sound engine (sfx.js):
+//
+//   every layer of the tune, started together and looping  ->  its own gain  ->  its place left to right
+//     ->  the tune's bus (dipped for a moment under an explosion)  ->  high-pass (thin, in the air)
+//     ->  low-pass (muffled, under water)  ->  the music volume  ->  the engine's master (mute, volume, compressor)
+//   stingers (one-off phrases)  ->  the music volume
+//
+// Nothing here decides anything about the game, and nothing is made per frame.
+import { SONGS, STINGERS, MUSIC_RATE, songSecs } from './songs.js';
+import { Director, LAYERS, MAX_LAYERS, TAPE_SECS } from './musicDirector.js';
+import { render } from './musicSynth.js';
+
+/** How loud the music sits under the effects when its setting is "full". Measured, not guessed: tools/music-check.cjs. */
+export const MUSIC_BASE = 0.25;
+
+// What is rendered, in the order it is needed: the waiting tune first (it plays at once), then enough of the roll
+// tune to throw to, then the rest.
+const JOBS = [
+  ['menu', 'rhythm'], ['menu', 'chords'], ['menu', 'lead'],
+  ['roll', 'drums'], ['roll', 'bass'], ['roll', 'kit'], ['roll', 'organ'],
+  ['sting', 'go'], ['sting', 'hit'], ['sting', 'button'],
+  ['roll', 'lead'], ['roll', 'mayhem'],
+  ['sting', 'baa'], ['sting', 'slide'], ['sting', 'fanfare'], ['sting', 'sad'],
+];
+const BREATH_MS = 40;           // between two renderings, so that setting one up never lands on two frames running
+
+const IN = 0.12, OUT = 0.5;     // seconds (time constants) for a layer to come in and to go out
+
+export class Music {
+  /**
+   * @param {object} sfx   the sound engine (sfx.js): its context, master and offline renderer are used
+   * @param {object} [o]
+   * @param {number} [o.volume]  0 (off: nothing is rendered or played), 0.5 or 1
+   * @param {boolean} [o.sync]   render the queue without waiting between jobs (tests)
+   */
+  constructor(sfx, { volume = 1, sync = false } = {}) {
+    this.sfx = sfx;
+    this.dir = new Director();
+    this.vol = volume > 0 ? Math.min(1, volume) : 0;
+    this.shown = true;            // the page can be seen (a hidden page plays no music, whatever the system does with its audio)
+    this.ctx = null;
+    this.out = null; this.hp = null; this.lp = null;
+    this.deck = null;             // the tune now playing
+    this.dying = [];              // tunes fading out: unplugged once they are silent
+    this.hpNow = 0; this.lpNow = 0;
+    // rendered sound: buf.menu[i], buf.roll[i] (in the order of LAYERS), buf.sting[name]
+    this.buf = { menu: [], roll: [], sting: Object.create(null) };
+    this.state = Object.create(null);     // 'roll/drums' -> 1 queued, 2 ready, 3 failed
+    this.queue = [];
+    this.busy = false;
+    this._sync = sync;
+    this._now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+    this.stats = { ready: 0, failed: 0, bytes: 0, renderMs: 0, setupMs: 0, joined: 0, missed: 0, errors: 0, lastError: '', peak: 0 };
+    this._t0 = 0;
+    this._do = (c) => this._cmd(c);
+    this._ended = (e) => { try { e.target.disconnect(); } catch (err) { /* (already gone) */ } };
+    this._attach();
+    this._kick();
+  }
+
+  // ------------------------------------------------------------------------------------------------ plumbing
+
+  /** Build this module's own nodes on the engine's context. Again whenever the engine has had to make a new one. */
+  _attach() {
+    const sfx = this.sfx;
+    if (!sfx || !sfx.ok || !sfx.ctx) { this.ctx = null; return false; }
+    const ctx = sfx.ctx, again = !!this.ctx;
+    this.ctx = ctx;
+    this.deck = null; this.dying.length = 0;      // (whatever was playing went with the old context)
+    try {
+      this.out = ctx.createGain();
+      this.out.gain.value = this.shown ? this.vol * MUSIC_BASE : 0;
+      this.lp = ctx.createBiquadFilter(); this.lp.type = 'lowpass'; this.lp.Q.value = 0.7;
+      this.hp = ctx.createBiquadFilter(); this.hp.type = 'highpass'; this.hp.Q.value = 0.7;
+      this.hp.frequency.value = this.hpNow = this.dir.hp;
+      this.lp.frequency.value = this.lpNow = this.dir.lp;
+      this.hp.connect(this.lp); this.lp.connect(this.out); this.out.connect(sfx.master);
+    } catch (e) { this._err(e, 'attach'); this.ctx = null; return false; }
+    if (again) this.dir.lost();
+    return true;
+  }
+
+  _err(e, where) { this.stats.errors++; this.stats.lastError = where + ': ' + (e && e.message || e); }
+
+  // ------------------------------------------------------------------------------------------------ rendering
+
+  _kick() {
+    const sfx = this.sfx;
+    if (this.vol <= 0 || !sfx || !sfx._OAC || !this.ctx) return;
+    for (const [kind, name] of JOBS) {
+      const key = kind + '/' + name;
+      if (!this.state[key]) { this.state[key] = 1; this.queue.push(key); }
+    }
+    if (!this.busy && this.queue.length) { this.busy = true; this._t0 = this._now(); this._next(); }
+  }
+
+  _next() {
+    if (!this.queue.length || this.vol <= 0) {
+      if (this.busy) { this.busy = false; this.stats.renderMs += this._now() - this._t0; }
+      return;
+    }
+    const key = this.queue.shift(), [kind, name] = key.split('/');
+    const loop = kind !== 'sting', def = loop ? SONGS[kind].stems[name] : STINGERS[name], bpm = loop ? SONGS[kind].bpm : def.bpm;
+    const after = () => { if (this._sync) this._next(); else setTimeout(() => this._next(), BREATH_MS); };
+    const t0 = this._now();
+    let p;
+    try { p = render(this.sfx._OAC, def, bpm, loop, MUSIC_RATE); } catch (e) { p = Promise.reject(e); }
+    const setup = this._now() - t0;
+    if (setup > this.stats.setupMs) this.stats.setupMs = setup;
+    p.then((r) => {
+      const ctx = this.ctx || this.sfx.ctx;
+      const b = ctx.createBuffer(1, r.data.length, r.rate);
+      b.getChannelData(0).set(r.data);
+      if (loop) this.buf[kind][LAYERS[kind].indexOf(name)] = b; else this.buf.sting[name] = b;
+      this.state[key] = 2;
+      this.stats.ready++; this.stats.bytes += r.data.length * 4;
+      if (r.peak > this.stats.peak) this.stats.peak = r.peak;
+      if (loop) this._join(kind, LAYERS[kind].indexOf(name));
+    }).catch((e) => {
+      this.state[key] = 3; this.stats.failed++;
+      this.stats.lastError = 'render ' + key + ': ' + (e && e.message || e);
+    }).then(after);
+  }
+
+  /** Resolves when everything asked for so far has been rendered (or has failed). For tests and the checking tool. */
+  whenReady() {
+    return new Promise((resolve) => {
+      const look = () => { if (!this.busy && !this.queue.length) resolve(this.report()); else setTimeout(look, 20); };
+      look();
+    });
+  }
+
+  // ------------------------------------------------------------------------------------------------ playing
+
+  _source(deck, i, when, offset) {
+    const ctx = this.ctx, b = this.buf[deck.song][i];
+    const src = ctx.createBufferSource();
+    src.buffer = b; src.loop = true;
+    const g = ctx.createGain(), want = this.dir.song === deck.song ? this.dir.gains[i] : 0;
+    g.gain.value = want; deck.target[i] = want;
+    src.connect(g);
+    const pan = SONGS[deck.song].stems[LAYERS[deck.song][i]].pan || 0;
+    if (pan && ctx.createStereoPanner) { const p = ctx.createStereoPanner(); p.pan.value = pan; g.connect(p); p.connect(deck.bus); } else g.connect(deck.bus);
+    src.start(when, offset);
+    deck.src[i] = src; deck.gain[i] = g;
+    return src;
+  }
+
+  _start(song, at) {
+    const ctx = this.ctx, n = LAYERS[song].length;
+    const deck = { song, bus: ctx.createGain(), src: new Array(n).fill(null), gain: new Array(n).fill(null), target: new Float32Array(MAX_LAYERS), endAt: 0 };
+    deck.bus.connect(this.hp);
+    this.deck = deck;
+    const when = Math.max(at, ctx.currentTime);
+    for (let i = 0; i < n; i++) if (this.buf[song][i]) this._source(deck, i, when, 0);
+  }
+
+  /** A layer that was still being rendered when its tune started comes in where the others have got to. */
+  _join(song, i) {
+    const deck = this.deck;
+    if (!deck || deck.song !== song || this.dir.song !== song || deck.src[i] || !this.ctx) return;
+    try {
+      const clock = this.dir.clock, len = songSecs(SONGS[song]);
+      let when = this.ctx.currentTime + 0.05, pos = clock.pos(when);
+      if (pos < 0) { when = clock.when(when, 0); pos = 0; }           // (the tune has not begun yet: begin with it)
+      const src = this._source(deck, i, when, ((pos % len) + len) % len);
+      const r = clock.rate(when);
+      if (r !== 1 || when < clock.t1) {
+        src.playbackRate.setValueAtTime(r, when);
+        if (when < clock.t1) src.playbackRate.linearRampToValueAtTime(clock.r1, clock.t1);
+      }
+      this.stats.joined++;
+    } catch (e) { this._err(e, 'join'); }
+  }
+
+  _stop(how, at) {
+    const deck = this.deck;
+    if (!deck) return;
+    this.deck = null;
+    const g = deck.bus.gain;
+    let end;
+    g.cancelScheduledValues(at);
+    if (how === 'tape') {
+      // like a record with the power pulled: it slows, it sinks, it stops
+      end = at + TAPE_SECS + 0.05;
+      const r0 = this.dir.clock.rate(at);
+      for (const s of deck.src) if (s) { s.playbackRate.cancelScheduledValues(at); s.playbackRate.setValueAtTime(r0, at); s.playbackRate.linearRampToValueAtTime(0.45, at + TAPE_SECS); }
+      g.setTargetAtTime(0, at + TAPE_SECS * 0.3, TAPE_SECS * 0.15);
+    } else if (how === 'cut') { end = at + 0.08; g.setTargetAtTime(0, at, 0.012); } else { end = at + 0.8; g.setTargetAtTime(0, at, 0.15); }
+    for (const s of deck.src) if (s) s.stop(end);
+    deck.endAt = end + 0.1;
+    this.dying.push(deck);
+  }
+
+  _sting(name, at, shift) {
+    const b = this.buf.sting[name];
+    if (!b) { this.stats.missed++; return; }
+    const ctx = this.ctx, src = ctx.createBufferSource();
+    src.buffer = b;
+    if (shift) src.playbackRate.value = Math.pow(2, shift / 12);
+    src.connect(this.out);
+    src.onended = this._ended;
+    src.start(Math.max(at, ctx.currentTime));
+  }
+
+  _cmd(c) {
+    if (!this.ctx) return;
+    try {
+      const now = this.ctx.currentTime;
+      if (c.op === 'start') this._start(c.name, c.at);
+      else if (c.op === 'stop') this._stop(c.name, Math.max(c.at, now));
+      else if (c.op === 'sting') this._sting(c.name, c.at, c.shift);
+      else if (c.op === 'rate') {
+        const d = this.deck;
+        if (!d) return;
+        const at = Math.max(c.at, now), r0 = this.dir.clock.r0;
+        for (const s of d.src) if (s) { s.playbackRate.cancelScheduledValues(at); s.playbackRate.setValueAtTime(r0, at); s.playbackRate.linearRampToValueAtTime(c.to, at + c.secs); }
+      } else if (c.op === 'duck') {
+        const d = this.deck;
+        if (!d) return;
+        const g = d.bus.gain, at = Math.max(c.at, now);
+        g.cancelScheduledValues(at);
+        g.setTargetAtTime(0.45, at, 0.015);
+        g.setTargetAtTime(1, at + 0.25, 0.18);
+      }
+    } catch (e) { this._err(e, c.op); }
+  }
+
+  // ------------------------------------------------------------------------------------------------ the game's side
+
+  /**
+   * Every frame. dt: real seconds. sig: { scene, speed, air, fire, water } (see Director.update); the same object
+   * may be passed every time.
+   */
+  update(dt, sig) {
+    const sfx = this.sfx;
+    if (!sfx || !sfx.ok || !sfx.ctx) return;
+    if (sfx.ctx !== this.ctx) { if (!this._attach()) return; this._kick(); }
+    if (this.vol <= 0) return;
+    const ctx = this.ctx, now = ctx.currentTime, dir = this.dir;
+    dir.update(dt, now, sig);
+    dir.drain(this._do);
+    const d = this.deck;
+    if (d && d.song === dir.song) {
+      const want = dir.gains;
+      for (let i = 0; i < d.src.length; i++) {
+        const w = want[i];
+        if (w === d.target[i] || !d.gain[i]) continue;
+        try { d.gain[i].gain.setTargetAtTime(w, now, w > d.target[i] ? IN : OUT); } catch (e) { this._err(e, 'layer'); }
+        d.target[i] = w;
+      }
+    }
+    if (dir.hp !== this.hpNow) { this.hpNow = dir.hp; try { this.hp.frequency.setTargetAtTime(dir.hp, now, 0.07); } catch (e) { this._err(e, 'hp'); } }
+    if (dir.lp !== this.lpNow) { this.lpNow = dir.lp; try { this.lp.frequency.setTargetAtTime(dir.lp, now, 0.1); } catch (e) { this._err(e, 'lp'); } }
+    if (this.dying.length && now >= this.dying[0].endAt) { const old = this.dying.shift(); try { old.bus.disconnect(); } catch (e) { /* (gone) */ } }
+  }
+
+  /** Something happened on the hill: 'small', 'fire', 'animal', 'big'. */
+  bump(kind) {
+    if (!this.ctx || this.vol <= 0) return;
+    this.dir.bump(kind, this.ctx.currentTime);
+    this.dir.drain(this._do);
+  }
+
+  /** The run is over: 'fanfare', 'button', 'sad' or 'none'. */
+  finish(how) {
+    if (!this.ctx || this.vol <= 0) return;
+    this.dir.finish(how, this.ctx.currentTime);
+    this.dir.drain(this._do);
+  }
+
+  /** The music setting: 0 off, 0.5 half, 1 full. Off means off: nothing plays, and nothing is rendered until it is turned on. */
+  setVolume(v) {
+    const was = this.vol;
+    this.vol = v > 0 ? Math.min(1, v) : 0;
+    if (!this.ctx) { if (this.sfx && this.sfx.ok) this._attach(); if (!this.ctx) return; }
+    const now = this.ctx.currentTime;
+    try { this.out.gain.setTargetAtTime(this.shown ? this.vol * MUSIC_BASE : 0, now, 0.05); } catch (e) { this._err(e, 'volume'); }
+    if (this.vol <= 0 && was > 0) { this._stop('fade', now); this.dir.lost(); }
+    if (this.vol > 0 && was <= 0) { this.dir.lost(); this._kick(); }
+  }
+
+  /** The page was hidden or shown. Hidden: silent at once (Android may or may not pause the audio itself). */
+  setVisible(v) {
+    this.shown = !!v;
+    if (!this.ctx) return;
+    try { this.out.gain.setTargetAtTime(this.shown ? this.vol * MUSIC_BASE : 0, this.ctx.currentTime, this.shown ? 0.15 : 0.03); } catch (e) { this._err(e, 'visible'); }
+  }
+
+  /** The page was hidden or shown. Hidden: silent at once (Android may or may not pause the audio itself). */
+  setVisible(v) {
+    this.shown = !!v;
+    if (!this.ctx) return;
+    try { this.out.gain.setTargetAtTime(this.shown ? this.vol * MUSIC_BASE : 0, this.ctx.currentTime, this.shown ? 0.15 : 0.03); } catch (e) { this._err(e, 'visible'); }
+  }
+
+  /** What the music is doing, as plain data (diagnostics panel, tests). */
+  report() {
+    const dir = this.dir, n = dir.song ? LAYERS[dir.song].length : 0;
+    let layers = '';
+    for (let i = 0; i < n; i++) layers += (dir.gains[i] ? '1' : '0') + (this.deck && this.deck.src[i] ? '' : '?');
+    return {
+      volume: this.vol, tune: dir.song || 'none', scene: dir.scene, layers, level: +dir.level.toFixed(2), rate: dir.rate,
+      thin: dir.hp > 100, wet: dir.lp < 5000,
+      ready: this.stats.ready, of: JOBS.length, failed: this.stats.failed, busy: this.busy,
+      mb: +(this.stats.bytes / 1048576).toFixed(1), renderMs: Math.round(this.stats.renderMs), setupMs: Math.round(this.stats.setupMs),
+      starts: dir.stats.starts, stings: dir.stats.stings, missed: this.stats.missed, joined: this.stats.joined,
+      errors: this.stats.errors, lastError: this.stats.lastError,
+    };
+  }
+}

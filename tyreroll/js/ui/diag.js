@@ -53,6 +53,7 @@ export function diagRows(s) {
         ['Played the slow way / folded together / too far / cut short', `${a.live || 0} / ${a.merged || 0} / ${a.culled || 0} / ${a.stolen || 0}`],
         ['Sounds at once', `${a.voices || 0} of ${a.maxVoices || 0}`],
       ] : []),
+      ...(s.music ? musicRows(s.music) : []),
       ['Restarts / failed restarts', `${a.resumes || 0} / ${a.resumeFails || 0}`, a.resumeFails > 0],
       ['Errors', a.errors ? `${a.errors}: ${String(a.lastError || '').slice(0, 80)}` : 'none', a.errors > 0],
       ['Delay to the speaker', a.outputLatencyMs == null ? 'not reported' : `${a.outputLatencyMs} ms`],
@@ -93,6 +94,18 @@ export function diagRows(s) {
 /** Everything, as text to paste into a message. */
 export function diagText(s) {
   return diagRows(s).map((sec) => `${sec.title}\n` + sec.rows.map((r) => `  ${r[0]}: ${r[1]}${r[2] ? '  <-- look at this' : ''}`).join('\n')).join('\n');
+}
+
+/** The music: what is playing, what it cost to make, and anything that went wrong. */
+function musicRows(m) {
+  if (!(m.volume > 0)) return [['Music', 'off (none is made)']];
+  const tune = m.tune === 'roll' ? 'the roll tune' : m.tune === 'menu' ? 'the waiting tune' : 'none';
+  return [
+    ['Music', `${m.volume >= 0.75 ? 'full' : 'half'} · ${tune}${m.layers ? `, layers ${m.layers}` : ''}${m.tune === 'roll' ? `, excitement ${m.level}, speed x${m.rate}` : ''}`],
+    ['Music kept in memory', `${m.ready} of ${m.of} (${m.mb} MB, ${m.busy ? 'still making' : `${m.renderMs} ms to make`}, longest hold-up ${m.setupMs} ms)${m.failed ? `, ${m.failed} FAILED` : ''}`, m.failed > 0],
+    ['Music starts / stingers / not ready / joined late', `${m.starts || 0} / ${m.stings || 0} / ${m.missed || 0} / ${m.joined || 0}`],
+    ...(m.errors ? [['Music errors', `${m.errors}: ${String(m.lastError || '').slice(0, 80)}`, true]] : []),
+  ];
 }
 
 export class Diag {

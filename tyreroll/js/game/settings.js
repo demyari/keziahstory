@@ -11,6 +11,8 @@ export const SETTINGS_VERSION = 1;
 /** name -> { def, min, max, calm } (calm: the default for a player whose system asks for reduced motion) */
 export const FIELDS = {
   shake: { def: 1, min: 0, max: 1, calm: 0 },       // camera shake strength
+  music: { def: 1, min: 0, max: 1 },                // music volume (0: off, and then none is made)
+  music: { def: 1, min: 0, max: 1 },                // music volume (0: off, and then none is made)
 };
 
 export function defaultSettings(opts) {

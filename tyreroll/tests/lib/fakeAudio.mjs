@@ -81,7 +81,8 @@ export class FakeAudioContext {
     return n;
   }
   createBufferSource() { const n = this._source('buffer'); n.buffer = null; n.loop = false; n.playbackRate = new Param(1); return n; }
-  createOscillator() { const n = this._source('osc'); n.type = 'sine'; n.frequency = new Param(440); n.detune = new Param(0); return n; }
+  createOscillator() { const n = this._source('osc'); n.type = 'sine'; n.frequency = new Param(440); n.detune = new Param(0); n.setPeriodicWave = (w) => { if (!w || !w.imag) throw new TypeError('not a PeriodicWave'); n.type = 'custom'; n.wave = w; }; return n; }
+  createPeriodicWave(real, imag) { if (real.length !== imag.length || real.length < 2) throw new RangeError('bad wave'); return { real, imag }; }
   /** sources started since the last call (the loops started at build time are skipped by calling this once first) */
   takeStarted() { const s = this.started; this.started = []; return s; }
 }

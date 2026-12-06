@@ -33,6 +33,7 @@ import { ContactTap, Trail, outcomeOf, applyOutcome, hillEvent, nearbyAnimals, p
 import { Diag } from './ui/diag.js';
 import { patchLog } from './render/shaderPatch.js';
 import { loadSettings, setSetting, settingFromText } from './game/settings.js';
+import { Music } from './audio/music.js';
 
 const bootText = document.getElementById('bootText');
 const params = new URLSearchParams(location.search);
@@ -171,6 +172,26 @@ function setShake(v) {
   if (menu) menu.setShake(settings.shake);
   return settings.shake;
 }
+// ---------- music ----------
+let music = null;
+const musicSig = { scene: 'off', speed: 0, air: false, fire: false, water: false };   // what the music is told every frame
+function setMusic(v) {
+  music.setVolume(setSetting(safeStore, settings, 'music', Number(v)));
+  if (menu) menu.setMusic(settings.music);
+  return settings.music;
+}
+/** Which music the moment calls for: see Director.update. Watching the other player counts as rolling while their tyre is away. */
+function musicScene() {
+  if (state === 'run') return 'roll';
+  if (state === 'mpwatch' || state === 'mpwait') return watch === 'run' && ghost.has ? 'roll' : 'aim';
+  return state === 'aim' ? 'aim' : state === 'title' ? 'title' : state === 'boot' ? 'off' : 'menu';
+}
+/** Things on the hill the music answers to, whoever's tyre did them (a watcher's music reacts as the thrower's does). */
+function musicFor(type, data) {
+  if (type === 'stuff' ? data.what === 'boom' : type === 'planeDown') music.bump('big');
+  else if (/Pop$|^animalHit$|^bullHit$|^roast$/.test(type)) music.bump('animal');
+  else if (type === 'ignite' || type === 'animalFire') music.bump('fire');
+}
 const tyreState = { x: 0, y: 0, z: 0, r: 0.4, vx: 0, vz: 0, speed: 0, onFire: false };   // what the hill knows about the tyre (props.tyre)
 let state = 'boot';
 let menu, hud, flick, sfx, lobby, chat, diag;
@@ -204,7 +225,9 @@ async function boot() {
   settings = loadSettings(safeStore, { reducedMotion: calm });
   if (params.has('shake')) { const v = settingFromText('shake', params.get('shake')); if (v !== undefined) settings.shake = v; }
   rig.shakeScale = settings.shake;
+  if (params.has('music')) { const v = settingFromText('music', params.get('music')); if (v !== undefined) settings.music = v; }
   sfx = new Sfx();
+  music = new Music(sfx, { volume: settings.music });
   setupUi();
   // fire, explosions, blood, caves: everything the hill does back (the score for it goes through the same ticker)
   aimPath = new PathPredictor(scene, terrain);
@@ -330,7 +353,7 @@ function setupUi() {
   sfx.setMuted(muted);
   // Every sign that the player is here asks for the audio back: Android pauses it without telling the game.
   for (const ev of ['pointerdown', 'pointerup', 'touchend', 'keydown']) window.addEventListener(ev, () => sfx.unlock(), { passive: true });
-  const seen = () => sfx.setVisible(document.visibilityState !== 'hidden');
+  const seen = () => { const v = document.visibilityState !== 'hidden'; sfx.setVisible(v); music.setVisible(v); };
   document.addEventListener('visibilitychange', seen);
   window.addEventListener('pageshow', seen);
   window.addEventListener('focus', seen);
@@ -340,6 +363,8 @@ function setupUi() {
     muted,
     onSound: (m) => { sfx.setMuted(m); try { localStorage.setItem('tyreroll.muted', m ? '1' : '0'); } catch (e) {} },
     shake: settings.shake,
+    music: settings.music,
+    onMusic: (v) => { setMusic(v); sfx.ding(); },        // (heard at once, whichever way it went: the tune itself can take a moment to be made)
     onShake: (v) => { setShake(v); rig.addTrauma(0.6); sfx.thud(0.5); },     // (show and sound what was just chosen)
     onDiag: () => diag.show(),
     onPreview: (p) => {
@@ -413,7 +438,7 @@ function setupUi() {
     if (state === 'aim') { flick.disable(); hud.hide(); cleanupRun(); menu.show('sites'); return true; }
     return hud.handleBack() || menu.handleBack();
   };
-  window.tyrePause = () => { sfx.silence(); sfx.setVisible(false); };
+  window.tyrePause = () => { sfx.silence(); sfx.setVisible(false); music.setVisible(false); };
   // keyboard: 1-8 fire the boost buttons, left to right
   window.addEventListener('keydown', (e) => {
     if (state !== 'run' || e.repeat || !/^[1-8]$/.test(e.key)) return;
@@ -651,6 +676,7 @@ function award(a) {
   if (!a) return;
   hud.award(a);
   if (!a.own) sfx.forAward(a.kind);      // (things that bring their own award make their own noise: see mayhem.js)
+  music.bump(a.points >= 500 ? 'big' : 'small');
   mpEvent({ e: 'a', kind: String(a.kind || '').slice(0, 24), label: String(a.label || '').slice(0, 60), pts: Math.round(+a.points || 0), combo: a.comboText ? String(a.comboText).slice(0, 24) : '', own: a.own ? 1 : 0 });
 }
 
@@ -708,7 +734,7 @@ function ghostPlayEvent(ev, lateMs = 0) {
     particles.emit(Math.round(Math.min(40, 6 + ev.h * 8)), p.x, terrain.heightAt(p.x, p.z) + 0.05, p.z, ghost.velocity.x * 0.25, 1.2, ghost.velocity.z * 0.25, 1.6 + ghost.spec.outerRadius, col, 1.0, 0.6, 2);
   } else if (ev.e === 's') { sfx.splash(ev.i); hud.toast('Splash!', 1200); }
   else if (ev.e === 'r') { sfx.clang(ev.i); rig.addShake(0.4); }
-  else if (ev.e === 'a') { hud.hit(ev.label, ev.pts, { combo: ev.combo }); if (!ev.own) sfx.forAward(ev.kind); }
+  else if (ev.e === 'a') { hud.hit(ev.label, ev.pts, { combo: ev.combo }); if (!ev.own) sfx.forAward(ev.kind); music.bump(ev.pts >= 500 ? 'big' : 'small'); }
   } finally { sfx.here(); }
 }
 
@@ -768,6 +794,7 @@ function onPropEvent(type, data) {
 function propEvent(type, data) {
   // (hits by the stand-in for the other player's tyre are heard, not scored)
   const mine = !puppetOn && !props.puppet && !data.told;      // (told: the other phone said it happened; it is theirs)
+  musicFor(type, data);
   if (mine) {
     mpOutcome(type, data);
     if (!scoring) return;
@@ -873,12 +900,14 @@ function finishRun() {
       targets: scoring.targetsHit || 0, tyreName: spec.name || tyre?.name || '' });
     if (state === 'mpwait') {
       lobby.status(`You: ${Math.round(result.total)} pts · ${mpTurns && watch ? 'their turn' : 'theirs is still rolling'}`);
+      music.finish('none');          // (my go is over; the ending is played when both scores are in)
     }
     return;
   }
   const res = hud.showResult(result, { tyreId: selection.tyreId, siteId: selection.siteId, tyreName: spec.name || tyre?.name, siteName: site.name });
   payout(result.total, { personalBest: !!(res && res.personalBest) });
   if (res && (res.personalBest || res.overallBest)) sfx.cheer(); else sfx.ding();
+  music.finish(res && (res.personalBest || res.overallBest) ? 'fanfare' : result.total > 0 ? 'button' : 'sad');
 }
 
 // ---------- two-player glue ----------
@@ -1044,6 +1073,7 @@ function mpShowResults(mine, theirs) {
     note: mp.isHost ? '' : 'Host picks next' });
   payout(result.total, { personalBest: !!(res && res.personalBest), won: mine.total > theirs.total });
   if (mine.total >= theirs.total) sfx.cheer(); else sfx.ding();
+  music.finish(mine.total > theirs.total ? 'fanfare' : mine.total < theirs.total ? 'sad' : 'button');
 }
 
 /** Leave on purpose. */
@@ -1101,7 +1131,7 @@ function mpResume() {
   if (mp && mp.t && mp.t.poke) mp.t.poke();
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') mpResume(); });
-window.tyreResume = () => { if (sfx) sfx.setVisible(true); mpResume(); };
+window.tyreResume = () => { if (sfx) sfx.setVisible(true); if (music) music.setVisible(true); mpResume(); };
 
 // ---- the other player's tyre ----
 function removeGhost() {
@@ -1365,6 +1395,17 @@ function frame(now) {
   mpClock = now;           // (real time, never the clamped step: see mpClock. The frame's own timestamp, which is what
                            // the game is stepped by: the moment this callback happened to start wobbles by milliseconds)
   if (sfx) sfx.tick(dt);
+  if (music) {
+    // (the tyre's numbers are last frame's: one frame late is nothing to a tune)
+    const sc = musicScene(), own = state === 'run';
+    musicSig.scene = sc;
+    if (sc === 'roll') {
+      musicSig.speed = tyreState.speed; musicSig.fire = tyreState.onFire;
+      musicSig.air = own ? !!(body && body.stats.airborne) : !!ghost.air;
+      musicSig.water = own && !!body && (body.waterState === 'floating' || !!body.submerged);
+    }
+    music.update(dt, musicSig);
+  }
   watchFrameRate(dt);
   dt = Math.min(dt, 0.05);
   // Wall-clock time, which is what camera shake fades in whatever happens to the game's clock. From the frame time
@@ -1583,6 +1624,7 @@ function snapshot() {
     },
     perf: { fps: +perf.fps.toFixed(1), worstMs: +perf.worstMs.toFixed(1), frameMs: +perf.frameMs.toFixed(2), updateMs: +perf.updateMs.toFixed(2), renderMs: +perf.renderMs.toFixed(2), gfxAuto: !gfxPinned },
     audio: sfx ? sfx.report() : null,
+    music: music ? music.report() : null,
     mp: mp ? {
       active: mpOn(), mode: mpMode, turns: mpTurns, watch, ghostHas: ghost.has, wrongVersion: mp.stats ? mp.stats.wrongVersion : 0, stale: mp.stats ? mp.stats.stale || 0 : 0, props: propSync, playout: ghost.po.report(), events: ghost.events.stats, link: mp.t && mp.t.report ? mp.t.report() : null,
       ghostPos: r3(ghost.position),
@@ -1604,7 +1646,7 @@ function fastForward(seconds) {
   }
 }
 
-window.__tyre = { hill() { return { colliders: props.colliders.length, puppet: props.puppet, broken: brokenOn(props) }; }, get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, useBoost, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, get boostRun() { return boostRun; }, setRamps, swivelRamp, get stands() { return stands; }, get rampSet() { return rampSet; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get settings() { return settings; }, setShake, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, launch, finishRun, snapshot, hold(on = true) { holdSim = !!on; }, get perf() { return perf; }, get sfx() { return sfx; }, get wheel() { return wheel; }, get diag() { return diag; } };
+window.__tyre = { hill() { return { colliders: props.colliders.length, puppet: props.puppet, broken: brokenOn(props) }; }, get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, useBoost, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, get boostRun() { return boostRun; }, setRamps, swivelRamp, get stands() { return stands; }, get rampSet() { return rampSet; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get settings() { return settings; }, setShake, setMusic, get music() { return music; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, launch, finishRun, snapshot, hold(on = true) { holdSim = !!on; }, get perf() { return perf; }, get sfx() { return sfx; }, get wheel() { return wheel; }, get diag() { return diag; } };
 
 boot().catch(err => {
   console.error(err);

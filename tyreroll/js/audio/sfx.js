@@ -363,6 +363,7 @@ export class Sfx {
     this.master.connect(hp);
     hp.connect(comp);
     comp.connect(ctx.destination);
+    this.comp = comp;              // (kept so that a checking tool can read how hard it is working)
     this.sfxBus = ctx.createGain();
     this.sfxBus.gain.value = 0.9;
     this.sfxBus.connect(this.master);
