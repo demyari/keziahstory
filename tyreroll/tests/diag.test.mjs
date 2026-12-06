@@ -123,3 +123,15 @@ test('sound: what is kept in memory is shown, and a phone that cannot, or a soun
   assert.match(find(rows, 'Sound', 'Sounds kept in memory')[1], /cannot/);
   assert.equal(find(rows, 'Sound', 'Sounds kept in memory')[2], true);
 });
+
+test('the panel says which build this is, and it is the build the Android app says it is', async () => {
+  const { VERSION, BUILD } = await import('../js/version.js');
+  const fs = await import('node:fs');
+  const gradle = fs.readFileSync(new URL('../../tyreroll-android/build.gradle.kts', import.meta.url), 'utf8');
+  assert.equal(/versionName = "([^"]+)"/.exec(gradle)[1], VERSION);
+  assert.equal(+/versionCode = (\d+)/.exec(gradle)[1], BUILD);
+  const rows = diagRows({ perf: {}, render: {} }).flatMap((s) => s.rows);
+  const row = rows.find((r) => r[0] === 'Game version');
+  assert.ok(row && row[1].includes(VERSION) && row[1].includes(String(BUILD)), 'shown in the panel (and so in what Copy gives)');
+  assert.ok(diagText({ perf: {}, render: {} }).includes('Game version'));
+});

@@ -5,6 +5,7 @@
 //   diag.tick()          call every frame; it only does anything twice a second
 // diagRows(snapshot) is the wording, kept apart from the page so it can be tested without one.
 import { el, ensureUiRoot, storeGet, storeSet } from './dom.js';
+import { VERSION, BUILD } from '../version.js';
 
 const LIVE_KEY = 'tyreroll.diag.live';
 const GFX = ['best', 'medium', 'lightest'];
@@ -31,6 +32,7 @@ export function diagRows(s) {
   const out = [];
   const p = s.perf || {}, r = s.render || {}, a = s.audio || null, mp = s.mp || null;
   out.push({ title: 'Picture', rows: [
+    ['Game version', `${VERSION} (build ${BUILD})`],
     ['Frames a second', `${num(p.fps)} (worst frame lately ${num(p.worstMs)} ms)`, p.fps < 40],
     ['Game work each frame', `${num(p.updateMs, 1)} ms`, p.updateMs > 8],
     ['Sending the picture to the chip', `${num(p.renderMs, 1)} ms`, p.renderMs > 10],

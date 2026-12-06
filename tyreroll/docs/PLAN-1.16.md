@@ -1,8 +1,9 @@
 # Tyre Roll v1.16: research and plan
 
 Written 5 December 2026, against v1.15 (commit `4a3ac32`). **Building has started**: section 0 says what is built,
-how it was checked, and what only your phone can tell us. The APK on the release page is still v1.15 until you say
-the first v1.16 build should go out.
+how it was checked, and what only your phone can tell us. **The first v1.16 build (1.16, build 17) went out on
+6 December 2026 at your say-so**: it holds step 1 of section 7 and the parts of step 2 listed in section 0. The
+diagnostics panel's first row says which build is installed.
 
 ## 0. What is built so far
 
