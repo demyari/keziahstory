@@ -357,7 +357,7 @@ In the stalled runs nothing was skipped (no jump, nothing late, nothing lost) an
 
 **After an independent review** (a separate reviewer, given the code and not my conclusions; it wrote programs that
 showed each fault) one serious fault, two medium and three small ones were found and fixed, each with a test that
-failed first (`tests/buffered-review.test.mjs`, 36 tests):
+failed first (`tests/buffered-review.test.mjs`, 36 tests at that point):
 
 1. *Serious: the round changing hands.* In a round where the host throws second, the host has the scores the
    moment its own tyre stops, while the other phone is still watching its recording of that go. The host could press
@@ -407,6 +407,44 @@ delivers in order what was sent before the goodbye; whether a real connection do
 Breaking the fixes on purpose, one at a time (53 ways), 51 were noticed by a test; the two that were not (a new
 round arriving without the host's choice before it; the recording running right up to the newest news when their
 phone comes back) each got a test that does notice. 522 tests pass.
+
+**After a second independent review** (of those fixes; again given the code, not my conclusions, and again it wrote
+programs that showed each fault). Nothing wrong in ordinary play; faults when a phone or the link misbehaves, each
+now fixed with a test that failed first (`tests/buffered-review.test.mjs`, 52 tests; 538 in all):
+
+1. *The watching phone's screen not drawing at the start of a go* (another app in front, the link still up): when it
+   came back the recording began at the newest moment, not the first, and if the news that the tyre had stopped was
+   already in, "Your turn" came at once with none of the go seen. In its test, a first frame 10 s late lost 9.7 s of
+   the go. **Now** a recording begins at the beginning of what it holds, and the turn waits for a go of which nothing
+   has been drawn yet.
+2. *The link going quiet while the thrower's phone also stood still:* when everything arrived at once, the updates
+   after their stop looked "stamped seconds ahead" to an old safety check and were refused; the third one emptied the
+   recording. The tyre jumped 43 to 164 m in its tests and no counter noticed. **Now** that check is for the live
+   picture only (both at once); in a recording, in-order delivery means "ahead" is simply the next update.
+3. *The scores flashing past.* When the host had pressed "Again!" already, the other phone's score card was replaced
+   the moment it said it had shown it. **Now** a phone says so only after the card has been up for 2.5 s of frames it
+   actually drew, and the host's choice waits for that.
+4. *Time when a screen was not drawing was counted as time passed* by the gate that holds "Your turn" (found by me
+   while building the check for point 1): after 30 s it gave up and skipped the rest of the go. **Now** its patience
+   is counted in frames drawn.
+5. *Numbers and names from the other phone taken on trust:* a score of "infinity", a "start" for the wrong round or
+   in the middle of one, names thousands of letters long. **Now** each is checked or cut (rule 18).
+6. *The two-page check could not have failed on a skipped recording* (its counter never moved for one). **Now** the
+   recording counts any of the thrower's time it passes over, and the check fails on it.
+
+OBSERVED after these, in the real game (two pages, 0 page errors): three rounds over a link dead for 3 s: verdict ok,
+the other phone's score cards up 2.9 s and 2.8 s, round 3 got 189 of 188 updates sent (one from the throw itself),
+0 ms passed over. The same three rounds relayed (200 + 120 ms, dead for 2 s, fire + plane + balloon): verdict ok,
+5.6 must-arrive messages a second, cards up 2.8 s, hills the same on both phones after rounds 1, 2 and 3, 0 ms
+passed over. And a run made for point 1: in round 2 the other phone stopped drawing for 45 s while the host's
+tyre rolled; the host got the scores, pressed "Again!", was told it was waiting, went after 35.8 s and threw its whole
+round 3 go. When the other phone came back it watched the 2.5 s it had missed of round 2, showed the scores for
+2.6 s, then watched 4.1 s of the host's 4 s go before "Your turn"; 0 ms passed over, the gate never gave up.
+NOT VERIFIED: what Android really does to a page behind another app (if it stops timers as well as drawing, the link
+drops after 20 s of silence and the game ends with a message, as before).
+
+Breaking these fixes on purpose, 38 ways: 27 were noticed at first; the tests were tightened (and two lines that
+nothing needed were removed) until every one was.
 
 Left as it is, on purpose: the camera and the HUD switch to "their tyre is away" when the news of the throw arrives,
 which is a third of a second to a second before the recording shows it leave the hand. Nothing is lost; it was like
