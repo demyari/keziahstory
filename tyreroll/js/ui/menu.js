@@ -80,8 +80,8 @@ export class Menu {
     this.onMusic = onMusic; this.music = music;
     this.onMultiplayer = onMultiplayer;
     this.onRamps = onRamps;
-    this.onPlay = onPlay;
-    this.spotBest = spotBest;  // optional: (siteId) -> the best score at that spot with any tyre (for the spot medals)      // optional: Play on the title; returns true if it took the player somewhere itself (the first run)
+    this.onPlay = onPlay;      // optional: Play on the title; returns true if it took the player somewhere itself (the first run)
+    this.spotBest = spotBest;  // optional: (siteId) -> the best score at that spot with any tyre (for the spot medals)
     this.wallet = wallet;      // credits and boosts in hand (js/game/boosts.js); the Boosts tab is its shop
     this.boosts = wallet ? boosts || [] : [];
     this.boostsPerRun = boostsPerRun;
@@ -753,11 +753,11 @@ export class Menu {
       next && best > 0 ? el('span.tr-spot-next', { text: `${next.need.toLocaleString('en-NZ')} to ${next.name.toLowerCase()}` }) : null,
     ].filter(Boolean));
     this.spotMedalRow.replaceChildren(...MEDALS.map((m, i) => {
-      const won = tier >= m.tier;
+      const won = tier >= m.tier, chip = medalChipText(m, won, thr[i]);
       return el('span.tr-spot-medal', { class: `is-${m.id}${won ? ' is-won' : ''}`, role: 'listitem',
         'aria-label': `${m.name}: ${thr[i].toLocaleString('en-NZ')} points${won ? ', won' : ''}` },
-        el('span.tr-coin-medal', { class: `is-${m.id}${won ? ' is-won' : ''}`, 'aria-hidden': 'true', text: won ? '✓' : m.letter }),
-        el('span.tr-spot-medal-v', { 'aria-hidden': 'true', text: shortScore(thr[i]) }));
+        el('span.tr-coin-medal', { class: `is-${m.id}${won ? ' is-won' : ''}`, 'aria-hidden': 'true', text: chip.coin }),
+        el('span.tr-spot-medal-v', { 'aria-hidden': 'true', text: chip.value }));
     }));
   }
 
@@ -788,6 +788,11 @@ export class Menu {
 }
 
 /** 1200 -> "1.2k", 15000 -> "15k" (the medal chips are small). */
+/** A spot medal's chip: the coin always carries its letter, and a won one a tick by its score (never colour alone). */
+export function medalChipText(m, won, at) {
+  return { coin: m.letter, value: `${won ? '✓ ' : ''}${shortScore(at)}` };
+}
+
 export function shortScore(n) {
   if (!Number.isFinite(n) || n < 0) return '';
   if (n < 1000) return String(Math.round(n));

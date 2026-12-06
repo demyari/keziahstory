@@ -52,7 +52,7 @@ test('the aim screen keeps the count: saved, a page-only override for checks, an
     assert.equal(throwCount(), 0, 'a new player');
     store.set('tyreroll.thrownOnce', '1');
     assert.equal(aimStage(throwCount()), 'full', 'an older build\'s player has thrown before');
-    store.set('tyreroll.throws', '2');
+    store.set('tyreroll.throws', '2'); store.set('tyreroll.learn', '1');      // (counted from the start in this build)
     assert.equal(throwCount(), 2);
     overrideThrows(0);
     assert.equal(throwCount(), 0);
@@ -60,5 +60,23 @@ test('the aim screen keeps the count: saved, a page-only override for checks, an
     assert.equal(throwCount(), 2);
     overrideThrows(-3);
     assert.equal(throwCount(), 2, 'a bad override is ignored');
+  } finally { delete globalThis.localStorage; }
+});
+
+test('a player of 1.10-1.15 with one or two saved throws is not sent back to the beginner\'s screen (review 11)', async () => {
+  const store = new Map();
+  globalThis.localStorage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)) };
+  try {
+    const { throwCount, countThrow, overrideThrows } = await import('../js/ui/flick.js');
+    overrideThrows(null);
+    store.set('tyreroll.throws', '1'); store.set('tyreroll.thrownOnce', '1');
+    assert.equal(aimStage(throwCount()), 'full', 'saved by an older build: past the first-run screen');
+    store.set('tyreroll.throws', '2');
+    assert.equal(aimStage(throwCount()), 'full');
+    // a new player of this build learns as before, and keeps learning across restarts
+    store.clear();
+    assert.equal(countThrow(), 1); assert.equal(aimStage(throwCount()), 'first', 'after the first throw, reloaded');
+    assert.equal(countThrow(), 2); assert.equal(aimStage(throwCount()), 'first');
+    assert.equal(countThrow(), 3); assert.equal(aimStage(throwCount()), 'full');
   } finally { delete globalThis.localStorage; }
 });

@@ -88,3 +88,13 @@ test('after a clear, new bits come and settle as before (the count of resting bi
   assert.equal(d.resting, 3);
   d.clear(); assert.equal(d.resting, 0);
 });
+
+// review 11 test gap: nothing caught a bit that has nearly shrunk away being put to rest (it would stay, tiny, forever)
+test('a bit that stops after it has shrunk past half goes on shrinking away; it is never kept', () => {
+  const d = new Debris({ terrain: flat });
+  d.spawn(1, 0, 0, 0, 0, 0, 0, 0, 0x8a7356, 0.15, 3);
+  d.p[1] = 0.15 * 0.5; d.v[0] = 0; d.v[1] = 0; d.v[2] = 0; d.life[0] = 0.1;   // on the ground, still, a quarter size
+  run(d, 1);
+  assert.equal(d.resting, 0, 'not kept');
+  assert.equal(scaleOf(d, 0), 0, 'gone');
+});

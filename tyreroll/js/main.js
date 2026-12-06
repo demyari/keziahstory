@@ -1839,7 +1839,7 @@ function fastForward(seconds) {
  * For checks (rule 3): the result card with a made-up run. records: that many of its lines beat a best stored just
  * below them; feat: the id of a rare feat (highlights.js) whose medals the run has; pb: a personal best.
  */
-function demoResult({ records = 2, feat = FEAT_TABLE[0] && FEAT_TABLE[0].id, pb = true, total = 2480 } = {}) {
+function demoResult({ records = 2, feat = FEAT_TABLE[0] && FEAT_TABLE[0].id, pb = true, total = 2480, versus = null } = {}) {
   // (a test hook: the bests it sets up, and the ones the card would store, are put back as they were afterwards)
   const keep = [LINE_BESTS_KEY, 'tyreroll.best.v1'].map((k) => { try { return [k, safeStore.getItem(k)]; } catch (_) { return [k, null]; } });
   try {
@@ -1855,7 +1855,7 @@ function demoResult({ records = 2, feat = FEAT_TABLE[0] && FEAT_TABLE[0].id, pb 
   // (as a real throw ends: the aim controls go)
   flick.disable(); if (aimPath) aimPath.hide();
   state = 'result';
-  return hud.showResult({ total, lines, medals, headline: 'Sweet as!', bill: 0 }, { tyreId: selection ? selection.tyreId : '?', siteId: selection ? selection.siteId : '?', tyreName: 'Car tyre', siteName: 'Trig', ...cardFx() });
+  return hud.showResult({ total, lines, medals, headline: 'Sweet as!', bill: 0 }, { tyreId: selection ? selection.tyreId : '?', siteId: selection ? selection.siteId : '?', tyreName: 'Car tyre', siteName: 'Trig', ...cardFx(), ...(versus ? { versus } : {}) });
   } finally {
     for (const [k, v] of keep) { try { if (v === null) localStorage.removeItem(k); else safeStore.setItem(k, v); } catch (_) {} }
   }

@@ -58,3 +58,15 @@ test('the medal a throw has just won: the highest new one, none for a throw that
   assert.equal(medalWon(NaN, 1500, t).id, 'bronze', 'a broken saved best counts as none');
   assert.equal(medalWon(0, NaN, t), null);
 });
+
+test('a won medal keeps its letter, with a tick beside it: never colour alone (review 11)', async () => {
+  const { medalChipText } = await import('../js/ui/menu.js');
+  assert.deepEqual(medalChipText(MEDALS[0], true, 2200), { coin: 'B', value: '✓ 2.2k' });
+  assert.deepEqual(medalChipText(MEDALS[1], true, 11000), { coin: 'S', value: '✓ 11k' });
+  assert.deepEqual(medalChipText(MEDALS[2], false, 39000), { coin: 'G', value: '39k' });
+});
+
+test('the next medal from a broken best counts from nothing (review 11 test gap)', () => {
+  assert.deepEqual(nextMedal(NaN, [1000, 4000, 12000]), { tier: 1, name: 'Bronze', at: 1000, need: 1000 });
+  assert.deepEqual(nextMedal(-50, [1000, 4000, 12000]), { tier: 1, name: 'Bronze', at: 1000, need: 1000 });
+});

@@ -348,7 +348,8 @@ export class Hud {
     this._setResultButtons(ctx.buttons || null, ctx.note || '');
 
     this.resHeadline.textContent = r.headline || 'Good as gold';
-    this.resSub.textContent = '';
+    // (two-player hides the score column and its stamp, so a medal won here goes under the headline instead)
+    this.resSub.replaceChildren(...(vs && medal ? [el('span.tr-res-medal', {}, el('span.tr-coin-medal.is-won', { class: `is-${medal.id}`, 'aria-hidden': 'true', text: medal.letter }), `${medal.name} medal here`)] : []));
     // a new medal at this spot goes on the stamp too (a medal is always a personal best: it beats the spot's best)
     this.resPB.replaceChildren(...[
       el('span', { text: overallBest && prevOverall > 0 ? 'New all-time record!' : 'Personal best!' }),       // (the share picture says the same)
