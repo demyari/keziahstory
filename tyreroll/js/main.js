@@ -37,6 +37,7 @@ import { loadSettings, setSetting, settingFromText, FIELDS, SETTING_ROWS } from 
 import { SettingsPanel } from './ui/settings.js';
 import { Haptics, nativeHaptics } from './game/haptics.js';
 import { TimeFx, impactFeel } from './game/timeFx.js';
+import { SpeedLines, speedLineTarget } from './ui/speedLines.js';
 import { LINE_BESTS_KEY } from './game/highlights.js';
 import { FEAT_TABLE } from './data/featRarity.js';
 import { Music } from './audio/music.js';
@@ -178,6 +179,7 @@ const safeStore = { getItem(k) { return localStorage.getItem(k); }, setItem(k, v
 let haptics = null, settingsPanel = null;
 const timeFx = new TimeFx();     // hit-stop and slow motion (game/timeFx.js): they scale the time the physics is handed
 let bigAirSlow = false;          // (one slow motion for big air a throw)
+let speedLines = null;           // streaks at the screen's edges when my tyre is really going (ui/speedLines.js)
 const SFX_FULL = 0.9;           // the sound effects' volume at "Full" (the sound engine's own default)
 /** Put one setting in force everywhere it acts (from storage at start, or when it changes). */
 function applySetting(name) {
@@ -266,6 +268,7 @@ async function boot() {
   mayhem = new Mayhem({ scene, terrain, props, particles, sfx, hud, rig,
     score: (aw, id) => { if (scoring && !puppetOn) award(scoring.onPropEvent('mayhem', { award: aw, id })); } });
   mayhem.haptics = haptics; mayhem.timeFx = timeFx;
+  { const sl = document.createElement('div'); sl.className = 'tr-speedlines'; sl.setAttribute('aria-hidden', 'true'); document.body.appendChild(sl); speedLines = new SpeedLines(sl); }
   for (const k of Object.keys(FIELDS)) applySetting(k);
   if (params.has('settings')) settingsPanel.show();       // (for checks: open on the settings screen)
   resize();
@@ -707,7 +710,7 @@ function release(params) {
   sfx.whoosh(params.power);
   haptics.play('throw', params.power);
   rig.launchKick(0.4 + 0.6 * (params.power || 0));        // the view widens for a moment as the tyre goes
-  timeFx.reset(); bigAirSlow = false;
+  timeFx.reset(); bigAirSlow = false; if (speedLines) speedLines.reset();
   rig.hilltopEye = spotterEye(site.heading + (params.aimYaw || 0));
   const kmh = (info.speed * 3.6).toFixed(0), deg = Math.round(info.loft * 180 / Math.PI);
   const verb = !limits.canLift ? 'Shoved' : deg >= 20 ? 'Lobbed' : Math.abs(params.tilt || 0) > 1 ? 'Spun' : 'Bowled';
@@ -1648,6 +1651,7 @@ function frame(now) {
     shadowTarget.copy(s.position);
     focus.copy(s.position);
   }
+  if (speedLines) speedLines.update(state === 'run' && body ? speedLineTarget(body.stats.speed, rig.mode, settings.motion) : 0, realDt);
 
   if (lookCam) {
     // test hook: look at any part of the hill from anywhere
@@ -1815,7 +1819,7 @@ function demoResult({ records = 2, feat = FEAT_TABLE[0] && FEAT_TABLE[0].id, pb 
     for (const [k, v] of keep) { try { if (v === null) localStorage.removeItem(k); else safeStore.setItem(k, v); } catch (_) {} }
   }
 }
-window.__tyre = { hill() { return { colliders: props.colliders.length, puppet: props.puppet, broken: brokenOn(props) }; }, get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, useBoost, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, get boostRun() { return boostRun; }, setRamps, swivelRamp, get stands() { return stands; }, get rampSet() { return rampSet; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get settings() { return settings; }, setShake, setMusic, changeSetting, get settingsPanel() { return settingsPanel; }, get haptics() { return haptics; }, get timeFx() { return timeFx; }, get music() { return music; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, launch, finishRun, snapshot, demoResult, hold(on = true) { holdSim = !!on; }, get perf() { return perf; }, get sfx() { return sfx; }, get wheel() { return wheel; }, get diag() { return diag; } };
+window.__tyre = { hill() { return { colliders: props.colliders.length, puppet: props.puppet, broken: brokenOn(props) }; }, get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, useBoost, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, get boostRun() { return boostRun; }, setRamps, swivelRamp, get stands() { return stands; }, get rampSet() { return rampSet; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get settings() { return settings; }, setShake, setMusic, changeSetting, get settingsPanel() { return settingsPanel; }, get haptics() { return haptics; }, get timeFx() { return timeFx; }, get speedLines() { return speedLines; }, get music() { return music; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, launch, finishRun, snapshot, demoResult, hold(on = true) { holdSim = !!on; }, get perf() { return perf; }, get sfx() { return sfx; }, get wheel() { return wheel; }, get diag() { return diag; } };
 
 boot().catch(err => {
   console.error(err);

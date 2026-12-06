@@ -978,3 +978,13 @@ html, body { overscroll-behavior: none; }
 
 /* text for screen readers only (the feat name's letters fly in one by one and are hidden from them) */
 .tr-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+
+/* speed lines (ui/speedLines.js): faint streaks at the edges when the tyre is really going, chase camera only. Under the
+   HUD; the script sets the opacity, and the streaks flicker (a stepped turn, transform only) only while they show. */
+.tr-speedlines { position: fixed; inset: -12%; pointer-events: none; z-index: 4; opacity: 0;
+  background: repeating-conic-gradient(from 0deg at 50% 50%, rgba(255, 255, 255, 0.42) 0deg 0.5deg, transparent 0.5deg 6deg);
+  -webkit-mask-image: radial-gradient(ellipse 60% 55% at 50% 50%, transparent 55%, #000 100%);
+  mask-image: radial-gradient(ellipse 60% 55% at 50% 50%, transparent 55%, #000 100%); }
+.tr-speedlines.is-on { animation: tr-speedlines 0.27s steps(3) infinite; }
+@keyframes tr-speedlines { from { transform: rotate(0deg); } to { transform: rotate(6deg); } }
+@media (prefers-reduced-motion: reduce) { .tr-speedlines.is-on { animation: none; } }
