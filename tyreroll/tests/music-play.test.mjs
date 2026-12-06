@@ -255,12 +255,12 @@ test('music: an explosion plays an orchestra hit in the chord of the moment and 
   const bus = music.deck.bus.gain;
   assert.deepEqual(bus.evs.map((e) => e.v), [0.45, 1], 'down, and back up');
   assert.ok(bus.evs[1].t > bus.evs[0].t);
-  // over a D chord the same hit is played two semitones lower
+  // over a D chord the same hit is played two semitones lower (and as fast as the tune is going: see music-review.test.mjs)
   step(1.6);
   music.bump('big');
   s = shots(ctx);
   assert.equal(s.length, 1);
-  assert.ok(near(s[0].playbackRate.value, Math.pow(2, -2 / 12), 1e-9), `rate ${s[0].playbackRate.value}`);
+  assert.ok(near(s[0].playbackRate.value, Math.pow(2, -2 / 12) * music.dir.clock.rate(s[0].startedAt), 1e-9), `rate ${s[0].playbackRate.value}`);
   // an animal gets the flock
   step(1.2);
   music.bump('animal');
@@ -338,7 +338,8 @@ test('music: a layer that was not rendered in time joins where the others have g
   assert.ok(near(ev[0].v, clock.rate(when), 1e-12));
   if (when < clock.t1) { assert.equal(ev.at(-1).kind, 'lin'); assert.equal(ev.at(-1).v, others.at(-1).v); assert.equal(ev.at(-1).t, others.at(-1).t); }
   assert.equal(music.report().joined, 1);
-  assert.equal(music.deck.gain[3].gain.value, music.dir.gains[3], 'as loud as the director wants it now');
+  assert.equal(music.dir.gains[3], 1);
+  assert.equal(music.deck.gain[3].gain.value, 0); assert.equal(music.deck.gain[3].gain.target, 1, 'it comes up to as loud as the director wants it now');
   // a layer of the other tune arriving now joins nothing
   music.state['menu/lead'] = 1; music.queue.push('menu/lead'); music.busy = true; music._next();
   await music.whenReady();

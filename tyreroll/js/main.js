@@ -35,6 +35,7 @@ import { Diag } from './ui/diag.js';
 import { patchLog } from './render/shaderPatch.js';
 import { loadSettings, setSetting, settingFromText } from './game/settings.js';
 import { Music } from './audio/music.js';
+import { musicScene as sceneFor, musicBump } from './audio/musicScene.js';
 
 const bootText = document.getElementById('bootText');
 const params = new URLSearchParams(location.search);
@@ -181,18 +182,21 @@ function setMusic(v) {
   if (menu) menu.setMusic(settings.music);
   return settings.music;
 }
-/** Which music the moment calls for: see Director.update. Watching the other player counts as rolling while their tyre is away. */
+const musicFacts = { state: 'boot', turns: false, watch: null, away: false, theirsThrown: false };   // (one object, filled in again each time)
+/** Which music the moment calls for: the rules are in audio/musicScene.js, this gathers the facts. */
 function musicScene() {
-  if (state === 'run') return 'roll';
-  // (their tyre is "away" when the picture shows it leave, which is a moment after the news of the throw)
-  if (state === 'mpwatch' || state === 'mpwait') return watch === 'run' && ghost.has && !ghost.whooshDue ? 'roll' : 'aim';
-  return state === 'aim' ? 'aim' : state === 'title' ? 'title' : state === 'boot' ? 'off' : 'menu';
+  const f = musicFacts;
+  f.state = state; f.turns = mpTurns; f.watch = watch;
+  // (taking turns: their tyre is "away" when the picture shows it leave, which is a moment after the news of the throw)
+  f.away = ghost.has && !ghost.whooshDue;
+  // (both at once: their tyre has left their hand, as the picture shows it; it counts until the results are in)
+  f.theirsThrown = ghost.has && ghost.thrown;
+  return sceneFor(f);
 }
 /** Things on the hill the music answers to, whoever's tyre did them (a watcher's music reacts as the thrower's does). */
 function musicFor(type, data) {
-  if (type === 'stuff' ? data.what === 'boom' : type === 'planeDown') music.bump('big');
-  else if (/Pop$|^animalHit$|^bullHit$|^roast$/.test(type)) music.bump('animal');
-  else if (type === 'ignite' || type === 'animalFire') music.bump('fire');
+  const kind = musicBump(type, data);
+  if (kind) music.bump(kind);
 }
 const tyreState = { x: 0, y: 0, z: 0, r: 0.4, vx: 0, vz: 0, speed: 0, onFire: false };   // what the hill knows about the tyre (props.tyre)
 let state = 'boot';
@@ -509,7 +513,7 @@ function cleanupRun() {
   targets.reset();
   mpThrow = null; mpResult = null;
   clearTimeout(mpGoTimer);
-  ghost.po.reset(); ghostAt.trail.clear(); ghostAt.k = NaN; ghost.events.flush(ghostLeftOver); ghost.events.reset(); ghost.whooshDue = false; ghost.jumped = false; ghost.has = false; ghost.moving = false; ghost.fire = false; ghost.heldFor = 0; ghost.waiting = false;
+  ghost.po.reset(); ghostAt.trail.clear(); ghostAt.k = NaN; ghost.events.flush(ghostLeftOver); ghost.events.reset(); ghost.whooshDue = false; ghost.jumped = false; ghost.has = false; ghost.moving = false; ghost.fire = false; ghost.thrown = false; ghost.heldFor = 0; ghost.waiting = false;
   propSyncReset();
 }
 
@@ -914,7 +918,9 @@ function finishRun() {
       targets: scoring.targetsHit || 0, tyreName: spec.name || tyre?.name || '' }, Math.round(mpClock));
     if (state === 'mpwait') {
       lobby.status(`You: ${Math.round(result.total)} pts · ${mpTurns && watch ? 'their turn' : 'theirs is still rolling'}`);
-      music.finish('none');          // (my go is over; the ending is played when both scores are in)
+      // my go is over; the ending is played when both scores are in. (Both at once, with their tyre still on its
+      // way: the roll tune goes on for theirs, so it is not wound down here.)
+      if (musicScene() !== 'roll') music.finish('none');
     }
     return;
   }
@@ -1161,7 +1167,7 @@ window.tyreResume = () => { if (sfx) sfx.setVisible(true); if (music) music.setV
 function removeGhost() {
   if (ghost.wheel) { scene.remove(ghost.wheel); disposeWheel(ghost.wheel); ghost.wheel = null; }
   if (ghost.marker) ghost.marker.visible = false;
-  ghost.po.reset(); ghostAt.trail.clear(); ghostAt.k = NaN; ghost.events.flush(ghostLeftOver); ghost.events.reset(); ghost.whooshDue = false; ghost.jumped = false; ghost.has = false; ghost.moving = false; ghost.fire = false; ghost.heldFor = 0; ghost.waiting = false;
+  ghost.po.reset(); ghostAt.trail.clear(); ghostAt.k = NaN; ghost.events.flush(ghostLeftOver); ghost.events.reset(); ghost.whooshDue = false; ghost.jumped = false; ghost.has = false; ghost.moving = false; ghost.fire = false; ghost.thrown = false; ghost.heldFor = 0; ghost.waiting = false;
   propSyncReset();
   stopWatch();
   if (props) props.puppet = false;       // (they have gone: nobody is left to tell this phone what breaks)
@@ -1266,6 +1272,7 @@ function ghostUpdate(dt) {
     ghost.moving = ghost.speed > 0.3;
     ghost.air = (o.fl & FL.AIR) !== 0;
     ghost.fire = (o.fl & FL.FIRE) !== 0;
+    ghost.thrown = (o.fl & FL.AIM) === 0;
     ghost.distance = o.d; ghost.score = o.sc; ghost.groundId = o.g;
     if (o.a === o.a && o.a !== ghost.aim) {
       ghost.aim = o.a;
@@ -1440,10 +1447,13 @@ function frame(now) {
     // (the tyre's numbers are last frame's: one frame late is nothing to a tune)
     const sc = musicScene(), own = state === 'run';
     musicSig.scene = sc;
-    if (sc === 'roll') {
+    if (sc === 'roll' && own) {
       musicSig.speed = tyreState.speed; musicSig.fire = tyreState.onFire;
-      musicSig.air = own ? !!(body && body.stats.airborne) : !!ghost.air;
-      musicSig.water = own && !!body && (body.waterState === 'floating' || !!body.submerged);
+      musicSig.air = !!(body && body.stats.airborne);
+      musicSig.water = !!body && (body.waterState === 'floating' || !!body.submerged);
+    } else if (sc === 'roll') {
+      // the music follows the tyre being watched (both at once, tyreState still holds my own, which has stopped)
+      musicSig.speed = ghost.speed || 0; musicSig.fire = !!ghost.fire; musicSig.air = !!ghost.air; musicSig.water = !!ghost.wet;
     }
     music.update(dt, musicSig);
   }

@@ -325,13 +325,13 @@ test('the end of a run: the tune winds down, the ending plays, and the waiting t
     assert.ok(back[0].at - t0 >= END_HOLD[how]);
     assert.equal(layers(d), '110000');
   }
-  // throwing again before the ending is over starts the roll tune at once
+  // throwing again before the ending is over starts the roll tune at once (and the ending is hushed)
   const d = new Director(), t = { now: 0 };
   run(d, t, 5, sig('roll', { speed: 10 }));
   d.finish('sad', t.now); d.drain(() => {});
   run(d, t, 0.5, sig('menu'));
   const c = run(d, t, 1 / 60, sig('roll', { speed: 10 }));
-  assert.deepEqual(c.map((x) => x.op + ' ' + x.name), ['start roll', 'sting go']);
+  assert.deepEqual(c.map((x) => x.op + ' ' + x.name), ['hush ', 'start roll', 'sting go']);
   // an ending nobody asked for by name is no ending, just a short gap
   const e = new Director(), te = { now: 0 };
   run(e, te, 2, sig('roll', { speed: 10 }));

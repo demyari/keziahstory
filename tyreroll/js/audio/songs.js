@@ -160,11 +160,12 @@ const MENU = {
       { inst: 'boing', bars: ['.:16', '.:16', '.:16', '.:12 E3:4', '.:16', '.:16', '.:16', '.:12 A2:4'] },
     ] },
     lead: { level: 0.09, pan: 0.25, parts: [{ inst: 'whistle', bars: [
-      'E5!:3 C#5:1 E5:2 A5:2 .:2 E5:2 C#5:2 A4:2',
+      // (bars 1 and 5 end on B, not A: the tuba walks down through G# under that note)
+      'E5!:3 C#5:1 E5:2 A5:2 .:2 E5:2 C#5:2 B4:2',
       'C#5!:3 A4:1 C#5:2 F#5:2 .:2 C#5:2 A4:2 F#4:2',
       'D5!:3 A4:1 D5:2 F#5:2 .:2 E5:2 D5:2 A4:2',
       'B4:2 E5:2 G#5:2 E5:2 B4!:4 .:4',
-      'E5!:3 C#5:1 E5:2 A5:2 .:2 E5:2 C#5:2 A4:2',
+      'E5!:3 C#5:1 E5:2 A5:2 .:2 E5:2 C#5:2 B4:2',
       'C#5!:3 A4:1 C#5:2 F#5:2 .:2 A5:2 F#5:2 C#5:2',
       'D5:2 F#5:2 A5!:2 F#5:2 E5:2 G#5:2 B5!:2 G#5:2',
       'A5!:6 .:2 E5:2 C#5:2 A4:4',
@@ -208,6 +209,8 @@ export const stepSecs = (s) => 60 / s.bpm / 4;
 export const stepSamples = (s, rate = MUSIC_RATE) => (60 * rate) / (s.bpm * 4);
 export const songSteps = (s) => s.bars * STEPS_PER_BAR;
 export const songSecs = (s) => songSteps(s) * stepSecs(s);
+/** Seconds of notes in a stinger (what is rendered rings on a little after them: see musicSynth.js). */
+export const stingerSecs = (st) => (st.parts[0].bars || st.parts[0].hits).length * STEPS_PER_BAR * stepSecs(st);
 
 const PC = { C: 0, 'C#': 1, D: 2, 'D#': 3, E: 4, F: 5, 'F#': 6, G: 7, 'G#': 8, A: 9, 'A#': 10, B: 11 };
 export const pitchClass = (name) => PC[name];

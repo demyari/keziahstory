@@ -5,15 +5,19 @@
 //   every layer of the tune, started together and looping  ->  its own gain  ->  its place left to right
 //     ->  the tune's bus (dipped for a moment under an explosion)  ->  high-pass (thin, in the air)
 //     ->  low-pass (muffled, under water)  ->  the music volume  ->  the engine's master (mute, volume, compressor)
-//   stingers (one-off phrases)  ->  the music volume
+//   stingers (one-off phrases)  ->  the music volume (the ending of a run through a bus of its own, so that a new
+//     throw can hush it)
 //
 // Nothing here decides anything about the game, and nothing is made per frame.
 import { SONGS, STINGERS, MUSIC_RATE, songSecs } from './songs.js';
-import { Director, LAYERS, MAX_LAYERS, TAPE_SECS } from './musicDirector.js';
+import { Director, LAYERS, MAX_LAYERS, TAPE_SECS, END_HOLD } from './musicDirector.js';
 import { render } from './musicSynth.js';
 
-/** How loud the music sits under the effects when its setting is "full". Measured, not guessed: tools/music-check.cjs. */
-export const MUSIC_BASE = 0.25;
+/**
+ * How loud the music sits under the effects when its setting is "full". Measured, not guessed: tools/music-check.cjs
+ * (the made-up run comes out at about -20 LUFS for the music by itself, the effects' explosion on top of it).
+ */
+export const MUSIC_BASE = 0.22;
 
 // What is rendered, in the order it is needed: the waiting tune first (it plays at once), then enough of the roll
 // tune to throw to, then the rest.
@@ -42,9 +46,11 @@ export class Music {
     this.shown = true;            // the page can be seen (a hidden page plays no music, whatever the system does with its audio)
     this.ctx = null;
     this.out = null; this.hp = null; this.lp = null;
+    this.endBus = null; this.endSrc = null;       // the ending of a run: its bus, and the one playing now
     this.deck = null;             // the tune now playing
     this.dying = [];              // tunes fading out: unplugged once they are silent
     this.hpNow = 0; this.lpNow = 0;
+    this._seen = -1;              // the audio clock at the last update (see _live)
     // rendered sound: buf.menu[i], buf.roll[i] (in the order of LAYERS), buf.sting[name]
     this.buf = { menu: [], roll: [], sting: Object.create(null) };
     this.state = Object.create(null);     // 'roll/drums' -> 1 queued, 2 ready, 3 failed
@@ -55,7 +61,7 @@ export class Music {
     this.stats = { ready: 0, failed: 0, bytes: 0, renderMs: 0, setupMs: 0, joined: 0, missed: 0, errors: 0, lastError: '', peak: 0 };
     this._t0 = 0;
     this._do = (c) => this._cmd(c);
-    this._ended = (e) => { try { e.target.disconnect(); } catch (err) { /* (already gone) */ } };
+    this._ended = (e) => { if (e.target === this.endSrc) this.endSrc = null; try { e.target.disconnect(); } catch (err) { /* (already gone) */ } };
     this._attach();
     this._kick();
   }
@@ -68,7 +74,8 @@ export class Music {
     if (!sfx || !sfx.ok || !sfx.ctx) { this.ctx = null; return false; }
     const ctx = sfx.ctx, again = !!this.ctx;
     this.ctx = ctx;
-    this.deck = null; this.dying.length = 0;      // (whatever was playing went with the old context)
+    this.deck = null; this.dying.length = 0; this.endSrc = null;      // (whatever was playing went with the old context)
+    this._seen = -1;
     try {
       this.out = ctx.createGain();
       this.out.gain.value = this.shown ? this.vol * MUSIC_BASE : 0;
@@ -77,6 +84,7 @@ export class Music {
       this.hp.frequency.value = this.hpNow = this.dir.hp;
       this.lp.frequency.value = this.lpNow = this.dir.lp;
       this.hp.connect(this.lp); this.lp.connect(this.out); this.out.connect(sfx.master);
+      this.endBus = ctx.createGain(); this.endBus.connect(this.out);
     } catch (e) { this._err(e, 'attach'); this.ctx = null; return false; }
     if (again) this.dir.lost();
     return true;
@@ -127,22 +135,30 @@ export class Music {
   /** Resolves when everything asked for so far has been rendered (or has failed). For tests and the checking tool. */
   whenReady() {
     return new Promise((resolve) => {
-      const look = () => { if (!this.busy && !this.queue.length) resolve(this.report()); else setTimeout(look, 20); };
+      // (not busy: everything is made, or the music was turned off and the making has stopped)
+      const look = () => { if (!this.busy) resolve(this.report()); else setTimeout(look, 20); };
       look();
     });
   }
 
   // ------------------------------------------------------------------------------------------------ playing
 
-  _source(deck, i, when, offset) {
+  /** One layer of a tune. late: it joins a tune that is already playing, so it comes up from silence (no click). */
+  _source(deck, i, when, offset, late = false) {
     const ctx = this.ctx, b = this.buf[deck.song][i];
     const src = ctx.createBufferSource();
     src.buffer = b; src.loop = true;
     const g = ctx.createGain(), want = this.dir.song === deck.song ? this.dir.gains[i] : 0;
-    g.gain.value = want; deck.target[i] = want;
+    if (late) { g.gain.value = 0; if (want > 0) g.gain.setTargetAtTime(want, when, IN); } else g.gain.value = want;
+    deck.target[i] = want;
     src.connect(g);
     const pan = SONGS[deck.song].stems[LAYERS[deck.song][i]].pan || 0;
-    if (pan && ctx.createStereoPanner) { const p = ctx.createStereoPanner(); p.pan.value = pan; g.connect(p); p.connect(deck.bus); } else g.connect(deck.bus);
+    if (pan && ctx.createStereoPanner) {
+      // (a panner sends 0.707 of a sound to each side from the middle, where an unplaced layer sends all of it to
+      // both: what is placed is turned up by as much, so that the levels written in songs.js are the levels heard)
+      if (!deck.up) { deck.up = ctx.createGain(); deck.up.gain.value = Math.SQRT2; deck.up.connect(deck.bus); }
+      const p = ctx.createStereoPanner(); p.pan.value = pan; g.connect(p); p.connect(deck.up);
+    } else g.connect(deck.bus);
     src.start(when, offset);
     deck.src[i] = src; deck.gain[i] = g;
     return src;
@@ -150,7 +166,7 @@ export class Music {
 
   _start(song, at) {
     const ctx = this.ctx, n = LAYERS[song].length;
-    const deck = { song, bus: ctx.createGain(), src: new Array(n).fill(null), gain: new Array(n).fill(null), target: new Float32Array(MAX_LAYERS), endAt: 0 };
+    const deck = { song, bus: ctx.createGain(), up: null, src: new Array(n).fill(null), gain: new Array(n).fill(null), target: new Float32Array(MAX_LAYERS), endAt: 0 };
     deck.bus.connect(this.hp);
     this.deck = deck;
     const when = Math.max(at, ctx.currentTime);
@@ -165,7 +181,7 @@ export class Music {
       const clock = this.dir.clock, len = songSecs(SONGS[song]);
       let when = this.ctx.currentTime + 0.05, pos = clock.pos(when);
       if (pos < 0) { when = clock.when(when, 0); pos = 0; }           // (the tune has not begun yet: begin with it)
-      const src = this._source(deck, i, when, ((pos % len) + len) % len);
+      const src = this._source(deck, i, when, ((pos % len) + len) % len, true);
       const r = clock.rate(when);
       if (r !== 1 || when < clock.t1) {
         src.playbackRate.setValueAtTime(r, when);
@@ -194,15 +210,32 @@ export class Music {
     this.dying.push(deck);
   }
 
-  _sting(name, at, shift) {
+  /** shift: semitones up or down; rate: how fast the tune it is played over is going (1: as written). */
+  _sting(name, at, shift, rate) {
     const b = this.buf.sting[name];
     if (!b) { this.stats.missed++; return; }
-    const ctx = this.ctx, src = ctx.createBufferSource();
+    const ctx = this.ctx, src = ctx.createBufferSource(), when = Math.max(at, ctx.currentTime);
     src.buffer = b;
-    if (shift) src.playbackRate.value = Math.pow(2, shift / 12);
-    src.connect(this.out);
+    const r = (shift ? Math.pow(2, shift / 12) : 1) * (rate > 0 ? rate : 1);
+    if (r !== 1) src.playbackRate.value = r;
+    if (END_HOLD[name] != null) {
+      // the ending of a run: through its own bus, opened again in case the last ending was hushed
+      const g = this.endBus.gain;
+      g.cancelScheduledValues(when); g.setValueAtTime(1, when);
+      src.connect(this.endBus);
+      this.endSrc = src;
+    } else src.connect(this.out);
     src.onended = this._ended;
-    src.start(Math.max(at, ctx.currentTime));
+    src.start(when);
+  }
+
+  /** The ending that is playing is faded out and stopped (a new throw does not wait for it). */
+  _hush(at) {
+    this.endBus.gain.cancelScheduledValues(at);
+    this.endBus.gain.setTargetAtTime(0, at, 0.03);
+    const src = this.endSrc;
+    this.endSrc = null;
+    if (src) src.stop(at + 0.2);
   }
 
   _cmd(c) {
@@ -211,7 +244,8 @@ export class Music {
       const now = this.ctx.currentTime;
       if (c.op === 'start') this._start(c.name, c.at);
       else if (c.op === 'stop') this._stop(c.name, Math.max(c.at, now));
-      else if (c.op === 'sting') this._sting(c.name, c.at, c.shift);
+      else if (c.op === 'sting') this._sting(c.name, c.at, c.shift, c.to);
+      else if (c.op === 'hush') this._hush(Math.max(c.at, now));
       else if (c.op === 'rate') {
         const d = this.deck;
         if (!d) return;
@@ -238,8 +272,12 @@ export class Music {
     const sfx = this.sfx;
     if (!sfx || !sfx.ok || !sfx.ctx) return;
     if (sfx.ctx !== this.ctx) { if (!this._attach()) return; this._kick(); }
-    if (this.vol <= 0) return;
     const ctx = this.ctx, now = ctx.currentTime, dir = this.dir;
+    // (a tune that has faded out is unplugged, whether or not the music is still on)
+    if (this.dying.length && now >= this.dying[0].endAt) { const old = this.dying.shift(); try { old.bus.disconnect(); } catch (e) { /* (gone) */ } }
+    const live = this._live();
+    this._seen = now;
+    if (!live) return;
     dir.update(dt, now, sig);
     dir.drain(this._do);
     const d = this.deck;
@@ -254,19 +292,34 @@ export class Music {
     }
     if (dir.hp !== this.hpNow) { this.hpNow = dir.hp; try { this.hp.frequency.setTargetAtTime(dir.hp, now, 0.07); } catch (e) { this._err(e, 'hp'); } }
     if (dir.lp !== this.lpNow) { this.lpNow = dir.lp; try { this.lp.frequency.setTargetAtTime(dir.lp, now, 0.1); } catch (e) { this._err(e, 'lp'); } }
-    if (this.dying.length && now >= this.dying[0].endAt) { const old = this.dying.shift(); try { old.bus.disconnect(); } catch (e) { /* (gone) */ } }
+  }
+
+  /**
+   * Is there music to direct? Not when it is off, and not while the audio clock stands still (the system has paused
+   * the sound): everything decided then would be given the same moment, and all of it would play at once when the
+   * sound came back. What happens meanwhile is let go; when the clock runs again the tune of the moment is played.
+   * (Both signs are asked for: a context that is rendering to memory, as the checking tool's does, says "suspended"
+   * every time the page gets a word in, with its clock moving on between; and a running one may hand out the same
+   * time to two frames in a row.)
+   */
+  _live() {
+    const c = this.ctx;
+    return !!c && this.vol > 0 && !(c.state !== 'running' && c.currentTime === this._seen);
   }
 
   /** Something happened on the hill: 'small', 'fire', 'animal', 'big'. */
   bump(kind) {
-    if (!this.ctx || this.vol <= 0) return;
+    if (!this._live()) return;
     this.dir.bump(kind, this.ctx.currentTime);
     this.dir.drain(this._do);
   }
 
   /** The run is over: 'fanfare', 'button', 'sad' or 'none'. */
   finish(how) {
-    if (!this.ctx || this.vol <= 0) return;
+    if (!this._live()) return;
+    // an ending that is not there to be played (not made yet, or it could not be made) is not waited for in silence:
+    // the ordinary ending stands in for it, and with none at all the waiting tune comes straight back
+    if (how !== 'none' && !this.buf.sting[how]) how = this.buf.sting.button ? 'button' : 'none';
     this.dir.finish(how, this.ctx.currentTime);
     this.dir.drain(this._do);
   }
@@ -280,13 +333,6 @@ export class Music {
     try { this.out.gain.setTargetAtTime(this.shown ? this.vol * MUSIC_BASE : 0, now, 0.05); } catch (e) { this._err(e, 'volume'); }
     if (this.vol <= 0 && was > 0) { this._stop('fade', now); this.dir.lost(); }
     if (this.vol > 0 && was <= 0) { this.dir.lost(); this._kick(); }
-  }
-
-  /** The page was hidden or shown. Hidden: silent at once (Android may or may not pause the audio itself). */
-  setVisible(v) {
-    this.shown = !!v;
-    if (!this.ctx) return;
-    try { this.out.gain.setTargetAtTime(this.shown ? this.vol * MUSIC_BASE : 0, this.ctx.currentTime, this.shown ? 0.15 : 0.03); } catch (e) { this._err(e, 'visible'); }
   }
 
   /** The page was hidden or shown. Hidden: silent at once (Android may or may not pause the audio itself). */

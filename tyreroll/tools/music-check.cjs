@@ -9,7 +9,11 @@
 //      how long it took here;
 //   2. every instrument is played on one note and its pitch measured (is the band in tune?);
 //   3. a made-up run is played through the game's own music code and sound engine (title, menu, aim, a throw, speed,
-//      a long flight, an explosion, fire, water, a fanfare, back to the menu) and recorded.
+//      a long flight, an explosion, fire, water, a fanfare, back to the menu) and recorded;
+//   4. with the tune playing 7% fast, an orchestra hit and the sheep are played over it and the speed they really came
+//      out at is measured from the recording (are they in tune with the tune?);
+//   5. the roll is started with one layer missing, the layer arrives three seconds in, in the middle of a change of
+//      speed, and its place in the recording is compared with the same run where it was there from the start.
 // With --out, the recording and three listening files are written there as WAV (and, where ffmpeg is on this
 // machine, as MP3, with a loudness reading and a picture of the spectrum).
 //
@@ -151,6 +155,96 @@ async function inPage(wantFiles) {
     inAir: db(seg(T + 10.6, T + 11.6).rms), fanfare: db(seg(T + 26, T + 28.4).rms),
     compressorMaxDb: +maxRed.toFixed(1), compressorMedianDb: +red[red.length >> 1].toFixed(1), compressorBusyShare: +(red.filter((g) => g < -1).length / red.length).toFixed(2) };
 
+  // --- 4 and 5 are measured on the music's own output, before the engine (whose wind and compressor are not the point)
+  const alone = async (secs, { volume = 1 } = {}) => {
+    const ctx = new OfflineAudioContext(2, RATE * secs, RATE), fx = new Sfx({ context: ctx }), m = new Music(fx, { volume });
+    m.out.disconnect(); m.out.connect(ctx.destination);
+    return { ctx, m };
+  };
+  const frames = (ctx, secs, each) => { for (let f = 1; f < secs * FPS; f++) { const t = f / FPS; ctx.suspend(t).then(async () => { await each(t); ctx.resume(); }); } };
+  const quiet = (m, keep) => m.buf.roll.forEach((b, i) => { if (i !== keep) b.getChannelData(0).fill(0); });
+
+  // --- 4. stingers over a tune that has sped up: how fast did they really come out?
+  {
+    const { ctx, m } = await alone(13);
+    await m.whenReady();
+    quiet(m, -1);                                   // (the layers are silenced: only the stingers are to be measured)
+    const said = [], heard = [], sting = m._sting;
+    m._sting = function (name, at, shift, rate) { said.push({ name, at: Math.max(at, ctx.currentTime), shift }); return sting.call(this, name, at, shift, rate); };
+    const s4 = { scene: 'roll', speed: 40, air: false, fire: true, water: false };
+    const todo = [[8, 'big'], [10.5, 'animal']];
+    frames(ctx, 13, (t) => {
+      while (todo.length && todo[0][0] <= t) m.bump(todo.shift()[1]);
+      m.update(1 / FPS, s4);
+      // (the speed the browser is really playing the tune at, read from the layer itself)
+      if (m.deck && m.deck.src[0]) heard.push({ t, rate: m.deck.src[0].playbackRate.value });
+    });
+    const rec = (await ctx.startRendering()).getChannelData(0);
+    const rateOf = (at, ref, guess) => {
+      const N = Math.round(0.6 * RATE), i0 = Math.round(at * RATE);
+      let best = { c: -2, r: guess, lag: 0 };
+      const look = (r, lag) => {
+        let a = 0, e1 = 0, e2 = 0;
+        for (let i = 0; i < N; i += 2) { const x = rec[i0 + lag + i] || 0, p = i / RATE * MUSIC_RATE * r, j = p | 0, y = j + 1 < ref.length ? ref[j] + (ref[j + 1] - ref[j]) * (p - j) : 0; a += x * y; e1 += x * x; e2 += y * y; }
+        const c = a / Math.sqrt(e1 * e2 + 1e-20);
+        if (c > best.c) best = { c, r, lag };
+      };
+      for (let k = -60; k <= 60; k++) for (let lag = -48; lag <= 48; lag += 4) look(guess * (1 + k * 0.002), lag);
+      const mid = best;
+      for (let k = -12; k <= 12; k++) for (let lag = mid.lag - 6; lag <= mid.lag + 6; lag++) look(mid.r * (1 + k * 0.0002), lag);
+      return best;
+    };
+    out.stingers = said.filter((x) => x.name === 'hit' || x.name === 'baa').map((x) => {
+      const tune = heard.reduce((a, b) => (Math.abs(b.t - x.at) < Math.abs(a.t - x.at) ? b : a), heard[0]).rate;
+      const written = Math.pow(2, x.shift / 12), got = rateOf(x.at, data['sting/' + x.name], written * tune);
+      return { name: x.name, at: +x.at.toFixed(3), shift: x.shift, tuneRate: +tune.toFixed(4), playedRate: +got.r.toFixed(4), match: +got.c.toFixed(3),
+        centsOffTune: +(1200 * Math.log2(got.r / (written * tune))).toFixed(1), centsIfPlayedAsWritten: +(1200 * Math.log2(1 / tune)).toFixed(1) };
+    });
+    out.stingersErrors = m.report().errors + m.report().missed;
+  }
+
+  // --- 5. a layer that arrives late: is it where the others are?
+  {
+    const LEAD = LAYERS.roll.indexOf('lead'), SECS5 = 9, JOIN = 3.4;
+    const speedAt = (t) => (t < 3 ? 12 : 30);         // (at 3 s the tune begins a change of speed that takes a second)
+    const play = async (late) => {
+      const { ctx, m } = await alone(SECS5, { volume: late ? 0 : 1 });
+      const make = async (keys) => { for (const k of keys) { m.state[k] = 1; m.queue.push(k); } m.busy = true; m._next(); await m.whenReady(); };
+      if (late) { m.vol = 1; m.out.gain.value = MUSIC_BASE; await make([...LAYERS.roll.filter((n) => n !== 'lead').map((n) => 'roll/' + n), 'sting/go']); } else await m.whenReady();
+      const s5 = { scene: 'roll', speed: 12, air: false, fire: false, water: false };
+      let joined = false, info = null;
+      frames(ctx, SECS5, async (t) => {
+        s5.speed = speedAt(t);
+        if (late && !joined && t >= JOIN) {
+          joined = true;
+          await make(['roll/lead']);
+          const src = m.deck.src[LEAD];
+          info = { joinedAt: +ctx.currentTime.toFixed(3), midChange: m.dir.clock.t1 > ctx.currentTime, joined: m.report().joined, started: !!src };
+        }
+        // (only the lead is to be heard: the other layers keep the time, silently)
+        quiet(m, LEAD);
+        m.update(1 / FPS, s5);
+      });
+      const d = (await ctx.startRendering()).getChannelData(0);
+      return { d, info, rep: m.report() };
+    };
+    const there = await play(false), came = await play(true);
+    const a0 = Math.round(5.5 * RATE), n = Math.round(3 * RATE);
+    let best = { c: -2, lag: 0 };
+    for (let lag = -96; lag <= 96; lag++) {
+      let a = 0, e1 = 0, e2 = 0;
+      for (let i = 0; i < n; i += 2) { const x = there.d[a0 + i], y = came.d[a0 + i + lag]; a += x * y; e1 += x * x; e2 += y * y; }
+      const c = a / Math.sqrt(e1 * e2 + 1e-20);
+      if (c > best.c) best = { c, lag };
+    }
+    // how it comes in: its first 10 ms against the same 10 ms of the run where it was already playing (it comes up
+    // from silence, so it should be far below; a layer switched on at full strength would be level with it: a click)
+    const at = came.info ? came.info.joinedAt + 0.05 : JOIN;
+    const first = (d) => level(d.subarray(Math.round(at * RATE), Math.round((at + 0.01) * RATE))).rms;
+    out.lateLayer = { ...came.info, lagMs: +(best.lag / RATE * 1000).toFixed(3), match: +best.c.toFixed(4), silentBefore: db(level(came.d.subarray(Math.round(1.5 * RATE), Math.round(3.3 * RATE))).peak),
+      entryDb: +(db(first(came.d)) - db(first(there.d))).toFixed(1), thereDb: db(first(there.d)), errors: came.rep.errors + there.rep.errors };
+  }
+
   if (!wantFiles) return out;
   // --- files to listen to. Each is brought up to the same peak (-1 dB), so the levels between files mean nothing;
   //     inside a file the balance is the game's.
@@ -224,6 +318,20 @@ async function inPage(wantFiles) {
   console.log('  music: ' + JSON.stringify(run.report));
   console.log('  engine errors: ' + run.sfx.errors + (run.sfx.lastError ? ' (' + run.sfx.lastError + ')' : ''));
   if (run.report.errors || run.report.failed || run.report.missed || run.sfx.errors || run.peak > -1) fail++;
+  console.log('\nSTINGERS OVER A TUNE PLAYING FAST (the speed each really came out at, measured from the recording)');
+  for (const x of r.stingers) {
+    const bad = Math.abs(x.centsOffTune) > 12 || x.match < 0.8;
+    if (bad) fail++;
+    console.log(`  ${pad(x.name, 4)} at ${x.at} s, moved ${x.shift} semitones: the tune is at x${x.tuneRate}; it came out at x${x.playedRate} (match ${x.match}): ${x.centsOffTune} cents off the tune`
+      + ` (played as written it would be ${x.centsIfPlayedAsWritten})` + (bad ? '  <-- OUT OF TUNE WITH THE TUNE' : ''));
+  }
+  if (r.stingers.length !== 2 || r.stingersErrors) { fail++; console.log(`  expected an orchestra hit and the sheep: got ${r.stingers.length}, errors ${r.stingersErrors}`); }
+  const ll = r.lateLayer;
+  console.log('\nA LAYER THAT ARRIVES LATE (the kazoo, 3.4 s into the roll, against the same run with it there from the start)');
+  console.log(`  joined at ${ll.joinedAt} s${ll.midChange ? ', in the middle of a change of speed' : ''}; silent before (${ll.silentBefore} dB); once in, it is ${ll.lagMs} ms from where it would have been (match ${ll.match})`);
+  const click = !(ll.entryDb < -12) || !(ll.thereDb > -70);
+  console.log(`  coming in: its first 10 ms are ${ll.entryDb} dB against the run where it was already playing (${ll.thereDb} dB there)` + (click ? '  <-- NOT FADED IN: A CLICK' : ': it comes up from silence'));
+  if (!ll.started || ll.joined !== 1 || !ll.midChange || Math.abs(ll.lagMs) > 0.3 || ll.match < 0.95 || click || ll.silentBefore > -90 || ll.errors) { fail++; console.log('  <-- NOT RIGHT: ' + JSON.stringify(ll)); }
   console.log('\npage errors: ' + errors.length + (errors.length ? '\n  ' + errors.join('\n  ') : ''));
   if (errors.length) fail++;
 
