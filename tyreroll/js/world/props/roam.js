@@ -8,7 +8,10 @@
 // that is dry, open and not too steep. Explosive drums, pumpkins, cones and the like often come in little groups.
 // Down a line they are spread about as thickly at the bottom as near the top (1.17: before, the corridor's widening
 // thinned them to almost nothing where long throws end), all the way to the end of the line and a little past it.
+// And some go around the places where throws from this spot were seen to stop in the simulation (endData.js, made by
+// tools/plan-ends.mjs), which is where a long throw ends up even when it leaves the fall line.
 import { STUFF } from './stuffData.js';
+import { END_DATA } from './endData.js';
 import { Rng } from './util.js';
 
 /** How many of each kind there are to deal out. */
@@ -16,11 +19,15 @@ export const ROAM_POOL = {
   redDrum: 92, gasBottle: 24, fireworks: 18, burningDrum: 14, oilDrum: 30, trampoline: 10, pumpkin: 40, watermelon: 18,
   hayBale: 36, gnome: 16, wheelieBin: 20, roadCone: 36, scarecrow: 9, couch: 8, beachBall: 12, mattress: 8,
 };
+/** How far from a place where throws stop the stuff dealt around it lands (m, the typical distance). */
+export const END_SPREAD = 16;
 /** How far down a fall line stuff is dealt (m), and how far past its end (where the slope runs out, the tyre rolls on). */
 export const ROAM_REACH = 1000, ROAM_RUNOUT = 40;
 // the chance that the next one of a kind is set down beside the last one
 const CLUSTER = { redDrum: 0.62, oilDrum: 0.5, pumpkin: 0.7, watermelon: 0.6, hayBale: 0.55, roadCone: 0.78, gasBottle: 0.3, gnome: 0.5 };
 const TAU = Math.PI * 2;
+// the ones that go off: twice as many of them are dealt where throws end, so a long throw can still finish with a bang
+const BANG = new Set(['redDrum', 'gasBottle', 'fireworks', 'burningDrum']);
 const DEFAULT_SEED = 0x51ed;
 
 const radius = (type) => {
@@ -100,6 +107,7 @@ export function shuffleRoamers(P, seed, siteId) {
   const lines = P.fallLines.filter((fl) => fl && fl.length > 12);
   const mineLen = mine && mine.length > 12 ? mine[mine.length - 1].s : 0;
   const mine2 = mineLen > 60 ? mine : null;
+  const ends = END_DATA[siteId] && END_DATA[siteId].length ? END_DATA[siteId] : null;
   const here = new Taken();                                           // this deal's own
   const ok = (x, z, r) => {
     if (Math.abs(x) > 960 || Math.abs(z) > 960) return false;
@@ -108,9 +116,15 @@ export function shuffleRoamers(P, seed, siteId) {
     return P._roamTaken.free(x, z, r + 0.4) && here.free(x, z, r + 0.3);
   };
   // somewhere to try: down my hill, down someone else's, or anywhere at all
-  const spot = () => {
+  const spot = (bang) => {
     const u = rng.next();
     let fl = null;
+    if (ends && u >= 0.42 && u < (bang ? 0.74 : 0.58)) {
+      // around a place where throws from here stop (a long one more often than not: the far half of the list)
+      const k = Math.min(ends.length - 1, Math.floor(Math.sqrt(rng.next()) * ends.length)), e = ends[k];
+      const a = rng.range(0, TAU), d = END_SPREAD * Math.sqrt(-2 * Math.log(1 - rng.next() * 0.999));
+      return [e[0] + Math.cos(a) * d, e[1] + Math.sin(a) * d];
+    }
     if (mine2 && u < 0.5) fl = mine2;
     else if (lines.length && u < (mine2 ? 0.66 : 0.45)) fl = rng.pick(lines);
     if (fl) {
@@ -140,7 +154,7 @@ export function shuffleRoamers(P, seed, siteId) {
       }
     }
     for (let k = 0; k < 14 && !done; k++) {
-      const [x, z] = spot();
+      const [x, z] = spot(BANG.has(o.type));
       if (ok(x, z, r)) { S.place(o, x, z, rng.range(0, TAU)); here.add(x, z, r); last[o.type] = { x, z }; done = true; }
     }
     if (done) out++; else S.place(o, null);

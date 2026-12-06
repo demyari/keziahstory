@@ -7,6 +7,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { Terrain } from '../js/world/terrain.js';
 import { Props } from '../js/world/props.js';
 import { ROAM_POOL } from '../js/world/props/roam.js';
+import { END_DATA } from '../js/world/props/endData.js';
 import { PathPredictor } from '../js/game/predict.js';
 import { TyreBody } from '../js/physics/tyreBody.js';
 import { buildWheelSpec } from '../js/data/tyres.js';
@@ -150,6 +151,22 @@ test('most of it goes down the hill you are throwing from', () => {
   const here2 = count(b);
   assert.ok(here > 100 && here2 > 100, `${here} and ${here2} of them within reach`);
   assert.ok(here > there * 2, `${here} on my hill, ${there} on the other one`);
+});
+
+test('there is still stuff to hit where long throws end, at every spot (1.17: the far ends were nearly bare)', () => {
+  // the furthest quarter of the places where simulated throws from each spot stopped (endData.js), 4 deals each
+  for (const s of props.sites) {
+    const e = END_DATA[s.id];
+    assert.ok(e && e.length >= 20, `${s.id}: where throws stop is known`);
+    const far = e.slice(Math.floor(e.length * 0.75));
+    let n = 0;
+    for (let deal = 1; deal <= 4; deal++) {
+      props.shuffle(deal * 7919, s.id);
+      for (const [x, z] of far) for (const o of props.stuff.roamers) if (!o.out && (o.x0 - x) ** 2 + (o.z0 - z) ** 2 < 1600) n++;
+    }
+    const each = n / 4 / far.length;
+    assert.ok(each >= 3, `${s.id}: ${each.toFixed(1)} loose things within 40 m of where a long throw stops`);
+  }
 });
 
 test('a drum that went off is back, somewhere else, for the next roll; seed 0 puts the lot away', () => {
