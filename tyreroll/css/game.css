@@ -275,6 +275,8 @@ html, body { overscroll-behavior: none; }
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
   touch-action: manipulation;
 }
+.tr-tabs[data-n="3"] { grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr) minmax(0, 1fr); }      /* (Tune says the most) */
+.tr-tabs[data-n="2"] { grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr); }
 .tr-tabs[data-n="5"] { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; }
 .tr-tabs[data-n="5"] .tr-tab { padding: 3px 2px; }
 .tr-tabs[data-n="5"] .tr-tab-k { font-size: 13px; }
@@ -286,6 +288,11 @@ html, body { overscroll-behavior: none; }
 }
 .tr-tab.is-on { background: var(--tr-accent); color: var(--tr-accent-ink); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3); }
 .tr-tab.is-on .tr-tab-v { color: rgba(42, 26, 0, 0.78); }
+
+/* Tune: rim, air and lead on one page, each under its own heading */
+.tr-tune { gap: 12px; }
+.tr-tune-sec { display: flex; flex-direction: column; gap: 6px; }
+.tr-tune-head { margin: 0; font-size: 12px; font-weight: 900; text-transform: uppercase; letter-spacing: 0.08em; color: var(--tr-accent); }
 
 /* the boost shop (Boosts tab) */
 .tr-coin {

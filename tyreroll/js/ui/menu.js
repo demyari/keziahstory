@@ -45,7 +45,8 @@ export function categoryOf(tyre) {
 
 const fmt1 = (v) => (Math.round(v * 10) / 10).toString();
 
-const GARAGE_TABS = [['tyre', 'Tyre'], ['rim', 'Rim'], ['air', 'Air'], ['weights', 'Weights'], ['boosts', 'Boosts']];
+// two levels: pick the tyre; then, if you like, Tune it (rim, air and lead on one page). And the boosts shop.
+const GARAGE_TABS = [['tyre', 'Tyre'], ['tune', 'Tune'], ['boosts', 'Boosts']];
 const WEIGHT_KINDS = [
   ['none', 'None', 'No lead on it'],
   ['balanced', 'Balanced', 'Lead all the way round: heavier, harder to stop'],
@@ -364,7 +365,7 @@ export class Menu {
       el('div.tr-preview-label', {}, el('span.tr-preview-name'), el('span.tr-preview-size')),
       el('div.tr-preview-foot', {}, this.meters, el('div.tr-statstrip')));
 
-    // four pages, one tab each: nothing scrolls sideways and each tab shows what is currently picked
+    // a page per tab: nothing scrolls sideways and each tab shows what is currently picked
     this.tab = 'tyre';
     this.tabBtns = {}; this.tabVals = {}; this.pages = {};
     const tabBar = el('div.tr-tabs', { role: 'tablist', 'aria-label': 'Garage', 'data-n': String(this.tabs.length) }, ...this.tabs.map(([id, label]) => {
@@ -383,7 +384,6 @@ export class Menu {
 
     // rim: none, or one of the rims that fit
     this.rimGrid = el('div.tr-opts.tr-rims', { role: 'radiogroup', 'aria-label': 'Rim' });
-    this.pages.rim = this._scroller('.tr-page', this.rimGrid);
 
     // air: more = bouncier and faster, less = grippier and easier to place
     this.psiRead = el('span.tr-psi-read');
@@ -399,7 +399,6 @@ export class Menu {
       el('div.tr-label-row', {}, this.psiRead, this.psiUsual),
       this.psiSlider,
       el('div.tr-range-ends', {}, el('span', { text: 'Grip' }), el('span', { text: 'Bounce' })));
-    this.pages.air = this._scroller('.tr-page', this.psiField);
 
     // weights: lead on the rim
     this.weightRow = el('div.tr-opts.tr-weights', { role: 'radiogroup', 'aria-label': 'Wheel weights' },
@@ -411,7 +410,12 @@ export class Menu {
     this.weightAmt = el('div.tr-opts.tr-amounts', { role: 'radiogroup', 'aria-label': 'How much weight' },
       ...WEIGHT_AMOUNTS.map(([v, label]) => this._opt('tr-chip', v, () => { this.sel.weightAmount = v; this._changed(); }, label)));
     this.weightAmtField = el('div.tr-field', {}, el('div.tr-label', { text: 'How much' }), this.weightAmt);
-    this.pages.weights = this._scroller('.tr-page', this.weightRow, this.weightAmtField);
+    // Tune: everything that changes how the picked tyre behaves, top to bottom
+    const head = (text) => el('h3.tr-tune-head', { text });
+    this.pages.tune = this._scroller('.tr-page.tr-tune',
+      el('section.tr-tune-sec', {}, head('Rim'), this.rimGrid),
+      el('section.tr-tune-sec', {}, head('Air'), this.psiField),
+      el('section.tr-tune-sec', {}, head('Lead weights'), this.weightRow, this.weightAmtField));
 
     // boosts: the shop. One tap buys one; they are fired with the buttons that show during a run.
     if (this.boosts.length) {
@@ -541,9 +545,10 @@ export class Menu {
     const S = this.sel, tyre = this._tyre(), spec = this.spec;
     const rim = S.mount ? this._rimChoices(S.tyreId).find((r) => r.id === S.rimId) : null;
     this.tabVals.tyre.textContent = tyre ? shortName(tyre) : '';
-    this.tabVals.rim.textContent = rim ? rim.name || rim.id : 'None';
-    this.tabVals.air.textContent = spec && spec.pressureRange ? `${Math.round(spec.airPressureKPa * 0.145038)} psi` : '–';
-    this.tabVals.weights.textContent = (WEIGHT_KINDS.find((k) => k[0] === S.weightKind) || WEIGHT_KINDS[0])[1];
+    // (Tune: the rim and the air; the lead only when there is some)
+    const psi = spec && spec.pressureRange ? `${Math.round(spec.airPressureKPa * 0.145038)} psi` : '';
+    const lead = S.weightKind && S.weightKind !== 'none' ? (WEIGHT_KINDS.find((k) => k[0] === S.weightKind) || WEIGHT_KINDS[0])[1] : '';
+    this.tabVals.tune.textContent = [rim ? rim.name || rim.id : 'No rim', psi, lead].filter(Boolean).join(' · ');
     if (this.tabVals.boosts) this.tabVals.boosts.textContent = `${this.wallet.credits} cr`;
   }
 
