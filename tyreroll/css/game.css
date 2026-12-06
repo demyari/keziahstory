@@ -722,6 +722,8 @@ html, body { overscroll-behavior: none; }
 .tr-res-val { color: var(--tr-text-dim); font-size: 13px; white-space: nowrap; }
 .tr-res-p { text-align: right; font-weight: 900; font-variant-numeric: tabular-nums; }
 .tr-res-best { display: grid; gap: 4px; }
+.tr-res-lines[hidden], .tr-res-toggle[hidden] { display: none; }
+.tr-res-toggle { min-height: 48px; width: 100%; font-size: 15px; }
 
 /* ---- the result card's reveal (js/game/highlights.js revealPlan; only transform and opacity move) ---- */
 .tr-res-line, .tr-feat, .tr-res-pb { position: relative; }
@@ -747,6 +749,10 @@ html, body { overscroll-behavior: none; }
 .tr-res-line.is-burst .tr-res-shine { animation: tr-shine 0.7s ease-out both; }
 .tr-res-line.is-burst .tr-res-rec { animation: tr-rec-burst 0.5s cubic-bezier(.2, .9, .3, 1.5) both; }
 .tr-res-line.is-burst .tr-res-l > span:first-child { color: var(--tr-accent); }
+/* the full breakdown: its records are already known, so they show as they ended up, with no second burst */
+.tr-res-line.is-kept .tr-res-glow { opacity: 1; }
+.tr-res-line.is-kept .tr-res-rec { opacity: 1; transform: rotate(-3deg); }
+.tr-res-line.is-kept .tr-res-l > span:first-child { color: var(--tr-accent); }
 @keyframes tr-rec-burst { from { opacity: 0; transform: scale(0) rotate(-25deg); } 55% { opacity: 1; transform: scale(1.4) rotate(6deg); } to { opacity: 1; transform: rotate(-3deg); } }
 @keyframes tr-shine { from { opacity: 1; transform: translateX(-120%); } to { opacity: 1; transform: translateX(260%); } }
 @keyframes tr-fade-in { from { opacity: 0; } to { opacity: 1; } }

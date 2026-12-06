@@ -16,7 +16,7 @@
 import { RING_SEGMENTS, litSegments } from '../game/combo.js';
 import { el, ensureUiRoot, storeGet, storeSet, scrollBox } from './dom.js';
 import { spotMedals, bestAtSpot, medalWon } from '../data/spotMedals.js';
-import { lineRecords, mergeBests, rareFeats, revealPlan, RevealPacer, LINE_BESTS_KEY } from '../game/highlights.js';
+import { lineRecords, mergeBests, rareFeats, revealPlan, RevealPacer, LINE_BESTS_KEY, topMoments } from '../game/highlights.js';
 
 const BEST_KEY = 'tyreroll.best.v1';
 const DEFAULT_CAMERAS = [
@@ -97,6 +97,9 @@ export class Hud {
     this.resPB = el('div.tr-res-pb', { text: 'Personal best!' });
     this.resCredits = el('div.tr-res-credits', { hidden: true });
     this.resLines = el('div.tr-res-lines');
+    // the best moments first; every line, in order, one tap away
+    this.resAll = el('div.tr-res-lines.tr-res-all', { hidden: true });
+    this.resToggle = el('button.tr-btn.tr-btn-ghost.tr-res-toggle', { type: 'button', hidden: true, 'aria-expanded': 'false', onclick: () => this._toggleBreakdown() });
     this.resMedals = el('div.tr-res-medals');
     this.resFeats = el('div.tr-res-feats');
     this.resBest = el('div.tr-res-best');
@@ -107,7 +110,7 @@ export class Hud {
       el('div.tr-res-card.tr-panel', {},
         el('div.tr-res-top', {}, this.resHeadline, this.resSub, this.resVersus),
         el('div.tr-res-score', {}, this.resTotal, el('div.tr-res-pts', { text: 'points' }), this.resPB, this.resCredits),
-        scrollBox(this.resScroll = el('div.tr-res-scroll', {}, this.resFeats, this.resBill, this.resMedals, this.resLines, this.resBest)),
+        scrollBox(this.resScroll = el('div.tr-res-scroll', {}, this.resFeats, this.resBill, this.resMedals, this.resLines, this.resAll, this.resToggle, this.resBest)),
         this.resBtns));
     this._setResultButtons(null);
 
@@ -358,11 +361,22 @@ export class Hud {
     const records = lineRecords(lines, bests);
     storeSet(LINE_BESTS_KEY, mergeBests(lines, bests));
     const feats = rareFeats(r);
-    this.resLines.replaceChildren(...lines.map((l, i) => el('div.tr-res-line', { class: (l.points >= 300 ? 'is-big' : '') + (records[i] ? ' is-record' : '') },
-      records[i] ? el('span.tr-res-glow', { 'aria-hidden': 'true' }, el('span.tr-res-shine')) : null,
-      el('span.tr-res-l', {}, el('span', { text: l.label }), records[i] ? el('span.tr-res-rec', { text: 'Record' }) : null),
+    const lineEl = (l, rec, kept) => el('div.tr-res-line', { class: (l.points >= 300 ? 'is-big' : '') + (rec ? ' is-record' : '') + (rec && kept ? ' is-kept' : '') },
+      rec ? el('span.tr-res-glow', { 'aria-hidden': 'true' }, el('span.tr-res-shine')) : null,
+      el('span.tr-res-l', {}, el('span', { text: l.label }), rec ? el('span.tr-res-rec', { text: 'Record' }) : null),
       el('span.tr-res-val', { text: l.value || '' }),
-      el('span.tr-res-p', { text: `${l.points >= 0 ? '+' : ''}${l.points}` }))));
+      el('span.tr-res-p', { text: `${l.points >= 0 ? '+' : ''}${l.points}` }));
+    // the card leads with the best moments (they get the reveal); the full breakdown, every line in order, is one tap
+    // away, already shown (its records keep their tag and wash, without bursting again)
+    const top = topMoments(lines, records);
+    const topRecords = top.map((i) => !!records[i]);
+    this.resLines.replaceChildren(...top.map((i) => lineEl(lines[i], records[i], false)));
+    const folded = top.length < lines.length;
+    this.resAll.replaceChildren(...(folded ? lines.map((l, i) => l && typeof l.label === 'string' ? lineEl(l, records[i], true) : null).filter(Boolean) : []));
+    this._resSound = ctx.sound || null;
+    this._resLineCount = lines.length;
+    this._showBreakdown(false);
+    this.resToggle.hidden = !folded;
     this.resFeats.replaceChildren(...feats.map((f) => el(`div.tr-feat.is-${f.tier.id}`, { role: 'status' },
       el('div.tr-feat-tier', { text: `${f.tier.name} ${f.combo ? 'combo' : 'feat'}` }),
       el('div.tr-feat-name', {}, el('span.tr-sr', { text: f.name }), ...[...f.name].map((ch, j) => el('span.tr-feat-ch', { 'aria-hidden': 'true', text: ch === ' ' ? '\u00a0' : ch, style: scatter(j) }))),
@@ -399,7 +413,7 @@ export class Hud {
     void this.resultEl.offsetWidth;
     this.resultEl.classList.add('is-in');
     const countMs = this._countUp(total);
-    this._reveal(records, feats, { calm: !!ctx.calm, sound: ctx.sound, pb: personalBest && !vs, pbAt: countMs });
+    this._reveal(topRecords, feats, { calm: !!ctx.calm, sound: ctx.sound, pb: personalBest && !vs, pbAt: countMs });
     setTimeout(() => { try { const b = this.resultEl.querySelector('.tr-res-again'); if (b) b.focus({ preventScroll: true }); } catch (_) {} }, 50);
     return { personalBest, overallBest, best, medal: medal ? medal.id : null };
   }
@@ -460,6 +474,22 @@ export class Hud {
   _stopReveal() {
     for (const t of this._revealTimers || []) clearTimeout(t);
     this._revealTimers = [];
+  }
+
+  /** Best moments, or every line: the button says what a tap will show. */
+  _showBreakdown(all) {
+    this._breakdown = !!all;
+    this.resLines.hidden = this._breakdown;
+    this.resAll.hidden = !this._breakdown;
+    this.resToggle.setAttribute('aria-expanded', String(this._breakdown));
+    this.resToggle.textContent = this._breakdown ? 'Just the best moments' : `Full breakdown (${this._resLineCount || 0} lines)`;
+  }
+
+  _toggleBreakdown() {
+    this._showBreakdown(!this._breakdown);
+    if (this._resSound) try { this._resSound('pop'); } catch (e) { console.error(e); }      // (rule 15: a tap is answered)
+    if (this._breakdown) for (const n of this.resLines.children) { n.classList.remove('is-wait'); n.classList.add('is-on'); }   // (tapped mid-reveal: nothing left waiting)
+    if (this.resScroll._cue) requestAnimationFrame(() => this.resScroll._cue());
   }
 
   /** Count the total up; returns how long that takes (ms). */

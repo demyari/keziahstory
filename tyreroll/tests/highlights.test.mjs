@@ -175,3 +175,19 @@ test('the card\'s sounds have names of their own: the hill\'s sounds by those na
   // and the card's sounds are not played by the hill by name
   for (const n of Object.values(UI_SOUNDS)) { const calls = []; Sfx.prototype.play.call({ thud: () => calls.push('thud'), _one: () => calls.push('one') }, n, 1); assert.deepEqual(calls, ['thud'], n); }
 });
+
+test('the three best moments go first: records, then the most points; a short list is shown whole', async () => {
+  const { topMoments, TOP_MOMENTS } = await import('../js/game/highlights.js');
+  assert.equal(TOP_MOMENTS, 3);
+  const lines = [L('Distance', 120), L('Big air', 40), L('Hang time', 30), L('Bounces', 12), L('Sheep', 400), L('Combo', 250), L('Gate', 90), L('Top speed', 60)];
+  const none = lines.map(() => false);
+  assert.deepEqual(topMoments(lines, none), [4, 5, 0], 'most points first');
+  const rec = none.slice(); rec[3] = true;
+  assert.deepEqual(topMoments(lines, rec), [3, 4, 5], 'a record beats bigger lines that are not records');
+  assert.deepEqual(topMoments([L('a', 50), L('b', 50), L('c', 50), L('d', 50), L('e', 50)], []), [0, 1, 2], 'ties keep the card order');
+  assert.deepEqual(topMoments(lines.slice(0, 4), none), [0, 1, 2, 3], 'four lines or fewer: nothing to fold away, in card order');
+  assert.deepEqual(topMoments([L('Distance', 0), L('Penalty', -20), L('Big air', 0), L('Hang', 5), L('x', 0)], []), [3, 0, 2],
+    'nothing scored much: the card is still never empty; a line that lost points is never a best moment');
+  for (const bad of [null, undefined, 'x', 5, {}]) assert.deepEqual(topMoments(bad, null), []);
+  assert.deepEqual(topMoments([null, L('a', 9), 'junk', L('b', 3), { label: 'c', points: NaN }, L('d', 7), L('e', 1)], null), [1, 5, 3], 'junk lines are skipped');
+});

@@ -5,6 +5,7 @@
 //   lineRecords(lines, bests)          -> [bool]   which lines beat the stored best for that line (one stored before)
 //   mergeBests(lines, bests)           -> bests    the stored bests with this run's lines on top
 //   rareFeats(result, table = FEATS)   -> [feat]   the rare feats in this result, rarest first, at most MAX_FEATS
+//   topMoments(lines, records)         -> [index]  the lines the card shows first (records, then most points), best first
 //   revealPlan(n, records, feats, o)   -> [step]   when each thing appears, with a sound for each (see below)
 //   new RevealPacer(plan).run(now, fn) -> ms        runs the steps that are due; keeps bursts apart when timers are late
 //
@@ -72,6 +73,26 @@ export function rareFeats(result, table = FEAT_TABLE) {
   const kept = hit.filter((f) => !hit.some((g) => g !== f && g.needs.length > f.needs.length && f.needs.every((id) => g.needs.includes(id))));
   kept.sort((a, b) => a.pct - b.pct || b.needs.length - a.needs.length);
   return kept.slice(0, MAX_FEATS).map(({ needs, ...f }) => f);
+}
+
+/**
+ * The card leads with the run's best moments; the full breakdown is one tap away. Records come first (the player beat
+ * their own best for that line), then the most points; ties keep the card's order. A line that lost points is never a
+ * best moment, but if too few lines scored the list is filled from the rest so the card is never empty. With
+ * TOP_MOMENTS + 1 lines or fewer nothing is folded away: every line, in card order.
+ */
+export const TOP_MOMENTS = 3;
+export function topMoments(lines, records) {
+  if (!Array.isArray(lines)) return [];
+  const ok = [];
+  lines.forEach((l, i) => { if (l && typeof l === 'object' && typeof l.label === 'string') ok.push(i); });
+  if (ok.length <= TOP_MOMENTS + 1) return ok;
+  const rec = (i) => !!(Array.isArray(records) && records[i]);
+  const scored = ok.filter((i) => pts(lines[i]) > 0)
+    .sort((a, b) => rec(b) - rec(a) || pts(lines[b]) - pts(lines[a]) || a - b);
+  const out = scored.slice(0, TOP_MOMENTS);
+  for (const i of ok) { if (out.length >= TOP_MOMENTS) break; if (pts(lines[i]) === 0 && !out.includes(i)) out.push(i); }
+  return out;
 }
 
 /**
