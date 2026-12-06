@@ -314,7 +314,7 @@ export class Hud {
     this.resSub.textContent = '';
     this.resPB.textContent = overallBest && prevOverall > 0 ? 'New all-time record!' : 'Personal best!';
     this.resPB.hidden = !personalBest;
-    this.resPB.classList.remove('is-stamp');
+    this.resPB.classList.remove('is-stamp', 'is-wait', 'is-on');      // (a card taken down mid-reveal left it see-through)
     this.resCredits.hidden = true;
     this.resultEl.classList.toggle('is-pb', personalBest);
 
@@ -331,7 +331,7 @@ export class Hud {
       el('span.tr-res-p', { text: `${l.points >= 0 ? '+' : ''}${l.points}` }))));
     this.resFeats.replaceChildren(...feats.map((f) => el(`div.tr-feat.is-${f.tier.id}`, { role: 'status' },
       el('div.tr-feat-tier', { text: `${f.tier.name} ${f.combo ? 'combo' : 'feat'}` }),
-      el('div.tr-feat-name', { 'aria-label': f.name }, ...[...f.name].map((ch, j) => el('span.tr-feat-ch', { 'aria-hidden': 'true', text: ch === ' ' ? '\u00a0' : ch, style: scatter(j) }))),
+      el('div.tr-feat-name', {}, el('span.tr-sr', { text: f.name }), ...[...f.name].map((ch, j) => el('span.tr-feat-ch', { 'aria-hidden': 'true', text: ch === ' ' ? '\u00a0' : ch, style: scatter(j) }))),
       el('div.tr-feat-desc', { text: f.desc }))));
     this.resFeats.hidden = !feats.length;
     this.resMedals.replaceChildren(...(r.medals || []).map((m) => el('span.tr-medal', { title: m.desc || '' }, el('span.tr-medal-dot'), m.name || String(m))));

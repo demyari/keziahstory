@@ -1138,7 +1138,8 @@ function mpToSetup(screen) {
 }
 
 /** How the result card brings things in: quietly if the phone asks for less motion; its sounds from the sound engine. */
-function cardFx() { return { calm: settings.motion < 0.5, sound: (name) => sfx.ui(name) }; }
+// (calm: no bursts or wobbles; with reduced motion, and with screen flashes off, since a burst lights the card up)
+function cardFx() { return { calm: settings.motion < 0.5 || !(settings.flashes > 0), sound: (name) => sfx.ui(name) }; }
 
 function mpShowResults(mine, theirs) {
   stopWatch();
@@ -1790,6 +1791,9 @@ function fastForward(seconds) {
  * below them; feat: the id of a rare feat (highlights.js) whose medals the run has; pb: a personal best.
  */
 function demoResult({ records = 2, feat = FEAT_TABLE[0] && FEAT_TABLE[0].id, pb = true, total = 2480 } = {}) {
+  // (a test hook: the bests it sets up, and the ones the card would store, are put back as they were afterwards)
+  const keep = [LINE_BESTS_KEY, 'tyreroll.best.v1'].map((k) => { try { return [k, safeStore.getItem(k)]; } catch (_) { return [k, null]; } });
+  try {
   const lines = [['Distance', '512 m', 512], ['Big air', '6.1 m high', 122], ['Hang time', '2.4 s', 96], ['Bounces', '11', 31],
     ['Top speed', '71 km/h', 102], ['Fence posts snapped', 'x4', 240], ['Combo bonus', 'best x3 chain', 180], ['Stuck the landing', 'and kept rolling', 75]]
     .map(([label, value, points]) => ({ label, value, points }));
@@ -1803,6 +1807,9 @@ function demoResult({ records = 2, feat = FEAT_TABLE[0] && FEAT_TABLE[0].id, pb 
   flick.disable(); if (aimPath) aimPath.hide();
   state = 'result';
   return hud.showResult({ total, lines, medals, headline: 'Sweet as!', bill: 0 }, { tyreId: selection ? selection.tyreId : '?', siteId: selection ? selection.siteId : '?', tyreName: 'Car tyre', siteName: 'Trig', ...cardFx() });
+  } finally {
+    for (const [k, v] of keep) { try { if (v === null) localStorage.removeItem(k); else safeStore.setItem(k, v); } catch (_) {} }
+  }
 }
 window.__tyre = { hill() { return { colliders: props.colliders.length, puppet: props.puppet, broken: brokenOn(props) }; }, get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, useBoost, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, get boostRun() { return boostRun; }, setRamps, swivelRamp, get stands() { return stands; }, get rampSet() { return rampSet; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get settings() { return settings; }, setShake, setMusic, changeSetting, get settingsPanel() { return settingsPanel; }, get haptics() { return haptics; }, get timeFx() { return timeFx; }, get music() { return music; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, launch, finishRun, snapshot, demoResult, hold(on = true) { holdSim = !!on; }, get perf() { return perf; }, get sfx() { return sfx; }, get wheel() { return wheel; }, get diag() { return diag; } };
 

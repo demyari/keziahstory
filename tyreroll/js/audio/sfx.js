@@ -78,8 +78,14 @@ function tone(s, t, dur, { type = 'sine', freq = 440, freqEnd = null, peak = 0.3
 //         2 loudness is proportional to it, semis: pitch varied by this much either way (default 0.6, 0 for tunes),
 //         core: rendered at start-up, len: seconds (only for recipes that build their own nodes), make(s, t, k) }
 export const RECIPES = Object.create(null);
-const NOT_BY_NAME = { thud: 1, twang: 1, crack: 1, baa: 1, moo: 1, clang: 1, splash: 1, whoosh: 1, ding: 1, cheer: 1, cheerBig: 1, pop: 1, record: 1, rare: 1 };
-const def = (name, gap, prio, o, make) => { RECIPES[name] = { gap, prio, ...o, make }; };
+// (sounds with their own call that takes more than a loudness, and the card's: the hill does not play these by name)
+const NOT_BY_NAME = { thud: 1, twang: 1, crack: 1, baa: 1, moo: 1, ding: 1, cheer: 1, cheerBig: 1, cardPop: 1, cardRecord: 1, cardRare: 1 };
+const def = (name, gap, prio, o, make) => {
+  if (RECIPES[name]) throw new Error(`sfx: the sound "${name}" is defined twice`);   // (the second would replace the first)
+  RECIPES[name] = { gap, prio, ...o, make };
+};
+/** The result card's sounds, by the names highlights.js revealPlan gives them (own names: never played by the hill). */
+export const UI_SOUNDS = Object.freeze(Object.assign(Object.create(null), { pop: 'cardPop', record: 'cardRecord', rare: 'cardRare' }));
 const T = tone, N = noise;
 
 def('thud', 0.05, 2, { poly: 2, lv: [0.3, 0.65, 1], k: 1, core: 1 }, (s, t, k) => {
@@ -196,15 +202,15 @@ def('ding', 0.06, 3, { poly: 2, semis: 0, lv: [1], core: 1 }, (s, t) => {
 const fanfare = (s, t) => [0, 4, 7, 12].forEach((n, i) => T(s, t + i * 0.09, 0.4, { type: 'triangle', freq: 523.25 * Math.pow(2, n / 12), peak: 0.16 }));
 def('cheer', 0.6, 3, { semis: 0, lv: [1], core: 1 }, fanfare);
 // the result card (highlights.js revealPlan): a line lands; a line beat your best; a rare feat. Never placed in the world
-def('pop', 0.03, 1, { poly: 3, semis: 0.4, lv: [1], core: 1 }, (s, t) => {
+def('cardPop', 0.03, 1, { poly: 3, semis: 0.4, lv: [1], core: 1 }, (s, t) => {
   T(s, t, 0.06, { type: 'sine', freq: 620, freqEnd: 940, peak: 0.07, attack: 0.002 });
   N(s, t, 0.03, { type: 'bandpass', freq: 2400, q: 1.2, peak: 0.05, attack: 0.001 });
 });
-def('record', 0.12, 3, { poly: 2, semis: 0, lv: [1], core: 1 }, (s, t) => {
+def('cardRecord', 0.12, 3, { poly: 2, semis: 0, lv: [1], core: 1 }, (s, t) => {
   [0, 7, 12].forEach((n, i) => T(s, t + i * 0.05, 0.3, { type: 'triangle', freq: 784 * Math.pow(2, n / 12), peak: 0.12, attack: 0.002 }));
   N(s, t, 0.35, { type: 'highpass', freq: 5000, peak: 0.06, attack: 0.01 });
 });
-def('rare', 0.3, 3, { semis: 0, lv: [1] }, (s, t) => {
+def('cardRare', 0.3, 3, { semis: 0, lv: [1] }, (s, t) => {
   N(s, t, 0.25, { type: 'lowpass', freq: 3000, freqEnd: 300, peak: 0.35, brown: true });
   T(s, t, 0.3, { freq: 90, freqEnd: 45, peak: 0.4 });
   [0, 4, 7, 11, 14].forEach((n, i) => T(s, t + 0.08 + i * 0.06, 0.45, { type: 'triangle', freq: 659.25 * Math.pow(2, n / 12), peak: 0.11, attack: 0.002 }));
@@ -934,10 +940,11 @@ export class Sfx {
 
   /** A result-card sound (highlights.js revealPlan: 'pop', 'record', 'rare'). Never placed in the world. */
   ui(name) {
-    if (name !== 'pop' && name !== 'record' && name !== 'rare') return;
+    const rec = typeof name === 'string' ? UI_SOUNDS[name] : undefined;
+    if (!rec) return;
     const placed = this._placed;
     this._placed = false;
-    this._one(name, 1);
+    this._one(rec, 1);
     this._placed = placed;
   }
 

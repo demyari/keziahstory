@@ -80,7 +80,8 @@ export function rareFeats(result, table = FEAT_TABLE) {
  *   { at, what: 'record', index, sound: 'record' }  ...and beat the player's best for it: it bursts and glows
  *   { at, what: 'feat', index, sound: 'rare' }      a rare feat's banner explodes in
  *   { at, what: 'pb', sound: 'record' }             the score is a personal best
- * A burst lights things up, so bursts are at least BURST_GAP_MS apart: never more than three a second (rule 16).
+ * A burst lights things up, so bursts are at least BURST_GAP_MS apart: never more than three a second (rule 16). So
+ * with many records the personal best comes after them, later than the end of the count-up (eight records: ~3 s).
  * calm (reduced motion): the lines come in together, no bursts; the highlights are still there, as text.
  */
 export const LINE_GAP_MS = 70, BURST_GAP_MS = 350, FIRST_MS = 250;
@@ -90,7 +91,7 @@ export function revealPlan(nLines, records, feats, o = {}) {
     if (n) steps.push({ at: FIRST_MS, what: 'lines', sound: 'pop' });
     return steps;
   }
-  // the lines first, each record as its line lands; the score's personal best when its count-up ends; the rare feats
+  // the lines first, each record as its line lands; the score's personal best when its count-up ends (or after the records' bursts); the rare feats
   // last, as the finale
   const t = FIRST_MS, bursts = [];
   for (let i = 0; i < n; i++) {

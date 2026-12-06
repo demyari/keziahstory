@@ -108,16 +108,17 @@ test('reduced motion: everything at once, quietly, no bursts', () => {
 
 test('every sound the reveal asks for is a sound, played through ui() and never placed in the world', async () => {
   const { RECIPES, Sfx } = await import('../js/audio/sfx.js');
+  const { UI_SOUNDS } = await import('../js/audio/sfx.js');
   const asked = new Set(revealPlan(5, [true], [{ id: 'f' }], { pb: true }).concat(revealPlan(5, [], [], { calm: true })).map((s) => s.sound));
-  for (const n of asked) assert.ok(RECIPES[n], `${n} is a sound`);
-  assert.equal(RECIPES.record.prio, 3, 'a record sound is never cut for a rustle');
-  assert.equal(RECIPES.rare.prio, 3);
+  for (const n of asked) assert.ok(UI_SOUNDS[n] && RECIPES[UI_SOUNDS[n]], `${n} is a sound`);
+  assert.equal(RECIPES[UI_SOUNDS.record].prio, 3, 'a record sound is never cut for a rustle');
+  assert.equal(RECIPES[UI_SOUNDS.rare].prio, 3);
   const played = [];
   const fake = Object.create(Sfx.prototype);
   fake._placed = true;
   fake._one = (name) => played.push([name, fake._placed]);
-  for (const n of ['pop', 'record', 'rare', 'boom', 'nonsense']) fake.ui(n);
-  assert.deepEqual(played, [['pop', false], ['record', false], ['rare', false]]);
+  for (const n of ['pop', 'record', 'rare', 'boom', 'nonsense', 'constructor']) fake.ui(n);
+  assert.deepEqual(played, [[UI_SOUNDS.pop, false], [UI_SOUNDS.record, false], [UI_SOUNDS.rare, false]]);
   assert.equal(fake._placed, true, 'and the place is left as it was');
 });
 
@@ -150,4 +151,27 @@ test('a busy page: timers that come late never bunch the bursts or stack the pop
   for (;;) { onTime++; const w = p2.run(t, (s) => at.push([t, s.what])); if (w < 0) break; t += w; }
   assert.ok(calls <= new Set(plan.map((s) => s.at)).size + 1, `it comes back when the next step is due, not sooner (${onTime} calls)`);
   assert.deepEqual(at, plan.map((s) => [s.at, s.what]));
+});
+
+test('the card\'s sounds have names of their own: the hill\'s sounds by those names still play (the review found the card\'s pop had replaced the balloon\'s)', async () => {
+  const fs = await import('node:fs');
+  const src = fs.readFileSync(new URL('../js/audio/sfx.js', import.meta.url), 'utf8');
+  const names = [...src.matchAll(/^def\('([A-Za-z0-9]+)'/gm)].map((m) => m[1]);
+  const twice = names.filter((n, i) => names.indexOf(n) !== i);
+  assert.deepEqual(twice, [], 'every sound is defined once (a second def replaces the first without a word)');
+  const { Sfx, RECIPES, UI_SOUNDS } = await import('../js/audio/sfx.js');
+  for (const n of Object.values(UI_SOUNDS)) assert.ok(RECIPES[n], n);
+  // every sound the stuff on the hill names plays as itself, not as the soft thud for unknown names
+  const data = fs.readFileSync(new URL('../js/world/props/stuffData.js', import.meta.url), 'utf8');
+  const snds = new Set([...data.matchAll(/snd: '([A-Za-z0-9]+)'/g)].map((m) => m[1]));
+  assert.ok(snds.has('pop'), 'the balloon arch pops');
+  for (const n of [...snds, 'pop']) {
+    if (!RECIPES[n]) continue;                        // (a name with no recipe is meant to thud)
+    const calls = [];
+    const fake = { thud: (k) => calls.push(['thud', k]), _one: (name) => calls.push(['one', name]) };
+    Sfx.prototype.play.call(fake, n, 1);
+    assert.deepEqual(calls, [['one', n]], `${n} plays as itself`);
+  }
+  // and the card's sounds are not played by the hill by name
+  for (const n of Object.values(UI_SOUNDS)) { const calls = []; Sfx.prototype.play.call({ thud: () => calls.push('thud'), _one: () => calls.push('one') }, n, 1); assert.deepEqual(calls, ['thud'], n); }
 });
