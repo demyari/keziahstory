@@ -14,6 +14,7 @@
 // hud.hideResult(); hud.handleBack() -> bool
 
 import { el, ensureUiRoot, storeGet, storeSet, scrollBox } from './dom.js';
+import { lineRecords, mergeBests, rareFeats, revealPlan, RevealPacer, LINE_BESTS_KEY } from '../game/highlights.js';
 
 const BEST_KEY = 'tyreroll.best.v1';
 const DEFAULT_CAMERAS = [
@@ -89,6 +90,7 @@ export class Hud {
     this.resCredits = el('div.tr-res-credits', { hidden: true });
     this.resLines = el('div.tr-res-lines');
     this.resMedals = el('div.tr-res-medals');
+    this.resFeats = el('div.tr-res-feats');
     this.resBest = el('div.tr-res-best');
     this.resBill = el('div.tr-res-bill');
     this.resVersus = el('div.tr-res-versus', { hidden: true });
@@ -97,7 +99,7 @@ export class Hud {
       el('div.tr-res-card.tr-panel', {},
         el('div.tr-res-top', {}, this.resHeadline, this.resSub, this.resVersus),
         el('div.tr-res-score', {}, this.resTotal, el('div.tr-res-pts', { text: 'points' }), this.resPB, this.resCredits),
-        scrollBox(this.resScroll = el('div.tr-res-scroll', {}, this.resBill, this.resMedals, this.resLines, this.resBest)),
+        scrollBox(this.resScroll = el('div.tr-res-scroll', {}, this.resFeats, this.resBill, this.resMedals, this.resLines, this.resBest)),
         this.resBtns));
     this._setResultButtons(null);
 
@@ -312,13 +314,26 @@ export class Hud {
     this.resSub.textContent = '';
     this.resPB.textContent = overallBest && prevOverall > 0 ? 'New all-time record!' : 'Personal best!';
     this.resPB.hidden = !personalBest;
+    this.resPB.classList.remove('is-stamp');
     this.resCredits.hidden = true;
     this.resultEl.classList.toggle('is-pb', personalBest);
 
-    this.resLines.replaceChildren(...(r.lines || []).map((l) => el('div.tr-res-line', { class: l.points >= 300 ? 'is-big' : '' },
-      el('span.tr-res-l', { text: l.label }),
+    // the lines, each marked if it beat the best this phone has seen for it (see highlights.js); the rare feats
+    const lines = r.lines || [];
+    const bests = storeGet(LINE_BESTS_KEY, {});
+    const records = lineRecords(lines, bests);
+    storeSet(LINE_BESTS_KEY, mergeBests(lines, bests));
+    const feats = rareFeats(r);
+    this.resLines.replaceChildren(...lines.map((l, i) => el('div.tr-res-line', { class: (l.points >= 300 ? 'is-big' : '') + (records[i] ? ' is-record' : '') },
+      records[i] ? el('span.tr-res-glow', { 'aria-hidden': 'true' }, el('span.tr-res-shine')) : null,
+      el('span.tr-res-l', {}, el('span', { text: l.label }), records[i] ? el('span.tr-res-rec', { text: 'Record' }) : null),
       el('span.tr-res-val', { text: l.value || '' }),
       el('span.tr-res-p', { text: `${l.points >= 0 ? '+' : ''}${l.points}` }))));
+    this.resFeats.replaceChildren(...feats.map((f) => el(`div.tr-feat.is-${f.tier.id}`, { role: 'status' },
+      el('div.tr-feat-tier', { text: `${f.tier.name} ${f.combo ? 'combo' : 'feat'}` }),
+      el('div.tr-feat-name', { 'aria-label': f.name }, ...[...f.name].map((ch, j) => el('span.tr-feat-ch', { 'aria-hidden': 'true', text: ch === ' ' ? '\u00a0' : ch, style: scatter(j) }))),
+      el('div.tr-feat-desc', { text: f.desc }))));
+    this.resFeats.hidden = !feats.length;
     this.resMedals.replaceChildren(...(r.medals || []).map((m) => el('span.tr-medal', { title: m.desc || '' }, el('span.tr-medal-dot'), m.name || String(m))));
     this.resMedals.hidden = !(r.medals && r.medals.length);
 
@@ -349,7 +364,8 @@ export class Hud {
     this.resultEl.classList.remove('is-in');
     void this.resultEl.offsetWidth;
     this.resultEl.classList.add('is-in');
-    this._countUp(total);
+    const countMs = this._countUp(total);
+    this._reveal(records, feats, { calm: !!ctx.calm, sound: ctx.sound, pb: personalBest && !vs, pbAt: countMs });
     setTimeout(() => { try { const b = this.resultEl.querySelector('.tr-res-again'); if (b) b.focus({ preventScroll: true }); } catch (_) {} }, 50);
     return { personalBest, overallBest, best };
   }
@@ -374,6 +390,45 @@ export class Hud {
     this.resBtns.replaceChildren(...kids);
   }
 
+  /**
+   * Bring the card's contents in, in the order and at the times highlights.js revealPlan gives, each with its sound.
+   * Only transform and opacity move (rule 21); what is waiting is see-through, so nothing shifts when it arrives.
+   */
+  _reveal(records, feats, o) {
+    this._stopReveal();
+    const card = this.resultEl, lines = [...this.resLines.children], banners = [...this.resFeats.children];
+    card.classList.toggle('is-calm', !!o.calm);
+    const plan = revealPlan(lines.length, records, feats, o);
+    const play = (name) => { if (o.sound) try { o.sound(name); } catch (e) { console.error(e); } };
+    for (const n of lines) n.classList.add('is-wait');
+    for (const n of banners) n.classList.add('is-wait');
+    if (o.pb) this.resPB.classList.add('is-wait');
+    const show = (n) => { n.classList.remove('is-wait'); n.classList.add('is-on'); };
+    const pace = new RevealPacer(plan), t0 = performance.now();
+    const doStep = (step, loud) => {
+      if (step.what === 'lines') { for (const n of lines) show(n); for (const n of banners) show(n); if (o.pb) show(this.resPB); }
+      else if (step.what === 'line') show(lines[step.index]);
+      else if (step.what === 'record') { const n = lines[step.index]; n.classList.add('is-burst'); burst(n.querySelector('.tr-res-rec'), 10); }
+      else if (step.what === 'feat') { const n = banners[step.index]; show(n); burst(n, 18); }
+      else if (step.what === 'pb') { show(this.resPB); this.resPB.classList.add('is-stamp'); burst(this.resPB, 12); }
+      if (loud) play(step.sound);
+    };
+    const tick = () => {
+      if (this.resultEl.hidden) return;
+      const wait = pace.run(performance.now() - t0, doStep);
+      if (wait >= 0) this._revealTimers.push(setTimeout(tick, Math.max(1, wait)));
+    };
+    this._revealTimers.push(setTimeout(tick, plan.length ? plan[0].at : 0));
+    // (calm: the banners and the personal best come with the lines; lines past the ones that animate just appear)
+    if (lines.length > 40) for (const n of lines.slice(40)) this._revealTimers.push(setTimeout(() => show(n), 250));
+  }
+
+  _stopReveal() {
+    for (const t of this._revealTimers || []) clearTimeout(t);
+    this._revealTimers = [];
+  }
+
+  /** Count the total up; returns how long that takes (ms). */
   _countUp(total) {
     cancelAnimationFrame(this._countRaf);
     const t0 = performance.now();
@@ -386,10 +441,12 @@ export class Hud {
     };
     this.resTotal.textContent = '0';
     this._countRaf = requestAnimationFrame(step);
+    return dur;
   }
 
   hideResult() {
     cancelAnimationFrame(this._countRaf);
+    this._stopReveal();
     this.resultEl.hidden = true;
     this.resultEl.classList.remove('is-in');
   }
@@ -409,6 +466,27 @@ export class Hud {
     this.hudEl.remove();
     this.toastEl.remove();
     this.resultEl.remove();
+  }
+}
+
+/** Where a feat's letter flies in from: spread out around it, the same every time (no randomness on the card). */
+function scatter(j) {
+  const a = j * 2.399963, d = 60 + (j * 37) % 70;           // (the golden angle: neighbours go different ways)
+  return `--dx:${Math.round(Math.cos(a) * d)}px;--dy:${Math.round(Math.sin(a) * d * 0.7)}px;--r:${((j * 53) % 90) - 45}deg;--d:${j * 22}ms`;
+}
+
+/**
+ * Bits that fly out of n and fade: the "explosion" on a record, a rare feat and a personal best. Made once per burst
+ * (a few a run), not per frame; each goes when its animation ends.
+ */
+function burst(n, count) {
+  if (!n) return;
+  for (let i = 0; i < count; i++) {
+    const a = (i / count) * Math.PI * 2 + (i % 2) * 0.3, d = 34 + (i * 29) % 40;
+    const s = el('span.tr-shard', { 'aria-hidden': 'true', style: `--dx:${Math.round(Math.cos(a) * d)}px;--dy:${Math.round(Math.sin(a) * d)}px;--r:${(i * 67) % 360}deg` });
+    s.addEventListener('animationend', () => s.remove(), { once: true });
+    setTimeout(() => s.remove(), 1200);
+    n.appendChild(s);
   }
 }
 

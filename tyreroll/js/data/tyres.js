@@ -351,8 +351,9 @@ const CONSTRUCTION = {
   dumpTruck: 'radialHD', aircraft: 'bias', dragSlick: 'bias',
 };
 
-const TYRE_BY_ID = Object.fromEntries(TYRES.map(t => [t.id, t]));
-const RIM_BY_ID = Object.fromEntries(RIMS.map(r => [r.id, r]));
+// (no prototype: an id such as 'constructor' finds nothing, rather than something every object has)
+const TYRE_BY_ID = Object.assign(Object.create(null), Object.fromEntries(TYRES.map(t => [t.id, t])));
+const RIM_BY_ID = Object.assign(Object.create(null), Object.fromEntries(RIMS.map(r => [r.id, r])));
 
 /** Rims (objects) that fit this tyre type, excluding 'none'; the usual fitment first. */
 export function rimsFor(tyreId) {

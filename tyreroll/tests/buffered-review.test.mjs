@@ -8,7 +8,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Playout, LINK, FL, cleanSample, nextStamp } from '../js/net/playout.js';
 import { Session, PROTOCOL, PACK_MAX, EV_MAX, HELD_MAX, NEXT_WAIT_MS, CARD_MS, cleanSel } from '../js/net/session.js';
-import { TurnGate } from '../js/net/turnGate.js';
+import { TurnGate, GATE_GRACE_MS, GATE_MAX_MS } from '../js/net/turnGate.js';
+import { buildWheelSpec, pressureRange, rimsFor, TYRES } from '../js/data/tyres.js';
 import { makeTruth, makeSamples, rng } from './lib/netsim.mjs';
 
 const SKEW = 123456, FRAME = 1000 / 60;
@@ -575,9 +576,11 @@ test('the gate: a later stopping time moves it on; an earlier one does not bring
   let t = 0, let1 = -1;
   for (; t < 500; t += 10) h.update(6400, t);
   h.hold(20000, 6500, 500);
-  for (; t <= 40000 && let1 < 0; t += 10) if (h.update(7000, t)) let1 = t;
-  assert.ok(Math.abs(let1 - (500 + 13500 + 3000)) <= 20, `the first go's patience (6 s) is not the limit any more: it is what the second needs (it let go at ${let1})`);
-  assert.equal(ran, 1); assert.equal(h.stats.gaveUp, 1);
+  // (the recording now plays slower than their clock, 0.9x: 15.1 s to get to the second stop. The first go's
+  // patience, 6 s, would have given up on it)
+  for (; t <= 40000 && let1 < 0; t += 10) if (h.update(6400 + 0.9 * (t - 500), t)) let1 = t;
+  assert.ok(Math.abs(let1 - (500 + (20000 - 6400) / 0.9)) <= 20, `the first go's patience is not the limit any more: it is what the second needs (it let go at ${let1})`);
+  assert.equal(ran, 1); assert.equal(h.stats.gaveUp, 0);
 });
 
 test('the gate: once cleared, what was put aside is never run', () => {
@@ -762,7 +765,7 @@ test('the live picture (both at once) still refuses an update stamped seconds ah
 });
 
 test('the scores stay up a while before a phone says it has shown them, and time the page was not drawing does not count', async () => {
-  assert.ok(CARD_MS >= 2000 && CARD_MS + 30000 < NEXT_WAIT_MS, 'long enough to read; and the host still outwaits the gate and the card together');
+  assert.ok(CARD_MS >= 2000 && CARD_MS + GATE_GRACE_MS < NEXT_WAIT_MS, 'long enough to read; and the host outwaits the card and a stuck recording together');
   const g = await game(true);
   g.join.frame(16); g.join.scoresShown(); g.join.frame(16); await tick();            // (not at the scores: it starts nothing)
   await playRound(g);
@@ -825,7 +828,8 @@ test('what the other phone says its score was is kept within sane numbers', asyn
   const h = await game(true);
   h.host.throwNow(); await tick();
   h.tb.onMessage(JSON.parse('{"t":"done","pv":' + PROTOCOL + ',"k":5000,"result":{"total":-50,"distance":"far","topSpeed":-1e999,"targets":-3}}')); await tick();
-  assert.deepEqual([h.join.theirs.done.total, h.join.theirs.done.distance, h.join.theirs.done.topSpeed, h.join.theirs.done.targets], [0, 0, 0, 0]);
+  assert.deepEqual([h.join.theirs.done.total, h.join.theirs.done.distance, h.join.theirs.done.topSpeed, h.join.theirs.done.targets], [-50, 0, 0, 0],
+    'a score below zero is a real score (a magpie swoop is -75): it is not turned into 0');
 });
 
 test('a "start" is only taken for the next round, with a real spot and two real tyre choices', async () => {
@@ -965,4 +969,141 @@ test('a recording counts any of their time it passes over (it never should: this
   assert.ok(po.stats.skippedMs > 150 && po.stats.skippedMs <= 200 && po.report().skippedMs === Math.round(po.stats.skippedMs), `it counted ${po.stats.skippedMs} ms of a 200 ms jump`);
   po.reset();
   assert.equal(po.stats.skippedMs, 0, 'a new round counts from nothing');
+});
+
+// ------------------------------------------------------------------------------- 7. after the third review
+test('a score below zero reaches the other phone as it is, within sane numbers', async () => {
+  for (const [sent, kept] of [[-63, -63], [-5e6, -1e6], [2e7, 1e7], ['-50', 0], [-Infinity, 0], [NaN, 0], [12.6, 13]]) {
+    const g = await game(true);
+    g.host.throwNow(); await tick();
+    g.tb.onMessage({ t: 'done', pv: PROTOCOL, k: 5000, result: { total: sent } }); await tick();
+    assert.equal(g.join.theirs.done.total, kept, `${sent}`);
+  }
+});
+
+test('a tyre named like something every object has is not a tyre', async () => {
+  const odd = ['constructor', '__proto__', 'toString', 'hasOwnProperty', 'valueOf'];
+  // the game's own lookups never find one (a modified phone could send it; it made specFor throw)
+  for (const id of odd) {
+    assert.deepEqual(buildWheelSpec(id, 'none', 0), buildWheelSpec(TYRES[0].id, 'none', 0), id);
+    assert.deepEqual(pressureRange(id, 0), pressureRange(TYRES[0].id, 0), id);
+    assert.deepEqual(rimsFor(id), [], id);
+    assert.deepEqual(buildWheelSpec(TYRES[0].id, id, 0), buildWheelSpec(TYRES[0].id, 'none', 0), `rim ${id}`);
+  }
+  // and the other phone's message is refused before it gets there
+  const [ta, tb] = pair(), B = log();
+  const opts = { setInterval: () => 1, clearInterval: () => {} };
+  const host = new Session(ta, {}, opts), join = new Session(tb, B.cb, opts);
+  await host.host(1); await join.join('10.0.0.1', 1); await tick();
+  for (const id of odd) ta.send({ t: 'ready', pv: PROTOCOL, sel: { tyreId: id, sizeIndex: 0, rimId: 'none' } });
+  ta.send({ t: 'ready', pv: PROTOCOL, sel: { tyreId: 'car', sizeIndex: 0, rimId: 'constructor' } });
+  await tick();
+  assert.deepEqual(B.ev.filter((e) => e[0] === 'onPeerReady'), []);
+  const g = await game(true);
+  await playRound(g);
+  const sels = { host: g.host.mine.sel, join: g.join.mine.sel };
+  for (const id of odd) g.ta.send({ t: 'start', pv: PROTOCOL, siteId: 'trig', ramps: false, sels: { host: sels.host, join: { ...sels.join, tyreId: id } }, round: 2, turns: true, first: 'join', seed: 7 });
+  await tick();
+  assert.equal(g.join.round, 1, 'no round starts with one');
+});
+
+test('a "go" whose delay is not a number starts the roll at once and throws nothing', async () => {
+  for (const delay of [JSON.parse('{"toString":1,"valueOf":1}'), 'soon', null, [], -5, 1e9]) {
+    const g = await game(false);
+    const b0 = g.B.ev.length;
+    g.ta.send({ t: 'go', pv: PROTOCOL, delay }); await tick();
+    assert.equal(g.join.phase, 'run');
+    const go = g.B.ev.slice(b0).find((e) => e[0] === 'onGo');
+    assert.ok(go && go[1] >= 0 && go[1] <= 5000, `${JSON.stringify(delay)} -> ${go && go[1]}`);
+  }
+});
+
+test('a "start" is not taken while a round is being aimed, and "unready" is not taken in a round', async () => {
+  const g = await game(true);
+  assert.equal(g.join.phase, 'aim');
+  const sels = { host: g.host.mine.sel, join: g.join.mine.sel };
+  g.ta.send({ t: 'start', pv: PROTOCOL, siteId: 'trig', ramps: false, sels, round: 2, turns: true, first: 'join', seed: 7 }); await tick();
+  assert.equal(g.join.round, 1); assert.equal(g.join.phase, 'aim');
+  for (const phase of ['aim', 'run']) {
+    const h = await game(true);
+    if (phase === 'run') { h.host.throwNow(); await tick(); }
+    assert.equal(h.host.phase, phase);
+    const before = h.host.theirs.sel;
+    h.tb.send({ t: 'unready', pv: PROTOCOL }); await tick();
+    assert.equal(h.host.theirs.sel, before, `${phase}: their tyre is still chosen`);
+  }
+});
+
+test('the scores\' countdown: a page that draws a few long frames has not shown them for long', async () => {
+  const g = await game(true);
+  await playRound(g);
+  g.join.scoresShown();
+  for (let i = 0; i < 20; i++) g.join.frame(1250);           // (twenty frames, each over a second: 2 s counted at most)
+  await tick();
+  assert.equal(g.tb.sent.filter((m) => m.t === 'seen').length, 0);
+  for (let i = 0; i < 6; i++) g.join.frame(100);
+  await tick();
+  assert.equal(g.tb.sent.filter((m) => m.t === 'seen').length, 1);
+});
+
+test('names that travel are cut: the headline and the tyre\'s name', async () => {
+  const g = await game(true);
+  g.host.throwNow(); await tick();
+  g.tb.onMessage({ t: 'done', pv: PROTOCOL, k: 5000, result: { total: 5, headline: 'h'.repeat(5000), tyreName: 't'.repeat(5000) } }); await tick();
+  assert.equal(g.join.theirs.done.headline.length, 80);
+  assert.equal(g.join.theirs.done.tyreName.length, 60);
+});
+
+test('a recording\'s very first frame is the very first thing it holds (the aim before the throw too)', () => {
+  for (const late of [0, 3000, 10000]) {
+    const go = plainGo({}), r = drawGo(go, { firstFrame: go.throwK + late });
+    assert.equal(r.first, go.msgs[0].list[0].k, `first frame ${late} ms after the throw`);
+  }
+});
+
+test('the count of what a recording passed over sees small skips, and a skip on its first frame', () => {
+  const go = plainGo({});
+  const run = (jumpAt, by) => {
+    const po = new Playout(LINK.lan); po.configure(LINK.lan, true); po.reset();
+    let di = 0;
+    for (let now = 0; now < 9000; now += FRAME) {
+      while (di < go.msgs.length && go.msgs[di].at <= now) { const d = go.msgs[di++]; for (let i = d.list.length - 1; i >= 0; i--) po.push(d.list[i], SKEW + d.at, i === d.list.length - 1); }
+      if (Math.abs(now - jumpAt) < FRAME / 2) po.playK += by;
+      po.update(SKEW + now);
+    }
+    return po;
+  };
+  const small = run(6000, 60);
+  assert.ok(small.stats.skippedMs > 20 && small.stats.skippedMs <= 60, `60 ms: counted ${small.stats.skippedMs}`);
+  // a first frame that starts past the beginning of what it holds (what the review's mutant did) is counted too
+  const po = new Playout(LINK.lan); po.configure(LINK.lan, true); po.reset();
+  for (const m of go.msgs.slice(0, 12)) for (let i = m.list.length - 1; i >= 0; i--) po.push(m.list[i], SKEW + m.at, i === m.list.length - 1);
+  const firstK = po.buf[0].k, real = Math.min;
+  Math.min = (a, b) => (a === firstK || b === firstK ? Math.max(a, b) : real(a, b));       // (the mutant: it starts where it "should be")
+  try { po.update(SKEW + 4000); } finally { Math.min = real; }
+  assert.ok(po.playK > firstK + 100, 'the mutant did start late');
+  assert.ok(po.stats.skippedMs >= po.playK - firstK - 1, `and the count saw it: ${po.stats.skippedMs} of ${po.playK - firstK}`);
+});
+
+test('the gate waits for a long go to play to its end, however long, while the recording moves', () => {
+  for (const roll of [25000, 40000, 90000, 121600]) {
+    const g = new TurnGate(); let ran = 0;
+    const k = 2000 + roll;
+    g.hold(k, 0, 0); g.defer(() => ran++);
+    let t = 0, play = 0, let1 = -1;
+    for (; t < 400000 && let1 < 0; t += FRAME) { play += FRAME * 1.06; if (g.update(play, t)) let1 = t; }
+    assert.equal(ran, 1); assert.equal(g.stats.gaveUp, 0, `a ${roll / 1000} s roll is not cut off`);
+    assert.ok(play >= k, 'it let go when the recording got there');
+  }
+  assert.ok(GATE_MAX_MS >= 2000 + 121600 + 1600 + GATE_GRACE_MS, 'the longest go there is fits');
+});
+
+test('the gate gives up on a recording that has stopped moving, long before its longest wait', () => {
+  const g = new TurnGate(); let ran = 0;
+  g.hold(100000, 0, 0); g.defer(() => ran++);
+  let t = 0, play = 0, let1 = -1;
+  for (; t < 5000; t += FRAME) { play += FRAME; g.update(play, t); }
+  for (; t < 400000 && let1 < 0; t += FRAME) if (g.update(play, t)) let1 = t;
+  assert.equal(ran, 1); assert.equal(g.stats.gaveUp, 1);
+  assert.ok(let1 - 5000 <= GATE_GRACE_MS * 2 + 50, `stuck at ${Math.round(play)}: let go ${Math.round(let1 - 5000)} ms after it stopped moving`);
 });

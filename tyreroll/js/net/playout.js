@@ -185,6 +185,8 @@ export class Playout {
     // which means the sender's clock really has moved.
     // (not a recording: its updates arrive in order on the path that loses nothing, so one "ahead" is simply the next
     // one, sent after their phone stood still while the link was quiet. Refusing it threw away what had not been played)
+    // (The price: a broken or hostile sender's one update stamped far ahead is taken, and the recording plays on towards
+    // it. There is no simple bound: a thrower's phone may truly stand still for minutes. The gate gives up on it.)
     if (!this.recording && Number.isFinite(this.base) && offset < this.base - 2000) {
       if (!(Math.abs(offset - this._earlyOffset) < 500)) { this._early = 0; this._earlyOffset = offset; }
       if (++this._early < 3) { this._pool.push(s); this.stats.refused++; return false; }
@@ -249,6 +251,8 @@ export class Playout {
       if (Number.isFinite(this.playK)) st.snaps++;       // seconds adrift: give up and be where we should be
       // (a recording begins at the beginning of what it has, however late this first frame is)
       this.playK = rec ? Math.min(target, b[0].k) : target;
+      // (it never should start past the first thing it holds: counted if it does, as any skip is, below)
+      if (rec && this.playK - b[0].k > 1) st.skippedMs += this.playK - b[0].k;
     } else if (rec) {
       // A recording: however far behind it has fallen it skips nothing. It makes the time up too slowly to notice
       // while the tyre is moving, and quickly while nothing is (they are aiming, or it has stopped).

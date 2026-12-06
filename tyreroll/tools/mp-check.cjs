@@ -421,6 +421,9 @@ const p95 = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s
       need(R.round1Scores && R.round1Scores[0] && R.round1Scores[1], 'round 1 did not get to the scores on both phones');
       need(R.otherCardUpMs && R.otherCardUpMs.length >= 2 && R.otherCardUpMs.every((ms) => ms >= 2400), `the other phone's score card was whisked away (it was up for ${JSON.stringify(R.otherCardUpMs)} ms; 2500 is the least)`);
       need(R.round2Started && R.hostTurnCame, 'round 2 did not get going');
+      // (the other phone's recording, a few seconds, then its card's 2.5 s: far short of the 35 s the host waits at most.
+      // Waiting that long means the other phone never said it had shown the scores)
+      need(R.hostWaitedMs > 0 && R.hostWaitedMs < 20000, `the host's choice waited ${R.hostWaitedMs} ms for the other phone (the 35 s fallback, or a card countdown far too long)`);
       need(R.hostPressedAgain && R.hostPressedAgain.hostState === 'result', 'the host did not have the scores when its own tyre stopped in round 2');
       // (the point of the test: the other phone was still watching when the host pressed)
       if (R.otherPhoneThen && R.otherPhoneThen.state !== 'result') {

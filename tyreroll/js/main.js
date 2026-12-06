@@ -34,6 +34,8 @@ import { ContactTap, Trail, outcomeOf, applyOutcome, hillEvent, nearbyAnimals, p
 import { Diag } from './ui/diag.js';
 import { patchLog } from './render/shaderPatch.js';
 import { loadSettings, setSetting, settingFromText } from './game/settings.js';
+import { LINE_BESTS_KEY } from './game/highlights.js';
+import { FEAT_TABLE } from './data/featRarity.js';
 import { Music } from './audio/music.js';
 import { musicScene as sceneFor, musicBump } from './audio/musicScene.js';
 
@@ -167,6 +169,7 @@ function resize() {
 // ---------- world ----------
 let terrain, props, particles, rig, grass, tracks, targets, mayhem;
 let settings = null;
+let reducedMotion = false;      // the phone asks for less motion (the result card's bursts, and the shake's default)
 // (reading localStorage can itself throw in a locked-down WebView: the settings code expects that)
 const safeStore = { getItem(k) { return localStorage.getItem(k); }, setItem(k, v) { localStorage.setItem(k, v); } };
 function setShake(v) {
@@ -226,9 +229,9 @@ async function boot() {
   rig = new CameraRig(camera, terrain);
   // The player's settings. A phone that asks for reduced motion starts with the shake off; ?shake=0..1 is for checks
   // (it is not stored).
-  let calm = false;
-  try { calm = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) {}
-  settings = loadSettings(safeStore, { reducedMotion: calm });
+  try { reducedMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) {}
+  if (params.has('calm')) reducedMotion = params.get('calm') !== '0';      // (for checks: ?calm=1 as if the phone asked)
+  settings = loadSettings(safeStore, { reducedMotion });
   if (params.has('shake')) { const v = settingFromText('shake', params.get('shake')); if (v !== undefined) settings.shake = v; }
   rig.shakeScale = settings.shake;
   if (params.has('music')) { const v = settingFromText('music', params.get('music')); if (v !== undefined) settings.music = v; }
@@ -928,7 +931,7 @@ function finishRun() {
     }
     return;
   }
-  const res = hud.showResult(result, { tyreId: selection.tyreId, siteId: selection.siteId, tyreName: spec.name || tyre?.name, siteName: site.name });
+  const res = hud.showResult(result, { tyreId: selection.tyreId, siteId: selection.siteId, tyreName: spec.name || tyre?.name, siteName: site.name, ...cardFx() });
   payout(result.total, { personalBest: !!(res && res.personalBest) });
   if (res && (res.personalBest || res.overallBest)) sfx.cheer(); else sfx.ding();
   music.finish(res && (res.personalBest || res.overallBest) ? 'fanfare' : result.total > 0 ? 'button' : 'sad');
@@ -1099,6 +1102,9 @@ function mpToSetup(screen) {
   menu.show(screen);
 }
 
+/** How the result card brings things in: quietly if the phone asks for less motion; its sounds from the sound engine. */
+function cardFx() { return { calm: reducedMotion, sound: (name) => sfx.ui(name) }; }
+
 function mpShowResults(mine, theirs) {
   stopWatch();
   hud.hideToast && hud.hideToast();
@@ -1118,7 +1124,7 @@ function mpShowResults(mine, theirs) {
        { label: 'Leave game', full: true, onClick: () => mpLeave('You left the game') }]
     : [{ label: 'Leave game', full: true, onClick: () => mpLeave('You left the game') }];
   const res = hud.showResult(result, { tyreId: selection.tyreId, siteId: selection.siteId, tyreName: spec.name || tyre?.name, siteName: site.name,
-    versus: { total: theirs.total, tyreName: theirs.tyreName, who: 'Them' }, buttons,
+    versus: { total: theirs.total, tyreName: theirs.tyreName, who: 'Them' }, buttons, ...cardFx(),
     note: !live || mp.isHost ? '' : 'Host picks next' });
   // the scores are on my screen: the other phone's choice of what is next waits until they have been there long
   // enough to read (mp.frame, in the frame loop, says so)
@@ -1162,7 +1168,7 @@ function mpEnded(reason) {
     hud.toast(`Game ended: ${reason}`, 3000);
     if (state === 'mpwait' && mpResult) {
       state = 'result';
-      const res = hud.showResult(mpResult, { tyreId: selection.tyreId, siteId: selection.siteId, tyreName: spec.name, siteName: site.name });
+      const res = hud.showResult(mpResult, { tyreId: selection.tyreId, siteId: selection.siteId, tyreName: spec.name, siteName: site.name, ...cardFx() });
       payout(mpResult.total, { personalBest: !!(res && res.personalBest) });
     }
     return;
@@ -1738,7 +1744,26 @@ function fastForward(seconds) {
   }
 }
 
-window.__tyre = { hill() { return { colliders: props.colliders.length, puppet: props.puppet, broken: brokenOn(props) }; }, get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, useBoost, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, get boostRun() { return boostRun; }, setRamps, swivelRamp, get stands() { return stands; }, get rampSet() { return rampSet; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get settings() { return settings; }, setShake, setMusic, get music() { return music; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, launch, finishRun, snapshot, hold(on = true) { holdSim = !!on; }, get perf() { return perf; }, get sfx() { return sfx; }, get wheel() { return wheel; }, get diag() { return diag; } };
+/**
+ * For checks (rule 3): the result card with a made-up run. records: that many of its lines beat a best stored just
+ * below them; feat: the id of a rare feat (highlights.js) whose medals the run has; pb: a personal best.
+ */
+function demoResult({ records = 2, feat = FEAT_TABLE[0] && FEAT_TABLE[0].id, pb = true, total = 2480 } = {}) {
+  const lines = [['Distance', '512 m', 512], ['Big air', '6.1 m high', 122], ['Hang time', '2.4 s', 96], ['Bounces', '11', 31],
+    ['Top speed', '71 km/h', 102], ['Fence posts snapped', 'x4', 240], ['Combo bonus', 'best x3 chain', 180], ['Stuck the landing', 'and kept rolling', 75]]
+    .map(([label, value, points]) => ({ label, value, points }));
+  const bests = {};
+  lines.forEach((l, i) => { bests[l.label] = i < records ? Math.max(1, l.points - 10) : l.points + 50; });
+  safeStore.setItem(LINE_BESTS_KEY, JSON.stringify(bests));
+  if (!pb) { const b = JSON.parse(safeStore.getItem('tyreroll.best.v1') || '{}'); b.byCombo = { ...(b.byCombo || {}), [`${selection ? selection.tyreId : '?'}|${selection ? selection.siteId : '?'}`]: total + 1 }; safeStore.setItem('tyreroll.best.v1', JSON.stringify(b)); }
+  const f = FEAT_TABLE.find((x) => x.id === feat);
+  const medals = (f ? f.needs : ['longhaul']).map((id) => ({ id, name: id }));
+  // (as a real throw ends: the aim controls go)
+  flick.disable(); if (aimPath) aimPath.hide();
+  state = 'result';
+  return hud.showResult({ total, lines, medals, headline: 'Sweet as!', bill: 0 }, { tyreId: selection ? selection.tyreId : '?', siteId: selection ? selection.siteId : '?', tyreName: 'Car tyre', siteName: 'Trig', ...cardFx() });
+}
+window.__tyre = { hill() { return { colliders: props.colliders.length, puppet: props.puppet, broken: brokenOn(props) }; }, get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, useBoost, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, get boostRun() { return boostRun; }, setRamps, swivelRamp, get stands() { return stands; }, get rampSet() { return rampSet; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get settings() { return settings; }, setShake, setMusic, get music() { return music; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, launch, finishRun, snapshot, demoResult, hold(on = true) { holdSim = !!on; }, get perf() { return perf; }, get sfx() { return sfx; }, get wheel() { return wheel; }, get diag() { return diag; } };
 
 boot().catch(err => {
   console.error(err);

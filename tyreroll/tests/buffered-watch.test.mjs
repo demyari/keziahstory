@@ -340,16 +340,21 @@ test('it does not wait when there is nothing to wait for, and never for ever', (
   const did = [];
   // (the time is counted in frames drawn: here one every 10 ms)
   const letsGoAfter = (playK, from, most) => { for (let t = 10; t <= most; t += 10) if (g.update(playK, from + t)) return t; return -1; };
+  // (one that moves on and then stands still is given up on once it has stood still that long)
   g.hold(9000, 7000, 50000); g.defer(() => did.push('go'));
-  assert.equal(letsGoAfter(7500, 50000, 60000), 2000 + GATE_GRACE_MS);
+  assert.equal(letsGoAfter(7500, 50000, 60000), 10 + GATE_GRACE_MS);
   assert.deepEqual(did, ['go']); assert.equal(g.stats.gaveUp, 1);
-  // however far behind it claims to be
+  // however far behind it claims to be: one that stands still, after that long; one that crawls, after GATE_MAX_MS
   g.hold(1e9, 0, 0); g.defer(() => did.push('late'));
-  assert.equal(letsGoAfter(1, 0, 90000), GATE_MAX_MS);
+  assert.equal(letsGoAfter(1, 0, 90000), 10 + GATE_GRACE_MS);
+  g.hold(1e9, 0, 0); g.defer(() => did.push('crawl'));
+  let crawl = 0, at = -1;
+  for (let t = 10; t <= 200000 && at < 0; t += 10) if (g.update(++crawl, t)) at = t;
+  assert.equal(at, GATE_MAX_MS);
   // the picture going away lets go at once
   g.hold(9000, 7000, 0); g.defer(() => did.push('gone'));
   assert.equal(g.update(NaN, 1), true);
-  assert.deepEqual(did, ['go', 'late', 'gone']);
+  assert.deepEqual(did, ['go', 'late', 'crawl', 'gone']);
 });
 
 test('what is let through can hold the gate again (their second go ends while the first ending is still playing); one that throws does not stop the rest', () => {

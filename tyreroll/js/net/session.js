@@ -28,12 +28,18 @@ export const PROTOCOL = 11;     // 11: taking turns, states and events travel in
 const okNum = (v, max) => (typeof v === 'number' && v >= 0 ? Math.min(max, v) : 0);              // a count or a measure from the network: 0..max
 const okText = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
 const okName = (v) => typeof v === 'string' && v.length > 0 && v.length <= 40;                   // the id of a spot
-const okSel = (sel) => !!sel && typeof sel === 'object' && typeof sel.tyreId === 'string';       // a tyre choice (cleanSel makes it safe)
+const okScore = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(-1e6, Math.min(1e7, v)) : 0);   // a score: it can be below zero
+// an id from the network: a word, and not the name of something every object has ('constructor' found a "tyre")
+const okId = (v) => typeof v === 'string' && /^[\w-]+$/.test(v) && !(v in Object.prototype);
+const okSel = (sel) => !!sel && typeof sel === 'object' && okId(sel.tyreId) && (sel.rimId === undefined || okId(sel.rimId));   // a tyre choice (cleanSel makes it safe)
 const okTime = (k) => (typeof k === 'number' && Number.isFinite(k) && k >= 0 && k <= 4e9 ? [k] : []);   // a clock reading from the network, if it is one
 export const PACK_MAX = 16;     // the most states one bundle may carry
 export const EV_MAX = 24;       // the most events one bundle may carry
 const EV_NUMBERS = 600;         // ...and about how many numbers (a contact event is up to 192 of them): a message stays under about 8 kB
-/** How long the host's choice waits for the other phone to show the scores (its gate holds for 30 s at most). */
+/**
+ * How long the host's choice waits for the other phone to show the scores. (A phone still watching a long go, a long
+ * way behind, can take longer: the next round is then kept for it until it has shown them.)
+ */
 export const NEXT_WAIT_MS = 35000;
 /** How long the scores are on a phone's screen (counted in frames drawn) before it says it has shown them. */
 export const CARD_MS = 2500;
@@ -356,7 +362,7 @@ export class Session {
 
   _go(delay) {
     this._setPhase('run');
-    this._call('onGo', Math.max(0, Math.min(5000, +delay || 0)));
+    this._call('onGo', typeof delay === 'number' && delay > 0 ? Math.min(5000, delay) : 0);
   }
 
   _maybeResults() {
@@ -429,7 +435,7 @@ export class Session {
         if (!this.isHost && okName(m.siteId)) { this.siteId = m.siteId; this.ramps = !!m.ramps; this.turns = !!m.turns; this._call('onSite', m.siteId, this.ramps); }
         break;
       case 'ready':
-        if (m.sel && typeof m.sel.tyreId === 'string') {
+        if (okSel(m.sel)) {
           this.theirs.sel = cleanSel(m.sel);
           this._call('onPeerReady', this.theirs.sel);
           this._maybeStart();
@@ -495,7 +501,7 @@ export class Session {
       case 'done':
         if (!this.theirs.done && !(this.turns && !this.theirs.thrown)) {
           const r = m.result && typeof m.result === 'object' ? m.result : {};
-          this.theirs.done = { total: Math.round(okNum(r.total, 1e7)), headline: okText(r.headline, 80), distance: okNum(r.distance, 1e6),
+          this.theirs.done = { total: Math.round(okScore(r.total)), headline: okText(r.headline, 80), distance: okNum(r.distance, 1e6),
             topSpeed: okNum(r.topSpeed, 1e4), targets: Math.round(okNum(r.targets, 1e4)), tyreName: okText(r.tyreName, 60) };
           this._call('onPeerDone', this.theirs.done, ...okTime(m.k));
           if (this.turns && this.turn === 'theirs' && !this.mine.thrown) { this.turn = 'mine'; this._call('onTurn', true, this.theirs.done); }

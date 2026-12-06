@@ -9,13 +9,20 @@
 //                                     (a time that is not a number is nothing to wait for; a later one moves the gate on)
 //   gate.defer(fn)  -> true           (while holding) fn is put aside; false: nothing is held, do it now
 //   gate.update(playK, now)           each frame: lets go, in order, once the recording is there (or has had long enough,
-//                                     counted in frames drawn)
+//                                     or has stopped moving: counted in frames drawn)
 //   gate.clear()                      the game is over: forget what was put aside
 
-/** How long past the time the recording needs before the gate gives up on it and lets go anyway. */
+/**
+ * How long past the time the recording needs before the gate gives up on it and lets go anyway; and how long the
+ * recording may stand still before it is given up on. (Once their tyre's stop is known, every update before it has
+ * arrived too, in order: a recording that is not moving is not waiting for the link, it is stuck.)
+ */
 export const GATE_GRACE_MS = 3000;
-/** The longest it will ever wait, whatever the recording says. */
-export const GATE_MAX_MS = 30000;
+/**
+ * The longest it will ever wait, whatever the recording says: the longest go there is (a roll ends by 121.6 s; the
+ * aim in front of it plays fast), played from its start.
+ */
+export const GATE_MAX_MS = 150000;
 /**
  * Both are counted in frames drawn, and one frame counts for this much at most (as the recording's own clock does):
  * while this phone draws nothing (another app in front) the recording gets no nearer, so that is not time it has had.
@@ -23,7 +30,7 @@ export const GATE_MAX_MS = 30000;
 const GATE_FRAME_MS = 250;
 
 export class TurnGate {
-  constructor() { this.k = NaN; this.left = 0; this.q = []; this.stats = { held: 0, gaveUp: 0, lastWaitMs: 0 }; this._at = 0; this._last = 0; }
+  constructor() { this.k = NaN; this.left = 0; this.still = 0; this._playK = NaN; this.q = []; this.stats = { held: 0, gaveUp: 0, lastWaitMs: 0 }; this._at = 0; this._last = 0; }
   get holding() { return this.k === this.k; }
   /**
    * Returns true if it is now holding (false: there was nothing to wait for). Asked again while it is holding, with
@@ -38,7 +45,7 @@ export class TurnGate {
     }
     if (playK >= k) return false;
     this.k = k; this._at = nowMs; this._last = nowMs;
-    this.left = need;
+    this.left = need; this.still = 0; this._playK = playK;
     this.stats.held++;
     return true;
   }
@@ -52,12 +59,14 @@ export class TurnGate {
     if (!this.holding) return false;
     const dt = nowMs - this._last;
     this._last = nowMs;
-    if (dt > 0) this.left -= dt < GATE_FRAME_MS ? dt : GATE_FRAME_MS;
+    const spent = dt > 0 ? (dt < GATE_FRAME_MS ? dt : GATE_FRAME_MS) : 0;
+    this.left -= spent;
+    if (playK > this._playK) { this._playK = playK; this.still = 0; } else this.still += spent;
     const there = !(playK === playK) || playK >= this.k;
-    if (!there && this.left > 0) return false;
+    if (!there && this.left > 0 && this.still < GATE_GRACE_MS) return false;
     if (!there) this.stats.gaveUp++;
     this.stats.lastWaitMs = nowMs - this._at;
-    this.k = NaN; this.left = 0;
+    this.k = NaN; this.left = 0; this.still = 0;
     // (what was put aside may itself hold the gate again, or put more aside: those wait for the next time)
     const q = this.q; this.q = [];
     for (let i = 0; i < q.length; i++) {
