@@ -14,6 +14,7 @@
 // hud.hideResult(); hud.handleBack() -> bool
 
 import { RING_SEGMENTS, litSegments } from '../game/combo.js';
+import { AirHold, ComboHold } from './hudHold.js';
 import { el, ensureUiRoot, storeGet, storeSet, scrollBox } from './dom.js';
 import { spotMedals, bestAtSpot, medalWon } from '../data/spotMedals.js';
 import { shareData } from './sharePic.js';
@@ -70,7 +71,7 @@ export class Hud {
     this.skipBtn = el('button.tr-btn.tr-btn-ghost.tr-btn-sm.tr-skip', { type: 'button', onclick: () => { try { this.onSkip(); } catch (e) { console.error(e); } } }, 'Skip');
     this.scoreV = el('span.tr-hud-score-v', { text: '0' });
     this.groundPill = el('div.tr-hud-ground');
-    this.airPill = el('div.tr-hud-air');
+    this.airPill = el('div.tr-hud-air.is-gone', { text: 'Air 0.0 s' });
     this.bar = el('div.tr-hud-bar', {},
       el('div.tr-hud-stats', {},
         stat('speed', 'km/h'),
@@ -82,8 +83,10 @@ export class Hud {
     this.comboSegs = Array.from({ length: RING_SEGMENTS }, (_, i) => el('span.tr-combo-seg', { style: `transform: rotate(${(i * 360 / RING_SEGMENTS).toFixed(1)}deg) translateY(-27px)` }));
     this.comboMult = el('span.tr-combo-x', { text: '' });
     this.comboLabel = el('span.tr-combo-l', { text: '' });
-    this.comboEl = el('div.tr-combo', { hidden: true }, el('div.tr-combo-ring', { 'aria-hidden': 'true' }, ...this.comboSegs, this.comboMult), this.comboLabel);
-    this._combo = { count: -1, lit: -1, show: false };
+    // (the air and chain badges keep their places in the row and fade in and out, so nothing beside them jumps)
+    this.comboEl = el('div.tr-combo.is-gone', { 'aria-hidden': 'true' }, el('div.tr-combo-ring', { 'aria-hidden': 'true' }, ...this.comboSegs, this.comboMult), this.comboLabel);
+    this._combo = { count: -1, lit: -1, show: false, ending: false };
+    this._airHold = new AirHold(); this._comboHold = new ComboHold();
     this.sub = el('div.tr-hud-sub', {}, this.groundPill, this.airPill, this.comboEl);
     this.tickerEl = el('div.tr-ticker', { 'aria-live': 'polite' });
     this.hudEl = el('div.tr-hud', {}, this.bar, this.sub, this.tickerEl);
@@ -143,13 +146,18 @@ export class Hud {
   reset() {
     this._shown = {};
     this._pending = null;
+    this._airHold.reset(); this._comboHold.reset();
+    this.setCombo(null);
+    this.airPill.classList.add('is-gone'); this.airPill.classList.remove('is-on');
     this.tickerEl.replaceChildren();
     this.update({ speed: 0, distance: 0, height: 0, airTime: 0, ground: '', score: 0 }, true);
   }
 
-  update(stats, force = false) {
+  /** stats: as above; dt: the game time this frame (s), which the air badge's timing goes by. */
+  update(stats, force = false, dt = 0) {
     this._pending = stats;
     const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    this._airHold.step(!!stats.airborne, stats.airTime || 0, dt);     // (every frame; the page is only touched every 100 ms)
     if (!force && now - this._lastFlush < 100) return;
     this._lastFlush = now;
     this._flush();
@@ -172,11 +180,12 @@ export class Hud {
     this._set('score', this.scoreV, String(Math.round(s.score || 0)));
     const g = groundLabel(s.ground);
     this._set('ground', this.groundPill, g);
-    const air = s.airborne || (s.airTime || 0) > 0.15;
-    this._set('airOn', this.airPill, air ? `Air ${(s.airTime || 0).toFixed(1)} s` : '');
+    const ah = this._airHold.out, air = ah.show;
+    if (air) this._set('airOn', this.airPill, `Air ${ah.value.toFixed(1)} s`);
     const on = air ? '1' : '0';
     if (this._shown.airCls !== on) {
       this._shown.airCls = on;
+      this.airPill.classList.toggle('is-gone', !air);
       this.airPill.classList.toggle('is-on', air);
       this.groundPill.classList.toggle('is-dim', air);
     }
@@ -190,15 +199,18 @@ export class Hud {
    * The combo ring (v from game/combo.js comboView). Touches the page only when something it shows changes: the chain
    * grows (the multiplier punches in), a segment goes out, or the chain ends.
    */
-  setCombo(v) {
-    const c = this._combo, show = !!(v && v.show);
-    if (show !== c.show) { c.show = show; this.comboEl.hidden = !show; if (!show) { c.count = -1; c.lit = -1; } }
+  setCombo(raw, dt = 0) {
+    const v = this._comboHold.step(raw, dt), c = this._combo, show = v.show;
+    this._sincePunch = Math.min(1, (this._sincePunch ?? 1) + (Number.isFinite(dt) && dt > 0 ? dt : 0));
+    if (show !== c.show) { c.show = show; this.comboEl.classList.toggle('is-gone', !show); if (!show) { c.count = -1; c.lit = -1; } }
+    if (v.ending !== c.ending) { c.ending = v.ending; this.comboEl.classList.toggle('is-ending', v.ending); }
     if (!show) return;
     if (v.count !== c.count) {
       c.count = v.count;
       this.comboMult.textContent = `x${(+v.mult.toFixed(2)).toString()}`;
       this.comboLabel.textContent = `${v.count} hit chain`;
-      this.comboEl.classList.remove('is-punch'); void this.comboEl.offsetWidth; this.comboEl.classList.add('is-punch');
+      // (the ring pops when the chain grows, but at most about three times a second: a fence line adds hits faster)
+      if (this._sincePunch >= 0.3) { this._sincePunch = 0; this.comboEl.classList.remove('is-punch'); void this.comboEl.offsetWidth; this.comboEl.classList.add('is-punch'); }
     }
     const lit = litSegments(v.frac);
     if (lit !== c.lit) {

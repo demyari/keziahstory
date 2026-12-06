@@ -1584,7 +1584,7 @@ function frame(now) {
     wheel.position.copy(body.position).add(releaseOff);
     wheel.quaternion.copy(body.quaternion);
     const st = body.stats;
-    hud.update({ speed: st.speed, distance: st.distance, height: st.heightAboveGround, airTime: st.airborne ? st.airTime : 0, airborne: st.airborne, ground: body.ground, score: scoring.liveScore });
+    hud.update({ speed: st.speed, distance: st.distance, height: st.heightAboveGround, airTime: st.airborne ? st.airTime : 0, airborne: st.airborne, ground: body.ground, score: scoring.liveScore }, false, dt);
     award(scoring.update(dt, st));
     trackAndDeform(dt);
     hitTargets(dt);
@@ -1654,7 +1654,7 @@ function frame(now) {
     shadowTarget.copy(s.position);
     focus.copy(s.position);
   }
-  hud.setCombo(state === 'run' && scoring && !puppetOn ? comboView(scoring.comboCount, scoring.time - scoring.lastHitTime, COMBO_WINDOW, comboOut) : null);
+  hud.setCombo(state === 'run' && scoring && !puppetOn ? comboView(scoring.comboCount, scoring.time - scoring.lastHitTime, COMBO_WINDOW, comboOut) : null, realDt);
   if (speedLines) speedLines.update(state === 'run' && body ? speedLineTarget(body.stats.speed, rig.mode, settings.motion) : 0, realDt);
 
   if (lookCam) {

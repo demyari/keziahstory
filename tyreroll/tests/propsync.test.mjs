@@ -57,7 +57,7 @@ const ROLLS = [
   ['trig', 'earthmover', 'tractorSteel', 7, 0],          // wires, a post, a tree
   ['homestead', 'earthmover', 'tractorSteel', 33, 0.25], // crates smashed, gas bottles, fire, the bull
   ['campChaos', 'car', 'alloy', 7, 0],                   // a tent flattened
-  ['showDay', 'earthmover', 'tractorSteel', 33, 0],      // an explosion, an animal bowled
+  ['showDay', 'earthmover', 'tractorSteel', 11, 0],      // an explosion (a rocket box), a magpie
 ];
 
 test('after a real roll the watcher\'s hill has exactly the same things broken as the thrower\'s', () => {
