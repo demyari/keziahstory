@@ -74,3 +74,24 @@ jobs:
             --target "${GITHUB_SHA}" \
             --title "Tyre Roll: Awhitu (latest build)" \
             --notes "On your Android phone: download TyreRoll.apk and open it to install. Works offline. Built from ${GITHUB_REF_NAME} @ ${GITHUB_SHA::7}."
+
+  # The same game for a web browser (an iPhone, say), on GitHub Pages: the files go to the gh-pages branch, which Pages
+  # serves at https://<owner>.github.io/<repo>/. Like the APK, only a build whose tests pass is published. The page
+  # loads nothing from anywhere else; two players over the internet use the same public message services as the app.
+  web:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish the web build to the gh-pages branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir site
+          cp -r tyreroll/index.html tyreroll/manifest.webmanifest tyreroll/css tyreroll/js tyreroll/vendor tyreroll/icons site/
+          touch site/.nojekyll
+          cd site
+          git init -q -b gh-pages
+          git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "Web build of ${GITHUB_SHA::7}"
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" gh-pages

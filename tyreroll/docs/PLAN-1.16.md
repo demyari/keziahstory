@@ -828,7 +828,7 @@ Each step ends in a build you can install. Later steps do not start until you ha
 |---|---|---|
 | 0. Foundations | Rules file; diagnostics panel; text state and URL shortcuts; baseline screenshots; three.js r187. | Everything else is measured with these. **Done.** |
 | 1. Fix what is broken | Two-player A, B, C; sound steps 1 to 5. | These are the faults you named. **Built: A, B, C and sound steps 1 to 5** (section 0). None of it has been on a phone yet. |
-| 2. Feel and first impressions | Game feel 1 to 7; vibration; first-run flow; settings; result screen; garage and stage cards. | Biggest change to how it plays for the least risk. |
+| 2. Feel and first impressions | Game feel 1 to 7; vibration; first-run flow; settings; result screen; garage and stage cards. | Biggest change to how it plays for the least risk. **Built (not yet on a phone):** settings and vibration; game feel 2 to 7; first run teaches by doing; garage in two levels (Tyre, Tune, Boosts); launch spots as cards with medals measured through the game; result card with count-up, bursts for records and rare feats, the three best moments first, full breakdown one tap away, share a picture. **Not built:** replay of the best moment; camera look-ahead while aiming. |
 | 3. Light and atmosphere | G2 to G6, G8, G10. | The look of everything already in the game. |
 | 4. Models | Hard-surface rebuild, animals, vehicles, NZ plants; samples and music. | Needs the lighting from step 3 to judge. |
 | 5. The real hill | W1, then W2 and W3 on top; G7 and G9 with it. | Largest and riskiest; re-sites every stage. |

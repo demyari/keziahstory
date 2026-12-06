@@ -70,3 +70,16 @@ test('the next medal from a broken best counts from nothing (review 11 test gap)
   assert.deepEqual(nextMedal(NaN, [1000, 4000, 12000]), { tier: 1, name: 'Bronze', at: 1000, need: 1000 });
   assert.deepEqual(nextMedal(-50, [1000, 4000, 12000]), { tier: 1, name: 'Bronze', at: 1000, need: 1000 });
 });
+
+// review 11: the table came from a copy of the throw outside the game, which left out the launch ramp and the hoops
+// and was off by up to ten times. The tool now throws through the game itself; this keeps it that way.
+test('the medal scores are measured by throwing through the game itself, not a copy of it', async () => {
+  const { readFile, access } = await import('node:fs/promises');
+  const tool = await readFile(new URL('../tools/spot-scores.cjs', import.meta.url), 'utf8');
+  for (const call of ['T.startAim(', 'T.launch(', 'T.playOut(']) assert.ok(tool.includes(call), `the tool uses the game's ${call}`);
+  assert.ok(!/new TyreBody|new Scoring|new Props/.test(tool), 'and builds no tyre, scoring or hill of its own');
+  await assert.rejects(access(new URL('../tools/spot-scores.mjs', import.meta.url)), 'the old copy is gone');
+  const main = await readFile(new URL('../js/main.js', import.meta.url), 'utf8');
+  assert.equal((main.match(/endTimer = 1\.6/g) || []).length, 1, 'one end-of-run rule, shared by the frame loop and playOut');
+  assert.match(main, /function playOut[\s\S]{0,400}runEnds\(/);
+});

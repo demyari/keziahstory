@@ -124,13 +124,27 @@ a heavy rimmed truck wheel sinks), and believable responses to fences/posts/tree
 
 ### UI, input, scoring, audio — `js/ui/*.js`, `js/game/scoring.js`, `js/audio/sfx.js`
 
-- `js/ui/menu.js`: `class Menu` — DOM overlay. Screens: title → garage (tyre type, size, rim yes/no + rim type, with live stats:
-  mass, diameter, pressure, a little spinning preview handled by main via a callback) → launch site picker → aim/flick.
-  Emits callbacks: `onStart({ tyreId, sizeIndex, rimId, siteId })`.
+- `js/ui/menu.js`: `class Menu` — DOM overlay. Screens: title → garage → launch site picker → aim/flick. The garage has
+  three tabs: Tyre (type, tyre, size), Tune (rim, air pressure, lead weights) and Boosts (the shop); each tab says what
+  is picked on it. The site picker shows a card for the chosen spot: what is there, the best score at it, and its
+  bronze/silver/gold medals (`js/data/spotMedals.js`; each coin carries a letter, never colour alone).
+  Emits callbacks: `onStart({ tyreId, sizeIndex, rimId, siteId })`; `onPlay()` lets main take the first Play straight
+  to a throw (the first run, `js/game/learning.js`).
 - `js/ui/flick.js`: `class FlickInput(element)` — swipe-up gesture (touch + mouse). Measures swipe speed/direction/curve →
   `{ power 0..1, aimYaw (rad), spin (topspin/backspin -1..1), lean (rad) }`. Also a power meter mode for accessibility.
+  Keeps the player's throw count: for the first `LEARN_THROWS` throws only the swipe and its hints show; then loft,
+  spin and the ways to hold it arrive, with a note and a sound. Players from builds before the count are past it.
 - `js/ui/hud.js`: `class Hud` — live speed (km/h), distance, height, air time, what it just hit; end-of-run result card with
   score breakdown and best scores (localStorage, wrapped in try/catch); buttons: replay same, change tyre, change site.
+  The card counts the score up, leads with the three best moments (`highlights.js topMoments`: records first, then
+  points) with every line one tap away, bursts records and rare feats in (`highlights.js revealPlan`, at most three
+  bursts a second), stamps a personal best and a spot medal, and offers "Share picture" (`hud.onShare`).
+- `js/ui/sharePic.js`: the share picture (the hill as the throw ended, score, spot, tyre, best moments, stamp) and how
+  it is sent: the app's `TyreShare` bridge (Android share sheet: `tyreroll-android` `ShareBridge.kt` and a read-only
+  `PictureProvider.kt`, no androidx), else Web Share with a file, else a download.
+- `js/game/learning.js`: the first-run rules (pure): which aim screen a throw count gets, the first Play's tyre and spot.
+- `js/data/spotMedals.js`: medal scores per spot, measured with `tools/spot-scores.cjs`, which throws random tyres
+  through the game itself (`__tyre.startAim`, `launch`, `playOut`) in headless Chromium.
 - `js/game/scoring.js`: `class Scoring` — consumes body events/stats + impacts → points: distance, max height, longest air, bounces,
   things hit (fence wire twang, post snapped, sheep bowled, woolshed, ute, letterbox…), splash into harbour bonus,
   multipliers for heavier/odd choices. Pure logic, unit-testable in Node.

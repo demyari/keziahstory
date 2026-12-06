@@ -1,7 +1,9 @@
 // Tyre Roll: Awhitu — medals for each launch spot: bronze, silver and gold at three scores. The scores come from
-// measurement (tools/spot-scores.mjs: random throws at each spot), not from guessing: bronze is about what a middling
-// throw scores there, silver about the top quarter of throws, gold about the top one in twenty. Real players aim at
-// things and use ramps, hoops and boosts, so they will find the medals a little easier than the raw throws did.
+// measurement, not from guessing: tools/spot-scores.cjs throws random tyres at each spot through the game itself
+// (launch ramp, hoops, loose stuff, night fire and all; an earlier copy of the throw outside the game left the ramp
+// and hoops out and was badly wrong, review 11). Bronze is about what a middling throw scores there, silver about the
+// top quarter of throws, gold about the top one in twenty. Real players aim at things and use the stage ramps and
+// boosts, so they will find the medals a little easier than the random throws did.
 //
 //   SPOT_MEDALS[siteId]            [bronze, silver, gold]
 //   medalTier(score, thresholds)   0 (none) .. 3 (gold)
