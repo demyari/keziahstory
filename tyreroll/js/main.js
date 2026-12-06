@@ -1640,7 +1640,7 @@ function frame(now) {
     placeAimWheel();          // (the camera may still be turning: keep the finger target on the tyre)
     if (wheel) {
       // ease the held tyre toward the finger; flatten it on the ground if it is standing there
-      heldOff.lerp(heldTarget, Math.min(1, dt * 18));
+      heldOff.lerp(heldTarget, 1 - Math.exp(-18 * dt));            // (rule 9: the same rate, whatever the frame rate)
       wheel.position.copy(basePos).add(heldOff);
       terrain.sample(wheel.position.x, wheel.position.z, tSample);
       deform.active = true; deform.px = wheel.position.x; deform.py = tSample.h; deform.pz = wheel.position.z;

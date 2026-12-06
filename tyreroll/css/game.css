@@ -751,6 +751,8 @@ html, body { overscroll-behavior: none; }
 .tr-res-feats[hidden] { display: none; }
 .tr-feat { text-align: center; padding: 9px 10px 10px; border-radius: 12px; border: 2px solid var(--tr-accent);
   background: radial-gradient(ellipse at 50% 0%, rgba(255, 194, 26, 0.30), rgba(0, 0, 0, 0.55) 70%); }
+/* (two-player: on a phone narrow enough for the card to reach the edge, the chat button sits in its top corner) */
+@media (max-width: 780px) { [data-chat="result"] .tr-feat { margin-right: 44px; } }
 .tr-feat.is-legendary { border-color: #ff7ad9; background: radial-gradient(ellipse at 50% 0%, rgba(255, 122, 217, 0.32), rgba(0, 0, 0, 0.6) 70%); }
 .tr-feat-tier { font-size: 11px; font-weight: 900; letter-spacing: 0.16em; text-transform: uppercase; color: var(--tr-accent); }
 .tr-feat.is-legendary .tr-feat-tier { color: #ff9be3; }

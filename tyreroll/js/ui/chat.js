@@ -52,12 +52,18 @@ export class Chat {
 
   get visible() { return !this.el.hidden; }
 
-  show() { this.el.hidden = false; }
+  show() { this.el.hidden = false; this._mark(); }
 
-  hide() { this.close(); this._hidePop(); this.el.hidden = true; }
+  hide() { this.close(); this._hidePop(); this.el.hidden = true; this._mark(); }
 
   place(where) {
-    if (this.el.getAttribute('data-at') !== where) this.el.setAttribute('data-at', where);
+    if (this.el.getAttribute('data-at') !== where) { this.el.setAttribute('data-at', where); this._mark(); }
+  }
+
+  /** (the screen under the button can keep its corner clear: data-chat on the root says where the button is, if shown) */
+  _mark() {
+    const w = this.el.hidden ? '' : this.el.getAttribute('data-at');
+    if (this.root && this.root.dataset && this.root.dataset.chat !== w) { if (w) this.root.dataset.chat = w; else delete this.root.dataset.chat; }
   }
 
   toggle() { if (this.isOpen) this.close(); else this.open(); }
