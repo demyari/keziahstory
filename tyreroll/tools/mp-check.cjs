@@ -8,6 +8,8 @@
 //            (now and then one is 4x later: a burst). Default 80,60,5. Other messages arrive late but in order.
 //   --mode   lan | direct | relay: which kind of link the game is told it is on (sets send rate and buffer). Default direct
 //   --root   serve another copy of the game (for example the last release, unpacked with git archive) to compare
+//   --stall  MS: 3 s into the roll, nothing that must arrive gets through for that long (then all of it, in order).
+//            Taking turns everything travels that way, so this is the whole link going quiet.
 //   --hitch  MS: freeze the thrower's page for that long every other second (a slow phone)
 //   --boost  the thrower uses a boost at 2 s; reports how far ahead of the watcher's picture the news came, and when it was acted on
 //   --tyre ID --rim ID --size N --site ID --yaw RAD --power 0..1   what is thrown, from where (default a car tyre from the trig)
@@ -39,7 +41,7 @@ const fs = require('fs');
 const path = require('path');
 
 const args = process.argv.slice(2);
-const opt = { link: '80,60,5', secs: '12', mode: 'direct', hitch: '0', root: path.resolve(__dirname, '..'), shots: '', tyre: 'car', rim: 'none', size: '1', site: 'trig', yaw: '0', power: '0.92' };
+const opt = { link: '80,60,5', secs: '12', mode: 'direct', hitch: '0', stall: '0', root: path.resolve(__dirname, '..'), shots: '', tyre: 'car', rim: 'none', size: '1', site: 'trig', yaw: '0', power: '0.92' };
 for (let i = 0; i < args.length; i++) if (args[i] === '--json') opt.json = true; else if (args[i] === '--warp') opt.warp = true; else if (args[i] === '--boost') opt.boost = true; else if (args[i] === '--turn2') opt.turn2 = true; else if (args[i] === '--mayhem') opt.mayhem = true; else if (args[i].startsWith('--')) opt[args[i].slice(2)] = args[++i];
 const ROOT = path.resolve(opt.root);
 const LINK = opt.link.split(',').map(Number);
@@ -66,7 +68,8 @@ function badLink(delay, jitter, loss) {
   let seed = 4242, due = 0;
   const rand = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
   const real = BroadcastChannel.prototype.postMessage;
-  window.__link = { sent: 0, lost: 0 };
+  window.__link = { sent: 0, lost: 0, bundles: 0, events: 0 };
+  window.__stall = (ms) => { due = Math.max(due, performance.now() + ms); };
   BroadcastChannel.prototype.postMessage = function (m) {
     const post = () => { try { real.call(this, m); } catch (e) { /* closed */ } };
     if (!m || m.k !== 'msg') { post(); return; }
@@ -75,6 +78,7 @@ function badLink(delay, jitter, loss) {
       if (rand() < loss) { window.__link.lost++; return; }
       setTimeout(post, delay + rand() * jitter + (rand() < 0.03 ? jitter * 4 : 0));
     } else {
+      if (m.d && m.d.t === 'sb') window.__link.bundles++; else if (m.d && m.d.t === 'ev') window.__link.events++;
       const now = performance.now();
       due = Math.max(due + 1, now + delay + rand() * jitter);
       setTimeout(post, due - now);
@@ -198,6 +202,7 @@ const p95 = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s
     // what each page's music is doing, once a second (the watcher's should follow the watched tyre, not its own)
     if (s === 1 || s === 3 || s === Math.min(6, secs)) musicLog.push({ s, thrower: await musicOf(A), watcher: await musicOf(B) });
     // --hitch MS: the thrower's page freezes for that long every other second (a slow phone, a notification)
+    if (+opt.stall > 0 && s === 3) await A.evaluate((ms) => window.__stall(ms), +opt.stall);
     if (+opt.hitch > 0 && s % 2 === 0) await A.evaluate((ms) => { const t = performance.now(); while (performance.now() - t < ms); }, +opt.hitch);
     // --boost: at 2 s the thrower uses a boost; the watcher writes down when the news came and when it acted on it
     if (opt.boost && s === 1) await B.evaluate(() => {
@@ -249,6 +254,16 @@ const p95 = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s
     return { ...last, sameAtFirstLook: first.same, caughtUpMs: last.same ? waited : null };
   };
   const hill = await settle(A, B);
+  // taking turns the watcher's picture is a recording: its turn comes when the recording has got to the end
+  let handover = null;
+  if (snapB.snap && snapB.snap.mp && snapB.snap.mp.playout && snapB.snap.mp.playout.recording) {
+    const t0 = Date.now();
+    await A.waitForFunction(() => window.__tyre.state !== 'run', null, { timeout: 120000 }).catch(() => {});
+    const stoppedAt = Date.now();
+    await B.waitForFunction(() => window.__tyre.state === 'aim', null, { timeout: 60000 }).catch(() => {});
+    handover = await B.evaluate(() => { const t = window.__tyre, s = t.snapshot().mp; return { state: t.state, gate: s.gate, eventsWaiting: s.eventsWaiting, events: { ...s.events }, playout: s.playout }; });
+    handover.throwerRolledOnMs = stoppedAt - t0; handover.watcherTurnCameAfterMs = Date.now() - stoppedAt;
+  }
   // --turn2: now the other player throws over the wreckage and the first watches
   let hill2 = null, turn2 = null;
   if (opt.turn2) {
@@ -275,7 +290,7 @@ const p95 = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s
   }
   const fps = (rows) => (rows.length > 1 ? (rows.length - 1) / ((rows[rows.length - 1][0] - rows[0][0]) / 1000) : 0);
   const res = {
-    build: ROOT, mode: opt.mode, link: { delayMs: LINK[0], jitterMs: LINK[1], lossPct: LINK[2], sent: link.sent, lost: link.lost },
+    build: ROOT, mode: opt.mode, link: { delayMs: LINK[0], jitterMs: LINK[1], lossPct: LINK[2], sent: link.sent, lost: link.lost, bundles: link.bundles, events: link.events, stallMs: +opt.stall || undefined },
     throwerFrames: truth.length, throwerFps: +fps(truth).toFixed(1), watcherFrames: seen.length, watcherFps: +fps(seen).toFixed(1),
     measuredFrames: r.frames,
     behindMs: Math.round(med(r.behind)), offPathTypicalM: +med(r.off).toFixed(3), offPath95M: +p95(r.off).toFixed(3), offPathWorstM: +Math.max(0, ...r.off).toFixed(3),
@@ -284,7 +299,7 @@ const p95 = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s
     music: musicLog, watcherMusic: snapB.snap ? snapB.snap.music : undefined,
     playout: snapB.snap && snapB.snap.mp ? snapB.snap.mp.playout : null, events: snapB.snap && snapB.snap.mp ? snapB.snap.mp.events : null,
     mayhem: opt.mayhem ? mayhemLog : undefined,
-    hill, propSync: snapB.snap && snapB.snap.mp ? snapB.snap.mp.props : undefined, hill2, turn2,
+    handover, hill, propSync: snapB.snap && snapB.snap.mp ? snapB.snap.mp.props : undefined, hill2, turn2,
     timed, three, errors: errs,
   };
   if (opt.trace) fs.writeFileSync(opt.trace, r.trace.map((x) => x.join('\t')).join('\n'));

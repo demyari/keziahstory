@@ -16,11 +16,13 @@
 // Messages (JSON objects, field t = type):
 //   hello {v,name}  site {siteId}  ready {sel}  unready  start {siteId, sels:{host,join}, round}
 //   throw  go {delay}  s {k,p,v,q,w,fl,...} (state: see playout.js)  ev {k,e,...} (something happened)  hit {id} (a target was hit)  boost {id} (a boost was fired)
-//   done {result}
+//   sb {b:[state, ...]} (taking turns: states travel a few at a time and must all arrive, in order: the watcher plays a recording)
+//   done {result, k} (k: when my tyre stopped, on my clock)
 //   next {action}  chat {text}  bye  p (keep-alive)
 
-export const PROTOCOL = 10;     // 10: events carry the round they belong to; fire, the plane and the balloon are told too. 9: taking turns, the thrower's phone tells the watcher's what its tyre touched and what broke. 8: updates carry the sender's clock, velocity and spin; events (bounces, awards) travel too. 7: loose stuff dealt out again each roll (the seed comes with the round), more fences and trees. 6: the night stage, bulls, turbines and the rest (the world changed). 5: fire, caves, five more stages. 4: taking turns, chat. 3: boosts. 2: launch ramps, the Big Air stage, pressure and wheel weights
+export const PROTOCOL = 11;     // 11: taking turns, states travel in bundles that must arrive ('sb') and 'done' says when; the watcher plays a recording. 10: events carry the round they belong to; fire, the plane and the balloon are told too. 9: taking turns, the thrower's phone tells the watcher's what its tyre touched and what broke. 8: updates carry the sender's clock, velocity and spin; events (bounces, awards) travel too. 7: loose stuff dealt out again each roll (the seed comes with the round), more fences and trees. 6: the night stage, bulls, turbines and the rest (the world changed). 5: fire, caves, five more stages. 4: taking turns, chat. 3: boosts. 2: launch ramps, the Big Air stage, pressure and wheel weights
 const okTime = (k) => (typeof k === 'number' && Number.isFinite(k) && k >= 0 && k <= 4e9 ? [k] : []);   // a clock reading from the network, if it is one
+export const PACK_MAX = 16;     // the most states one bundle may carry
 const PING_MS = 2000, DEAD_MS = 20000, GO_DELAY_MS = 1200;   // 20 s of silence before giving up (a glance at another app is fine)
 
 export const CHAT_MAX = 120;
@@ -68,6 +70,7 @@ export class Session {
     this._lastRx = 0;
     this._ping = null;
     this._goSent = false;
+    this._pack = [];             // taking turns: states waiting to travel together
     this.stats = { wrongVersion: 0, stale: 0 };   // messages not acted on: they spoke another version / they were events from another round
     transport.onOpen = (addr) => this._onOpen(addr);
     transport.onMessage = (m) => this._onMessage(m);
@@ -137,7 +140,18 @@ export class Session {
     return clean;
   }
 
-  sendState(s) { if (this.phase === 'aim' || this.phase === 'run' || this.phase === 'results') this._send({ t: 's', ...s }); }
+  /**
+   * Where my tyre is. Both at once, it goes straight away on the path that may lose it (the next one replaces it).
+   * Taking turns, the watcher plays a recording and needs every one: `pack` of them travel together on the path that
+   * must arrive (1: this one goes now, with any that were waiting).
+   */
+  sendState(s, pack = 1) {
+    if (!(this.phase === 'aim' || this.phase === 'run' || this.phase === 'results')) return;
+    if (!this.turns) { this._send({ t: 's', ...s }); return; }
+    this._pack.push(s);
+    if (this._pack.length >= Math.min(PACK_MAX, Math.max(1, pack | 0))) this.flushState();
+  }
+  flushState() { if (this._pack.length) { const b = this._pack; this._pack = []; this._send({ t: 'sb', b }); } }
   /** Something happened to my tyre (a bounce, an award...): must arrive, and carries my clock. */
   sendEvent(ev) { if (this.phase === 'run' || this.phase === 'results') this._send({ t: 'ev', ...ev, r: this.round }); }
   // (k: when it happened on my clock, so the other phone can act on it when its picture of my tyre gets there)
@@ -145,11 +159,14 @@ export class Session {
   /** I fired a boost (the other phone shows it on my tyre; the effect itself is already in my tyre's stream). */
   sendBoost(id, k) { if (this.phase !== 'run') return; const m = { t: 'boost', id: String(id) }; if (Number.isFinite(k)) m.k = k; this._send(m); }
 
-  /** My tyre has stopped. result = { total, headline, distance, ... } (small, plain data). */
-  finish(result) {
+  /** My tyre has stopped. result = { total, headline, distance, ... } (small, plain data). k: when, on my clock. */
+  finish(result, k) {
     if (this.mine.done) return;
     this.mine.done = result || { total: 0 };
-    this._send({ t: 'done', result: this.mine.done });
+    this.flushState();          // (the recording of my go is complete before the news that it is over)
+    const m = { t: 'done', result: this.mine.done };
+    if (Number.isFinite(k)) m.k = k;
+    this._send(m);
     if (this.turns && this.turn === 'mine' && !this.theirs.thrown) { this.turn = 'theirs'; this._call('onTurn', false, null); }
     this._maybeResults();
   }
@@ -206,6 +223,7 @@ export class Session {
     this.mine.thrown = false; this.mine.done = null;
     this.theirs.thrown = false; this.theirs.done = null;
     this._goSent = false;
+    this._pack.length = 0;
     this.turn = null;
     if (all) { this.mine.sel = null; this.theirs.sel = null; }
   }
@@ -319,6 +337,11 @@ export class Session {
       case 's':
         this._call('onPeerState', m);
         break;
+      case 'sb':
+        // (taking turns only; oldest first. Each state is checked where it is used: playout.js cleanSample)
+        if (this.turns && Array.isArray(m.b) && m.b.length >= 1 && m.b.length <= PACK_MAX) this._call('onPeerStates', m.b);
+        else this.stats.stale++;
+        break;
       case 'ev':
         // (r: the round it happened in. One left over from the last round would be acted on in this one: on the hill
         // as it is now, and at the wrong moment, because each round's clock starts again)
@@ -341,7 +364,7 @@ export class Session {
           const r = m.result && typeof m.result === 'object' ? m.result : {};
           this.theirs.done = { total: Math.round(+r.total || 0), headline: String(r.headline || '').slice(0, 80), distance: +r.distance || 0,
             topSpeed: +r.topSpeed || 0, targets: r.targets | 0, tyreName: String(r.tyreName || '').slice(0, 60) };
-          this._call('onPeerDone', this.theirs.done);
+          this._call('onPeerDone', this.theirs.done, ...okTime(m.k));
           if (this.turns && this.turn === 'theirs' && !this.mine.thrown) { this.turn = 'mine'; this._call('onTurn', true, this.theirs.done); }
           this._maybeResults();
         }

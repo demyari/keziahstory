@@ -1,0 +1,52 @@
+// Tyre Roll: Awhitu — taking turns, the watcher plays a recording of the other player's go that runs a little behind
+// (net/playout.js). The news that their tyre has stopped travels faster than the recording plays, so what follows from
+// it (my turn, the scores, the next round) waits here until the recording has got to that moment. Otherwise the last
+// second of every go would be cut off, and the score would be on screen before the tyre was seen to stop.
+//
+// Pure logic: no DOM, no timers. Times in milliseconds.
+//
+//   gate.hold(doneK, playK, now)      their tyre stopped at doneK on their clock; my recording is at playK
+//   gate.defer(fn)  -> true           (while holding) fn is put aside; false: nothing is held, do it now
+//   gate.update(playK, now)           each frame: lets go, in order, once the recording is there (or has had long enough)
+//   gate.clear()                      the game is over: forget what was put aside
+
+/** How long past the time the recording needs before the gate gives up on it and lets go anyway. */
+export const GATE_GRACE_MS = 3000;
+/** The longest it will ever wait, whatever the recording says. */
+export const GATE_MAX_MS = 30000;
+
+export class TurnGate {
+  constructor() { this.k = NaN; this.deadline = NaN; this.q = []; this.stats = { held: 0, gaveUp: 0, lastWaitMs: 0 }; this._at = 0; }
+  get holding() { return this.k === this.k; }
+  /** Returns true if it is now holding (false: there was nothing to wait for). */
+  hold(k, playK, nowMs) {
+    if (!(k === k) || !(playK === playK) || playK >= k) return false;
+    if (this.holding) return true;
+    this.k = k; this._at = nowMs;
+    this.deadline = nowMs + Math.min(GATE_MAX_MS, (k - playK) + GATE_GRACE_MS);
+    this.stats.held++;
+    return true;
+  }
+  defer(fn) {
+    if (!this.holding) return false;
+    this.q.push(fn);
+    return true;
+  }
+  /** playK: where the recording is now (NaN: there is no picture any more). Returns true if it let go in this call. */
+  update(playK, nowMs) {
+    if (!this.holding) return false;
+    const there = !(playK === playK) || playK >= this.k;
+    if (!there && nowMs < this.deadline) return false;
+    if (!there) this.stats.gaveUp++;
+    this.stats.lastWaitMs = nowMs - this._at;
+    this.k = NaN; this.deadline = NaN;
+    // (what was put aside may itself hold the gate again, or put more aside: those wait for the next time)
+    const q = this.q; this.q = [];
+    for (let i = 0; i < q.length; i++) {
+      if (this.holding) { this.q.push(q[i]); continue; }
+      try { q[i](); } catch (e) { console.error(e); }
+    }
+    return true;
+  }
+  clear() { this.k = NaN; this.deadline = NaN; this.q.length = 0; }
+}

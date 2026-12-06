@@ -159,7 +159,8 @@ test('taking turns: the host throws while the joiner watches, then they swap, th
   // stream, hits and boosts reach the watcher during the turn
   host.sendState({ p: [1, 2, 3], q: [0, 0, 0, 1], v: 5 }); host.sendHit('t1'); host.sendBoost('hop');
   await tick();
-  assert.ok(names(B).includes('onPeerState') && names(B).includes('onPeerHit') && names(B).includes('onPeerBoost'));
+  // (taking turns, states arrive in bundles: tests/buffered-watch.test.mjs)
+  assert.ok(names(B).includes('onPeerStates') && names(B).includes('onPeerHit') && names(B).includes('onPeerBoost'));
 
   // the host's tyre stops: the turn passes
   host.finish({ total: 1500, headline: 'Good', distance: 300 });

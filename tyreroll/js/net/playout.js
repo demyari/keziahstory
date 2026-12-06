@@ -9,6 +9,11 @@
 //   - bounces keep their tops and the path has no corners (a cubic through position and velocity);
 //   - the wheel turns at its true rate at any speed (it is turned from the spin rate, then nudged to the sample).
 //
+// Taking turns, nobody is waiting on the watcher, so the picture is a recording instead (configure(link, true)):
+// every update must arrive (they travel in bundles on the path that re-sends), the clock never skips and never races
+// to catch up, and when the link stalls the picture waits where it is and then carries on from there, further
+// behind. Everything is played; the price is being a little late.
+//
 // Pure logic: no rendering, no DOM, no allocation while running. Positions in metres, time in milliseconds.
 //
 //   const po = new Playout(LINK.direct);
@@ -23,15 +28,22 @@ import { cleanContacts, cleanOutcome, cleanAnimals } from './propSync.js';
 /** Flags carried in a sample's `fl`. */
 export const FL = { AIR: 1, IMPACT: 2, FIRE: 4, REST: 8, JUMP: 16, AIM: 32 };
 
-/** How far behind to play, by kind of link. sendMs is how often the sender sends while the tyre is moving. */
+/**
+ * How far behind to play, by kind of link. sendMs is how often the sender sends while the tyre is moving.
+ * turns: taking turns, the watcher plays a recording. The tyre is sampled every sendMs on every kind of link and
+ * `pack` samples travel together in one message that must arrive (so a relayed game sends 5 messages a second, not 15,
+ * and still gets 30 samples a second). The delays are longer: nobody is waiting, and a longer buffer rides out more.
+ */
 export const LINK = {
-  lan: { sendMs: 33, startDelay: 100, minDelay: 70, maxDelay: 250 },
-  direct: { sendMs: 33, startDelay: 150, minDelay: 100, maxDelay: 300 },
-  relay: { sendMs: 66, startDelay: 400, minDelay: 250, maxDelay: 1000 },
+  lan: { sendMs: 33, startDelay: 100, minDelay: 70, maxDelay: 250, turns: { sendMs: 33, pack: 3, startDelay: 300, minDelay: 250, maxDelay: 6000 } },
+  direct: { sendMs: 33, startDelay: 150, minDelay: 100, maxDelay: 300, turns: { sendMs: 33, pack: 3, startDelay: 450, minDelay: 350, maxDelay: 6000 } },
+  relay: { sendMs: 66, startDelay: 400, minDelay: 250, maxDelay: 1000, turns: { sendMs: 33, pack: 6, startDelay: 1000, minDelay: 700, maxDelay: 6000 } },
 };
 
 const G = -9.81;
 const KEEP = 64;            // samples kept (about 2 s at 30 a second)
+const KEEP_RECORDING = 3600; // a recording keeps everything not yet played: two minutes of it at 30 a second
+const CATCH_UP = 0.06;      // a recording that is behind where it means to be runs this much fast, no more (it is not noticed)
 const EXTRAPOLATE_MS = 100; // how long to coast on the last velocity when updates stop, before holding still
 const JUMP_M = 30;          // further than this between two updates is a teleport (a cave), not a dash
 const MAX_SPEED = 450;      // m/s: two updates that would need more than this between them are a teleport too
@@ -81,30 +93,41 @@ export function cleanSample(m, into = null) {
   for (let i = 0; i < 3; i++) if (Math.abs(m.p[i]) > 5000 || Math.abs(m.v[i]) > 400 || Math.abs(m.w[i]) > 2000) return null;
   const ql = Math.sqrt(m.q[0] * m.q[0] + m.q[1] * m.q[1] + m.q[2] * m.q[2] + m.q[3] * m.q[3]);
   if (!(ql > 0.5 && ql < 1.5)) return null;
-  const s = into || { k: 0, sk: 0, p: [0, 0, 0], v: [0, 0, 0], q: [0, 0, 0, 1], w: [0, 0, 0], fl: 0 };
+  const s = into || { k: 0, sk: 0, p: [0, 0, 0], v: [0, 0, 0], q: [0, 0, 0, 1], w: [0, 0, 0], fl: 0, d: 0, sc: 0, a: NaN, g: '' };
   s.k = m.k;
   // game time: optional (without it the game is taken to have kept up with the clock)
   s.sk = typeof m.sk === 'number' && Number.isFinite(m.sk) && m.sk >= 0 && m.sk <= 4e9 ? m.sk : m.k;
   for (let i = 0; i < 3; i++) { s.p[i] = m.p[i]; s.v[i] = m.v[i]; s.w[i] = m.w[i]; }
   for (let i = 0; i < 4; i++) s.q[i] = m.q[i] / ql;
   s.fl = (m.fl | 0) & 63;
+  // what the sender's HUD showed at that moment (the watcher's shows it when the picture gets there, not on arrival)
+  s.d = Number.isFinite(m.d) ? Math.max(0, Math.min(1e5, m.d)) : 0;
+  s.sc = Number.isFinite(m.sc) ? Math.max(-1e6, Math.min(1e7, m.sc)) : 0;
+  s.a = Number.isFinite(m.a) ? Math.max(-0.7, Math.min(0.7, m.a)) : NaN;
+  s.g = typeof m.g === 'string' ? m.g.slice(0, 20).replace(/[^\w]/g, '') : '';
   return s;
 }
 
 export class Playout {
   constructor(link = LINK.direct) {
-    this.out = { ok: false, starved: false, k: 0, fl: 0, p: [0, 0, 0], v: [0, 0, 0], q: [0, 0, 0, 1] };
+    this.out = { ok: false, starved: false, held: false, k: 0, fl: 0, p: [0, 0, 0], v: [0, 0, 0], q: [0, 0, 0, 1], d: 0, sc: 0, a: NaN, g: '' };
     this._pool = [];
     this._qa = [0, 0, 0, 1]; this._qb = [0, 0, 0, 1]; this._qc = [0, 0, 0, 1]; this._qd = [0, 0, 0, 1];
     this._fix = [0, 0, 0];
-    this.stats = { received: 0, refused: 0, late: 0, duplicate: 0, starvedFrames: 0, frames: 0, snaps: 0, delayMs: 0, jitterMs: 0, aheadMs: 0, rate: 1 };
+    this.stats = { received: 0, refused: 0, late: 0, duplicate: 0, starvedFrames: 0, frames: 0, snaps: 0, delayMs: 0, jitterMs: 0, aheadMs: 0, rate: 1, behindMs: 0, heldFrames: 0, holds: 0, lost: 0 };
     this.configure(link);
     this.reset();
   }
 
-  configure(link) {
-    this.sendMs = link.sendMs; this.minDelay = link.minDelay; this.maxDelay = link.maxDelay; this.startDelay = link.startDelay;
-    if (!(this.delay >= this.minDelay && this.delay <= this.maxDelay)) this.delay = this.startDelay;
+  /** recording: taking turns, play everything, however late (see the top of this file). */
+  configure(link, recording = false) {
+    const was = this.recording;
+    this.recording = !!(recording && link.turns);
+    const L = this.recording ? link.turns : link;
+    // (a recording's updates arrive `pack` at a time: that is the interval the buffer has to cover)
+    this.sendMs = this.recording ? L.sendMs * L.pack : L.sendMs;
+    this.minDelay = L.minDelay; this.maxDelay = L.maxDelay; this.startDelay = L.startDelay;
+    if (was !== this.recording || !(this.delay >= this.minDelay && this.delay <= this.maxDelay)) this.delay = this.startDelay;
   }
 
   reset() {
@@ -120,14 +143,20 @@ export class Playout {
     this.delay = this.startDelay;
     this._fix[0] = 0; this._fix[1] = 0; this._fix[2] = 0;
     this._wasStarved = false; this._early = 0; this._earlyOffset = NaN;
-    this.out.ok = false; this.out.starved = false;
+    this._still = false; this._held = false;
+    this.out.ok = false; this.out.starved = false; this.out.held = false;
     // a new round counts from nothing (the diagnostics panel shows these)
     const st = this.stats;
     st.received = 0; st.refused = 0; st.late = 0; st.duplicate = 0; st.starvedFrames = 0; st.frames = 0; st.snaps = 0; st.aheadMs = 0; st.rate = 1;
+    st.behindMs = 0; st.heldFrames = 0; st.holds = 0; st.lost = 0;
   }
 
-  /** An update has arrived. recvMs is the local clock (performance.now()). Returns false if it was not used. */
-  push(m, recvMs) {
+  /**
+   * An update has arrived. recvMs is the local clock (performance.now()). Returns false if it was not used.
+   * clock: false for the older updates of a bundle (they were held back to travel together, so when they arrived
+   * says nothing about the link: only the newest one of a bundle sets the clock).
+   */
+  push(m, recvMs, clock = true) {
     const spare = this._pool.pop() || null;
     const s = cleanSample(m, spare);
     if (!s) { if (spare) this._pool.push(spare); this.stats.refused++; return false; }
@@ -146,6 +175,7 @@ export class Playout {
     }
     this._early = 0; this._earlyOffset = NaN;
     this.stats.received++;
+    if (clock || !Number.isFinite(this.base)) {
     if (!Number.isFinite(this.base)) { this.base = offset; this._minA = offset; this._minB = Infinity; this._minAt = recvMs; }
     if (recvMs - this._minAt > 5000) { this._minB = this._minA; this._minA = Infinity; this._minAt = recvMs; }   // two 5 s windows
     if (offset < this._minA) this._minA = offset;
@@ -161,6 +191,7 @@ export class Playout {
     this.peak *= Math.exp(-Math.max(0, recvMs - this._peakAt) / 10000);
     this._peakAt = recvMs;
     if (lateBy > this.peak) this.peak = lateBy;
+    }
 
     // into its place by the sender's clock
     if (Number.isFinite(this.playK) && s.k < this.playK - 1000) { this.stats.late++; this._pool.push(s); return false; }
@@ -169,7 +200,10 @@ export class Playout {
     if (i > 0 && b[i - 1].k === s.k) { this.stats.duplicate++; this._pool.push(s); return false; }
     if (i < b.length && Number.isFinite(this.playK) && s.k < this.playK) this.stats.late++;      // (still kept: it may help the curve)
     b.splice(i, 0, s);
-    if (b.length > KEEP) this._pool.push(b.shift());
+    // (a recording keeps everything it has not played yet: update() lets go of what it has. Past two minutes of it,
+    // something is broken at the other end, and the oldest goes, counted)
+    if (!this.recording) { if (b.length > KEEP) this._pool.push(b.shift()); }
+    else if (b.length > KEEP_RECORDING) { this._pool.push(b.shift()); this.stats.lost++; }
     return true;
   }
 
@@ -185,10 +219,18 @@ export class Playout {
     const dtMs = Number.isFinite(this.lastNow) ? Math.max(0, Math.min(250, nowMs - this.lastNow)) : 0;
     this.lastNow = nowMs;
     this.delay += Math.max(-dtMs * 0.1, Math.min(dtMs * 0.1, want - this.delay));      // at most 100 ms a second
-    const target = nowMs - this.base - this.delay;
-    if (!Number.isFinite(this.playK) || Math.abs(target - this.playK) > 2500) {
+    const target = nowMs - this.base - this.delay, rec = this.recording;
+    if (!Number.isFinite(this.playK) || (!rec && Math.abs(target - this.playK) > 2500)) {
       if (Number.isFinite(this.playK)) st.snaps++;       // seconds adrift: give up and be where we should be
       this.playK = target;
+    } else if (rec) {
+      // A recording: however far behind it has fallen it skips nothing. It makes the time up too slowly to notice
+      // while the tyre is moving, and quickly while nothing is (they are aiming, or it has stopped).
+      const gap = target - (this.playK + dtMs);
+      let rate = 1 + Math.max(-0.08, Math.min(CATCH_UP, gap / 500));
+      if (gap > 100 && this._still) rate += Math.min(1, (gap - 100) / 300);
+      this.playK += dtMs * rate;
+      st.rate = rate;
     } else {
       // run a little fast or slow to close the gap: never a jump, never backwards. A small gap is closed too
       // gently to notice (8% at most); after a stall on the link, up to half as fast again until caught up.
@@ -202,14 +244,22 @@ export class Playout {
     const lastS = b[b.length - 1];
     // Out of updates: the clock waits just past the last one instead of running on. When they come, playback
     // carries on from where it stopped and catches up a little fast, so nothing is skipped and nothing lurches.
-    if (this.playK > lastS.k + EXTRAPOLATE_MS) this.playK = lastS.k + EXTRAPOLATE_MS;
+    // (a recording does not guess at all: it stops on the last update it has, and is "held" until the next one comes)
+    const reach = rec ? lastS.k : lastS.k + EXTRAPOLATE_MS;
+    let held = false;
+    if (this.playK >= reach) { held = rec && this.playK > reach && (lastS.fl & (FL.REST | FL.AIM)) === 0; this.playK = reach; }
     const k = this.playK;
-    st.aheadMs = lastS.k - k;
+    st.aheadMs = lastS.k - k; st.behindMs = nowMs - this.base - k;
+    if (held) { st.heldFrames++; if (!this._held) st.holds++; }
+    this._held = held; o.held = held;
+    if (rec) while (b.length > 2 && b[1].k <= k) this._pool.push(b.shift());      // (played: let go)
 
     let i = b.length - 1;
     while (i > 0 && b[i].k > k) i--;
     const s0 = b[i], s1 = b[i + 1] || null;
     let starved = false;
+    this._still = (s0.fl & (FL.REST | FL.AIM)) !== 0 && (!s1 || (s1.fl & (FL.REST | FL.AIM)) !== 0);
+    o.d = s0.d; o.sc = s0.sc; o.g = s0.g; if (s0.a === s0.a) o.a = s0.a;
 
     if (k <= s0.k || !s1) {
       // before the first sample, or past the last one: coast briefly on its velocity, then hold
@@ -230,8 +280,8 @@ export class Playout {
       const Tw = (s1.k - s0.k) / 1000, u = (k - s0.k) / (s1.k - s0.k);
       const T = Math.max(0, Math.min(Tw, (s1.sk - s0.sk) / 1000)), t = u * T;
       const dx = s1.p[0] - s0.p[0], dy = s1.p[1] - s0.p[1], dz = s1.p[2] - s0.p[2], d2 = dx * dx + dy * dy + dz * dz;
-      const reach = MAX_SPEED * T + 1;
-      if ((s1.fl & FL.JUMP) || d2 > JUMP_M * JUMP_M || d2 > reach * reach) {
+      const far = MAX_SPEED * T + 1;
+      if ((s1.fl & FL.JUMP) || d2 > JUMP_M * JUMP_M || d2 > far * far) {
         // out of a cave: stay, then be there
         for (let a = 0; a < 3; a++) { o.p[a] = s0.p[a]; o.v[a] = 0; }
         o.q[0] = s0.q[0]; o.q[1] = s0.q[1]; o.q[2] = s0.q[2]; o.q[3] = s0.q[3];
@@ -284,8 +334,8 @@ export class Playout {
     this._lastP0 = o.p[0]; this._lastP1 = o.p[1]; this._lastP2 = o.p[2];
     this._lastV0 = o.v[0]; this._lastV1 = o.v[1]; this._lastV2 = o.v[2]; this._lastK = k;
     this._wasStarved = starved;
-    if (starved) st.starvedFrames++;
-    o.starved = starved; o.k = k; o.ok = true;
+    if (starved || held) st.starvedFrames++;
+    o.starved = starved || held; o.k = k; o.ok = true;
     return o;
   }
 
@@ -293,7 +343,8 @@ export class Playout {
   report() {
     const s = this.stats;
     return { samples: this.buf.length, refused: s.refused, delayMs: Math.round(s.delayMs), jitterMs: +s.jitterMs.toFixed(1), peakLateMs: Math.round(this.peak), aheadMs: Math.round(s.aheadMs),
-      rate: +s.rate.toFixed(3), received: s.received, late: s.late, duplicate: s.duplicate, starvedFrames: s.starvedFrames, frames: s.frames, snaps: s.snaps };
+      rate: +s.rate.toFixed(3), received: s.received, late: s.late, duplicate: s.duplicate, starvedFrames: s.starvedFrames, frames: s.frames, snaps: s.snaps,
+      recording: this.recording, behindMs: Math.round(s.behindMs), holds: s.holds, heldFrames: s.heldFrames, lost: s.lost };
   }
 }
 
@@ -340,6 +391,8 @@ export class EventQueue {
   constructor(max = 192, cap = max * 8) { this.max = max; this.cap = Math.max(max, cap); this.q = []; this.stats = { received: 0, played: 0, dropped: 0, refused: 0, lost: 0 }; }
   get length() { return this.q.length; }
   reset() { this.q.length = 0; const st = this.stats; st.received = 0; st.played = 0; st.dropped = 0; st.refused = 0; st.lost = 0; }
+  /** Change how many may wait (a recording played well behind has more waiting for it than a live picture). */
+  limit(max, cap = max * 8) { this.max = max; this.cap = Math.max(max, cap); }
   /** From the network. Returns false if it was not kept. */
   push(m) {
     const ev = cleanEvent(m);

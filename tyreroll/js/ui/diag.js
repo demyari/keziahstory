@@ -64,10 +64,13 @@ export function diagRows(s) {
     const po = mp.playout || {}, ev = mp.events || {}, link = mp.link || {}, net = link.net || null, rtc = net && net.rtc;
     const rows = [
       ['Link', ({ lan: 'same Wi-Fi', direct: 'straight between the phones', relay: 'relayed through the game service' })[mp.mode] || mp.mode || 'two tabs', mp.mode === 'relay'],
-      ['Their picture is behind by', `${num(po.delayMs)} ms`, po.delayMs > 400],
+      // (taking turns it is a recording: being behind is how it manages to play everything, so it is not a fault)
+      po.recording ? ['Their picture is a recording, behind by', `${num(po.behindMs)} ms (it means to keep ${num(po.delayMs)})`, po.behindMs > 5000]
+        : ['Their picture is behind by', `${num(po.delayMs)} ms`, po.delayMs > 400],
       ['Updates received / late / repeated / unusable', `${po.received || 0} / ${po.late || 0} / ${po.duplicate || 0} / ${po.refused || 0}`, po.refused > 0],
       ['Unevenness of the link', `${num(po.jitterMs)} ms (worst lately ${num(po.peakLateMs)} ms)`, po.peakLateMs > 300],
       ['Frames spent waiting for an update', `${po.starvedFrames || 0} of ${po.frames || 0}`, po.frames > 300 && po.starvedFrames > po.frames * 0.05],
+      ...(po.recording ? [['Times the recording waited for the link / updates it could not keep', `${po.holds || 0} / ${po.lost || 0}`, po.lost > 0]] : []),
       ['Their events received / played / too late', `${ev.received || 0} / ${ev.played || 0} / ${ev.dropped || 0}`, ev.dropped > 0],
       // (turned away: not usable, or a thud that made way in a full queue. lost: something that had to happen did not get in)
       ['Their events turned away / lost', `${ev.refused || 0} / ${ev.lost || 0}`, ev.lost > 0],
