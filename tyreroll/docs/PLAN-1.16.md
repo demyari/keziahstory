@@ -278,7 +278,7 @@ on the title screen with three layers, two in the menus, one while aiming; the r
 coming in; the ending and the waiting tune after it; the Music button (48 px high, fits at 640x360) cycling full,
 half (measured 7 dB quieter), off (silent, stored), full again; the diagnostics rows; 0 page errors. OBSERVED
 with two pages over a bad link: the watcher's music plays the roll tune with the same layers as the thrower's.
-447 tests pass (47 of them for the music).
+447 tests passed at that point (47 of them for the music).
 
 NOT VERIFIED, and only you can tell: **whether it is a good tune, whether it is funny, and whether the mix is
 right**. I cannot hear. I have sent four listening files. Also not verified: on a real phone, how long the music
@@ -286,6 +286,51 @@ takes to be made at start-up (here 1.7 to 2.6 s on an idle page; while the title
 software it took 25 to 30 s, which says nothing about a phone) and whether making it causes a visible hitch (the
 longest piece of work on the page's own thread was 9 to 13 ms here; the diagnostics panel shows it as "longest
 hold-up"); whether 15 MB more memory matters on your phone; how it sounds on the phone's speaker.
+
+### Taking turns: the watcher plays a recording (for 1.16b)
+
+Asked for after 1.16: "since it's turn based, just buffer the data so it still plays everything it's supposed to
+for the other player, it'll just be behind a little bit". That is what it does now. Until this, the watcher's
+picture tried to stay as close to live as the link allowed: after a stall it ran half as fast again to catch up, more
+than 2.5 s adrift it jumped (skipping that much of the roll), thuds more than 0.4 s late were dropped, and when the
+other tyre stopped the turn changed at once, cutting off whatever the picture had not shown yet.
+
+Taking turns, the watcher's picture is now a recording:
+
+- The thrower's phone sends 30 positions a second on every kind of link, a few to a message (3 on Wi-Fi and direct,
+  6 relayed), on the path that re-sends until it arrives. So a relayed game sends 5 messages a second instead of 15
+  and gets twice as many positions.
+- The watcher plays them 0.25 to 1 s behind (Wi-Fi 0.25, direct 0.35, relayed 0.7 at least; more when the link is
+  uneven). If the link stalls, the picture waits on the last position it has, the pill reads "Their turn · waiting
+  for their phone…", and when the data comes it carries on from where it stopped. It does not skip and does not race:
+  it makes time up at 6% while the tyre is moving and quickly once nothing is.
+- Every sound, score line, knock and breakage is played when the recording reaches its moment. None is dropped for
+  being late, because the recording is never ahead of them.
+- The distance and score on the watcher's screen belong to the moment being shown (they used to run ahead).
+- "Your turn" and the scores wait until the recording has shown the tyre stop. If the other phone goes away the
+  wait ends after the time the recording needed plus 3 s (30 s at the very most).
+- Both at once is unchanged: there the two tyres are side by side and live matters more.
+- Both phones need 1.16b (the message format changed; an older phone is told to update, as before).
+
+OBSERVED (19 tests, `tests/buffered-watch.test.mjs`): with a 3 s stall the recording waited once, then no frame
+covered more than 1.09 frames of the roll, it stayed within 0.25 m of the true path, and every thud was played within
+two frames of its moment; the live picture given the same stall jumped more than 2 s in one frame, and dropped thuds.
+OBSERVED with two real pages (`tools/mp-check.cjs`, which gained `--stall MS`):
+
+| Link | Behind (typical) | Waits | Events played | Turn came after their tyre stopped | Hills the same | Errors |
+|---|---|---|---|---|---|---|
+| direct, 80 + 60 ms | 0.43 s | 0 | 101 of 101 | 0.5 s | yes | 0 |
+| direct, same, dead for 3 s mid-roll | 0.35 s before, 2.8 s just after, 1.1 s by the end | 1 (2.6 s) | 326 of 326 | 1.4 s | yes | 0 |
+| relayed, 200 + 120 ms, dead for 2 s, fire + plane + balloon, then a second turn | 0.7 s, 1.6 s after | 1 (1.1 s) | 148 of 148 | 1.0 s | yes, after both turns | 0 |
+
+In the stalled runs nothing was skipped (no jump, nothing late, nothing lost) and the pill said so while it waited
+(looked at: the text fits at 640x360). 466 tests pass.
+
+NOT VERIFIED: two phones on a real network. What to try: a turns game on a poor connection. The watcher should see
+the whole roll with its sounds, now and then a pause with "waiting for their phone…", and "Your turn" a moment after
+the tyre is seen to stop. In diagnostics, **Their picture is a recording, behind by** says how late it is, and
+**Times the recording waited for the link / updates it could not keep** should end with 0. Also not verified: whether
+the public relay brokers are happy with the re-sent bundles (5 a second, each acknowledged).
 
 ## 1. The short version
 

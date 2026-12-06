@@ -234,6 +234,16 @@ event also carries the round it belongs to (`r`); one from another round is coun
   makes way first; a must-happen event is never turned away for one of those, and the queue grows up to a hard cap
   (8 times its size). Past the cap the furthest-future event makes way and is counted in `stats.lost`, which the
   diagnostics panel flags.
+- Taking turns, the picture is a **recording** (`Playout.configure(link, true)`, `LINK.*.turns`). Nobody is waiting
+  on the watcher, so it gives up being nearly live in exchange for playing everything: states travel `pack` at a time
+  on the must-arrive path (`Session.sendState(s, pack)`, message `sb`, 30 samples a second on any link), the clock
+  never snaps and never runs more than 6% fast while the tyre moves (quickly while it is still), and when the link
+  stalls the picture is `held` on the last update and carries on from there, further behind. Nothing is extrapolated,
+  no sample is dropped before it is played, and events are never "too late" (`EventQueue.play(k, Infinity)`,
+  `limit(4096)`). The HUD's distance, score, aim and ground come out of the playout with the picture
+  (`out.d/sc/a/g`). Because the news that their tyre stopped (`done {k}`) outruns the recording, `turnGate.js` holds
+  what follows (`onTurn`, `onBothDone`, `onStartAim`, `onNext`, wrapped by `gated()` in `main.js`) until the recording
+  reaches `k`, with a deadline so it can never wait for ever. Both at once still uses the live picture.
 - `propSync.js` (taking turns only): what the thrower's tyre did to the hill.
   - `ContactTap` (thrower): `TyreBody.onPropContact` feeds it every 1 ms substep in contact; per collider it adds up
     impulse, peak force, deepest dent, last point; `take()` once per send tick gives flat 16-number records.

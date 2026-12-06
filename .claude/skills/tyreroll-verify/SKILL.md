@@ -112,6 +112,12 @@ one, and take the pictures and `snapshot().mp` from the other. Add delay, loss a
 reordering in the test link; a pass on a perfect link proves little. Real phone-to-phone
 connections over mobile data cannot be reproduced here: mark that NOT VERIFIED.
 
+Taking turns, the watcher's picture is a recording that plays everything, a little behind (see
+`tyreroll/ARCHITECTURE.md`). `node tools/mp-check.cjs --stall 3000` makes the link go quiet for that long 3 s into
+the roll: expect one wait (`playout.holds`), `snaps`, `late` and `lost` all 0, every event played
+(`handover.events`: received = played, dropped 0), `handover.gate.gaveUp` 0, and `stall.during.text` saying the
+recording is waiting. `--mode relay` and `--turn2 --mayhem` as before.
+
 ## Reporting
 
 State results in three groups: OBSERVED (ran it, looked, here is the picture or number),

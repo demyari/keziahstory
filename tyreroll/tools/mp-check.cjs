@@ -10,6 +10,7 @@
 //   --root   serve another copy of the game (for example the last release, unpacked with git archive) to compare
 //   --stall  MS: 3 s into the roll, nothing that must arrive gets through for that long (then all of it, in order).
 //            Taking turns everything travels that way, so this is the whole link going quiet.
+//            (--stallshot FILE: a picture of the watcher's screen two seconds into it)
 //   --hitch  MS: freeze the thrower's page for that long every other second (a slow phone)
 //   --boost  the thrower uses a boost at 2 s; reports how far ahead of the watcher's picture the news came, and when it was acted on
 //   --tyre ID --rim ID --size N --site ID --yaw RAD --power 0..1   what is thrown, from where (default a car tyre from the trig)
@@ -193,7 +194,7 @@ const p95 = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s
   await B.waitForTimeout(1200);          // let the watcher's clock settle on the aim updates
   await A.evaluate((o) => window.__tyre.launch({ power: +o.power, aimYaw: +o.yaw, loft: 0.2 }), opt);
   const secs = +opt.secs;
-  const mayhemLog = {};
+  const mayhemLog = {}, stallLog = {};
   if (opt.shots) fs.mkdirSync(opt.shots, { recursive: true });
   const musicLog = [];
   const musicOf = (p) => p.evaluate(() => { const m = window.__tyre.music; if (!m) return null; const r = m.report(); return `${r.tune} ${r.layers}`; });
@@ -203,6 +204,10 @@ const p95 = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s
     if (s === 1 || s === 3 || s === Math.min(6, secs)) musicLog.push({ s, thrower: await musicOf(A), watcher: await musicOf(B) });
     // --hitch MS: the thrower's page freezes for that long every other second (a slow phone, a notification)
     if (+opt.stall > 0 && s === 3) await A.evaluate((ms) => window.__stall(ms), +opt.stall);
+    // what the watcher is told while the recording waits (2 s into the stall) and after it has carried on
+    const pill = () => B.evaluate(() => { const e = document.querySelector('.tr-mp-pill'); if (!e || e.hidden) return null; const r = e.getBoundingClientRect(); return { text: e.textContent, w: Math.round(r.width), h: Math.round(r.height), fits: e.scrollWidth <= e.clientWidth + 1 && r.left >= 0 && r.right <= innerWidth }; });
+    if (+opt.stall >= 2500 && s === 5) { stallLog.during = await pill(); stallLog.speedShown = await B.evaluate(() => window.__tyre.ghost.speed); if (opt.stallshot) await B.screenshot({ path: opt.stallshot }); }
+    if (+opt.stall > 0 && s === secs) stallLog.after = await pill();
     if (+opt.hitch > 0 && s % 2 === 0) await A.evaluate((ms) => { const t = performance.now(); while (performance.now() - t < ms); }, +opt.hitch);
     // --boost: at 2 s the thrower uses a boost; the watcher writes down when the news came and when it acted on it
     if (opt.boost && s === 1) await B.evaluate(() => {
@@ -299,7 +304,7 @@ const p95 = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s
     music: musicLog, watcherMusic: snapB.snap ? snapB.snap.music : undefined,
     playout: snapB.snap && snapB.snap.mp ? snapB.snap.mp.playout : null, events: snapB.snap && snapB.snap.mp ? snapB.snap.mp.events : null,
     mayhem: opt.mayhem ? mayhemLog : undefined,
-    handover, hill, propSync: snapB.snap && snapB.snap.mp ? snapB.snap.mp.props : undefined, hill2, turn2,
+    handover, stall: +opt.stall > 0 ? stallLog : undefined, hill, propSync: snapB.snap && snapB.snap.mp ? snapB.snap.mp.props : undefined, hill2, turn2,
     timed, three, errors: errs,
   };
   if (opt.trace) fs.writeFileSync(opt.trace, r.trace.map((x) => x.join('\t')).join('\n'));
