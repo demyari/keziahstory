@@ -7,6 +7,7 @@
 //   fx.slowMo(scale, ms)      very big air or a big bang: scale (0.3 at least) for ms (1 s at most), easing back
 //   fx.update(realDt) -> k    each frame: the clock's speed for this frame
 //   fx.reset()                a new throw
+//   fx.pitch                  the sound's pitch this frame (slow motion pitches the world down; 1 otherwise)
 //   impactFeel(type, data)    -> { stop, buzz } | null   how hard a props event hits: ms of hit-stop, vibration 0..1
 
 export const HIT_SLOW = 0.05;           // slowed, not frozen: sound and sparks keep running
@@ -19,7 +20,7 @@ const EASE_MS = 250;                    // the last part of a slow motion eases 
 
 export class TimeFx {
   constructor() { this.enabled = true; this.stats = { stops: 0, slows: 0, skipped: 0 }; this.reset(); }
-  reset() { this.stopLeft = 0; this.slowLeft = 0; this.slowScale = 1; this.sinceStop = 1e9; this.sinceSlow = 1e9; }
+  reset() { this.stopLeft = 0; this.slowLeft = 0; this.slowScale = 1; this.sinceStop = 1e9; this.sinceSlow = 1e9; this.pitch = 1; }
   hitStop(ms) {
     if (!this.enabled || typeof ms !== 'number' || !(ms > 0)) return false;
     if (this.sinceStop < HITSTOP_GAP_MS) { this.stats.skipped++; return false; }
@@ -34,13 +35,17 @@ export class TimeFx {
   }
   update(realDt) {
     const ms = Number.isFinite(realDt) && realDt > 0 ? realDt * 1000 : 0;
-    if (!this.enabled) { this.stopLeft = 0; this.slowLeft = 0; return 1; }
-    let k = 1;
+    if (!this.enabled) { this.stopLeft = 0; this.slowLeft = 0; this.pitch = 1; return 1; }
+    let k = 1, slow = 1;
     if (this.stopLeft > 0) k = HIT_SLOW;
     if (this.slowLeft > 0) {
       const ease = this.slowLeft < EASE_MS ? this.slowLeft / EASE_MS : 1;      // 1 -> 0 over the last EASE_MS
-      k = Math.min(k, 1 - (1 - this.slowScale) * ease);
+      slow = 1 - (1 - this.slowScale) * ease;
+      k = Math.min(k, slow);
     }
+    // (sound: halfway to the clock's speed, so a slowed bang is lower and longer but still a bang; a hit-stop is too
+    // short to hear as a pitch change)
+    this.pitch = 0.5 + 0.5 * slow;
     this.stopLeft = Math.max(0, this.stopLeft - ms); this.slowLeft = Math.max(0, this.slowLeft - ms);
     this.sinceStop += ms; this.sinceSlow += ms;
     return k;

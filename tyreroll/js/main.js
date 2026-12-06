@@ -1559,6 +1559,7 @@ function frame(now) {
   // hit-stop and slow motion: only on my own throw, single-player, with full motion (the shake above runs on realDt)
   timeFx.enabled = settings.motion >= 0.5 && !mpOn();
   const timeK = timeFx.update(realDt);
+  sfx.timePitch = timeFx.pitch;
   if (state === 'run') dt *= timeK;
   if (holdSim) dt = 0;     // test hook: time stands still between fastForward calls, so a scripted run is repeatable
   elapsed += dt;

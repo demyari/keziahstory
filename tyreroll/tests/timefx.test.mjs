@@ -84,3 +84,14 @@ test('which hits stop the clock and buzz the hand: the hard ones, the hardest lo
   // nothing at all: soft or far-off things, and anything not known
   for (const [t, d] of [['stuff', { what: 'bounce' }], ['stuff', { what: 'boom' }], ['magpie', {}], ['dogChase', {}], ['burn', {}], ['nonsense', {}], ['stuff', null], [null, null]]) assert.equal(impactFeel(t, d), null, String(t));
 });
+
+test('the sound\'s pitch follows slow motion (down while slowed, back after), not a hit-stop, and is 1 when off', () => {
+  const fx = new TimeFx();
+  fx.update(0.016); assert.equal(fx.pitch, 1);
+  fx.hitStop(100); fx.update(0.016); assert.equal(fx.pitch, 1, 'a hit-stop is too short to hear as a pitch change');
+  fx.reset(); fx.slowMo(0.45, 800); fx.update(0.016);
+  assert.ok(fx.pitch < 0.85 && fx.pitch >= 0.5, `slowed: ${fx.pitch}`);
+  for (let t = 0; t < 1200; t += 16) fx.update(0.016);
+  assert.equal(fx.pitch, 1, 'back once it is over');
+  fx.reset(); fx.slowMo(0.45, 800); fx.enabled = false; fx.update(0.016); assert.equal(fx.pitch, 1);
+});

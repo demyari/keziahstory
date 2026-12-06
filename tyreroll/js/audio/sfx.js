@@ -82,6 +82,8 @@ import { comboPitch } from '../game/combo.js';
 export const RECIPES = Object.create(null);
 // (sounds with their own call that takes more than a loudness, and the card's: the hill does not play these by name)
 const NOT_BY_NAME = { thud: 1, twang: 1, crack: 1, baa: 1, moo: 1, ding: 1, cheer: 1, cheerBig: 1, cardPop: 1, cardRecord: 1, cardRare: 1 };
+// (sounds of the interface, not of the hill: slow motion does not pitch them down)
+const TIMELESS = new Set(['ding', 'cheer', 'cheerBig', 'cardPop', 'cardRecord', 'cardRare']);
 const def = (name, gap, prio, o, make) => {
   if (RECIPES[name]) throw new Error(`sfx: the sound "${name}" is defined twice`);   // (the second would replace the first)
   RECIPES[name] = { gap, prio, ...o, make };
@@ -304,6 +306,7 @@ export class Sfx {
    * @param {object} [o.bank]                 rendered sounds from another Sfx (to measure them through this one)
    */
   constructor({ volume = 0.9, AudioContextClass = null, OfflineAudioContextClass = null, context = null, bank = null } = {}) {
+    this.timePitch = 1;          // slow motion (game/timeFx.js pitch): world sounds started now play this much lower
     this.ctx = null;
     this.muted = false;
     this.volume = volume;
@@ -829,7 +832,8 @@ export class Sfx {
       let li = 0;
       for (let i = 1; i < lv.length; i++) if (Math.abs(lv[i] - k) < Math.abs(lv[li] - k)) li = i;
       const vary = rec.semis === 0 ? 0 : (rec.semis || 0.6);
-      const rate = pitch * Math.pow(2, (this._rand() * 2 - 1) * vary / 12);
+      const tp = this.timePitch, slowed = TIMELESS.has(name) || !(tp >= 0.5 && tp < 1) ? 1 : tp;     // slow motion: the world sounds lower
+      const rate = pitch * slowed * Math.pow(2, (this._rand() * 2 - 1) * vary / 12);
       g *= Math.pow(10, (this._rand() * 2 - 1) * 1.5 / 20);                  // (and 1.5 dB either way)
       const bufs = this.bank.buf[name] && this.bank.state[name] === 2 ? this.bank.buf[name][li] : null;
       if (bufs && bufs.length) {
@@ -861,9 +865,9 @@ export class Sfx {
         for (let i = 0; i < ends.length; i++) { if (ends[i] <= now) { free = i; break; } if (ends[i] < ends[soonest]) soonest = i; }
         if (free < 0) { if (rec.prio < 3) { this.stats.dropped++; return; } free = soonest; }
         st[oldest] = t;
-        this.gk = g * (rec.k ? 1 : aff(k)); this.pitchK = pitch;
+        this.gk = g * (rec.k ? 1 : aff(k)); this.pitchK = pitch * slowed;
         try { rec.make(this, t, k); } finally { this.gk = 1; this.pitchK = 1; }
-        ends[free] = Math.max(ends[free], t + lengthOf(name, k) / pitch);
+        ends[free] = Math.max(ends[free], t + lengthOf(name, k) / (pitch * slowed));
         this.stats.live++;
         this._want(name);
       }

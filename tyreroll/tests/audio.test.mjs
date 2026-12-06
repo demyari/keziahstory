@@ -363,3 +363,15 @@ test('report() says what is in memory and how busy the voices are', async () => 
   assert.equal(sfx.report().voices, 2); assert.equal(sfx.report().maxVoices, 32);      // (16 from memory and 16 played live)
   for (const k of ['merged', 'culled', 'stolen', 'live']) assert.ok(k in r, k);
 });
+
+test('slow motion pitches the world\'s sounds down while it lasts; the card, the chime and the tunes keep their pitch', async () => {
+  const sfx = await warm();
+  sfx._rand = () => 0.5;                                      // (no random detune: the pitch is the pitch asked for)
+  sfx.ctx.currentTime += 1; sfx.thud(0.8); const r1 = sfx.ctx.takeStarted()[0].playbackRate.value;
+  sfx.timePitch = 0.7;
+  sfx.ctx.currentTime += 1; sfx.thud(0.8); const r2 = sfx.ctx.takeStarted()[0].playbackRate.value;
+  assert.ok(Math.abs(r2 / r1 - 0.7) < 1e-9, `a thud in slow motion: ${r2} against ${r1}`);
+  sfx.ctx.currentTime += 1; sfx.ding(0); assert.equal(sfx.ctx.takeStarted()[0].playbackRate.value, 1, 'the ding is the interface: not slowed');
+  sfx.ctx.currentTime += 1; sfx.ui('record'); const ui = sfx.ctx.takeStarted(); assert.ok(ui.length && ui.every((s) => s.playbackRate.value === 1), 'the card\'s sounds are not slowed');
+  for (const bad of [NaN, 0, -1, 5]) { sfx.timePitch = bad; sfx.ctx.currentTime += 1; sfx.thud(0.8); const r = sfx.ctx.takeStarted()[0].playbackRate.value; assert.ok(r >= 0.5 * r1 - 1e-9 && r <= r1 + 1e-9, `timePitch ${bad} gives ${r}`); }
+});
