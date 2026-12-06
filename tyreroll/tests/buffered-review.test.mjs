@@ -996,6 +996,7 @@ test('a tyre named like something every object has is not a tyre', async () => {
   const host = new Session(ta, {}, opts), join = new Session(tb, B.cb, opts);
   await host.host(1); await join.join('10.0.0.1', 1); await tick();
   for (const id of odd) ta.send({ t: 'ready', pv: PROTOCOL, sel: { tyreId: id, sizeIndex: 0, rimId: 'none' } });
+  for (const id of ['car tyre', 'car<b>', 'car\n', '']) ta.send({ t: 'ready', pv: PROTOCOL, sel: { tyreId: id, sizeIndex: 0, rimId: 'none' } });   // (and an id is a word)
   ta.send({ t: 'ready', pv: PROTOCOL, sel: { tyreId: 'car', sizeIndex: 0, rimId: 'constructor' } });
   await tick();
   assert.deepEqual(B.ev.filter((e) => e[0] === 'onPeerReady'), []);
@@ -1106,4 +1107,14 @@ test('the gate gives up on a recording that has stopped moving, long before its 
   for (; t < 400000 && let1 < 0; t += FRAME) if (g.update(play, t)) let1 = t;
   assert.equal(ran, 1); assert.equal(g.stats.gaveUp, 1);
   assert.ok(let1 - 5000 <= GATE_GRACE_MS * 2 + 50, `stuck at ${Math.round(play)}: let go ${Math.round(let1 - 5000)} ms after it stopped moving`);
+});
+
+test('the gate: time a cleared gate spent stuck is not carried into the next hold', () => {
+  const g = new TurnGate(); let ran = 0;
+  g.hold(100000, 0, 0);
+  for (let t = 0; t < GATE_GRACE_MS - 100; t += FRAME) g.update(0, t);    // stuck, nearly long enough to give up
+  g.clear();
+  g.hold(50000, 10, 5000); g.defer(() => ran++);
+  for (let t = 5000, k = 10; t < 5000 + GATE_GRACE_MS - 200; t += FRAME) assert.equal(g.update(k, t), false, 'a new hold starts with nothing spent');
+  assert.equal(ran, 0); assert.equal(g.stats.gaveUp, 0);
 });

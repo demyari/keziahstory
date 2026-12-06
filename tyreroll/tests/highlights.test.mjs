@@ -146,6 +146,8 @@ test('a busy page: timers that come late never bunch the bursts or stack the pop
   // on time, it is the plan itself
   const p2 = new RevealPacer(plan), at = [];
   let t = 0;
-  for (;;) { const w = p2.run(t, (s) => at.push([t, s.what])); if (w < 0) break; t += w; }
+  let onTime = 0;
+  for (;;) { onTime++; const w = p2.run(t, (s) => at.push([t, s.what])); if (w < 0) break; t += w; }
+  assert.ok(calls <= new Set(plan.map((s) => s.at)).size + 1, `it comes back when the next step is due, not sooner (${onTime} calls)`);
   assert.deepEqual(at, plan.map((s) => [s.at, s.what]));
 });

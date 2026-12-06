@@ -66,7 +66,7 @@ export class TurnGate {
     if (!there && this.left > 0 && this.still < GATE_GRACE_MS) return false;
     if (!there) this.stats.gaveUp++;
     this.stats.lastWaitMs = nowMs - this._at;
-    this.k = NaN; this.left = 0; this.still = 0;
+    this.k = NaN; this.left = 0;
     // (what was put aside may itself hold the gate again, or put more aside: those wait for the next time)
     const q = this.q; this.q = [];
     for (let i = 0; i < q.length; i++) {
