@@ -96,6 +96,14 @@ Whether it is audible on a phone speaker cannot. To measure loudness or clipping
 the sound with an `OfflineAudioContext` in the page and read the samples back; do not
 install audio tools.
 
+Music: `node tools/music-check.cjs --out DIR` renders every layer and stinger as the game
+does, checks length, loop seam, level and tuning, plays a made-up run through the game's own
+music code and sound engine, and writes listening files (WAV; MP3, a loudness reading and a
+spectrum picture too where `ffmpeg` already exists on the machine). In the game,
+`__tyre.music.report()` and `snapshot().music` say which tune and layers are playing;
+`?music=0..1` and `__tyre.setMusic(v)` set the volume. Nobody here can hear it: send the
+files to the user and say so.
+
 ## Two-player
 
 A change to anything under `tyreroll/js/net/`, to `mpStream`, or to the ghost or watch code

@@ -191,8 +191,12 @@ const p95 = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s
   const secs = +opt.secs;
   const mayhemLog = {};
   if (opt.shots) fs.mkdirSync(opt.shots, { recursive: true });
+  const musicLog = [];
+  const musicOf = (p) => p.evaluate(() => { const m = window.__tyre.music; if (!m) return null; const r = m.report(); return `${r.tune} ${r.layers}`; });
   for (let s = 1; s <= secs; s++) {
     await B.waitForTimeout(1000);
+    // what each page's music is doing, once a second (the watcher's should follow the watched tyre, not its own)
+    if (s === 1 || s === 3 || s === Math.min(6, secs)) musicLog.push({ s, thrower: await musicOf(A), watcher: await musicOf(B) });
     // --hitch MS: the thrower's page freezes for that long every other second (a slow phone, a notification)
     if (+opt.hitch > 0 && s % 2 === 0) await A.evaluate((ms) => { const t = performance.now(); while (performance.now() - t < ms); }, +opt.hitch);
     // --boost: at 2 s the thrower uses a boost; the watcher writes down when the news came and when it acted on it
@@ -277,6 +281,7 @@ const p95 = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s
     behindMs: Math.round(med(r.behind)), offPathTypicalM: +med(r.off).toFixed(3), offPath95M: +p95(r.off).toFixed(3), offPathWorstM: +Math.max(0, ...r.off).toFixed(3),
     worstLurchM: +r.lurch.toFixed(3), lurch99M: +pct(r.trace.map((x) => x[4]), 0.99).toFixed(3), stalls: r.stalls, wentBackwards: r.back, teleportsInRun: r.teleports, cameraOffAfterJumpM: camOff == null ? null : +camOff.toFixed(1), throwerHitches: r.hitches,
     watcherSoundsPlayed: snapB.played === null || sounds0 === null ? null : snapB.played - sounds0, watcherAudio: snapB.audio,
+    music: musicLog, watcherMusic: snapB.snap ? snapB.snap.music : undefined,
     playout: snapB.snap && snapB.snap.mp ? snapB.snap.mp.playout : null, events: snapB.snap && snapB.snap.mp ? snapB.snap.mp.events : null,
     mayhem: opt.mayhem ? mayhemLog : undefined,
     hill, propSync: snapB.snap && snapB.snap.mp ? snapB.snap.mp.props : undefined, hill2, turn2,

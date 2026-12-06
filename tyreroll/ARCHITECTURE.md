@@ -151,6 +151,36 @@ a heavy rimmed truck wheel sinks), and believable responses to fences/posts/tree
     sound asked for while the context is suspended waits 0.3 s. `report()` and `stats` feed the diagnostics panel:
     nothing is dropped silently.
   - `tools/audio-check.cjs` measures every sound in real Chromium (`--bank` for the rendered ones).
+- **Music** (`js/audio/songs.js`, `musicSynth.js`, `musicDirector.js`, `music.js`). Original tunes, made by the
+  game's own code: nothing is downloaded and nothing is recorded.
+  - *The tunes are data* (`songs.js`): notes as text, a bar a string, 16 steps to the bar. Two tunes: `menu`
+    ("Smoko", 100 a minute, three layers: rhythm, chords, a whistler) and `roll` ("Down the Hill", 150 a minute,
+    six layers: drums, bass, the rest of the kit, organ, lead, "mayhem"), and seven stingers (the throw, an
+    orchestra hit, sheep, a slide whistle, and three endings). Tempos are chosen so a step is a whole number of
+    samples. Tests check that every bar adds up and that every note belongs to the chord under it.
+  - *The band* (`musicSynth.js`): every instrument is oscillators, noise and filters in an `OfflineAudioContext`.
+    Each layer is rendered once at 24 kHz mono, exactly as long as its tune, with 1.5 s of tail folded back onto
+    its start so the loop has no seam. A layer says how loud it is as an average (`level`) or, for drums, as its
+    loudest moment (`peak`). About 15 MB of memory in all; one layer is rendered at a time, the waiting tune first.
+  - *The director* (`musicDirector.js`, no Web Audio, tested in Node): told the scene (`title`, `menu`, `aim`,
+    `roll`) and the tyre's speed, air, fire and water every frame, and poked by `bump(kind)` when something
+    happens. It decides which layers are in (an excitement value from speed and events, smoothed, with two
+    thresholds a layer so nothing flickers), the tune's speed (up to 5%, 7% on fire, in steps), two filters (thin
+    in the air, muffled under water), and stingers placed on the next half beat and moved to the chord of the
+    moment. It hands `music.js` a short list of things to do at exact times; its command objects are reused.
+    `RateClock` knows exactly where the tune is while its speed is changing.
+  - *Playing* (`music.js`): all layers of a tune are looping buffer sources started at the same instant, each
+    through its own gain and pan, then a bus (dipped under an explosion), the two filters, the music volume, and
+    into the sound engine's master: mute, master volume, the speaker filter and the compressor apply to music too.
+    A layer still being rendered when its tune starts joins at the place and speed the others have reached. A new
+    AudioContext (Android closed the old one) starts the tune again on it; a hidden page is silent at once. Music
+    volume 0 means none is rendered. `report()` feeds the diagnostics panel.
+  - *The game's side* (`main.js`): `musicScene()` maps the game's state to a scene (watching the other player's
+    tyre counts as rolling), `musicFor()` turns hill events into bumps for thrower and watcher alike, and
+    `music.finish()` plays the ending: a fanfare for a best (or a win), "shave and a haircut" for an ordinary run,
+    a sad trombone for nothing scored (or a loss). Setting `music` (full, half, off) is on the title screen;
+    `?music=0..1` and `__tyre.setMusic` for checks.
+  - `tools/music-check.cjs` renders and measures all of it in real Chromium and writes listening files.
 
 All DOM/CSS: mobile-first, portrait and landscape, safe-area insets, big touch targets, 16 px min gutters.
 

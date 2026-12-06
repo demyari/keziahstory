@@ -450,3 +450,22 @@ test('music: muting the game mutes the music with it (it plays through the same 
   assert.ok(reaches(music.out, sfx.master));
   assert.equal(LAYERS.menu.length, 3);
 });
+
+test('music: a hidden page is silent at once, whatever the system does with its audio; shown again it comes back', async () => {
+  const { sfx, music, step, ctx } = await rig();
+  step(0.5);
+  music.setVisible(false);
+  assert.equal(music.out.gain.target, 0);
+  assert.ok(music.out.gain.evs.at(-1).t >= ctx.currentTime - 1e-9);
+  // the setting changed while hidden does not make it sound
+  music.setVolume(0.5);
+  assert.equal(music.out.gain.target, 0);
+  // a new audio engine made while hidden starts silent too
+  ctx._set('closed'); sfx.ensureRunning('test');
+  step(0); music.update(1 / 60, { scene: 'menu', speed: 0, air: false, fire: false, water: false });
+  assert.equal(music.ctx, sfx.ctx);
+  assert.equal(music.out.gain.value, 0);
+  music.setVisible(true);
+  assert.equal(music.out.gain.target, 0.5 * MUSIC_BASE);
+  assert.equal(music.report().errors, 0);
+});

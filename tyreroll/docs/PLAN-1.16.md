@@ -225,6 +225,47 @@ and score as before the changes; 0 errors.
 - The chat button sits on top of the aim hint ("...: straight") at the top left of the aim screen.
 - Watching from the hilltop, the ramp fills the bottom third of the screen and the tyre is small. Same.
 
+### Music (for 1.16b)
+
+*What you asked for:* music before the roll and during it, changing with what happens, in the style of a
+1990s arcade racer, and funny. *What is built:* two original tunes and seven short phrases, written as notes and
+played by instruments made in code (nothing downloaded, nothing recorded, no tune taken from any game).
+
+- **Before the roll, "Smoko"**: a slow oom-pah in A with a tuba, an organ going "pah", somebody whistling, a horse
+  clip-clopping past and a jaw harp. All three layers on the title screen; the whistler drops out in the menus;
+  only the rhythm while you aim.
+- **During the roll, "Down the Hill"**: 150 beats a minute in E, slap bass, drums, a cheap organ, a kazoo for a
+  lead with a brass section answering, and a "mayhem" layer of cowbell, tambourine, orchestra hits and sheep. It
+  starts on a crash with drums, bass and kit; the organ, the kazoo and the mayhem layer come in as the tyre
+  speeds up and things happen, and go out again when it calms down. The tune speeds up by up to 5% with the tyre
+  (7% on fire). In the air the bottom drops out of it, and a long flight gets a slide whistle and lands on an
+  orchestra hit; under water it is muffled. An explosion or a big score gets an orchestra hit in the chord of the
+  moment and the tune dips under it; an animal gets the flock.
+- **The end**: the tune winds down like a record with the power pulled, then a fanfare (a best, or a two-player
+  win), "shave and a haircut" (an ordinary run) or a sad trombone (nothing scored, or a loss). Then the waiting
+  tune comes back.
+- **Watching the other player** plays the roll tune to their tyre's speed and to what their tyre does.
+- **Music: full / half / off** on the title screen, stored. Off means none is made.
+
+OBSERVED (real Chromium, `tools/music-check.cjs`): all 16 pieces render with no error; each layer is exactly as
+long as its tune (307,200 and 460,800 samples) and none clicks where it loops; ten instruments measured on one
+note are within 1.3 cents of it, except the sheep (+16, it wobbles on purpose) and the jaw harp (+8); 14.9 MB of
+memory; a made-up 47 s run through the game's own music code and sound engine gave the layer changes, filters,
+stingers and ending expected, 0 errors, loudness -20.4 LUFS for the music alone, compressor working 3% of the
+time (and that was the explosion). OBSERVED in the game itself (headless, 915x412 and 640x360): the waiting tune
+on the title screen with three layers, two in the menus, one while aiming; the roll tune from the throw, layers
+coming in; the ending and the waiting tune after it; the Music button (48 px high, fits at 640x360) cycling full,
+half (measured 7 dB quieter), off (silent, stored), full again; the diagnostics rows; 0 page errors. OBSERVED
+with two pages over a bad link: the watcher's music plays the roll tune with the same layers as the thrower's.
+433 tests pass (47 of them for the music).
+
+NOT VERIFIED, and only you can tell: **whether it is a good tune, whether it is funny, and whether the mix is
+right**. I cannot hear. I have sent four listening files. Also not verified: on a real phone, how long the music
+takes to be made at start-up (here 1.7 to 2.6 s on an idle page; while the title screen is being drawn in
+software it took 25 to 30 s, which says nothing about a phone) and whether making it causes a visible hitch (the
+longest piece of work on the page's own thread was 9 to 13 ms here; the diagnostics panel shows it as "longest
+hold-up"); whether 15 MB more memory matters on your phone; how it sounds on the phone's speaker.
+
 ## 1. The short version
 
 1. **Watching the other player is laggy for reasons I can point to in the code**, not just "the internet". The
@@ -457,7 +498,7 @@ drawn tyre is from the true one, before and after; a recording of what the watch
 | 4 (built) | Render every one-shot once at load into a buffer (measured: 5.8 MB at start-up, 12.9 MB if every sound is used; nothing added to the download); a voice manager with two or three voices per sound, priorities and stealing. Fixes A5, A6. | M |
 | 5 (built) | Position: sounds placed in the world, quieter with distance, panned left and right (the cheap panner, not the expensive head-model one). | S |
 | 6 | Recorded samples only where synthesis sounds fake: animal voices, an explosion layer, a cheer, a countryside background (birds, wind, distant surf). CC0 sources. About 1.6 to 2.5 MB. | M |
-| 7 | Music: three or four short layers that build with speed and combo, plus stings for big moments; background and music dip under explosions. Off by default until you have heard it. | M |
+| 7 (built, for 1.16b) | Music: a waiting tune before the roll and a roll tune of six layers that come in with speed and events, plus stingers for big moments; the tune dips under explosions. You asked for it by name, so it is on by default; the title screen has Music: full / half / off. See section 0. | M |
 | 8 | Vibration through a small native bridge (the web vibration call needs a permission the app does not hold and only gives a crude buzz). Thud on landing scaled by impact, tick on wire, click on wood, heavy click on a drum. Setting to turn it off. | S to M |
 
 ### 5.3 Game feel
@@ -612,7 +653,7 @@ it as a run of 1.16 builds, or call step 5 "2.0". That is your call (section 8).
 4. **Relay**: are you willing to create a free account with a provider for a relay, so that mobile-data games do
    not go through public test brokers? I cannot create accounts.
 5. **Scope**: everything as a series of 1.16 builds in the order above, or stop after step 2 and review?
-6. **Music**: wanted at all?
+6. **Music**: wanted at all? *Answered on 6 December: yes ("before rolling music and then during the roll music and have it change based on things happening", arcade-racer style, "kinda funny"). Built for 1.16b.*
 
 ## 9. What I could not verify
 
