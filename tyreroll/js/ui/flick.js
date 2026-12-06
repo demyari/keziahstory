@@ -20,6 +20,7 @@
 
 import { el, storeGet, storeSet, clamp } from './dom.js';
 import { VSlider, OrientationPad, loftGlyph, spinGlyph, powerGlyph } from './controls.js';
+import { LEARN_THROWS, aimStage, unlocksNow } from '../game/learning.js';
 
 const DEG = Math.PI / 180;
 const WINDOW_MS = 120;
@@ -29,12 +30,29 @@ const THROWN_KEY = 'tyreroll.thrownOnce';      // (older builds: '1' after the f
 const THROWS_KEY = 'tyreroll.throws';          // how many throws so far: the how-to hints show for the first HINT_THROWS
 const HINT_THROWS = 2;
 
-function throwCount() {
+let throwsOverride = null;                     // ?throws=N (checks): the count for this page only, never saved
+
+/** How many throws this player has made. A player from a build older than the count has thrown before: they count
+ *  as past the first-run screen and the how-to hints. */
+export function throwCount() {
+  if (throwsOverride != null) return throwsOverride;
   try {
     const n = Number(localStorage.getItem(THROWS_KEY));
     if (Number.isFinite(n) && n > 0) return n;
-    return localStorage.getItem(THROWN_KEY) === '1' ? 1 : 0;
+    return localStorage.getItem(THROWN_KEY) === '1' ? Math.max(HINT_THROWS, LEARN_THROWS) : 0;
   } catch (_) { return 0; }
+}
+
+/** Set (n >= 0) or clear (null) the page-only count. */
+export function overrideThrows(n) {
+  throwsOverride = typeof n === 'number' && Number.isFinite(n) && n >= 0 ? Math.floor(n) : null;
+}
+
+function countThrow() {
+  if (throwsOverride != null) { throwsOverride++; return throwsOverride; }
+  const n = throwCount() + 1;
+  try { localStorage.setItem(THROWS_KEY, String(n)); localStorage.setItem(THROWN_KEY, '1'); } catch (_) {}
+  return n;
 }
 
 /** Grip presets. `lift` presets need limits.canLift; `heavy` presets are offered only when it can't be lifted. */
@@ -61,7 +79,7 @@ function storageSetSession(key, v) {
 
 export class FlickInput {
   constructor(element, {
-    onAim = () => {}, onPose = () => {}, onThrow = null, onFlick = null, onModeChange = null,
+    onAim = () => {}, onPose = () => {}, onThrow = null, onFlick = null, onModeChange = null, onUnlock = null,
     target = null, maxAim = 35 * DEG, limits = null, spec = null,
   } = {}) {
     this.host = element || document.body;
@@ -70,6 +88,8 @@ export class FlickInput {
     this.onThrow = onThrow || onFlick || (() => {});
     this.onFlick = onFlick;
     this.onModeChange = onModeChange;
+    this.onUnlock = onUnlock;            // the full controls have just appeared (after the first few throws)
+    this._unlockDue = false;
     this.maxAim = maxAim;
     this.enabled = false;
     this.mode = storeGet(MODE_KEY, 'swipe') === 'manual' ? 'manual' : 'swipe';
@@ -182,8 +202,20 @@ export class FlickInput {
     this.layer.classList.remove('is-launched');
     this._livePower = 0;
     this.powerLabel.textContent = '';
-    const learnt = throwCount() >= HINT_THROWS;
+    const throws = throwCount();
+    const learnt = throws >= HINT_THROWS;
+    // the first few throws: aim and flick only (loft, spin, the holds and the button way of throwing come later)
+    this.learning = aimStage(throws) === 'first';
+    this.layer.classList.toggle('is-learning', this.learning);
+    if (this.learning && this.mode === 'manual') this.setMode('swipe', true, false);
     this.hint.classList.toggle('is-faded', learnt);
+    const fresh = this._unlockDue && !this.learning;
+    this._unlockDue = false;
+    this.layer.classList.toggle('is-new', fresh);
+    if (fresh) {
+      this._note('New: loft, spin and ways to hold it', 4000);
+      if (this.onUnlock) try { this.onUnlock(); } catch (e) { console.error(e); }
+    }
     this.hint.classList.toggle('is-retired', learnt);       // from then on only a nudge ("Flick up, harder!") shows here
     window.addEventListener('keydown', this._key);
     this._renderAll();
@@ -288,9 +320,9 @@ export class FlickInput {
     return this.params.aimYaw;
   }
 
-  setMode(mode, silent = false) {
+  setMode(mode, silent = false, save = true) {
     this.mode = mode === 'manual' ? 'manual' : 'swipe';
-    storeSet(MODE_KEY, this.mode);
+    if (save) storeSet(MODE_KEY, this.mode);
     this.layer.classList.toggle('is-manual', this.mode === 'manual');
     this.powerSlider.el.hidden = this.mode !== 'manual';
     this.sendBtn.hidden = this.mode !== 'manual';
@@ -571,7 +603,8 @@ export class FlickInput {
     this._thrown = true;
     this.held = null;
     this._saveParams();
-    try { localStorage.setItem(THROWS_KEY, String(throwCount() + 1)); localStorage.setItem(THROWN_KEY, '1'); } catch (_) {}
+    this.throws = countThrow();
+    if (unlocksNow(this.throws)) this._unlockDue = true;     // (shown when the aim screen next opens)
     this.hint.classList.add('is-faded');
     this.layer.classList.add('is-launched');
     this.powerLabel.textContent = `${Math.round(this.params.power * 100)}%`;
@@ -580,19 +613,21 @@ export class FlickInput {
     try { this.onThrow(payload); } catch (err) { console.error(err); }
   }
 
-  _nudge(text) {
+  _nudge(text) { this._note(text, 1800, true); }
+
+  /** A line in the hint's place for a while: a nudge ("Flick up, harder!") gives a shake. */
+  _note(text, ms, shake = false) {
     const b = this.hint.querySelector('.tr-flick-hint-b');
     this.hint.classList.remove('is-faded');
     b.textContent = text;
     this.hint.classList.remove('is-nudge');
-    void this.hint.offsetWidth;
-    this.hint.classList.add('is-nudge');
+    if (shake) { void this.hint.offsetWidth; this.hint.classList.add('is-nudge'); }
     clearTimeout(this._nudgeT);
     this._nudgeT = setTimeout(() => {
       this._renderHint();
       this.hint.classList.remove('is-nudge');
       if (this.hint.classList.contains('is-retired')) this.hint.classList.add('is-faded');
-    }, 1800);
+    }, ms);
   }
 }
 

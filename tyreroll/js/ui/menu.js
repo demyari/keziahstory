@@ -10,6 +10,8 @@
 //   onShake(strength), shake  optional; shows a camera-shake button on the title screen (full, half, off)
 //   onMusic(volume), music    optional; shows a music button on the title screen (full, half, off)
 //   onSettings()              optional; shows a Settings button on the title screen
+//   onPlay()                  optional; Play on the title. Return true when it went somewhere itself (the first run
+//                             goes straight to the hill); otherwise Play opens the garage
 
 import { el, ensureUiRoot, storeGet, storeSet, clamp, tyreIcon, scrollBox } from './dom.js';
 
@@ -58,7 +60,7 @@ export class Menu {
   constructor({
     root = null, tyres = [], rims = [], rimsFor = null, sites = [], buildWheelSpec = null,
     onStart = () => {}, onPreview = () => {}, initial = null,
-    onScreenChange = null, onSitePreview = null, onSound = null, muted = false, onShake = null, shake = 1, onMusic = null, music = 1, onDiag = null, onSettings = null, onMultiplayer = null, onRamps = null,
+    onScreenChange = null, onSitePreview = null, onSound = null, muted = false, onShake = null, shake = 1, onMusic = null, music = 1, onDiag = null, onSettings = null, onMultiplayer = null, onRamps = null, onPlay = null,
     wallet = null, boosts = [], boostsPerRun = 3, onBuy = null,
   } = {}) {
     this.root = root || ensureUiRoot();
@@ -76,6 +78,7 @@ export class Menu {
     this.onMusic = onMusic; this.music = music;
     this.onMultiplayer = onMultiplayer;
     this.onRamps = onRamps;
+    this.onPlay = onPlay;      // optional: Play on the title; returns true if it took the player somewhere itself (the first run)
     this.wallet = wallet;      // credits and boosts in hand (js/game/boosts.js); the Boosts tab is its shop
     this.boosts = wallet ? boosts || [] : [];
     this.boostsPerRun = boostsPerRun;
@@ -311,7 +314,7 @@ export class Menu {
     const node = el('section.tr-screen.tr-title-screen', {},
       el('div.tr-title-card', {},
         el('h1.tr-title', {}, el('span.tr-title-a', { text: 'Tyre Roll' }), el('span.tr-title-b', { text: 'Awhitu' })),
-        el('button.tr-btn.tr-btn-primary.tr-btn-xl', { type: 'button', onclick: () => this.show('garage') }, 'Play'),
+        el('button.tr-btn.tr-btn-primary.tr-btn-xl', { type: 'button', onclick: () => this._play() }, 'Play'),
         this.onMultiplayer ? el('button.tr-btn.tr-btn-ghost.tr-btn-2p', { type: 'button', onclick: () => { try { this.onMultiplayer(); } catch (e) { console.error(e); } } }, 'Two players') : null,
         el('div.tr-title-row', {}, this.soundBtn, this.musicBtn, this.shakeBtn,
           this.onSettings ? el('button.tr-btn.tr-btn-ghost.tr-btn-sm.tr-settings-btn', { type: 'button', onclick: () => { try { this.onSettings(); } catch (e) { console.error(e); } } }, 'Settings') : null,
@@ -721,6 +724,12 @@ export class Menu {
   _emitSite() {
     const s = this.sites.find((x) => x.id === this.sel.siteId);
     if (s && this.onSitePreview) try { this.onSitePreview(s); } catch (e) { console.error(e); }
+  }
+
+  _play() {
+    let took = false;
+    if (this.onPlay) try { took = this.onPlay() === true; } catch (e) { console.error(e); }
+    if (!took) this.show('garage');
   }
 
   _start() {

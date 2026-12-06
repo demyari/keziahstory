@@ -473,6 +473,18 @@ html, body { overscroll-behavior: none; }
   text-shadow: 0 2px 6px rgba(0, 0, 0, 0.75);
 }
 .tr-flick-mode { position: absolute; top: var(--tr-sat); right: var(--tr-sar); min-height: 48px; padding: 0 14px; font-size: 14px; }
+/* the first few throws: aim and flick only */
+.tr-flick.is-learning .tr-throw-left, .tr-flick.is-learning .tr-throw-right,
+.tr-flick.is-learning .tr-throw-presets, .tr-flick.is-learning .tr-flick-mode { display: none; }
+/* ...and when the rest arrives, it rises into place (a fade only, with reduced motion) */
+.tr-flick.is-new .tr-throw-left, .tr-flick.is-new .tr-throw-right,
+.tr-flick.is-new .tr-throw-presets, .tr-flick.is-new .tr-flick-mode { animation: tr-new-in 0.6s cubic-bezier(0.2, 1.4, 0.4, 1) both; }
+.tr-flick.is-new .tr-throw-presets { animation-delay: 0.15s; }
+@keyframes tr-new-in { from { opacity: 0; transform: translateY(18px) scale(0.92); } }
+@media (prefers-reduced-motion: reduce) {
+  .tr-flick.is-new .tr-throw-left, .tr-flick.is-new .tr-throw-right,
+  .tr-flick.is-new .tr-throw-presets, .tr-flick.is-new .tr-flick-mode { animation: tr-fade-in 0.3s ease-out both; }
+}
 
 /* side clusters: loft (left), spin + power + orientation pad + send (right) */
 .tr-throw-left, .tr-throw-right {
