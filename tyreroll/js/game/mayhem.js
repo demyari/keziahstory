@@ -11,6 +11,7 @@
 //   score(award, id)                 called to score something only this module knows about (the tyre catching fire)
 import * as THREE from '../../vendor/three.module.min.js';
 import { Particles } from '../render/particles.js';
+import { mulberry32 } from '../world/terrain/noise.js';
 
 const AWARD_FIRE = { key: 'tyreFire', pts: 150, hit: 'TYRE ON FIRE!', line: 'Tyre set alight', group: 'fire' };
 const AWARD_BURNING = { key: 'burning', pts: 40, hit: 'Still burning!', line: 'Kept it burning (per 5 s)', group: 'fire' };
@@ -53,7 +54,10 @@ export class Mayhem {
     this.onFire = false; this.fireT = 0; this.fires = 0; this.ticks = 0; this.emitAcc = 0;
     this.bees = 0; this.later = []; this.warped = false;
     // the grass a burning tyre leaves alight behind it (the world reads it too: stock that walks into it catches)
+    // (where a patch lands and how long it burns decide what catches, so they come from a seeded generator, the same
+    // on every run of the same hill: begin())
     this.trail = props.hot || (props.hot = []);
+    this.rand = mulberry32(1);
     this.trailD = 0; this.trailN = 0; this.trailM = 0; this.lastX = NaN; this.lastZ = NaN;
     this.zip = null; this.zapT = 0; this.stared = false; this.planeT = 0; this.lampHold = 0;
     // the night stage: the burning tyre is the lamp (in the scene only at night, so that daytime pays nothing for it)
@@ -68,6 +72,7 @@ export class Mayhem {
     this.onFire = false; this.fireT = 0; this.fires = 0; this.ticks = 0; this.bees = 0; this.warped = false;
     this.later.length = 0;
     this.trail.length = 0; this.trailD = 0; this.trailN = 0; this.trailM = 0; this.lastX = NaN; this.lastZ = NaN;
+    this.rand = mulberry32(Math.imul(((this.props && this.props.seed) | 0) || 1, 40503) + 977);
     this.zip = null; this.zapT = 0; this.stared = false;
   }
 
@@ -387,7 +392,8 @@ export class Mayhem {
         if (this.trailD >= 1.7) {
           this.trailD = 0;
           if (this.trail.length >= TRAIL_MAX) this.trail.shift();
-          this.trail.push({ x: p.x + (Math.random() - 0.5) * 0.5, z: p.z + (Math.random() - 0.5) * 0.5, y: T.heightAt(p.x, p.z), t: 4.5 + Math.random() * 3.5 });
+          const rand = this.rand;
+          this.trail.push({ x: p.x + (rand() - 0.5) * 0.5, z: p.z + (rand() - 0.5) * 0.5, y: T.heightAt(p.x, p.z), t: 4.5 + rand() * 3.5 });
           if ((this.trailN++ & 1) === 0) this.splat(p.x, p.z, 1.0 + Math.random() * 0.5, 0x15120f);
         }
         if (this.trailM >= 40) { this.trailM -= 40; if (this.score) this.score(AWARD_TRAIL, 'trail' + this.trailN); }

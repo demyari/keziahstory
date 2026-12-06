@@ -274,7 +274,7 @@ export class AnimalSystem {
   }
 
   /** Out they come (whoever was in the portaloo), running away from the tyre. */
-  release(a, x, z) {
+  release(a, x, z, ns = false) {
     if (!a || !a.hidden) return;
     const P = this.props;
     a.hidden = false; a.collider.broken = false;
@@ -284,11 +284,12 @@ export class AnimalSystem {
     a.timer = 9; a.paper = 7;
     this._stand(a);
     P.fx('feathers', a.x, a.cy + 0.5, a.z, 14, 0xffffff, 0.6, 0, 0);
-    P._event('looRun', { kind: 'person', id: 'loo' + a.collider.id, name: a.collider.name, x: a.x, y: a.cy, z: a.z,
-      award: { key: 'looRun', pts: 350, hit: 'Somebody was in there!!', line: 'Caught short in the portaloo', group: 'animal' } });
+    // (ns: the portaloo was knocked over by the other player's doing: they run out all the same, for no points)
+    P._event('looRun', { kind: 'person', id: 'loo' + a.collider.id, name: a.collider.name, x: a.x, y: a.cy, z: a.z, ns: ns || undefined,
+      award: ns ? undefined : { key: 'looRun', pts: 350, hit: 'Somebody was in there!!', line: 'Caught short in the portaloo', group: 'animal' } });
   }
 
-  /** Something big has come down along (x0, z0)-(x1, z1). */
+  /** Something big has come down along (x0, z0)-(x1, z1). ns: it was the other player's doing (no score for it here). */
   crush(x0, z0, x1, z1, w, ns = false) {
     const dx = x1 - x0, dz = z1 - z0, L2 = dx * dx + dz * dz || 1;
     for (const a of this.list) {
@@ -296,7 +297,7 @@ export class AnimalSystem {
       const t = clamp(((a.x - x0) * dx + (a.z - z0) * dz) / L2, 0, 1);
       if (Math.hypot(a.x - x0 - dx * t, a.z - z0 - dz * t) > w + a.S.r) continue;
       if (a.S.popSpeed || Number.isFinite(a.S.popDv)) this._pop(a, null, false, ns);
-      else { a.Jy += 4 * a.S.mass; a.Jx += (a.x - x0 - dx * t) * 3 * a.S.mass; a.Jz += (a.z - z0 - dz * t) * 3 * a.S.mass; }
+      else { a.Jy += 4 * a.S.mass; a.Jx += (a.x - x0 - dx * t) * 3 * a.S.mass; a.Jz += (a.z - z0 - dz * t) * 3 * a.S.mass; a.nsHit = !!ns; }
     }
   }
 
@@ -360,6 +361,7 @@ export class AnimalSystem {
     const a = c._a;
     const J = info.impulse > 0 ? info.impulse : (info.force > 0 ? info.force * (info.dt > 0 ? info.dt : 0.001) : 0);
     if (!J) return;
+    if (a.nsHit && !this.props.puppet) a.nsHit = false;      // (this player's own tyre has hit it: the knock is theirs)
     const n = info.normal;
     // n = direction the animal is pushed (physics contract: from the tyre into the collider)
     if (n) { a.Jx += n.x * J; a.Jy += n.y * J; a.Jz += n.z * J; }
@@ -385,7 +387,7 @@ export class AnimalSystem {
     if (P.debris && S.gib.length) P.debris.spawn(Math.round((S.feathers ? 6 : 14) * big), a.x, a.cy, a.z, vx, 2.5, vz, 5 + big * 2, S.gib, S.feathers ? 0.07 : 0.1 + 0.08 * big, 4);
     if (a.fireT > 0) { a.fireT = 0; this.alight = Math.max(0, (this.alight || 0) - 1); }
     const base = POP[a.kind] || { key: a.kind + 'Pop', pts: Math.round((S.award ? S.award.pts : 100) * 1.8), hit: `${cap(S.name)} exploded!`, line: `${cap(S.name)} exploded`, group: 'animal' };
-    P._event(a.kind + 'Pop', { collider: a.collider, kind: a.kind, id: 'pop' + a.collider.id, name: a.collider.name, exploded: true, x: a.x, y: a.cy, z: a.z, award: ns ? undefined : base });
+    P._event(a.kind + 'Pop', { collider: a.collider, kind: a.kind, id: 'pop' + a.collider.id, name: a.collider.name, exploded: true, x: a.x, y: a.cy, z: a.z, award: ns ? undefined : base, ns: ns || undefined });
   }
 
   // ---- two-player, watching: told by the other phone
@@ -531,13 +533,14 @@ export class AnimalSystem {
       if (a.Jx || a.Jy || a.Jz) {
         const dvx = a.Jx / S.mass, dvy = a.Jy / S.mass, dvz = a.Jz / S.mass;
         a.Jx = a.Jy = a.Jz = 0;
+        const nsHit = a.nsHit; a.nsHit = false;            // (shoved by something the other player set going)
         const dvh = Math.hypot(dvx, dvz), dv = Math.hypot(dvx, dvy, dvz);
         if (a.cool <= 0 && dv > 0.15) {
           a.cool = 1.5;
           a.hitCount++;
           P._event(a.kind === 'sheep' ? 'sheepHit' : a.kind === 'cow' ? 'cowHit' : 'animalHit', {
             collider: a.collider, kind: a.kind, name: a.collider.name, speed: dv, impulse: dv * S.mass,
-            bowled: dv > S.tumbleDv, x: a.x, y: a.cy, z: a.z, award: a.award || undefined,
+            bowled: dv > S.tumbleDv, x: a.x, y: a.cy, z: a.z, award: nsHit ? undefined : a.award || undefined, ns: nsHit || undefined,
           });
           if (S.feathers) P.fx('feathers', a.x, a.cy, a.z, 8, S.feathers, S.r, 0, 0);
           // (watching the other player's burning tyre, this phone is told what it lit and what it roasted)
@@ -758,7 +761,7 @@ export class AnimalSystem {
       a.state = 'graze'; a.timer = this.rng.range(0, 6); a.speed = 0;
       a.vx = a.vy = a.vz = a.wx = a.wy = a.wz = 0; a.Jx = a.Jy = a.Jz = 0; a.cool = 0; a.hitCount = 0;
       a.Jacc = 0; a.hitSpeed = 0; a.jAge = 9; a.lift = 0; a.roastT = 0;
-      a.fireT = 0; a.ns = false; a.cool2 = 0; a.swoops = 0; a.pass = 0; a.paper = 0; a.tosses = 0; a.hidden = a.hidden0; a.netT = 0;
+      a.fireT = 0; a.ns = false; a.nsHit = false; a.cool2 = 0; a.swoops = 0; a.pass = 0; a.paper = 0; a.tosses = 0; a.hidden = a.hidden0; a.netT = 0;
       a.dead = false; a.collider.broken = this._away(a);
       if (a.roast) { a.roast = false; if (a.mesh) { a.mesh.setColorAt(a.inst, _col.setHex(a.tint)); if (a.mesh.instanceColor) a.mesh.instanceColor.needsUpdate = true; } }
       this._stand(a);

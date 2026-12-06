@@ -168,10 +168,11 @@ export class Trail {
       if (tj >= from && tj <= t) { const dx = qx - x, dz = qz - z; if (dx * dx + dz * dz <= r2) return true; }
       if (pt !== -Infinity && tj >= from && pt <= t) {
         const sx = qx - px, sz = qz - pz, len2 = sx * sx + sz * sz;
-        if (len2 > 1e-6 && len2 < TELEPORT * TELEPORT) {
-          // the part of the straight line between them that falls inside the time asked about
+        if (len2 < TELEPORT * TELEPORT) {
+          // the part of the straight line between them that falls inside the time asked about (a tyre that stood
+          // still between the two was at that one place the whole time: neither end need be inside the time asked)
           const span = tj - pt, u0 = Math.max(0, (from - pt) / span), u1 = Math.min(1, (t - pt) / span);
-          const u = Math.max(u0, Math.min(u1, ((x - px) * sx + (z - pz) * sz) / len2));
+          const u = len2 > 1e-6 ? Math.max(u0, Math.min(u1, ((x - px) * sx + (z - pz) * sz) / len2)) : u0;
           const dx = px + sx * u - x, dz = pz + sz * u - z;
           if (dx * dx + dz * dz <= r2) return true;
         }
@@ -199,8 +200,11 @@ export function replayContacts(props, flat, tyre, stats, lateMs = 0) {
     const c = props.colliders[id - 1];
     if (!c || c.id !== id || typeof c.onContact !== 'function') { stats.refused++; continue; }
     const px = flat[o + PX], py = flat[o + PY], pz = flat[o + PZ];
-    // (late: where the picture was `late` ago, give or take a few frames; not everywhere it has been since)
-    if (!tyre || !(trail ? trail.near(px, pz, NEAR, tyre.k - late + SLACK_MS, 2 * SLACK_MS) : late === 0 && Math.hypot(px - tyre.x, pz - tyre.z) <= NEAR)) { stats.refused++; continue; }
+    // (late: where the picture was `late` ago, give or take a few frames; not everywhere it has been since. Late by
+    // less than those few frames, "then" includes now: where the tyre is drawn in this very frame, which the trail may
+    // not hold yet, since it keeps one place every 30 ms)
+    if (!tyre || !(trail ? trail.near(px, pz, NEAR, tyre.k - late + SLACK_MS, 2 * SLACK_MS) || (late <= SLACK_MS && Math.hypot(px - tyre.x, pz - tyre.z) <= NEAR)
+      : late === 0 && Math.hypot(px - tyre.x, pz - tyre.z) <= NEAR)) { stats.refused++; continue; }
     const mover = c._a || (c._o && Number.isFinite(c.mass)) || c.air;
     if (mover && (fl & HAS_CENTRE)) {
       // it moves by itself or has been shoved: it is where the thrower's phone says it is

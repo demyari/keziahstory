@@ -403,6 +403,9 @@ export class Scoring {
    */
   onPropEvent(type, data = {}) {
     data = data || {};
+    // (two-player: the other player's doing still playing out after the turn changed. Seen and heard, never scored,
+    // whichever way the event would have been scored: its own award, or by what kind of thing it is)
+    if (data.ns) return null;
     if (data.award) return this._hit(data.award.key, { ...data, id: data.id ?? (data.collider && data.collider.id), name: data.name || (data.collider && data.collider.name) });
     if (OWN_AWARD.has(type)) return null;
     const raw = String(type || '') + ' ' + (data.kind || '');

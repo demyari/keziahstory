@@ -217,10 +217,11 @@ export class StuffSystem {
     const d = { collider: o.collider, kind: o.type, id: 'st' + o.id, name: T.name, what, snd: T.snd, x: o.x, y: o.y, z: o.z, ...extra };
     const a = (T.awards && T.awards[what]) || (what !== 'clang' && what !== 'thud' ? T.award : null);
     // (o.ns: this is the other player's doing still playing out, see disown(): seen and heard, not scored)
-    if (a && !o.ns && !o.scored.includes(what)) { o.scored += what + ' '; d.award = a; if (T.cost != null && what !== 'clang') d.cost = T.cost; }
+    if (o.ns) d.ns = true;
+    else if (a && !o.scored.includes(what)) { o.scored += what + ' '; d.award = a; if (T.cost != null && what !== 'clang') d.cost = T.cost; }
     P._event('stuff', d);
     // somebody was in there
-    if (o.inside && !o.let && (what === 'knock' || what === 'smash' || what === 'squash')) { o.let = true; if (P.animals && P.animals.release) P.animals.release(o.inside, o.x, o.z, o.Jx, o.Jz); }
+    if (o.inside && !o.let && (what === 'knock' || what === 'smash' || what === 'squash')) { o.let = true; if (P.animals && P.animals.release) P.animals.release(o.inside, o.x, o.z, !!o.ns); }
   }
 
   // called from the tyre physics every substep in contact: no allocation
@@ -296,7 +297,7 @@ export class StuffSystem {
     // the last of a set (all three stumps)
     if (o.set && T.setAward && !o.set.done && o.set.every((q) => q.gone)) {
       o.set.done = true;
-      this.props._event('stuff', { kind: o.type, id: 'set' + o.set[0].id, name: T.name, what: 'set', snd: T.setSnd, x: o.x, y: o.y, z: o.z, award: T.setAward });
+      this.props._event('stuff', { kind: o.type, id: 'set' + o.set[0].id, name: T.name, what: 'set', snd: T.setSnd, x: o.x, y: o.y, z: o.z, award: o.ns ? undefined : T.setAward, ns: o.ns || undefined });
     }
     this._write(o);
   }
@@ -304,7 +305,8 @@ export class StuffSystem {
   /**
    * Two-player: the turn has passed to this phone. What is on a fuse, still in the air or still toppling is the other
    * player's doing and scores nothing here, nor does what it sets off or lands on (see _boom, _thud). A thing this
-   * player's tyre then touches is theirs.
+   * player's tyre then touches is theirs. Whose a thing is follows whatever moved it last, in both directions, with
+   * one exception: a thing already on a fuse keeps the owner of the blast that lit it.
    */
   disown() { for (const o of this.list) if (!o.gone && (o.fuse > 0 || o.fall || (o.state !== 'rest' && !o.off))) o.ns = true; }
 
@@ -325,7 +327,7 @@ export class StuffSystem {
       const dx = q.x - o.x, dz = q.z - o.z, d = Math.hypot(dx, dz);
       if (d > r || d < 1e-3) continue;
       const k = (1 - d / r) * Math.min(14, 900 / q.T.mass);
-      q.Jx += dx / d * k * q.T.mass; q.Jz += dz / d * k * q.T.mass; q.Jy += k * 0.5 * q.T.mass; q.ns = !!o.ns; this._wake(q);
+      q.Jx += dx / d * k * q.T.mass; q.Jz += dz / d * k * q.T.mass; q.Jy += k * 0.5 * q.T.mass; if (!(q.fuse > 0)) q.ns = !!o.ns; this._wake(q);
     }
     // ... and anything else that can go bang goes bang a moment later
     for (const q of this.list) {
@@ -374,7 +376,7 @@ export class StuffSystem {
       if (Math.abs(qx) > H + 3 || Math.abs(qz) > H + 3) continue;
       const s = clamp(qx * F.dx + qz * F.dz, 0, H), d = Math.hypot(qx - F.dx * s, qz - F.dz * s);
       if (d > 1.4 + (q.T.body ? 0.4 : 0) || s < 1) continue;
-      if (o.ns) q.ns = true;                              // (not this player's doing, and neither is what it lands on)
+      if (!(q.fuse > 0)) q.ns = !!o.ns;                   // (whose the falling thing is, so is what it lands on)
       if (q.T.smash) this._smash(q);
       else if (q.T.boom) this._boom(q);
       else if (q.T.squash && !q.sqTo) this._squash(q);
@@ -579,6 +581,7 @@ export class StuffSystem {
       if (foot > o.base + (Z.h ?? 0.5) || tyre.y + tyre.r < o.base - 1) continue;
       if (Z.hmin && foot < o.base + Z.hmin) continue;
       if (Z.minSpeed && !(tyre.speed > Z.minSpeed)) continue;
+      if (o.ns && !this.props.puppet) o.ns = false;       // (this player's own tyre is on it: this one is theirs)
       this._zoneFire(o, tyre);
     }
   }
