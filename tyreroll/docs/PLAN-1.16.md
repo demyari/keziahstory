@@ -357,7 +357,7 @@ In the stalled runs nothing was skipped (no jump, nothing late, nothing lost) an
 
 **After an independent review** (a separate reviewer, given the code and not my conclusions; it wrote programs that
 showed each fault) one serious fault, two medium and three small ones were found and fixed, each with a test that
-failed first (`tests/buffered-review.test.mjs`, 34 tests):
+failed first (`tests/buffered-review.test.mjs`, 36 tests):
 
 1. *Serious: the round changing hands.* In a round where the host throws second, the host has the scores the
    moment its own tyre stops, while the other phone is still watching its recording of that go. The host could press
@@ -403,6 +403,10 @@ mid-recording was run as its own check: the host went on watching for 2.8 s, the
 scores, its ordinary buttons and "Game ended: the other player left" on top (looked at; the notice was hidden behind
 the card until it was given a higher layer), and "Again!" started a single-player go. That check used a link that
 delivers in order what was sent before the goodbye; whether a real connection does is NOT VERIFIED.
+
+Breaking the fixes on purpose, one at a time (53 ways), 51 were noticed by a test; the two that were not (a new
+round arriving without the host's choice before it; the recording running right up to the newest news when their
+phone comes back) each got a test that does notice. 522 tests pass.
 
 Left as it is, on purpose: the camera and the HUD switch to "their tyre is away" when the news of the throw arrives,
 which is a third of a second to a second before the recording shows it leave the hand. Nothing is lost; it was like

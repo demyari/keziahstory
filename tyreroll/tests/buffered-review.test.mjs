@@ -181,6 +181,19 @@ test('the host\'s other choices are kept the same way, and its leaving is not ke
   assert.deepEqual(h.B.ev[h.B.ev.length - 1], ['onClosed', 'the other player left']);
 });
 
+test('a new round whose "next" never came is kept all the same', async () => {
+  const g = await game(true);
+  await playRound(g);
+  const b0 = g.B.ev.length;
+  // (the host's choice went missing; what starts the round did not)
+  g.ta.send({ t: 'start', pv: PROTOCOL, siteId: 'trig', ramps: false, sels: { host: g.host.mine.sel, join: g.join.mine.sel }, round: 2, turns: true, first: 'join', seed: 7 });
+  await tick();
+  assert.equal(g.join.round, 1); assert.equal(g.join.phase, 'results');
+  assert.deepEqual(names(g.B.ev, b0), [], 'the scores have not been shown yet');
+  g.join.seen(); await tick();
+  assert.equal(g.join.round, 2); assert.equal(g.join.phase, 'aim');
+});
+
 test('what happened at the end of one round is not sent as part of the next', async () => {
   const g = await game(true);
   await playRound(g);
@@ -419,7 +432,7 @@ function watchStream(opt, { recording = true, lat = 30 } = {}) {
   const { msgs, throwK, doneK, stops } = stream(opt);
   const po = new Playout(LINK.lan); po.configure(LINK.lan, recording);
   const gate = new TurnGate();
-  const r = { throwK, doneK, seenThrowLate: NaN, behindNearEnd: NaN, turnLate: NaN, creep: 0, waited: 0, worstStep: 0, frames: 0, gaveUp: 0, shown: 0, worstErr: 0 };
+  const r = { throwK, doneK, seenThrowLate: NaN, behindNearEnd: NaN, turnLate: NaN, creep: 0, waited: 0, worstStep: 0, frames: 0, gaveUp: 0, shown: 0, worstErr: 0, leastBehind: Infinity, heldAfter: 0 };
   let di = 0, doneAt = NaN, prev = null, turnAt = NaN, nowMs = 0;
   for (let now = SKEW; now < SKEW + 150000; now += FRAME) {
     nowMs = now - SKEW;
@@ -438,6 +451,9 @@ function watchStream(opt, { recording = true, lat = 30 } = {}) {
       if (moved > r.worstStep) r.worstStep = moved;
       // a tyre that is rolling on their phone, drawn all but still here, with nothing said about waiting
       if (o.held) r.waited++; else if (moved < 0.02) r.creep++;
+      // (how close to the newest news it ever played, and waiting it did when their phone was not standing still)
+      if (nowMs - (o.k + lat) < r.leastBehind) r.leastBehind = nowMs - (o.k + lat);
+      if (o.held && !stops.some(([from, to]) => nowMs >= from && nowMs <= to + lat + 400)) r.heldAfter++;
       if (o.k > doneK - 3000 && !(r.behindNearEnd === r.behindNearEnd)) r.behindNearEnd = nowMs - (o.k + lat);
     }
     prev = o.p.slice();
@@ -457,6 +473,15 @@ test('the thrower\'s page stops for five seconds mid-roll: the watcher waits wit
   assert.ok(r.creep < 40, `and it did not draw a rolling tyre creeping along for seconds: ${r.creep} frames`);
   assert.ok(r.worstStep < 0.9, `nothing was jumped over: the furthest it moved in a frame was ${r.worstStep.toFixed(2)} m (a third of a metre is a frame at this speed)`);
   assert.equal(r.gaveUp, 0);
+});
+
+test('when their phone comes back, the recording does not run up to the newest news: it keeps its usual distance, and does not run dry', () => {
+  const plain = watchStream({});
+  for (const away of [5000, 15000]) {
+    const r = watchStream({ awayRoll: away });
+    assert.ok(r.leastBehind > plain.leastBehind - 20, `away ${away} ms: the closest it came to the newest news was ${Math.round(r.leastBehind)} ms (an ordinary roll: ${Math.round(plain.leastBehind)})`);
+    assert.equal(r.heldAfter, 0, 'and once their phone was back it did not have to wait for it again');
+  }
 });
 
 test('... and fifteen seconds is no different', () => {
