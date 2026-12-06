@@ -156,7 +156,7 @@ export function buildRim(spec, shape, G) {
   const ri = shape.ri, hw = shape.rimW / 2, fh = shape.flangeH, W = shape.W;
   const rf = ri + fh;
   const segs = Math.max(24, Math.round(shape.segs * 0.8));
-  const baseHex = v.rimColor ?? 0x8a8f95;
+  const baseHex = v.rimPaint ?? v.rimColor ?? 0x8a8f95;        // (rimPaint: a look bought in the shop, data/cosmetics.js)
   const cat = spec.category;
   const moto = cat === 'motorbike';
   const info = { shininess: 40, reflectivity: 0.1, specular: 0x555555, shimmer: null, hubHalfWidth: hw };
@@ -242,18 +242,18 @@ export function buildRim(spec, shape, G) {
   let valveLen = clamp(0.17 * ri, 0.018, 0.06);
 
   if (style === 'alloy5' || style === 'chrome') {
-    const chrome = style === 'chrome';
-    const n = v.spokeCount || (chrome ? 6 : 5);
+    const shape6 = style === 'chrome', chrome = shape6 && v.rimPaint == null;       // (painted chrome: the same wheel, painted)
+    const n = v.spokeCount || (shape6 ? 6 : 5);
     const cLip = chrome ? col(0xf2f5f8, 1, 1) : paint(1.12, 1), cFace = chrome ? col(0xe6eaee, 1, 1) : paint(1.0, 1);
     const cIn = chrome ? col(0xb8bec6, 0.8, 0.85) : paint(0.5, 0.35);
     barrel(G, { rf, hw, tf, rIn, segs, cLip, cFace: cLip, cIn });
     // face profile (y / hw) over r / rIn
     const yP = moto
       ? [[0, 0.34], [0.26, 0.34], [0.4, 0.2], [0.8, 0.16], [0.93, 0.2], [1, 0.22]]
-      : chrome ? [[0, 0.08], [0.24, 0.08], [0.36, 0.0], [0.7, -0.02], [0.9, 0.06], [1, 0.1]]
+      : shape6 ? [[0, 0.08], [0.24, 0.08], [0.36, 0.0], [0.7, -0.02], [0.9, 0.06], [1, 0.1]]
         : [[0, 0.7], [0.24, 0.7], [0.32, 0.64], [0.5, 0.5], [0.7, 0.42], [0.86, 0.42], [0.94, 0.5], [1, 0.54]];
     const tP = moto ? [[0, 0.68], [0.26, 0.68], [0.4, 0.4], [0.8, 0.32], [1, 0.44]] : [[0, 0.34], [0.3, 0.3], [0.6, 0.2], [0.9, 0.22], [1, 0.3]];
-    const w0 = chrome ? 0.2 : n <= 3 ? 0.34 : 0.27, w1 = chrome ? 0.115 : n <= 3 ? 0.2 : 0.16;
+    const w0 = shape6 ? 0.2 : n <= 3 ? 0.34 : 0.27, w1 = shape6 ? 0.115 : n <= 3 ? 0.2 : 0.16;
     const rA = 0.27, rB = 0.93;
     const sw = (rr) => rIn * (lerp(w0, w1, smooth(rA, 0.7, rr)) + 0.3 * smooth(0.76, 0.96, rr) * (n <= 3 ? 1.6 : 1));
     const baseH = (rr) => Math.max(0, Math.PI / n - Math.asin(Math.min(1, sw(rr) / (2 * rr * rIn))));
@@ -289,7 +289,7 @@ export function buildRim(spec, shape, G) {
       lathe(G, [{ r: 0.0001, y: yH - tH, c: steelDark }, { r: R1(0.1), y: yH - tH, c: steelDark }], 10);
     }
     faceAtRim = pl(yP, 1);
-    info.shininess = chrome ? 260 : 100; info.reflectivity = chrome ? 0.86 : moto ? 0.2 : 0.34; info.specular = chrome ? 0xffffff : 0xaaaaaa;
+    info.shininess = chrome ? 260 : 100; info.reflectivity = chrome ? 0.86 : moto || v.rimPaint != null ? 0.2 : 0.34; info.specular = chrome ? 0xffffff : 0xaaaaaa;
   } else if (style === 'aircraft') {
     // two forged halves held together by a ring of tie bolts: a plain painted web with round lightening holes,
     // no hand holes or spokes, and (off the axle) an open bore with the bearing cup showing

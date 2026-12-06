@@ -48,27 +48,30 @@ sideways, and changing something leaves the page where it was.
   heavier flywheel that is harder to stop. *Lopsided* is one lump: the wheel gallops, worse the faster it goes.
   *Wobbly* is two lumps on opposite sides and opposite faces: it shimmies.
 
-## Boosts
+## The shop
 
 A finished run pays **credits**: one for every 300 points (20 at most), two more for a personal best, and two more
-for beating the other player. The garage's **Boosts** tab is the shop; you start with 6 credits. A boost is used up
-when fired. During a run the ones you hold are buttons at the edge of the screen (keys 1 to 8 on a keyboard), and up
-to three can be fired per run.
+for beating the other player. The garage's **Shop** tab spends them on looks for your tyre. They change only how it
+looks, never how it rolls or scores.
 
-| Boost | Credits | What it does |
+There are 123 things to buy in eight groups: the rubber's colour, the sidewall (coloured letters, whitewalls,
+skinwalls), the words moulded on the sidewall, rim paint, the colour of the fire when your tyre catches alight, its
+smoke, a trail behind a fast tyre, and a burst of colour on a big landing. Tap one to try it on: the wheel in the
+garage shows it. **Buy** keeps it and puts it on, and anything you own goes back on with one tap.
+
+They are meant to be saved up for:
+
+| Tier | Credits | About how many good throws |
 | --- | --- | --- |
-| 💨 Shove | 2 | A push the way the tyre is going (also gets a stopped tyre moving again) |
-| 🦘 Hop | 2 | A jump, on the ground or in mid-air |
-| 🙃 Get up | 2 | Stands a fallen tyre back on its tread, rolling |
-| 🌀 Springs | 3 | The next three landings throw it back up |
-| 🪶 Feather | 3 | A quarter of normal gravity for 5 s |
-| 🧲 Hoop magnet | 3 | Steers toward the next hoop for 6 s |
-| 🪙 Gold rush | 3 | Hits and hoops pay double for 10 s |
-| 🚀 Rocket | 4 | 3 s of thrust |
+| Common | 200 | 10 to 20 |
+| Uncommon | 500 | 25 to 50 |
+| Rare | 1,000 | 50 to 100 |
+| Epic | 2,000 | 100 to 200 |
+| Legendary | 4,000 | 200 to 400 |
 
-In a two-player game each player has their own credits and boosts and fires them on their own tyre; the other phone
-shows the boosted tyre doing it, with a burst of sparks and a "Them: 🚀 Rocket" note. Both players need the same
-version of the game.
+The boosts sold up to 1.16 are gone. Any you still held were paid back in credits, at what they cost, the first time
+1.17 opened. In a two-player game the other phone sees your tyre's look, fire, smoke, trail and landing bursts. Both
+players need the same version of the game.
 
 ## Two players
 
@@ -242,7 +245,7 @@ Budget on a phone: about 400-490k triangles (the shadow pass included) and 150-2
 
 ## Tests
 
-`npm test`: physics, terrain, props, things to hit (junk, fire, trees, animals, caves, the set pieces, the night stage, the damage bill), the aim path and the per-roll deal of loose stuff, scoring, wheel, vegetation, hoops, ramps, boosts, taking turns, chat and the two-player link and session.
+`npm test`: physics, terrain, props, things to hit (junk, fire, trees, animals, caves, the set pieces, the night stage, the damage bill), the aim path and the per-roll deal of loose stuff, scoring, wheel, vegetation, hoops, ramps, the shop and its looks, taking turns, chat and the two-player link and session.
 
 ![Garage](docs/screenshots/game-garage.png)
 ![Throw](docs/screenshots/game-throw.png)

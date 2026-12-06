@@ -15,6 +15,7 @@
 
 import { el, ensureUiRoot, storeGet, storeSet, clamp, tyreIcon, scrollBox } from './dom.js';
 import { MEDALS, spotMedals, medalTier, nextMedal } from '../data/spotMedals.js';
+import { SLOTS, TIERS, itemsFor, cosmeticById } from '../data/cosmetics.js';
 
 const STORE_KEY = 'tyreroll.selection.v1';
 const TURNS_KEY = 'tyreroll.mp.turns';
@@ -45,8 +46,8 @@ export function categoryOf(tyre) {
 
 const fmt1 = (v) => (Math.round(v * 10) / 10).toString();
 
-// two levels: pick the tyre; then, if you like, Tune it (rim, air and lead on one page). And the boosts shop.
-const GARAGE_TABS = [['tyre', 'Tyre'], ['tune', 'Tune'], ['boosts', 'Boosts']];
+// two levels: pick the tyre; then, if you like, Tune it (rim, air and lead on one page). And the shop: looks only.
+const GARAGE_TABS = [['tyre', 'Tyre'], ['tune', 'Tune'], ['shop', 'Shop']];
 const WEIGHT_KINDS = [
   ['none', 'None', 'No lead on it'],
   ['balanced', 'Balanced', 'Lead all the way round: heavier, harder to stop'],
@@ -54,6 +55,21 @@ const WEIGHT_KINDS = [
   ['wobble', 'Wobbly', 'Two lumps on opposite sides: it shimmies'],
 ];
 const WEIGHT_AMOUNTS = [[0.05, 'A bit'], [0.2, 'Heaps'], [0.5, 'Ridiculous']];
+
+const cssHex = (hex) => '#' + (hex >>> 0).toString(16).padStart(6, '0').slice(-6);
+/** The little picture of a look on its shop card: the colour where it goes on a tyre, or the colours of an effect. */
+function paintSwatch(node, c) {
+  node.dataset.slot = c.slot;
+  if (c.slot === 'words') { node.textContent = 'Aa'; return; }
+  const cols = c.hex != null ? [c.hex] : c.fire || c.smoke || c.trail || c.puff || null;
+  if (!cols) { node.classList.add('is-none'); return; }
+  const k = cols.map(cssHex);
+  const fill = k.length === 1 ? k[0] : c.cycle ? `conic-gradient(${k.join(', ')}, ${k[0]})` : `linear-gradient(135deg, ${k.join(', ')})`;
+  if (c.slot === 'tread') node.style.background = `radial-gradient(circle, #9aa0a6 0 34%, #2a2a2c 35% 40%, ${k[0]} 41%)`;
+  else if (c.slot === 'wall') node.style.background = `radial-gradient(circle, #9aa0a6 0 30%, #232325 31% 48%, ${k[0]} 49% 66%, #232325 67%)`;
+  else if (c.slot === 'rim') node.style.background = `radial-gradient(circle, ${k[0]} 0 52%, #1e1e20 53%)`;
+  else node.style.background = fill;
+}
 
 /** "Kids' bike tyre" -> "Kids' bike": the cards and tabs are all tyres already. */
 const shortName = (t) => String((t && (t.name || t.id)) || '').replace(/\s+tyre$/i, '');
@@ -63,7 +79,7 @@ export class Menu {
     root = null, tyres = [], rims = [], rimsFor = null, sites = [], buildWheelSpec = null,
     onStart = () => {}, onPreview = () => {}, initial = null,
     onScreenChange = null, onSitePreview = null, onSound = null, muted = false, onShake = null, shake = 1, onMusic = null, music = 1, onDiag = null, onSettings = null, onMultiplayer = null, onRamps = null, onPlay = null, spotBest = null,
-    wallet = null, boosts = [], boostsPerRun = 3, onBuy = null,
+    wallet = null, onShop = null,
   } = {}) {
     this.root = root || ensureUiRoot();
     this.tyres = tyres || [];
@@ -82,11 +98,11 @@ export class Menu {
     this.onRamps = onRamps;
     this.onPlay = onPlay;      // optional: Play on the title; returns true if it took the player somewhere itself (the first run)
     this.spotBest = spotBest;  // optional: (siteId) -> the best score at that spot with any tyre (for the spot medals)
-    this.wallet = wallet;      // credits and boosts in hand (js/game/boosts.js); the Boosts tab is its shop
-    this.boosts = wallet ? boosts || [] : [];
-    this.boostsPerRun = boostsPerRun;
-    this.onBuy = onBuy;
-    this.tabs = GARAGE_TABS.filter(([id]) => id !== 'boosts' || this.boosts.length);
+    this.wallet = wallet;      // credits, and the looks bought with them (js/game/wallet.js); the Shop tab spends them
+    this.onShop = onShop;      // optional: (what, id) for a sound: 'try' | 'wear' | 'buy' | 'no'
+    this.tabs = GARAGE_TABS.filter(([id]) => id !== 'shop' || this.wallet);
+    this.shopSlot = SLOTS[0].id;
+    this.trying = null;        // a look tried on in the shop and not bought: shown on the garage wheel, nowhere else
     this.flow = null;          // two-player games re-route the Next/Back buttons (see setFlow)
     this.muted = muted;
     this.screen = null;
@@ -153,7 +169,9 @@ export class Menu {
 
   get selection() {
     const { tyreId, sizeIndex, rimId, siteId, ramps, psi, weightKind, weightAmount } = this.sel;
-    return { tyreId, sizeIndex, rimId, siteId, ramps: !!ramps, psi, weights: { kind: weightKind, amount: weightKind === 'none' ? 0 : weightAmount } };
+    const out = { tyreId, sizeIndex, rimId, siteId, ramps: !!ramps, psi, weights: { kind: weightKind, amount: weightKind === 'none' ? 0 : weightAmount } };
+    if (this.wallet) out.look = { ...this.wallet.look };          // what is bought and on: never something only tried on
+    return out;
   }
 
   _save() {
@@ -417,21 +435,20 @@ export class Menu {
       el('section.tr-tune-sec', {}, head('Air'), this.psiField),
       el('section.tr-tune-sec', {}, head('Lead weights'), this.weightRow, this.weightAmtField));
 
-    // boosts: the shop. One tap buys one; they are fired with the buttons that show during a run.
-    if (this.boosts.length) {
+    // the shop: looks for the tyre, bought with credits. A tap tries one on (the wheel in the window shows it); Buy keeps
+    // it and puts it on. Owned ones go on with one tap. Nothing here changes how the tyre rolls.
+    if (this.wallet) {
       this.creditRead = el('span.tr-credit-read');
-      this.shopCards = {};
-      this.boostGrid = el('div.tr-shopgrid', {}, ...this.boosts.map((b) => {
-        const own = el('span.tr-shop-own'), price = el('span.tr-shop-price', {}, el('span.tr-coin', { 'aria-hidden': 'true' }), String(b.price));
-        const card = el('button.tr-shopcard', { type: 'button', 'data-id': b.id, onclick: () => this._buy(b.id) },
-          el('span.tr-shop-ico', { text: b.icon }),
-          el('span.tr-shop-txt', {}, el('span.tr-shop-name', { text: b.name }), el('span.tr-shop-blurb', { text: b.blurb })),
-          price, own);
-        this.shopCards[b.id] = { card, own };
-        return card;
-      }));
-      this.pages.boosts = this._scroller('.tr-page',
-        el('div.tr-label-row', {}, this.creditRead, el('span.tr-shop-note', { text: `Use ${this.boostsPerRun} per run` })), this.boostGrid);
+      this.ownRead = el('span.tr-shop-note');
+      this.slotRow = el('div.tr-opts.tr-slots', { role: 'radiogroup', 'aria-label': 'What to change' },
+        ...SLOTS.map((sl) => this._opt('tr-chip', sl.id, () => this._pickSlot(sl.id), sl.name)));
+      this.slotBlurb = el('p.tr-shop-about');
+      this.itemGrid = el('div.tr-shopgrid', { role: 'radiogroup', 'aria-label': 'Looks' });
+      this.buyName = el('span.tr-buy-name'); this.buyInfo = el('span.tr-buy-info');
+      this.buyBtn = el('button.tr-btn.tr-btn-primary.tr-buy-btn', { type: 'button', onclick: () => this._buy() }, 'Buy');
+      this.buyBar = el('div.tr-buybar', { hidden: true }, el('span.tr-buy-txt', {}, this.buyName, this.buyInfo), this.buyBtn);
+      this.pages.shop = this._scroller('.tr-page.tr-shop',
+        el('div.tr-label-row', {}, this.creditRead, this.ownRead), this.slotRow, this.slotBlurb, this.itemGrid, this.buyBar);
       this.wallet.onChange = () => { this._renderShop(); this._renderTabs(); };
     }
 
@@ -452,6 +469,9 @@ export class Menu {
     this.el.appendChild(node);
     this._setTab(this.tab);
   }
+
+  /** Open a garage tab ('tyre' | 'tune' | 'shop'): for ?go=shop and scripted checks. */
+  showTab(id) { this._setTab(id); if (id === 'shop') this._renderShop(); }
 
   _setTab(id) {
     this.tab = this.pages[id] ? id : 'tyre';
@@ -521,23 +541,84 @@ export class Menu {
     this._restoreScroll();
   }
 
-  _buy(id) {
-    const ok = this.wallet.buy(id);              // (re-renders through wallet.onChange)
-    const c = this.shopCards[id];
-    if (c) { c.card.classList.remove('is-bought', 'is-no'); void c.card.offsetWidth; c.card.classList.add(ok ? 'is-bought' : 'is-no'); }
-    if (this.onBuy) try { this.onBuy(id, ok); } catch (e) { console.error(e); }
+  _shopSound(what, id) { if (this.onShop) try { this.onShop(what, id); } catch (e) { console.error(e); } }
+
+  _pickSlot(id) {
+    if (this.shopSlot === id) return;
+    this.shopSlot = id; this.trying = null;
+    this._shopSound('try', id);
+    this._renderShop(); this._emitPreview();
+  }
+
+  /** Tap on a look: on it goes if it is mine, else it is tried on and the Buy bar says what it costs. */
+  _pickItem(id) {
+    const w = this.wallet, c = cosmeticById(id);
+    if (!w || !c) return;
+    if (w.owns(id)) { this.trying = null; w.wear(id); this._shopSound('wear', id); }
+    else { this.trying = this.trying === id ? null : id; this._shopSound('try', id); }
+    this._renderShop(); this._emitPreview();
+  }
+
+  _buy() {
+    const w = this.wallet, id = this.trying;
+    if (!w || !id) return;
+    const ok = w.buy(id);                         // (re-renders through wallet.onChange)
+    if (ok) this.trying = null;
+    const card = [...this.itemGrid.children].find((b) => b.dataset.id === id);
+    if (card) { card.classList.remove('is-bought', 'is-no'); void card.offsetWidth; card.classList.add(ok ? 'is-bought' : 'is-no'); }
+    this._shopSound(ok ? 'buy' : 'no', id);
+    this._renderShop(); this._emitPreview();
+  }
+
+  /** The look to show on the garage wheel: what is on, with anything being tried on over it. */
+  _shownLook() {
+    if (!this.wallet) return undefined;
+    const look = { ...this.wallet.look };
+    const t = cosmeticById(this.trying);
+    if (t) look[t.slot] = t.id;
+    return look;
+  }
+
+  _shopCard(c) {
+    const sw = el('span.tr-swatch', { 'aria-hidden': 'true' });
+    paintSwatch(sw, c);
+    // (name on top; tier and price under it, so the name has the card's whole width even on a small phone)
+    return this._opt('tr-shopcard', c.id, () => this._pickItem(c.id), sw,
+      el('span.tr-shop-txt', {}, el('span.tr-shop-name', { text: c.name }),
+        el('span.tr-shop-meta', {}, el('span.tr-shop-tier', { text: c.price ? TIERS[c.tier].name : 'Free' }), el('span.tr-shop-price'))));
   }
 
   _renderShop() {
-    if (!this.boosts.length) return;
     const w = this.wallet;
-    this.creditRead.replaceChildren(el('span.tr-coin', { 'aria-hidden': 'true' }), `${w.credits} credits`);
-    for (const b of this.boosts) {
-      const c = this.shopCards[b.id], n = w.count(b.id);
-      c.own.textContent = n ? `×${n}` : '';
-      c.card.classList.toggle('is-owned', n > 0);
-      c.card.classList.toggle('is-poor', !w.canBuy(b.id));
-      c.card.setAttribute('aria-label', `${b.name}: ${b.blurb}. ${b.price} credits. You have ${n}.`);
+    if (!w || !this.itemGrid) return;
+    this.creditRead.replaceChildren(el('span.tr-coin', { 'aria-hidden': 'true' }), `${w.credits.toLocaleString('en-NZ')} credits`);
+    this.ownRead.textContent = `${w.owned} of ${w.forSale} owned`;
+    this._mark(this.slotRow, (id) => id === this.shopSlot);
+    const slot = SLOTS.find((x) => x.id === this.shopSlot) || SLOTS[0];
+    this.slotBlurb.textContent = slot.blurb;
+    const items = itemsFor(slot.id);
+    this._sync(this.itemGrid, slot.id, () => items.map((c) => this._shopCard(c)), (id) => id === (this.trying || w.wearing(slot.id)));
+    for (const b of this.itemGrid.children) {
+      const c = cosmeticById(b.dataset.id), own = w.owns(c.id), on = w.wearing(c.slot) === c.id;
+      const price = b.querySelector('.tr-shop-price');
+      if (on) price.replaceChildren('On');
+      else if (own) price.replaceChildren('Owned');
+      else price.replaceChildren(el('span.tr-coin', { 'aria-hidden': 'true' }), c.price.toLocaleString('en-NZ'));
+      b.classList.toggle('is-owned', own);
+      b.classList.toggle('is-worn', on);
+      b.classList.toggle('is-trying', this.trying === c.id);
+      b.classList.toggle('is-poor', !own && w.credits < c.price);
+      b.setAttribute('aria-label', `${c.name}, ${c.price ? TIERS[c.tier].name : 'free'}. ${on ? 'On your tyre.' : own ? 'Owned: tap to put it on.' : `${c.price} credits: tap to try it on.`}`);
+    }
+    // the Buy bar: only while trying on something not yet bought
+    const t = cosmeticById(this.trying);
+    this.buyBar.hidden = !t;
+    if (t) {
+      const short = t.price - w.credits;
+      this.buyName.textContent = t.name;
+      this.buyInfo.textContent = `${TIERS[t.tier].name} · ${short > 0 ? `${short.toLocaleString('en-NZ')} more needed` : `you have ${w.credits.toLocaleString('en-NZ')}`}`;
+      this.buyBtn.replaceChildren(el('span.tr-coin', { 'aria-hidden': 'true' }), `Buy ${t.price.toLocaleString('en-NZ')}`);
+      this.buyBtn.disabled = short > 0;
     }
   }
 
@@ -549,7 +630,7 @@ export class Menu {
     const psi = spec && spec.pressureRange ? `${Math.round(spec.airPressureKPa * 0.145038)} psi` : '';
     const lead = S.weightKind && S.weightKind !== 'none' ? (WEIGHT_KINDS.find((k) => k[0] === S.weightKind) || WEIGHT_KINDS[0])[1] : '';
     this.tabVals.tune.textContent = [rim ? rim.name || rim.id : 'No rim', psi, lead].filter(Boolean).join(' · ');
-    if (this.tabVals.boosts) this.tabVals.boosts.textContent = `${this.wallet.credits} cr`;
+    if (this.tabVals.shop) this.tabVals.shop.textContent = `${this.wallet.credits.toLocaleString('en-NZ')} cr`;
   }
 
   _renderPsi() {
@@ -655,7 +736,7 @@ export class Menu {
     if (!this.spec) this.spec = this._computeSpec();
     const rect = this.getPreviewRect();
     try {
-      this.onPreview({ ...this.selection, spec: this.spec, rect });
+      this.onPreview({ ...this.selection, look: this._shownLook(), spec: this.spec, rect });
     } catch (e) { console.error(e); }
   }
 

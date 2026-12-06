@@ -3,16 +3,17 @@
 // the noise, and does to the tyre whatever is owed: sets it alight, throws it, soaks it, sends it down a cave.
 //
 //   const mayhem = new Mayhem({ scene, terrain, props, particles, sfx, hud, rig, score })
-//   mayhem.begin(body, spec)         a run starts            mayhem.end()        it is over (fire out, effects cleared)
+//   mayhem.begin(body, spec, look)   a run starts (look: lookItems() from data/cosmetics.js, for the fire's colours)            mayhem.end()        it is over (fire out, effects cleared)
 //   mayhem.onEvent(type, data, mine) a props event; mine = it was my own tyre (not the stand-in for the other player's)
 //   mayhem.update(dt)                every frame, after the tyre has moved
 //   mayhem.onFire                    my tyre is alight       mayhem.douse()
-//   mayhem.flames(pos, R, dt)        draw fire on any tyre (the other player's, from their stream)
+//   mayhem.flames(pos, R, dt, vel, look)  draw fire on any tyre (the other player's, from their stream, in their colours)
 //   score(award, id)                 called to score something only this module knows about (the tyre catching fire)
 import * as THREE from '../../vendor/three.module.min.js';
 import { FlashLimiter } from './flashes.js';
 import { Particles } from '../render/particles.js';
 import { mulberry32 } from '../world/terrain/noise.js';
+import { fireColours, fireLamp, smokeColour } from '../data/cosmetics.js';
 
 const AWARD_FIRE = { key: 'tyreFire', pts: 150, hit: 'TYRE ON FIRE!', line: 'Tyre set alight', group: 'fire' };
 const AWARD_BURNING = { key: 'burning', pts: 40, hit: 'Still burning!', line: 'Kept it burning (per 5 s)', group: 'fire' };
@@ -26,7 +27,7 @@ const PARTY = [0xe84a3a, 0x3a7ae8, 0xe8c21a, 0x3aa85a, 0xe87ab0, 0xf28a1a, 0xfff
 const SPLATS = 110;
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _n = new THREE.Vector3();
-const _up = new THREE.Vector3(0, 1, 0), _c = new THREE.Color(), _sample = {};
+const _up = new THREE.Vector3(0, 1, 0), _c = new THREE.Color(), _sample = {}, _fire = [0, 0];
 
 export class Mayhem {
   constructor({ scene, terrain, props, particles, sfx, hud, rig, score = null }) {
@@ -54,7 +55,7 @@ export class Mayhem {
       this.flashEl.style.cssText = 'position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;z-index:5;transition:opacity .35s ease-out';
       document.body.appendChild(this.flashEl);
     }
-    this.body = null; this.spec = null;
+    this.body = null; this.spec = null; this.look = null; this.fxT = 0;
     this.onFire = false; this.fireT = 0; this.fires = 0; this.ticks = 0; this.emitAcc = 0;
     this.bees = 0; this.later = []; this.warped = false;
     // the grass a burning tyre leaves alight behind it (the world reads it too: stock that walks into it catches)
@@ -71,8 +72,8 @@ export class Mayhem {
     props.onFx = (kind, x, y, z, n, color, size, vx, vz) => this.fx(kind, x, y, z, n, color, size, vx, vz);
   }
 
-  begin(body, spec) {
-    this.body = body; this.spec = spec;
+  begin(body, spec, look = null) {
+    this.body = body; this.spec = spec; this.look = look;
     this.onFire = false; this.fireT = 0; this.fires = 0; this.ticks = 0; this.bees = 0; this.warped = false;
     this.later.length = 0;
     this.trail.length = 0; this.trailD = 0; this.trailN = 0; this.trailM = 0; this.lastX = NaN; this.lastZ = NaN;
@@ -81,8 +82,9 @@ export class Mayhem {
   }
 
   /** At night, somebody else's burning tyre is a lamp too (called each frame it is alight, with where it is). */
-  lampAt(pos, R = 0.4) {
+  lampAt(pos, R = 0.4, look = null) {
     if (!this.night || this.onFire) return;
+    this.lamp.color.setHex(fireLamp(look));
     this.lamp.position.set(pos.x, pos.y + R * 0.6 + 0.6, pos.z);
     this.lampHold = 0.25;
   }
@@ -188,6 +190,7 @@ export class Mayhem {
     const b = this.body;
     if (this.onFire || !b || b.submerged > 0.05) return false;
     this.onFire = true; this.fireT = 0; this.ticks = 0; this.fires++;
+    this.lamp.color.setHex(fireLamp(this.look));
     this.sfx.play('ignite', 1);
     if (free) return true;                 // (lit for you at the top of the night stage: no points for that)
     this.rig.addShake(0.3);
@@ -206,14 +209,16 @@ export class Mayhem {
   }
 
   /** Flames and smoke on a tyre at pos (radius R), for one frame. */
-  flames(pos, R, dt, vel) {
+  flames(pos, R, dt, vel, look = this.look) {
     this.emitAcc += dt * 55;
+    this.fxT += dt;
     const n = Math.floor(this.emitAcc); this.emitAcc -= n;
     const vx = vel ? vel.x * 0.35 : 0, vz = vel ? vel.z * 0.35 : 0;
+    fireColours(look, this.fxT, _fire);          // (the look's colours: stock is the orange there always was)
     for (let i = 0; i < n; i++) {
       const a = Math.random() * 6.283, h = (Math.random() - 0.3) * R * 1.5, d = R * (0.4 + Math.random() * 0.6);
-      this.puffs.emit(1, pos.x + Math.cos(a) * d, pos.y + h, pos.z + Math.sin(a) * d, vx, 1.6, vz, 0.8, Math.random() < 0.45 ? 0xff6a10 : 0xffc21e, 0.42, -0.3, 1.4);
-      if (i === 0 && Math.random() < 0.5) this.puffs.emit(1, pos.x, pos.y + R, pos.z, vx * 0.5, 1.5, vz * 0.5, 0.6, 0x34302e, 1.8, -0.08, 0.5);
+      this.puffs.emit(1, pos.x + Math.cos(a) * d, pos.y + h, pos.z + Math.sin(a) * d, vx, 1.6, vz, 0.8, Math.random() < 0.45 ? _fire[0] : _fire[1], 0.42, -0.3, 1.4);
+      if (i === 0 && Math.random() < 0.5) this.puffs.emit(1, pos.x, pos.y + R, pos.z, vx * 0.5, 1.5, vz * 0.5, 0.6, smokeColour(look, this.fxT, Math.floor(this.fxT * 4)), 1.8, -0.08, 0.5);
     }
   }
 

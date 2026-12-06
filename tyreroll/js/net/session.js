@@ -18,13 +18,15 @@
 //
 // Messages (JSON objects, field t = type):
 //   hello {v,name}  site {siteId}  ready {sel}  unready  start {siteId, sels:{host,join}, round}
-//   throw  go {delay}  s {r,k,p,v,q,w,fl,...} (state: see playout.js; r: the round)  ev {k,e,...,r} (something happened)  hit {id} (a target was hit)  boost {id} (a boost was fired)
+//   throw  go {delay}  s {r,k,p,v,q,w,fl,...} (state: see playout.js; r: the round)  ev {k,e,...,r} (something happened)  hit {id} (a target was hit)
 //   sb {r, b:[state, ...], e:[event, ...]} (taking turns: states travel a few at a time, with what happened in that time,
 //      and must all arrive, in order: the watcher plays a recording)
 //   done {result, k} (k: when my tyre stopped, on my clock)  seen {r} (the scores of round r are on my screen)
 //   next {action}  chat {text}  bye  p (keep-alive)
 
-export const PROTOCOL = 11;     // 11: taking turns, states and events travel in bundles that must arrive ('sb') and 'done' says when; the watcher plays a recording. States say their round; 'seen'. 10: events carry the round they belong to; fire, the plane and the balloon are told too. 9: taking turns, the thrower's phone tells the watcher's what its tyre touched and what broke. 8: updates carry the sender's clock, velocity and spin; events (bounces, awards) travel too. 7: loose stuff dealt out again each roll (the seed comes with the round), more fences and trees. 6: the night stage, bulls, turbines and the rest (the world changed). 5: fire, caves, five more stages. 4: taking turns, chat. 3: boosts. 2: launch ramps, the Big Air stage, pressure and wheel weights
+import { lookDiff } from '../data/cosmetics.js';
+
+export const PROTOCOL = 12;     // 12: the boosts are gone; a tyre choice carries its look (cosmetics). 11: taking turns, states and events travel in bundles that must arrive ('sb') and 'done' says when; the watcher plays a recording. States say their round; 'seen'. 10: events carry the round they belong to; fire, the plane and the balloon are told too. 9: taking turns, the thrower's phone tells the watcher's what its tyre touched and what broke. 8: updates carry the sender's clock, velocity and spin; events (bounces, awards) travel too. 7: loose stuff dealt out again each roll (the seed comes with the round), more fences and trees. 6: the night stage, bulls, turbines and the rest (the world changed). 5: fire, caves, five more stages. 4: taking turns, chat. 3: boosts (gone in 12). 2: launch ramps, the Big Air stage, pressure and wheel weights
 const okNum = (v, max) => (typeof v === 'number' && v >= 0 ? Math.min(max, v) : 0);              // a count or a measure from the network: 0..max
 const okText = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
 const okName = (v) => typeof v === 'string' && v.length > 0 && v.length <= 40;                   // the id of a spot
@@ -60,6 +62,8 @@ export function cleanSel(sel) {
   if (Number.isFinite(sel.psi)) out.psi = Math.min(1.6, Math.max(0.33, +sel.psi));           // pressure, as a fraction of the usual
   const w = sel.weights;
   if (w && ['balanced', 'lopsided', 'wobble'].includes(w.kind) && Number.isFinite(w.amount)) out.weights = { kind: w.kind, amount: Math.min(0.6, Math.max(0, +w.amount)) };
+  const look = sel.look && typeof sel.look === 'object' && !Array.isArray(sel.look) ? lookDiff(sel.look) : null;   // only real items (js/data/cosmetics.js)
+  if (look && Object.keys(look).length) out.look = look;
   return out;
 }
 
@@ -68,7 +72,7 @@ export class Session {
    * @param transport from createTransport()
    * @param cb callbacks: onPeer(joined:boolean), onPhase(phase), onSite(siteId), onStartAim({siteId, mine, theirs, round}),
    *   (onStartAim also gets turns and myTurn; onTurn(mine:boolean, theirResult|null) when the turn passes; onChat(text))
-   *   onPeerReady(sel|null), onPeerThrown(), onGo(delayMs), onPeerState(s), onPeerHit(id), onPeerBoost(id), onPeerDone(result),
+   *   onPeerReady(sel|null), onPeerThrown(), onGo(delayMs), onPeerState(s), onPeerHit(id), onPeerDone(result),
    *   onBothDone({mine, theirs}), onNext(action), onClosed(reason)
    */
   constructor(transport, cb = {}, opts = {}) {
@@ -210,8 +214,6 @@ export class Session {
   }
   // (k: when it happened on my clock, so the other phone can act on it when its picture of my tyre gets there)
   sendHit(id, k) { const m = { t: 'hit', id }; if (Number.isFinite(k)) m.k = k; this._send(m); }
-  /** I fired a boost (the other phone shows it on my tyre; the effect itself is already in my tyre's stream). */
-  sendBoost(id, k) { if (this.phase !== 'run') return; const m = { t: 'boost', id: String(id) }; if (Number.isFinite(k)) m.k = k; this._send(m); }
 
   /** My tyre has stopped. result = { total, headline, distance, ... } (small, plain data). k: when, on my clock. */
   finish(result, k) {
@@ -489,9 +491,6 @@ export class Session {
         break;
       case 'hit':
         if (typeof m.id === 'string' && /^[\w-]{1,24}$/.test(m.id)) this._call('onPeerHit', m.id, ...okTime(m.k));
-        break;
-      case 'boost':
-        if (typeof m.id === 'string' && m.id.length <= 16 && (this.phase === 'run' || this.phase === 'results')) this._call('onPeerBoost', m.id, ...okTime(m.k));
         break;
       case 'chat': {
         const text = cleanChat(m.text);

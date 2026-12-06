@@ -118,9 +118,6 @@ export class TyreBody {
     this.onEvent = null;
     this.onPropContact = null;      // (c, info): every substep in contact with a prop, after the prop has been told
     this.stats = {};
-    // boosts (js/game/boosts.js): an extra acceleration on the whole wheel (m/s^2) and a scale on gravity
-    this.boostAx = 0; this.boostAy = 0; this.boostAz = 0;
-    this.gScale = 1;
     // live extras (handy for audio / camera / HUD)
     this.groundContact = false;
     this.ground = null;
@@ -476,7 +473,7 @@ export class TyreBody {
     const wx = this.wx, wy = this.wy, wz = this.wz;
     const a = this.a, b = this.b, rs = this.rs;
 
-    let Fx = m * this.boostAx, Fy = m * (this.boostAy - G * this.gScale), Fz = m * this.boostAz, Tx = 0, Ty = 0, Tz = 0;
+    let Fx = 0, Fy = -m * G, Fz = 0, Tx = 0, Ty = 0, Tz = 0;
 
     // ==== GROUND CONTACT (docs/research/dynamics.md 7.4/7.5, tyre-mechanics.md 12.3) ==========================
     // Continuous penetration everywhere: pen = rs - nbar_y * (q_y - h(q_x, q_z)), the vertical gap under a core

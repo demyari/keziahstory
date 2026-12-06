@@ -237,7 +237,7 @@ async function round(turns) {
 const st = (k) => ({ k, sk: k, p: [k, 1, 0], v: [1, 0, 0], q: [0, 0, 0, 1], w: [0, 0, 0], fl: 0 });
 
 test('taking turns, the thrower\'s states travel in bundles on the path that must arrive, complete before the news that the go is over', async () => {
-  assert.equal(PROTOCOL, 11);
+  assert.ok(PROTOCOL >= 11);      // (bundles came in 11)
   const { ta, B, host } = await round(true);
   assert.equal(host.turn, 'mine');
   host.sendState(st(1), 1);                               // aiming: each goes at once

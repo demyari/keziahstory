@@ -125,8 +125,14 @@ a heavy rimmed truck wheel sinks), and believable responses to fences/posts/tree
 ### UI, input, scoring, audio — `js/ui/*.js`, `js/game/scoring.js`, `js/audio/sfx.js`
 
 - `js/ui/menu.js`: `class Menu` — DOM overlay. Screens: title → garage → launch site picker → aim/flick. The garage has
-  three tabs: Tyre (type, tyre, size), Tune (rim, air pressure, lead weights) and Boosts (the shop); each tab says what
-  is picked on it. The site picker shows a card for the chosen spot: what is there, the best score at it, and its
+  three tabs: Tyre (type, tyre, size), Tune (rim, air pressure, lead weights) and Shop; each tab says what is picked
+  on it. The Shop sells looks (`js/data/cosmetics.js`: 123 items in eight slots, priced by tier) with the credits in
+  `js/game/wallet.js`. A tap tries a look on (the garage wheel shows it, nothing else does); Buy keeps it. The look
+  travels in the selection (`selection.look`) and only ever reaches a wheel spec's `.visual` (`applyLook`, called by
+  main.js `specFor`) and the effect colours (`lookItems`, worked out once a throw: fire and smoke in
+  `js/game/mayhem.js`, trail and landing burst in main.js). Two players: `cleanSel` in `js/net/session.js` carries the
+  look's non-stock items, checked against the catalogue (protocol 12). `?go=shop` opens the Shop; `?look=a,b` puts
+  looks on a `?go=aim`/`?go=run` throw. The site picker shows a card for the chosen spot: what is there, the best score at it, and its
   bronze/silver/gold medals (`js/data/spotMedals.js`; each coin carries a letter, never colour alone).
   Emits callbacks: `onStart({ tyreId, sizeIndex, rimId, siteId })`; `onPlay()` lets main take the first Play straight
   to a throw (the first run, `js/game/learning.js`).

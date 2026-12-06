@@ -160,11 +160,11 @@ test('taking turns: the host throws while the joiner watches, then they swap, th
   assert.equal(join.phase, 'run');
   assert.ok(!names(B).includes('onGo'), 'the watcher is not launched');
 
-  // stream, hits and boosts reach the watcher during the turn
-  host.sendState({ p: [1, 2, 3], q: [0, 0, 0, 1], v: 5 }); host.sendHit('t1'); host.sendBoost('hop');
+  // stream and hits reach the watcher during the turn
+  host.sendState({ p: [1, 2, 3], q: [0, 0, 0, 1], v: 5 }); host.sendHit('t1');
   await tick();
   // (taking turns, states arrive in bundles: tests/buffered-watch.test.mjs)
-  assert.ok(names(B).includes('onPeerStates') && names(B).includes('onPeerHit') && names(B).includes('onPeerBoost'));
+  assert.ok(names(B).includes('onPeerStates') && names(B).includes('onPeerHit'));
 
   // the host's tyre stops: the turn passes
   host.finish({ total: 1500, headline: 'Good', distance: 300 });
@@ -183,8 +183,8 @@ test('taking turns: the host throws while the joiner watches, then they swap, th
   assert.deepEqual(last(B, 'onGo').slice(1), [0]);
   await tick();
   assert.equal(names(A).filter((n) => n === 'onPeerThrown').length, 1);
-  join.sendBoost('rocket'); await tick();
-  assert.deepEqual(last(A, 'onPeerBoost').slice(1), ['rocket']);
+  join.sendHit('t4'); await tick();
+  assert.deepEqual(last(A, 'onPeerHit').slice(1), ['t4']);
   join.finish({ total: 900 });
   await tick();
   assert.equal(host.phase, 'results'); assert.equal(join.phase, 'results');
@@ -348,7 +348,7 @@ test('a tyre update arrives exactly as it was sent: the version tag does not tou
   assert.equal(join.stats.wrongVersion, 0);
 });
 
-test('a hoop hit and a boost say when they happened on the sender\'s clock, and odd ones are not passed on', async () => {
+test('a hoop hit says when it happened on the sender\'s clock, and odd ones are not passed on', async () => {
   const [ta, tb] = pair();
   const A = log(), B = log();
   const host = new Session(ta, A.cb, noTimers), join = new Session(tb, B.cb, noTimers);
@@ -356,11 +356,13 @@ test('a hoop hit and a boost say when they happened on the sender\'s clock, and 
   host.setSite('trig'); host.setReady({ tyreId: 'car', sizeIndex: 0, rimId: 'none' }); join.setReady({ tyreId: 'car', sizeIndex: 0, rimId: 'none' });
   await tick(); host.throwNow(); join.throwNow(); await tick();
   assert.equal(host.phase, 'run');
-  host.sendHit('t2', 4321); host.sendBoost('hop', 5000); host.sendHit('t3');
+  host.sendHit('t2', 4321); host.sendHit('t3');
   await tick();
-  const hits = B.ev.filter((e) => e[0] === 'onPeerHit'), boosts = B.ev.filter((e) => e[0] === 'onPeerBoost');
+  const hits = B.ev.filter((e) => e[0] === 'onPeerHit');
   assert.deepEqual(hits.map((e) => e.slice(1)), [['t2', 4321], ['t3']]);
-  assert.deepEqual(boosts.map((e) => e.slice(1)), [['hop', 5000]]);
+  // (boosts are gone: an old 'boost' message is not passed on as anything)
+  ta.send({ t: 'boost', pv: V, id: 'hop', k: 5000 }); await tick();
+  assert.ok(!B.ev.some((e) => /boost/i.test(e[0])));
   ta.send({ t: 'hit', pv: V, id: { a: 1 } }); ta.send({ t: 'hit', pv: V, id: 'y'.repeat(40) }); ta.send({ t: 'hit', pv: V });
   await tick();
   assert.equal(B.ev.filter((e) => e[0] === 'onPeerHit').length, 2, 'a hit with no proper id is dropped');
@@ -388,17 +390,17 @@ test('every real hoop on every spot, taken by one player, reaches the other and 
   assert.deepEqual(refused, [], 'and each is accepted to wait for the picture');
 });
 
-test('a hit or a boost with a time that is not a time is passed on without one', async () => {
+test('a hit with a time that is not a time is passed on without one', async () => {
   const [ta, tb] = pair();
   const A = log(), B = log();
   const host = new Session(ta, A.cb, noTimers), join = new Session(tb, B.cb, noTimers);
   await host.host(1); await join.join('10.0.0.1', 1); await tick();
   host.setSite('trig'); host.setReady({ tyreId: 'car', sizeIndex: 0, rimId: 'none' }); join.setReady({ tyreId: 'car', sizeIndex: 0, rimId: 'none' });
   await tick(); host.throwNow(); join.throwNow(); await tick();
-  for (const k of ['soon', -5, 1e12, NaN, null, { a: 1 }]) { ta.send({ t: 'hit', pv: V, id: 'trig-t1', k }); ta.send({ t: 'boost', pv: V, id: 'hop', k }); }
+  for (const k of ['soon', -5, 1e12, NaN, null, { a: 1 }]) ta.send({ t: 'hit', pv: V, id: 'trig-t1', k });
   await tick();
-  const got = B.ev.filter((e) => e[0] === 'onPeerHit' || e[0] === 'onPeerBoost');
-  assert.equal(got.length, 12);
+  const got = B.ev.filter((e) => e[0] === 'onPeerHit');
+  assert.equal(got.length, 6);
   for (const e of got) assert.equal(e.length, 2, `${e[0]} was passed a time: ${JSON.stringify(e[2])}`);
 });
 

@@ -277,11 +277,11 @@ test('anything else that must arrive goes after what was waiting, never before i
   g.host.sendEvent({ e: 'b', k: 110, i: 0.5, h: 1, g: 'pasture' });
   g.host.sendHit('trig-t1', 120);
   g.host.sendEvent({ e: 's', k: 130, i: 0.4 });
-  g.host.sendBoost('nitro', 140);
+  g.host.sendHit('trig-t2', 140);
   g.host.sendEvent({ e: 'a', k: 150, kind: 'air', label: 'Big air', pts: 50 });
   g.host.finish({ total: 5 }, 160);
   await tick();
-  assert.deepEqual(sentTypes(g.ta, from), ['sb', 'hit', 'sb', 'boost', 'sb', 'done']);
+  assert.deepEqual(sentTypes(g.ta, from), ['sb', 'hit', 'sb', 'hit', 'sb', 'done']);
   assert.deepEqual(g.ta.sent.slice(from).filter((m) => m.t === 'sb').map((m) => [m.b.length, m.e ? m.e.length : 0]), [[1, 1], [0, 1], [0, 1]]);
   // keep-alives do not hurry a bundle out
   const h = await game(true);

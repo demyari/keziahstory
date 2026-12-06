@@ -86,8 +86,7 @@ export class Hud {
     this._combo = { count: -1, lit: -1, show: false };
     this.sub = el('div.tr-hud-sub', {}, this.groundPill, this.airPill, this.comboEl);
     this.tickerEl = el('div.tr-ticker', { 'aria-live': 'polite' });
-    this.boostTray = el('div.tr-boosts', { hidden: true });
-    this.hudEl = el('div.tr-hud', {}, this.bar, this.sub, this.tickerEl, this.boostTray);
+    this.hudEl = el('div.tr-hud', {}, this.bar, this.sub, this.tickerEl);
 
     this.toastEl = el('div.tr-toast', { role: 'status' });
 
@@ -261,45 +260,8 @@ export class Hud {
     this.camBtn.setAttribute('aria-label', `Camera: ${cam.label}. Tap to change.`);
   }
 
-  // ---------------- boosts ----------------
-  /**
-   * The boost buttons for this run. list = [{ id, icon, name, count }] (only the ones in hand), left = how many may
-   * still be fired this run, onUse(id). An empty list or left = 0 hides the tray.
-   */
-  setBoosts(list, left, onUse) {
-    const show = !!(list && list.length);
-    this.boostTray.hidden = !show;
-    this.hudEl.classList.toggle('has-boosts', show);
-    this._boostBtns = {};
-    if (!show) { this.boostTray.replaceChildren(); return; }
-    this.hudEl.style.setProperty('--tr-n', String(list.length));
-    this.boostTray.classList.toggle('is-many', list.length > 5);
-    const kids = list.map((b) => {
-      const live = el('span.tr-boost-live');
-      const spent = !(b.count > 0);            // used up, but still running: shown with its countdown, not pressable
-      const btn = el('button.tr-boost' + (spent ? '.is-spent' : ''), { type: 'button', 'data-id': b.id, 'aria-label': spent ? `${b.name}, running` : `${b.name}, ${b.count} left`, title: b.name,
-        onclick: () => { if (spent) return; try { onUse(b.id); } catch (e) { console.error(e); } } },
-        el('span.tr-boost-ico', { text: b.icon }), spent ? null : el('span.tr-boost-n', { text: String(b.count) }), live);
-      if (spent) btn.disabled = true;
-      this._boostBtns[b.id] = { btn, live };
-      return btn;
-    });
-    if (left > 0) kids.push(el('span.tr-boost-left', { text: `${left} left` }));
-    this.boostTray.replaceChildren(...kids);
-  }
-
   /** Watching the other player's tyre (two players, taking turns): the same read-outs, no Skip. */
   setWatching(on) { this.hudEl.classList.toggle('is-watching', !!on); }
-
-  /** Mark the boosts that are running: active = [{ id, left }] (seconds or bounces). */
-  boostTick(active) {
-    if (!this._boostBtns) return;
-    for (const [id, o] of Object.entries(this._boostBtns)) {
-      const a = active && active.find((x) => x.id === id);
-      const text = a ? String(Math.ceil(a.left)) : '';
-      if (o.live.textContent !== text) { o.live.textContent = text; o.btn.classList.toggle('is-live', !!a); }
-    }
-  }
 
   /** Credits on the result card: earned this run, and what is in the wallet now. */
   setCredits(earned, total) {

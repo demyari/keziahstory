@@ -210,27 +210,27 @@ test('a new round starts the playout\'s counts again', () => {
   assert.deepEqual([po.stats.received, po.stats.frames, po.stats.starvedFrames, po.stats.late, po.stats.duplicate, po.stats.snaps], [0, 0, 0, 0, 0, 0]);
 });
 
-test('a hoop taken or a boost used waits for the picture like any event, but is never thrown away for being late', async () => {
+test('a hoop taken waits for the picture like any event, but is never thrown away for being late', async () => {
   const { cleanEvent, EventQueue } = await import('../js/net/playout.js');
   assert.deepEqual(cleanEvent({ e: 'h', k: 500, id: 't2', junk: 1 }), { e: 'h', k: 500, id: 't2' });
-  assert.deepEqual(cleanEvent({ e: 'x', k: 500, id: 'rocket' }), { e: 'x', k: 500, id: 'rocket' });
+  assert.equal(cleanEvent({ e: 'x', k: 500, id: 'rocket' }), null, 'boosts are gone: a boost event is not one');
   assert.equal(cleanEvent({ e: 'h', k: 500, id: 7 }), null, 'an id is a short word');
   assert.equal(cleanEvent({ e: 'h', k: 500, id: '' }), null);
-  assert.equal(cleanEvent({ e: 'x', k: 500, id: 'x'.repeat(25) }), null);
+  assert.equal(cleanEvent({ e: 'h', k: 500, id: 'x'.repeat(25) }), null);
   assert.equal(cleanEvent({ e: 'h', k: 500, id: 'trig t1<b>' }), null, 'only letters, digits, _ and -');
   assert.deepEqual(cleanEvent({ e: 'h', k: 500, id: 'woolshedRidge-t4' }), { e: 'h', k: 500, id: 'woolshedRidge-t4' });
   assert.equal(cleanEvent({ e: 'h', id: 't2' }), null, 'no time: the caller acts at once instead');
   const q = new EventQueue(8), played = [];
-  q.push({ e: 'h', k: 1000, id: 't1' }); q.push({ e: 'b', k: 1000, i: 1, h: 1, g: 'mud' }); q.push({ e: 'x', k: 3000, id: 'hop' });
+  q.push({ e: 'h', k: 1000, id: 't1' }); q.push({ e: 'b', k: 1000, i: 1, h: 1, g: 'mud' }); q.push({ e: 'h', k: 3000, id: 't9' });
   q.play(900, 400, (ev) => played.push(ev.e + (ev.id || '')));
   assert.deepEqual(played, [], 'not before the picture gets there');
   q.play(2000, 400, (ev) => played.push(ev.e + (ev.id || '')));
   assert.deepEqual(played, ['ht1'], 'the hoop is marked although a second late; the thud that late is not played');
   assert.equal(q.stats.dropped, 1);
-  // the round ends with the boost still waiting: it is handed over, not lost
+  // the round ends with a hoop still waiting: it is handed over, not lost
   const left = [];
   q.flush((ev) => left.push(ev.e + ev.id));
-  assert.deepEqual(left, ['xhop']);
+  assert.deepEqual(left, ['ht9']);
   assert.equal(q.length, 0);
 });
 
