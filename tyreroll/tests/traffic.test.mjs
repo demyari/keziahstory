@@ -1,0 +1,286 @@
+// node --test tests/traffic.test.mjs
+// Moving life (1.17): cars and a ute on the sealed road, the farmer's quad and ute on the farm track, boats on the sea
+// and the harbour (traffic.js), and people on the west beach (beach.js). Hit hard they blow up and the driver goes
+// flying; nudged, they honk and shove the tyre off. Two-player: the watcher's traffic follows the thrower's clock and
+// is told what blew up, never deciding by itself.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { Terrain } from '../js/world/terrain.js';
+import { Props } from '../js/world/props.js';
+import { TRAFFIC_HARD, VEHICLE } from '../js/world/props/traffic.js';
+import { TyreBody } from '../js/physics/tyreBody.js';
+import { buildWheelSpec } from '../js/data/tyres.js';
+import { Scoring } from '../js/game/scoring.js';
+import { cleanEvent } from '../js/net/playout.js';
+import { outcomeOf, cleanOutcome, applyOutcome, hillEvent, trafficClock } from '../js/net/propSync.js';
+import { brokenOn } from '../js/net/propState.js';
+
+const terrain = new Terrain();
+const props = new Props(terrain);
+const T = props.traffic;
+const land = (v) => !v.S.boat;
+const roadDist = (x, z, road) => {
+  let best = Infinity;
+  const p = road.pts;
+  for (let i = 0; i + 1 < p.length; i++) {
+    const ax = p[i].x, az = p[i].z, bx = p[i + 1].x - ax, bz = p[i + 1].z - az, l2 = bx * bx + bz * bz || 1;
+    const u = Math.max(0, Math.min(1, ((x - ax) * bx + (z - az) * bz) / l2));
+    best = Math.min(best, Math.hypot(x - ax - bx * u, z - az - bz * u));
+  }
+  return best;
+};
+const sealed = props.roads.filter((r) => r.sealed), track = props.roads.filter((r) => !r.sealed);
+const record = (P) => { const ev = []; P.onEvent = (type, d) => ev.push({ type, d }); return ev; };
+const drive = (P, secs, dt = 1 / 30) => { for (let t = 0; t < secs; t += dt) P.update(dt); };
+const fresh = () => { props.reset(); props.onEvent = null; props.tyre = null; props.puppet = false; };
+
+test('there is traffic: cars on the sealed road, the farmer on the track, boats on the water, people on the sand', () => {
+  fresh();
+  const kinds = T.list.map((v) => v.kind);
+  assert.ok(kinds.filter((k) => k === 'car').length >= 3, kinds.join(' '));
+  assert.ok(kinds.includes('quad'), 'a farmer on a quad');
+  assert.ok(T.list.filter((v) => v.S.boat).length >= 4, 'boats');
+  for (const v of T.list) {
+    if (v.S.boat) for (let s = 0; s < v.route.len; s += 10) assert.ok(terrain.heightAt(...at(v.route, s)) < props.waterLevel - 1, `${v.kind} on water`);
+  }
+  const people = props.animals.list.filter((a) => a.award && a.award.key === 'beachgoer');
+  assert.ok(people.length >= 15, `${people.length} beachgoers`);
+  for (const a of people) {
+    const h = terrain.heightAt(a.x, a.z);
+    assert.ok(h > props.waterLevel - 0.2 && h < props.waterLevel + 12, `on the sand, not in the sea or up the hill (${h.toFixed(1)})`);
+    assert.ok(a.x < -700, 'the west beach');
+  }
+  // every vehicle has a solid box that can be hit and that does not score by itself
+  for (const v of T.list) { assert.equal(v.collider.kind, 'traffic'); assert.equal(v.collider.award, false); assert.equal(v.collider._veh, v); }
+});
+
+function at(r, s) {
+  // (a point on a route: the same sum as traffic.js routeAt, done by hand from its points)
+  let acc = 0;
+  for (let i = 0; i + 1 < r.pts.length; i++) {
+    const a = r.pts[i], b = r.pts[i + 1], l = Math.hypot(b.x - a.x, b.z - a.z);
+    if (acc + l >= s) { const u = l ? (s - acc) / l : 0; return [a.x + (b.x - a.x) * u, a.z + (b.z - a.z) * u]; }
+    acc += l;
+  }
+  const e = r.pts[r.pts.length - 1];
+  return [e.x, e.z];
+}
+
+test('two minutes of driving: on the road, in a lane, clear of anything solid, and the boats stay afloat', () => {
+  fresh();
+  const out = [];
+  let moved = 0, turned = 0, hid = 0;
+  const start = T.list.map((v) => [v.x, v.z]), yaw0 = T.list.map((v) => v.yaw);
+  for (let f = 0; f < 120 * 10; f++) {
+    props.update(0.1);
+    for (const v of T.list) {
+      assert.ok(Number.isFinite(v.x + v.y + v.z + v.yaw), 'finite');
+      // never spun round on the spot in a frame: at the end of a road it swings round over a few seconds
+      const dy = Math.abs(((v.yaw - yaw0[v.idx]) % (2 * Math.PI) + 3 * Math.PI) % (2 * Math.PI) - Math.PI);
+      assert.ok(dy < 0.35, `${v.kind} turned ${dy.toFixed(2)} rad in 0.1 s at ${v.x.toFixed(0)},${v.z.toFixed(0)}`);
+      if (dy > 0.05 && !v.S.boat) turned++;
+      yaw0[v.idx] = v.yaw;
+      // past the edge of the map: out of sight, and its box out of reach
+      if (v.away) { hid++; assert.equal(v.mesh.visible, false); assert.ok(v.collider.cy < -1000); }
+      else assert.equal(v.mesh.visible, true);
+      if (v.S.boat) { assert.ok(terrain.heightAt(v.x, v.z) < props.waterLevel - 0.5, `${v.kind} aground at ${v.x.toFixed(0)},${v.z.toFixed(0)}`); continue; }
+      const roads = v.lane ? sealed : track;
+      const d = Math.min(...roads.map((r) => roadDist(v.x, v.z, r)));
+      assert.ok(d < (v.lane ? 2.6 : 1.5), `${v.kind} ${d.toFixed(2)} m off its road`);
+      assert.ok(Math.abs(v.y - terrain.heightAt(v.x, v.z)) < 1e-6, 'on the ground');
+      // nothing solid in its way (fences, the tanker, buildings): its middle is never inside another box
+      if (f % 5) continue;
+      const k = props.queryColliders(v.x, v.z, 2, out);
+      for (let j = 0; j < k; j++) {
+        const c = out[j];
+        if (c === v.collider || c.type !== 'box' || c.kind === 'traffic' || c.broken || Math.max(c.hx, c.hz) < 1.2 || /gate/i.test(c.kind || '')) continue;
+        const cs = Math.cos(c.yaw || 0), sn = Math.sin(c.yaw || 0), rx = v.x - c.cx, rz = v.z - c.cz;
+        assert.ok(!(Math.abs(rx * cs - rz * sn) < c.hx && Math.abs(rx * sn + rz * cs) < c.hz), `${v.kind} drove into ${c.kind || c.name}`);
+      }
+    }
+  }
+  T.list.forEach((v, i) => { moved += Math.hypot(v.x - start[i][0], v.z - start[i][1]) > 20; });
+  assert.ok(moved >= T.list.length - 1, `they move (${moved} of ${T.list.length})`);
+  assert.ok(turned > 0 && hid > 0, `some turned round (${turned}) and some went off the map (${hid})`);
+  // the collider goes where the vehicle is drawn
+  for (const v of T.list) { assert.equal(v.collider.cx, v.x); assert.equal(v.collider.cz, v.z); assert.equal(v.mesh.position.x, v.x); }
+});
+
+test('where they are is a sum of the roll and the clock: the same on two phones, different on another roll', () => {
+  fresh();
+  const B = new Props(terrain);
+  props.shuffle(12345); B.shuffle(12345);
+  T.setClock(37.5); B.traffic.setClock(37.5);         // (more than 3 s out: both snap to it)
+  props.update(0.02); B.update(0.02);
+  T.list.forEach((v, i) => { const w = B.traffic.list[i]; assert.ok(Math.hypot(v.x - w.x, v.z - w.z) < 1e-9, v.kind); });
+  B.shuffle(999); B.traffic.setClock(37.5);
+  B.update(0.02);
+  const same = T.list.filter((v, i) => Math.hypot(v.x - B.traffic.list[i].x, v.z - B.traffic.list[i].z) < 1).length;
+  assert.ok(same <= 1, 'another roll puts them somewhere else');
+  // a watcher a second behind catches up smoothly (no jump) and agrees within a couple of seconds
+  B.shuffle(12345); B.traffic.reset(); props.traffic.reset();
+  drive(props, 5); drive(B, 4);
+  assert.ok(T.t - B.traffic.t > 0.9);
+  const v = B.traffic.list[0];
+  let px = v.x, pz = v.z, jump = 0;
+  for (let f = 0; f < 120; f++) {
+    props.update(1 / 30);
+    hillEvent(B, cleanEvent({ e: 'v', k: f, t: trafficClock(props) }), true, null, { told: 0, refused: 0 });
+    B.update(1 / 30);
+    jump = Math.max(jump, Math.hypot(v.x - px, v.z - pz)); px = v.x; pz = v.z;
+  }
+  assert.ok(Math.abs(T.t - B.traffic.t) < 0.05, `caught up (${(T.t - B.traffic.t).toFixed(3)} s)`);
+  assert.ok(jump < v.speed * 1.6 / 30 + 0.05, `no jump: ${jump.toFixed(2)} m in a frame`);
+  // not while the tyre is not away, and never a silly clock
+  const t0 = B.traffic.t;
+  hillEvent(B, { e: 'v', k: 1, t: t0 + 100 }, false, null, {});
+  B.update(0.001);
+  assert.ok(Math.abs(B.traffic.t - t0) < 0.01);
+  for (const t of [-1, 36001, NaN, '5', null, Infinity]) assert.equal(cleanEvent({ e: 'v', k: 1, t }), null, String(t));
+  assert.equal(B.traffic.setClock(-5), false);
+  assert.equal(B.traffic.setClock(Infinity), false);
+});
+
+/** Put a vehicle somewhere it can be hit: freeze the clock by hand and touch its box as physics would. */
+function touch(v, relSpeed, nx, nz) { v.collider.onContact.call(v.collider, { relSpeed, normal: { x: nx, y: 0, z: nz } }); }
+
+test('a nudge gets a honk and a shove off the road; a hard hit blows it up and throws the driver clear', () => {
+  fresh();
+  const ev = record(props);
+  const v = T.list.find((w) => w.kind === 'car');
+  props.update(0.02);
+  props.tyre = { x: v.x - v.dz * 2, y: v.y + 0.5, z: v.z + v.dx * 2, r: 0.35, vx: 0, vz: 0, speed: 0 };
+  touch(v, 3, v.dz, -v.dx);
+  props.update(0.02);
+  const honk = ev.find((e) => e.type === 'traffic' && e.d.what === 'honk');
+  assert.ok(honk, 'honked');
+  assert.equal(v.state, 'drive', 'a nudge does not wreck it');
+  // the shove sends the tyre away from the car (the normal points from the tyre into the car)
+  assert.ok(honk.d.kx * -v.dz + honk.d.kz * v.dx > 4, 'pushed away');
+  assert.ok(honk.d.ky > 0 && honk.d.award && honk.d.award.key === 'honked');
+  // the horn cools down: touching it again at once does nothing new
+  touch(v, 3, v.dz, -v.dx); props.update(0.02);
+  assert.equal(ev.filter((e) => e.d.what === 'honk').length, 1);
+  // honks score twice and then only shove
+  for (let i = 0; i < 3; i++) { drive(props, 1.7); touch(v, 3, v.dz, -v.dx); props.update(0.02); }
+  const honks = ev.filter((e) => e.d.what === 'honk');
+  assert.equal(honks.length, 4);
+  assert.equal(honks.filter((e) => e.d.award).length, 2, 'only the first two honks score');
+
+  ev.length = 0;
+  touch(v, TRAFFIC_HARD + 3, 1, 0);
+  props.update(0.02);
+  const what = ev.map((e) => e.type + ':' + e.d.what);
+  assert.deepEqual(what.sort(), ['stuff:boom', 'traffic:fly', 'traffic:wreck'].sort());
+  assert.equal(v.collider.broken, true);
+  assert.equal(v.state, 'wreck');
+  const boom = ev.find((e) => e.type === 'stuff').d;
+  assert.ok(boom.boom === VEHICLE.car.boom && boom.fire === true, 'a car bang shoves and lights the tyre like a drum');
+  // it scores: the car, and the driver going flying
+  const s = new Scoring({ tyreSpec: buildWheelSpec('car', 'steel', 1), site: props.sites[0] });
+  s.startThrow?.();
+  const got = ev.map((e) => s.onPropEvent(e.type, e.d)).filter(Boolean);
+  assert.ok(got.some((a) => a.kind === VEHICLE.car.award.key), JSON.stringify(got.map((a) => a.kind)));
+  assert.ok(got.some((a) => a.kind === 'driverFly'));
+  // it flies, comes down once or twice and lies there on its roof; the driver lands and lies down
+  drive(props, 8);
+  assert.equal(v.state, 'dead');
+  assert.ok(Math.abs(v.y - terrain.heightAt(v.x, v.z)) < 1e-6);
+  assert.equal(v.dState, 'down');
+  assert.ok(v.dy >= terrain.heightAt(v.dx0, v.dz0) - 1e-6);
+  // hit again it does nothing more
+  ev.length = 0; touch(v, 20, 1, 0); props.update(0.02);
+  assert.equal(ev.length, 0);
+  // a new roll puts it all back
+  props.reset();
+  assert.equal(v.state, 'drive'); assert.equal(v.collider.broken, false); assert.equal(v.dState, 'in'); assert.equal(v.honks, 0);
+  assert.equal(v.mesh.visible, true);
+});
+
+test('a boat sinks instead of lying on its roof, and does not light anything', () => {
+  fresh();
+  const ev = record(props);
+  const v = T.list.find((w) => w.kind === 'yacht');
+  props.update(0.02);
+  touch(v, 15, 0, 1);
+  props.update(0.02);
+  const boom = ev.find((e) => e.type === 'stuff').d;
+  assert.equal(boom.fire, false);
+  assert.ok(ev.find((e) => e.d.what === 'wreck').d.award.key === 'yachtBoom');
+  drive(props, 10);
+  assert.equal(v.state, 'sink');
+  assert.equal(v.mesh.visible, false, 'gone under');
+  assert.ok(v.y < props.waterLevel - 1);
+  fresh();
+  assert.equal(v.mesh.visible, true);
+});
+
+test('two-player: the watcher never blows anything up by itself, and is told what did', () => {
+  fresh();
+  const B = new Props(terrain);
+  B.puppet = true;
+  const evB = record(B);
+  const ev = record(props);
+  props.update(0.02); B.update(0.02);
+  const v = T.list.find((w) => w.kind === 'quad'), w = B.traffic.list[v.idx];
+  touch(w, 30, 1, 0); B.update(0.02);
+  assert.equal(w.state, 'drive', 'a puppet only honks');
+  assert.ok(!evB.some((e) => e.d.what === 'wreck' || e.type === 'stuff'));
+  touch(v, 30, 0.6, 0.8); props.update(0.02);
+  const sent = ev.map((e) => outcomeOf(e.type, e.d)).filter(Boolean);
+  assert.equal(sent.length, 1, 'one message: the wreck (the bang and the driver follow from it)');
+  const msg = cleanOutcome(JSON.parse(JSON.stringify(sent[0])));
+  assert.deepEqual(msg.ty + msg.w, 'ewreck');
+  const stats = { told: 0, refused: 0 };
+  evB.length = 0;
+  assert.equal(applyOutcome(B, msg, stats), true);
+  assert.equal(applyOutcome(B, msg, stats), false, 'only once');
+  B.update(0.001);
+  assert.equal(w.state, 'wreck');
+  assert.deepEqual(brokenOn(B).extras, brokenOn(props).extras);
+  assert.deepEqual(brokenOn(B).extras, ['traffic:' + v.idx]);
+  // the watcher sees and hears it, but nobody there scores for it
+  const told = evB.filter((e) => e.d.what === 'wreck' || e.d.what === 'fly' || e.type === 'stuff');
+  assert.equal(told.length, 3);
+  for (const e of told) assert.ok(e.d.told, `${e.type}:${e.d.what} is told (main.js scores nothing told)`);
+  for (const e of told) if (e.type === 'traffic') assert.ok(!e.d.award, `${e.d.what} carries no award`);
+  // a wreck message about something that is not a vehicle is refused
+  const fence = props.colliders.find((c) => c.type === 'wire');
+  assert.equal(applyOutcome(B, cleanOutcome({ ty: 'e', id: fence.id, w: 'wreck', a: [1, 0] }), stats), false);
+  assert.equal(applyOutcome(B, cleanOutcome({ ty: 'e', id: 999999, w: 'wreck', a: [1, 0] }), stats), false);
+  // when the turn passes, a wreck still burning was the other player's: hitting it scores nobody
+  props.disownFires();
+  assert.equal(v.ns, true);
+});
+
+test('a real tyre: rolled gently into a car it is honked at; thrown hard into one it blows up', () => {
+  const spec = buildWheelSpec('car', 'steel', 1);
+  const hit = (speed) => {
+    fresh();
+    const ev = record(props);
+    const v = T.list.find((w) => w.kind === 'car');
+    props.update(0.02);
+    // stop the traffic where it is (the clock runs backwards as fast as it goes forwards)
+    const t0 = T.t;
+    // start 6 m to the side of the car, rolling straight at its door
+    const sx = -v.dz, sz = v.dx;                  // (its right)
+    const body = new TyreBody(spec);
+    const x = v.x + sx * 6, z = v.z + sz * 6;
+    body.warp(x, terrain.heightAt(x, z) + body.R + 0.05, z, -sx, -sz, speed);
+    for (let f = 0; f < 90; f++) {
+      body.step(1 / 60, terrain, props);
+      T.t = t0;                                    // (the car stands still for this)
+      props.tyre = { x: body.position.x, y: body.position.y, z: body.position.z, r: body.R, vx: body.velocity.x, vz: body.velocity.z, speed: Math.hypot(body.velocity.x, body.velocity.z) };
+      props.update(1 / 60);
+      if (ev.some((e) => e.type === 'traffic')) break;
+    }
+    return { v, ev, body };
+  };
+  const soft = hit(4);
+  assert.ok(soft.ev.some((e) => e.d.what === 'honk'), soft.ev.map((e) => e.type + ':' + e.d.what).join() || 'nothing happened');
+  assert.equal(soft.v.state, 'drive');
+  const hard = hit(14);
+  assert.ok(hard.ev.some((e) => e.d.what === 'wreck'), hard.ev.map((e) => e.type + ':' + e.d.what).join() || 'nothing happened');
+  assert.equal(hard.v.state, 'wreck');
+  fresh();
+});

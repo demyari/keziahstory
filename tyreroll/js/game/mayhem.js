@@ -317,6 +317,20 @@ export class Mayhem {
         sfx.play('bong', 1); sfx.play('swish', 1); rig.addShake(0.8);
         if (b) { b.kick(d.kx, d.ky, d.kz); if (this.hud && this.hud.toast) this.hud.toast('🌬️ Batted by the turbine!', 1500); }
         break;
+      case 'traffic':
+        // (traffic.js) honk: a gentle bump, and the driver shoves the tyre out of the way; wreck: it blew up (the bang is
+        // its own 'stuff' boom); fly: the driver thrown clear
+        if (d.what === 'honk') {
+          sfx.play('horn', 1); sfx.thud(0.6); rig.addShake(0.4);
+          if (b) { b.kick(d.kx, d.ky, d.kz); if (this.hud && this.hud.toast) this.hud.toast(d.boat ? '📯 Toot toot! Shoved off by a boat' : '📯 Honk honk! Shoved off the road', 1500); }
+        } else if (d.what === 'wreck') {
+          sfx.play('horn', 0.7);
+          if (mine && this.hud && this.hud.toast) this.hud.toast(d.boat ? `🚤 Sank the ${String(d.name || 'boat').toLowerCase()}!!` : `🚗 Blew up the ${String(d.name || 'car').toLowerCase()}!!`, 2200);
+        } else if (d.what === 'fly') {
+          sfx.play('yell', 1);
+          if (mine && this.hud && this.hud.toast) this.hud.toast('🧑‍🌾 And the driver goes flying! (They are fine)', 2200);
+        }
+        break;
       case 'planeDown':
         sfx.play('tin', 1); sfx.play('boom', 0.6); rig.addShake(1);
         if (mine && this.hud && this.hud.toast) this.hud.toast('✈️ You shot down the top-dresser!!', 2400);

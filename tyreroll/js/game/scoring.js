@@ -78,7 +78,7 @@ export const COMBO_STEP = 0.25;
 export const COMBO_MAX = 3;
 // events that only score when they carry their own award (see props: stuff, fire, flora, animals)
 const OWN_AWARD = new Set(['stuff', 'ignite', 'burn', 'treeDown', 'treeFelled', 'possum', 'roast', 'dogChase', 'animalHit',
-  'animalFire', 'bullCharge', 'bullHit', 'swoop', 'magpie', 'possumStare', 'looRun', 'bat', 'planeDown', 'balloon']);
+  'animalFire', 'bullCharge', 'bullHit', 'swoop', 'magpie', 'possumStare', 'looRun', 'bat', 'planeDown', 'balloon', 'traffic']);
 const DEDUPE_WINDOW = 0.6; // s, same collider counted once within this window
 const PER_COLLIDER_LIMIT = 2; // a single object can only score twice per run
 

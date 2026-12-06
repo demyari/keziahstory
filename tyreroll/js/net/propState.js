@@ -26,6 +26,7 @@ export function brokenOn(P) {
   const E = P.extras;
   if (E && E.plane && E.plane.state !== 'fly') out.extras.push('plane');
   if (E && E.balloon && E.balloon.state !== 'tied') out.extras.push('balloon:' + E.balloon.state);
+  if (P.traffic) for (const v of P.traffic.list) if (v.state !== 'drive') out.extras.push('traffic:' + v.idx);
   return out;
 }
 

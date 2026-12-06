@@ -34,7 +34,7 @@ import { Session } from './net/session.js';
 import { Playout, EventQueue, LINK, FL, nextStamp } from './net/playout.js';
 import { TurnGate } from './net/turnGate.js';
 import { brokenOn } from './net/propState.js';
-import { ContactTap, Trail, outcomeOf, applyOutcome, hillEvent, nearbyAnimals, planeFrac, REC, MAX_RECS } from './net/propSync.js';
+import { ContactTap, Trail, outcomeOf, applyOutcome, hillEvent, nearbyAnimals, planeFrac, trafficClock, REC, MAX_RECS } from './net/propSync.js';
 import { Diag } from './ui/diag.js';
 import { patchLog } from './render/shaderPatch.js';
 import { loadSettings, setSetting, settingFromText, FIELDS, SETTING_ROWS } from './game/settings.js';
@@ -1335,7 +1335,7 @@ function setGhost(sel, siteId) {
 function peerState(m, clock) { ghostPush(m, clock); peerExtras(m); }
 /** What rides on an update while I watch: where the animals near their tyre are, and the plane. */
 function peerExtras(m) {
-  if (watch && m) { if (m.an) ghost.events.push({ e: 'n', k: m.k, a: m.an }); if (m.pl != null) ghost.events.push({ e: 'f', k: m.k, s: m.pl }); }
+  if (watch && m) { if (m.an) ghost.events.push({ e: 'n', k: m.k, a: m.an }); if (m.pl != null) ghost.events.push({ e: 'f', k: m.k, s: m.pl }); if (m.tc != null) ghost.events.push({ e: 'v', k: m.k, t: m.tc }); }
 }
 
 function ghostPush(m, clock = true) {
@@ -1432,6 +1432,7 @@ function mpStream(dt, now = false) {
       mpAnimalsAt = mpClock;
       const an = nearbyAnimals(props, p.x, p.z); if (an) m.an = an;
       const pf = planeFrac(props); if (pf >= 0) m.pl = Math.round(pf * 1e5) / 1e5;
+      const tc = trafficClock(props); if (tc >= 0) m.tc = tc;
     }
   } else fl = state === 'aim' ? FL.AIM : FL.REST;
   if (mayhem.onFire) fl |= FL.FIRE;

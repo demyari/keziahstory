@@ -185,7 +185,11 @@ function shornGeo() {
 function personGeo(o = {}) {
   const g = new GeoBuilder();
   const skin = o.skin ?? 0xe8b896, top = o.top ?? 0xffffff, legs = o.legs ?? 0xd8d8d2, hair = o.hair ?? 0x3a2a1c;
-  if (o.dress) {
+  if (o.togs) {
+    // at the beach: bare legs and arms, togs or board shorts
+    for (const z of [0.1, -0.1]) g.add(new THREE.BoxGeometry(0.15, 0.82, 0.15), mat(0, 0.41, z), skin);
+    g.add(new THREE.BoxGeometry(0.27, o.board ? 0.34 : 0.18, 0.42), mat(0, o.board ? 0.72 : 0.8, 0), o.togs);
+  } else if (o.dress) {
     g.add(new THREE.ConeGeometry(0.46, 1.05, 7, 1, true), mat(0, 0.53, 0), o.dress);
   } else {
     for (const z of [0.1, -0.1]) g.add(new THREE.BoxGeometry(0.15, 0.82, 0.15), mat(0, 0.41, z), legs);
@@ -226,6 +230,11 @@ const MESHES = {
   shearer: () => personGeo({ top: 0x1c1c1c, legs: 0x3a4a6a, sleeves: false, hair: 0x2a2a2a }),
   umpire: () => personGeo({ top: 0xffffff, legs: 0x26262c, hat: 0xf4f0e0 }),
   looGuy: () => personGeo({ top: 0xc8402a, legs: 0xe8b896, pants: 0x3a4a6a, armsUp: true }),
+  // at the beach (1.17)
+  beachBoard: () => personGeo({ togs: 0x2a6ac8, board: true, top: 0xe8b896, sleeves: false, hair: 0xd8b060 }),
+  beachRed: () => personGeo({ togs: 0xd82a2a, board: true, top: 0xe8b896, sleeves: false }),
+  beachTogs: () => personGeo({ togs: 0x1c1c1c, top: 0x1c1c1c, sleeves: false, hair: 0x5a3a1c }),
+  beachSun: () => personGeo({ togs: 0xf2c21a, top: 0xf2c21a, sleeves: false, hat: 0xf4ecd0 }),
 };
 const meshKey = (a) => a.look || (a.kind === 'cow' ? (a.breed === 'Angus' ? 'cowAngus' : 'cowHereford') : a.kind);
 

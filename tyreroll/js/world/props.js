@@ -33,6 +33,8 @@ import { moreFlora, moreAnimals, layoutStuff, VENUES } from './props/layout.js';
 import { addRoamers, shuffleRoamers, ROAM_DEFAULT_SEED } from './props/roam.js';
 import { buildShade } from './props/shade.js';
 import { ExtrasSystem } from './props/extras.js';
+import { TrafficSystem } from './props/traffic.js';
+import { addBeachgoers } from './props/beach.js';
 
 export { WIRE };
 
@@ -197,6 +199,7 @@ export class Props {
     this.animals.disownFires();
     this.stuff.disown();
     if (this.extras && this.extras.disown) this.extras.disown();
+    if (this.traffic) this.traffic.disown();
   }
 
   // ------------------------------------------------------------------ events
@@ -241,6 +244,7 @@ export class Props {
     this.trees.update(dt);
     this.stuff.update(dt, this.tyre);
     this.extras.update(dt, this.tyre);
+    this.traffic.update(dt, this.tyre);
     if (this.eye && (this._cullT = (this._cullT ?? 1) + dt) > 0.3) { this._cullT = 0; this.stuff.cull(this.eye.x, this.eye.z, Number.isFinite(fx) ? fx : this.eye.x, Number.isFinite(fz) ? fz : this.eye.z); }
     this.fire.update(dt, this.tyre);
     this.debris.update(dt);
@@ -268,6 +272,7 @@ export class Props {
    */
   shuffle(seed, siteId = null) {
     const n = shuffleRoamers(this, seed, siteId);
+    if (this.traffic) this.traffic.setSeed(seed);
     this.roamSeed = seed; this.roamOut = n;
     this.stuff.keepOff(this._offDefs || [], true);
     this.reset();
@@ -318,6 +323,7 @@ export class Props {
     this.trees.reset();
     this.stuff.reset();
     this.extras.reset();
+    if (this.traffic) this.traffic.reset();
     this.hot.length = 0;
     this.fire.reset();
     this.stuff.afterReset();
@@ -487,12 +493,15 @@ export class Props {
     }
     addRoamers(this);
     this.stuff.build();
+    addBeachgoers(this, new Rng(this.seed * 7919 + 2203));         // (1.17: added last, so nothing laid out before moves)
     this.animals.buildMore(new Rng(this.seed * 7919 + 1141));
     this.extras.build();
+    this.traffic = new TrafficSystem(this);
+    this.traffic.build();
     this.shade = buildShade(this);
 
     // assemble
-    for (const g of [this.fences.group, this.trees.group, this.powerGroup, this.troughMesh, this.rockMesh, this.staticMesh, this.loose.group, this.animals.group, this.stuff.group, this.extras.group, this.shade.mesh, this.debris.mesh]) {
+    for (const g of [this.fences.group, this.trees.group, this.powerGroup, this.troughMesh, this.rockMesh, this.staticMesh, this.loose.group, this.animals.group, this.stuff.group, this.extras.group, this.traffic.group, this.shade.mesh, this.debris.mesh]) {
       if (g) this.mesh.add(g);
     }
     this._rebuildDynamic();

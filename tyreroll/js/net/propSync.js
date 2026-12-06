@@ -235,7 +235,7 @@ export function replayContacts(props, flat, tyre, stats, lateMs = 0) {
 
 // ---------------------------------------------------------------------------------------------- outcomes
 const STUFF_WHAT = ['smash', 'boom', 'squash', 'topple', 'zone', 'jack'];
-const EXTRA_WHAT = ['plane', 'pop', 'loose'];
+const EXTRA_WHAT = ['plane', 'pop', 'loose', 'wreck'];          // (wreck: traffic.js, 1.17)
 const KINDS = 'wpgtasefbr';       // wire, post, gate, tree, animal burst, stuff, extras (plane, balloon), fire, animal alight (b), animal roasted
 const unit = (x, z) => { const l = Math.hypot(x, z); return l > 1e-6 ? [r3(x / l), r3(z / l)] : [1, 0]; };
 const r5 = (v) => Math.round(v * 1e5) / 1e5;
@@ -260,7 +260,8 @@ export function outcomeOf(type, d) {
     return { ty: 's', id: +d.id.slice(2), w: d.what, a };
   }
   if (type === 'planeDown' && c && c.air) return { ty: 'e', id: c.id, w: 'plane', a: [r5(Math.max(0, Math.min(1, +d.frac || 0))), one(d.nx), one(d.nz)] };
-  if (type === 'balloon' && c && EXTRA_WHAT.includes(d.what) && d.what !== 'plane') return { ty: 'e', id: c.id, w: d.what, a: d.what === 'loose' ? [one(d.nx), one(d.nz)] : [] };
+  if (type === 'traffic' && d.what === 'wreck' && c && c._veh) return { ty: 'e', id: c.id, w: 'wreck', a: [one(d.nx), one(d.nz)] };
+  if (type === 'balloon' && c && (d.what === 'pop' || d.what === 'loose')) return { ty: 'e', id: c.id, w: d.what, a: d.what === 'loose' ? [one(d.nx), one(d.nz)] : [] };
   if (type === 'burn' && d && d.n > 0) return { ty: 'f', id: d.n, a: [] };
   if (type === 'animalFire' && c && c._a) return { ty: 'b', id: c.id, a: [] };
   if (type === 'roast' && c && c._a) return { ty: 'r', id: c.id, a: [] };
@@ -302,7 +303,10 @@ export function applyOutcome(props, ev, stats) {
   else if (ev.ty === 't') { if (c && c._t && props.trees) did = props.trees.forceFell(c, ev.a[0], ev.a[1]); }
   else if (ev.ty === 'a') { if (c && c._a && props.animals) did = props.animals.forcePop(c); }
   else if (ev.ty === 's') { const o = props.stuff && props.stuff.list[ev.id - 1]; if (o && o.id === ev.id) did = props.stuff.force(o, ev.w, ev.a[0], ev.a[1]); }
-  else if (ev.ty === 'e') { if (c && props.extras && props.extras.force) did = props.extras.force(c, ev.w, ev.a[0], ev.a[1], ev.a[2]); }
+  else if (ev.ty === 'e') {
+    if (c && ev.w === 'wreck') { if (props.traffic) did = props.traffic.force(c, ev.w, ev.a[0], ev.a[1]); }
+    else if (c && props.extras && props.extras.force) did = props.extras.force(c, ev.w, ev.a[0], ev.a[1], ev.a[2]);
+  }
   else if (ev.ty === 'f') { if (props.fire && props.fire.forceIgnite) did = props.fire.forceIgnite(ev.id); }
   else if (ev.ty === 'b') { if (c && c._a && props.animals) did = props.animals.forceLight(c); }
   else if (ev.ty === 'r') { if (c && c._a && props.animals) did = props.animals.forceRoast(c); }
@@ -362,6 +366,12 @@ export function steerAnimals(props, flat, stats, tyre) {
 }
 
 // ---------------------------------------------------------------------------------------------- the plane
+/** The thrower's side: the traffic clock (s, two decimals; traffic.js), or -1 if there is no traffic. */
+export function trafficClock(props) {
+  const T = props.traffic;
+  return T && Number.isFinite(T.t) ? Math.round(Math.min(36000, Math.max(0, T.t)) * 100) / 100 : -1;
+}
+
 /** The thrower's side: how far round its loop the plane is (0..1), or -1 if there is none in the air. */
 export function planeFrac(props) {
   const E = props.extras;
@@ -381,5 +391,6 @@ export function hillEvent(props, ev, run, tyre, stats, lateMs = 0) {
   if (ev.e === 'o') { applyOutcome(props, ev, stats); return true; }
   if (ev.e === 'n') { if (run) steerAnimals(props, ev.a, stats, tyre); return true; }
   if (ev.e === 'f') { if (run && props.extras && props.extras.flyTo) props.extras.flyTo(ev.s); return true; }
+  if (ev.e === 'v') { if (run && props.traffic) props.traffic.setClock(ev.t); return true; }
   return false;
 }

@@ -5,7 +5,7 @@ import { TyreBody } from '../../js/physics/tyreBody.js';
 import { buildWheelSpec } from '../../js/data/tyres.js';
 import { throwLimits } from '../../js/physics/throw.js';
 import { EventQueue } from '../../js/net/playout.js';
-import { ContactTap, Trail, outcomeOf, hillEvent, nearbyAnimals, planeFrac, REC, MAX_RECS } from '../../js/net/propSync.js';
+import { ContactTap, Trail, outcomeOf, hillEvent, nearbyAnimals, planeFrac, trafficClock, REC, MAX_RECS } from '../../js/net/propSync.js';
 import { brokenOn, brokenCount } from '../../js/net/propState.js';
 
 /** What is broken on a hill, as sorted lists of ids: the same comparison the game and tools/mp-check.cjs use. */
@@ -63,10 +63,11 @@ export function roll(opts) {
         animalsAt = clock;
         const an = nearbyAnimals(A, tA.x, tA.z); if (an) send({ e: 'n', k: clock, a: an });
         const pf = planeFrac(A); if (pf >= 0) send({ e: 'f', k: clock, s: pf });
+        const tc = trafficClock(A); if (tc >= 0) send({ e: 'v', k: clock, t: tc });
       }
     }
     // the link: everything arrives (in order); positions of animals may be lost
-    while (wire.length) { const w = wire.shift(); if (!tell) continue; if ((w.m.e === 'n' || w.m.e === 'f') && opts.lose && opts.lose(w.m)) continue; q.push(w.m); }
+    while (wire.length) { const w = wire.shift(); if (!tell) continue; if ((w.m.e === 'n' || w.m.e === 'f' || w.m.e === 'v') && opts.lose && opts.lose(w.m)) continue; q.push(w.m); }
     // the watcher's picture is `delay` frames behind
     hist.push({ x: tA.x, y: tA.y, z: tA.z, r: tA.r, vx: tA.vx, vz: tA.vz, speed: tA.speed, onFire: false, k: clock, trail });
     while (hist.length > delay + 1) hist.shift();
