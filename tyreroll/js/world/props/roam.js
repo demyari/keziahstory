@@ -6,14 +6,18 @@
 // Where they go: most of them down the hill below the spot that is being thrown from (the corridor a tyre from there
 // can reach: its fall line, fanning out the further down), some down the other spots' lines, the rest anywhere on the farm
 // that is dry, open and not too steep. Explosive drums, pumpkins, cones and the like often come in little groups.
+// Down a line they are spread about as thickly at the bottom as near the top (1.17: before, the corridor's widening
+// thinned them to almost nothing where long throws end), all the way to the end of the line and a little past it.
 import { STUFF } from './stuffData.js';
 import { Rng } from './util.js';
 
 /** How many of each kind there are to deal out. */
 export const ROAM_POOL = {
-  redDrum: 46, gasBottle: 16, fireworks: 12, burningDrum: 8, oilDrum: 16, trampoline: 9, pumpkin: 28, watermelon: 16,
-  hayBale: 26, gnome: 14, wheelieBin: 14, roadCone: 24, scarecrow: 9, couch: 7, beachBall: 12, mattress: 7,
+  redDrum: 92, gasBottle: 24, fireworks: 18, burningDrum: 14, oilDrum: 30, trampoline: 10, pumpkin: 40, watermelon: 18,
+  hayBale: 36, gnome: 16, wheelieBin: 20, roadCone: 36, scarecrow: 9, couch: 8, beachBall: 12, mattress: 8,
 };
+/** How far down a fall line stuff is dealt (m), and how far past its end (where the slope runs out, the tyre rolls on). */
+export const ROAM_REACH = 1000, ROAM_RUNOUT = 40;
 // the chance that the next one of a kind is set down beside the last one
 const CLUSTER = { redDrum: 0.62, oilDrum: 0.5, pumpkin: 0.7, watermelon: 0.6, hayBale: 0.55, roadCone: 0.78, gasBottle: 0.3, gnome: 0.5 };
 const TAU = Math.PI * 2;
@@ -59,6 +63,23 @@ export function addRoamers(P) {
   }
 }
 
+const TOP_REACH = 620;     // (the weighted-to-the-top share is spread over the first 620 m, as it was before 1.17)
+const W_GROW = 0.34;       // the corridor is 6 m + 0.34 m per metre down, either side
+/**
+ * How far down a line, from two random numbers: half the time weighted toward the top as it always was (where every
+ * throw goes past); three times in ten as evenly per square metre of the widening corridor as near the top; and one
+ * time in five somewhere in the bottom 45 % of the line and its run-out, where long throws end.
+ */
+export function alongLine(u, pick, s0, s1) {
+  if (!(s1 > s0)) return s0;
+  if (pick < 0.5) { const top = Math.min(s1, TOP_REACH); return s0 + (top - s0) * Math.pow(u, 0.85); }
+  if (pick >= 0.8) { const b0 = Math.max(s0, s1 * 0.55); return b0 + (s1 - b0) * u; }      // the bottom: where long throws end
+  // pdf in proportion to the corridor's width a + b s: invert its integral
+  const a = 6, b = W_GROW, Z = a * (s1 - s0) + (b / 2) * (s1 * s1 - s0 * s0);
+  const c = a * s0 + (b / 2) * s0 * s0 + u * Z;
+  return Math.min(s1, Math.max(s0, (-a + Math.sqrt(a * a + 2 * b * c)) / b));
+}
+
 const lineAt = (fl, s) => {
   const i = Math.max(0, Math.min(fl.length - 2, Math.floor(s / 4))), a = fl[i], b = fl[i + 1];
   const l = Math.hypot(b.x - a.x, b.z - a.z) || 1, t = Math.max(0, Math.min(1, (s - a.s) / l));
@@ -90,14 +111,14 @@ export function shuffleRoamers(P, seed, siteId) {
   const spot = () => {
     const u = rng.next();
     let fl = null;
-    if (mine2 && u < 0.46) fl = mine2;
-    else if (lines.length && u < (mine2 ? 0.62 : 0.45)) fl = rng.pick(lines);
+    if (mine2 && u < 0.5) fl = mine2;
+    else if (lines.length && u < (mine2 ? 0.66 : 0.45)) fl = rng.pick(lines);
     if (fl) {
-      const end = Math.min(fl[fl.length - 1].s, 620);
       // (nothing in the first 30 m: that is where you are standing, and where the first ski jump goes)
-      const s = 30 + (end - 30) * Math.pow(rng.next(), 0.85);
+      const end = Math.min(fl[fl.length - 1].s, ROAM_REACH) + ROAM_RUNOUT;
+      const s = alongLine(rng.next(), rng.next(), 30, end);
       // (as wide as a throw can be turned: a third of the way along it, either side)
-      const a = lineAt(fl, s), w = 6 + s * 0.34, off = (rng.next() + rng.next() - 1) * w;
+      const a = lineAt(fl, s), w = 6 + s * W_GROW, off = (rng.next() + rng.next() - 1) * w;
       return [a.x - a.dz * off, a.z + a.dx * off];
     }
     return [rng.range(-900, 900), rng.range(-900, 900)];
