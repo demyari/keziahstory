@@ -26,7 +26,7 @@ const TRAIL_MAX = 64;
 const PARTY = [0xe84a3a, 0x3a7ae8, 0xe8c21a, 0x3aa85a, 0xe87ab0, 0xf28a1a, 0xffffff];
 const SPLATS = 110;
 
-const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _n = new THREE.Vector3();
+const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _n = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0), _c = new THREE.Color(), _sample = {}, _fire = [0, 0];
 
 export class Mayhem {
@@ -127,7 +127,7 @@ export class Mayhem {
     const i = this.splatNext; this.splatNext = (i + 1) % SPLATS;
     _n.set(_sample.nx || 0, _sample.ny || 1, _sample.nz || 0).normalize();
     _q.setFromUnitVectors(_up, _n);
-    _q.multiply(new THREE.Quaternion().setFromAxisAngle(_up, Math.random() * 6.283));
+    _q.multiply(_q2.setFromAxisAngle(_up, Math.random() * 6.283));        // (looks only: no gameplay hangs on it)
     _m.compose(_p.set(x, _sample.h + 0.05, z), _q, _s.set(r, 1, r * (0.7 + Math.random() * 0.5)));
     this.splats.setMatrixAt(i, _m);
     this.splats.setColorAt(i, _c.setHex(color));
