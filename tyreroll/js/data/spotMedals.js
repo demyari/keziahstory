@@ -18,24 +18,25 @@ export const MEDALS = [
   { tier: 3, id: 'gold', name: 'Gold', letter: 'G' },
 ];
 
-// from `node tools/spot-scores.mjs 120 1` (120 random throws at each spot): the median, top-quarter and top-twentieth
-// throw, rounded to tidy numbers. Run it again and update these when the scoring or a spot changes a lot.
+// from `node tools/spot-scores.cjs 400 1` (400 random throws at each spot, through the game): the median,
+// top-quarter and top-twentieth throw, in two-figure numbers. Run it again and update these when the scoring or a
+// spot changes a lot.
 export const SPOT_MEDALS = {
-  trig: [2200, 11000, 39000],
-  woolshedRidge: [2000, 3900, 20000],
-  gully: [550, 3900, 10000],
-  teHihi: [1800, 5500, 15000],
-  harbourView: [3300, 9500, 24000],
-  lighthouse: [950, 1200, 1600],
-  damPaddock: [1500, 6600, 15000],
-  switchback: [2700, 7400, 22000],
-  hamiltonsGap: [1200, 1500, 4700],
-  campChaos: [100, 300, 1600],
-  showDay: [1000, 2400, 6100],
-  homestead: [1500, 5900, 13000],
-  wreckers: [750, 2500, 6200],
-  possumRun: [1800, 5600, 15000],
-  bigAir: [2000, 5600, 15000],
+  trig: [2800, 9400, 30000],
+  woolshedRidge: [2900, 7900, 23000],
+  gully: [650, 1600, 5400],
+  teHihi: [2800, 6900, 16000],
+  harbourView: [2400, 10000, 28000],
+  lighthouse: [1200, 1400, 3000],
+  damPaddock: [2400, 6900, 22000],
+  switchback: [3000, 7900, 23000],
+  hamiltonsGap: [1400, 2000, 5000],
+  campChaos: [1400, 3800, 14000],
+  showDay: [2800, 5800, 13000],
+  homestead: [2600, 6300, 14000],
+  wreckers: [900, 1700, 14000],
+  possumRun: [4800, 14000, 24000],
+  bigAir: [3000, 4700, 11000],
 };
 
 const FALLBACK = [1000, 4000, 12000];
