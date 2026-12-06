@@ -71,16 +71,16 @@ export class Debris {
         this.v[j] *= f; this.v[j + 2] *= f; this.rate[i] *= f;
       }
       this.ang[i] += this.rate[i] * dt;
-      // on the ground and (nearly) still, or its time is up there: it stays where it lies, at full size, from now on
-      const onGround = this.p[j + 1] <= gy;
-      if (onGround && (this.life[i] <= 0.4 || this.v[j] * this.v[j] + this.v[j + 1] * this.v[j + 1] + this.v[j + 2] * this.v[j + 2] < REST_SPEED2)) {
+      // on the ground and (nearly) still: it stays where it lies, at the size it is now, from now on. (A bit that has
+      // already shrunk past half, or is still sliding when its time runs out, shrinks away as before.)
+      const k = Math.min(1, this.life[i] / 0.4);
+      if (k >= 0.5 && this.p[j + 1] <= gy && this.v[j] * this.v[j] + this.v[j + 1] * this.v[j + 1] + this.v[j + 2] * this.v[j + 2] < REST_SPEED2) {
         live--; this.life[i] = 0; this.rest[i] = 1; this.resting++;
         _q.setFromAxisAngle(_ax.set(this.ax[j], this.ax[j + 1], this.ax[j + 2]), this.ang[i]);
-        _m.compose(_p.set(this.p[j], this.p[j + 1], this.p[j + 2]), _q, _s.set(this.size[j], this.size[j + 1], this.size[j + 2]));
+        _m.compose(_p.set(this.p[j], this.p[j + 1], this.p[j + 2]), _q, _s.set(this.size[j] * k, this.size[j + 1] * k, this.size[j + 2] * k));
         this.mesh.setMatrixAt(i, _m);
         continue;
       }
-      const k = Math.min(1, this.life[i] / 0.4);
       _q.setFromAxisAngle(_ax.set(this.ax[j], this.ax[j + 1], this.ax[j + 2]), this.ang[i]);
       _m.compose(_p.set(this.p[j], this.p[j + 1], this.p[j + 2]), _q, _s.set(this.size[j] * k, this.size[j + 1] * k, this.size[j + 2] * k));
       this.mesh.setMatrixAt(i, _m);

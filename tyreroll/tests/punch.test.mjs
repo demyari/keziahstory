@@ -87,3 +87,40 @@ test('a new aim starts with the view at rest', () => {
   r.setAim({ position: new THREE.Vector3(0, 0, 0) }, 0, 0.3);
   assert.equal(r.dip.x, 0); assert.equal(r.kick.x, 0);
 });
+
+// review finding 7: from the hilltop the view is a spotter's, not the tyre's (the speed lines leave it out for the
+// same reason), so a landing far down the hill does not tip it. The throw's kick is the thrower's own, and stays.
+test('seen from the hilltop, a landing down the hill does not tip the view; the throw still kicks it', () => {
+  const r = rig(), b = body();
+  r.mode = 'hilltop';
+  r.follow(1 / 60, b, 0.3);
+  r.land(1);
+  for (let i = 0; i < 10; i++) { r.follow(1 / 60, b, 0.3); assert.equal(r.dip.x, 0); }
+  r.launchKick(1); r.follow(1 / 60, b, 0.3);
+  assert.ok(r.kick.x > 0);
+});
+
+test('a punch reaches the peak asked for; a landing harder than full is full; the menu leaves the view at rest', () => {
+  for (const peak of [0.2, 0.7, 1]) {
+    const s = new Spring(16, 0.55, 1); s.punch(peak);
+    const xs = run(s, 0.6, 1 / 2000);
+    assert.ok(Math.abs(Math.max(...xs) - peak) < 2e-3, `${peak}: ${Math.max(...xs)}`);
+  }
+  const hard = rig(), full = rig(), b = body();
+  hard.follow(1 / 60, b, 0.3); full.follow(1 / 60, b, 0.3);
+  hard.land(5); full.land(1);
+  let a = 0, c = 0;
+  for (let i = 0; i < 30; i++) { hard.follow(1 / 60, b, 0.3); full.follow(1 / 60, b, 0.3); a = Math.max(a, hard.dip.x); c = Math.max(c, full.dip.x); }
+  assert.ok(Math.abs(a - c) < 1e-12, 'capped at full');
+  const m = rig();
+  m.follow(1 / 60, b, 0.3); m.land(1); m.launchKick(1); m.follow(1 / 60, b, 0.3);
+  m.idle(1 / 60, 0, new THREE.Vector3());
+  assert.equal(m.dip.x, 0); assert.equal(m.kick.x, 0);
+});
+
+test('a second kick adds to the first (two landings in a row dip further, up to the limit)', () => {
+  const one = new Spring(16, 0.55, 1), two = new Spring(16, 0.55, 1);
+  one.kick(0.5); two.kick(0.5); two.kick(0.5);
+  const a = Math.max(...run(one, 0.5, 1 / 240)), b = Math.max(...run(two, 0.5, 1 / 240));
+  assert.ok(b > a * 1.5, `${a} ${b}`);
+});

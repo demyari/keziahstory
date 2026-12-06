@@ -435,6 +435,7 @@ export function cleanEvent(m) {
     ev.pts = Math.round(range(m.pts, -100000, 100000, 0));
     ev.combo = typeof m.combo === 'string' ? m.combo.slice(0, 24) : '';
     ev.own = m.own === 1 || m.own === true;
+    ev.cc = Number.isInteger(m.cc) && m.cc >= 0 && m.cc <= 60 ? m.cc : 0;     // the chain's count (for the chime), 0 if none
     return ev;
   }
   ev.i = range(m.i, 0, 1.5, 0.5);

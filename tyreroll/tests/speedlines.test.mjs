@@ -46,3 +46,33 @@ test('the screen element is touched only when the level changes enough to see, a
   assert.ok(writes.every((w) => w === 'opacity' || w.startsWith('class:')), 'nothing but opacity (rule 21)');
   assert.ok(writes.includes('class:is-on:true'), 'the streaks move only while they can be seen');
 });
+
+// review finding 2: the stepped drift (2° every 90 ms) lit any one spot about 3.7 times a second, past the limit of
+// three flashes a second (rule 16). The drift is smooth and slow: a streak passes any one spot less than once a second.
+test('the streaks drift smoothly, never flickering: under one streak a second past any spot', async () => {
+  const css = (await import('node:fs')).readFileSync(new URL('../css/game.css', import.meta.url), 'utf8');
+  const on = css.match(/\.tr-speedlines\.is-on\s*\{\s*animation:\s*([^;]+);/);
+  assert.ok(on, 'the drift is there');
+  const [, anim] = on;
+  assert.ok(!/steps\(/.test(anim), `no stepped animation: ${anim}`);
+  const secs = parseFloat(anim.match(/([\d.]+)s/)[1]);
+  const turn = parseFloat(css.match(/@keyframes tr-speedlines\s*\{[^}]*\}\s*to\s*\{\s*transform:\s*rotate\(([\d.]+)deg\)/)[1]);
+  const period = parseFloat(css.match(/repeating-conic-gradient\([^;]*transparent [\d.]+deg ([\d.]+)deg\)/)[1]);
+  const perSecond = (turn / secs) / period;
+  assert.ok(perSecond < 1, `${perSecond.toFixed(2)} streaks a second past a spot`);
+});
+
+test('closing the gaps the mutation pass found: how fast they come in, when they are gone, and the class touched once', () => {
+  const s = new SpeedLines(null);
+  for (let i = 0; i < 30; i++) s.update(1, 1 / 60);
+  assert.ok(s.level > 0.8 && s.level < 0.92, `about 86% of the way in half a second (${s.level})`);
+  for (let i = 0; i < 600; i++) s.update(0, 1 / 60);
+  assert.equal(s.level, 0, 'gone to nothing, not a long tail of tiny values');
+  const writes = [];
+  const el = { style: {}, classList: { toggle: (c, on) => writes.push(`${c}:${on}`) } };
+  const t = new SpeedLines(el);
+  for (let i = 0; i < 120; i++) t.update(1, 1 / 60);
+  for (let i = 0; i < 600; i++) t.update(0, 1 / 60);
+  assert.deepEqual(writes, ['is-on:true', 'is-on:false'], 'the class changes once each way');
+  assert.equal(el.style.opacity, '0.000');
+});

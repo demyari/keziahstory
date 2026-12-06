@@ -159,7 +159,8 @@ export class CameraRig {
 
   /** The tyre landed: strength 0..1 (1 is a big drop). The view tips down and springs back. */
   land(strength) {
-    if (!(strength > 0) || this._menu) return;
+    // (from the hilltop the view is a spotter's, not the tyre's: a landing far down the hill does not tip it)
+    if (!(strength > 0) || this._menu || this.mode === 'hilltop') return;
     this.dip.punch(Math.min(1, strength));
   }
 

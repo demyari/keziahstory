@@ -50,7 +50,41 @@ test('bits still in the air when their time is up shrink away; a reset clears wh
 test('the pool is bounded: past it, the oldest bits on the ground make way for new ones', () => {
   const d = new Debris({ terrain: flat });
   assert.ok(MAX_DEBRIS >= 400);
-  for (let k = 0; k < 3; k++) { d.spawn(MAX_DEBRIS / 2, k * 10, 1, 0, 0, 0, 0, 2, 0x8a7356, 0.15, 2); run(d, 6); }
+  for (let k = 0; k < 3; k++) { d.spawn(MAX_DEBRIS / 2, k * 10, 1, 0, 0, 0, 0, 2, 0x8a7356, 0.15, 4); run(d, 6); }   // (time enough for every bit to settle)
   assert.ok(d.resting <= MAX_DEBRIS && d.resting >= MAX_DEBRIS - 2, `resting ${d.resting}`);
   assert.equal(d.live, 0);
+});
+
+// review finding 3: a bit that lands late in its life used to jump back to full size (and stay), and one still
+// sliding was stopped dead
+test('a bit that lands while shrinking away never grows again, and nothing is stopped while it slides', () => {
+  for (const vy of [4, 6, 7, 8]) {
+    const d = new Debris({ terrain: flat });
+    d.spawn(1, 0, 0.5, 0, 0, vy, 0, 0, 0x8a7356, 0.15, 1.5);
+    d.life[0] = 1.5;
+    let prev = Infinity, shrinking = false;
+    for (let f = 0; f < 200; f++) {
+      d.update(1 / 60);
+      const s = scaleOf(d, 0);
+      if (shrinking) assert.ok(s <= prev * (1 + 1e-6), `vy ${vy}: frame ${f} grew from ${prev} to ${s}`);
+      if (s < prev - 1e-9 && prev !== Infinity) shrinking = true;
+      prev = s;
+    }
+  }
+  const g = new Debris({ terrain: flat });
+  g.spawn(1, 0, 0, 0, 2, 0, 0, 0, 0x8a7356, 0.15, 3);
+  g.p[1] = 0; g.v[0] = 2; g.v[1] = 0; g.v[2] = 0; g.life[0] = 0.3;   // on the ground, sliding at 2 m/s, in its last 0.4 s
+  g.update(1 / 60);
+  assert.equal(g.resting, 0, 'not put to rest at 2 m/s');
+});
+
+test('after a clear, new bits come and settle as before (the count of resting bits stays right)', () => {
+  const d = new Debris({ terrain: flat });
+  d.spawn(5, 0, 1, 0, 0, 0, 0, 2, 0x8a7356, 0.15, 3);
+  run(d, 10);
+  d.clear();
+  d.spawn(3, 0, 1, 0, 0, 0, 0, 2, 0x8a7356, 0.15, 3);
+  run(d, 10);
+  assert.equal(d.resting, 3);
+  d.clear(); assert.equal(d.resting, 0);
 });

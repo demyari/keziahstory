@@ -485,6 +485,8 @@ html, body { overscroll-behavior: none; }
   .tr-flick.is-new .tr-throw-left, .tr-flick.is-new .tr-throw-right,
   .tr-flick.is-new .tr-throw-presets, .tr-flick.is-new .tr-flick-mode { animation: tr-fade-in 0.3s ease-out both; }
 }
+.tr-calm .tr-flick.is-new .tr-throw-left, .tr-calm .tr-flick.is-new .tr-throw-right,
+.tr-calm .tr-flick.is-new .tr-throw-presets, .tr-calm .tr-flick.is-new .tr-flick-mode { animation: tr-fade-in 0.3s ease-out both; }
 
 /* side clusters: loft (left), spin + power + orientation pad + send (right) */
 .tr-throw-left, .tr-throw-right {
@@ -997,7 +999,8 @@ html, body { overscroll-behavior: none; }
   background: repeating-conic-gradient(from 0deg at 50% 50%, rgba(255, 255, 255, 0.42) 0deg 0.5deg, transparent 0.5deg 6deg);
   -webkit-mask-image: radial-gradient(ellipse 60% 55% at 50% 50%, transparent 55%, #000 100%);
   mask-image: radial-gradient(ellipse 60% 55% at 50% 50%, transparent 55%, #000 100%); }
-.tr-speedlines.is-on { animation: tr-speedlines 0.27s steps(3) infinite; }
+/* (a slow, smooth drift: a streak passes any one spot once every three seconds, so nothing flickers; rule 16) */
+.tr-speedlines.is-on { animation: tr-speedlines 3s linear infinite; }
 @keyframes tr-speedlines { from { transform: rotate(0deg); } to { transform: rotate(6deg); } }
 @media (prefers-reduced-motion: reduce) { .tr-speedlines.is-on { animation: none; } }
 
@@ -1014,3 +1017,4 @@ html, body { overscroll-behavior: none; }
 .tr-combo.is-punch .tr-combo-ring { animation: tr-combo-punch 0.28s cubic-bezier(.2, .9, .3, 1.4); }
 @keyframes tr-combo-punch { from { transform: scale(1.45); } to { transform: scale(1); } }
 @media (prefers-reduced-motion: reduce) { .tr-combo.is-punch .tr-combo-ring { animation: none; } }
+.tr-calm .tr-combo.is-punch .tr-combo-ring { animation: none; }     /* (the game's own Motion setting on Reduced) */

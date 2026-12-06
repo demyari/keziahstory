@@ -82,7 +82,20 @@ test('which hits stop the clock and buzz the hand: the hard ones, the hardest lo
   // felt but not stopped for: wires, a metal clang
   for (const [t, d] of [['wireHit', {}], ['wireBreak', {}], ['stuff', { what: 'clang' }]]) { const f = impactFeel(t, d); assert.ok(f && f.stop === 0 && f.buzz > 0, t); }
   // nothing at all: soft or far-off things, and anything not known
-  for (const [t, d] of [['stuff', { what: 'bounce' }], ['stuff', { what: 'boom' }], ['magpie', {}], ['dogChase', {}], ['burn', {}], ['nonsense', {}], ['stuff', null], [null, null]]) assert.equal(impactFeel(t, d), null, String(t));
+  for (const [t, d] of [['stuff', { what: 'bounce' }], ['stuff', { what: 'boom' }], ['stuff', { what: 'constructor' }], ['constructor', {}], ['magpie', {}], ['dogChase', {}], ['burn', {}], ['nonsense', {}], ['popcornMachine', {}], ['stuff', null], [null, null]]) assert.equal(impactFeel(t, d), null, String(t));
+});
+
+test('a sheep or a cow is a hit too: the props name those two hits for the animal (review finding 1)', () => {
+  // (js/world/props/animals.js: 'sheepHit' and 'cowHit' for those two, 'animalHit' for the rest)
+  for (const t of ['sheepHit', 'cowHit', 'animalHit', 'gateBurst']) {
+    const f = impactFeel(t, { kind: 'x' }); assert.ok(f && f.stop > 0 && f.buzz > 0, t);
+  }
+});
+
+test('the answer is a stored one, not a new object per hit (it runs inside the physics step: rule 10)', () => {
+  assert.equal(impactFeel('stuff', { what: 'smash' }), impactFeel('stuff', { what: 'smash' }));
+  assert.equal(impactFeel('sheepPop', {}), impactFeel('cowPop', {}));
+  assert.ok(Object.isFrozen(impactFeel('postSnap', {})), 'and nobody can change it');
 });
 
 test('the sound\'s pitch follows slow motion (down while slowed, back after), not a hit-stop, and is 1 when off', () => {
@@ -94,4 +107,40 @@ test('the sound\'s pitch follows slow motion (down while slowed, back after), no
   for (let t = 0; t < 1200; t += 16) fx.update(0.016);
   assert.equal(fx.pitch, 1, 'back once it is over');
   fx.reset(); fx.slowMo(0.45, 800); fx.enabled = false; fx.update(0.016); assert.equal(fx.pitch, 1);
+});
+
+// review nit 8: a bigger hit straight after a smaller one (tossed by the bull just after snapping a post) used to get no
+// stop at all, because of the half-second gap. A bigger one gets its stop; the same or smaller still waits.
+test('inside the gap a bigger hit still stops the clock; the same or smaller does not; the gap ends at half a second', () => {
+  const fx = new TimeFx();
+  assert.equal(fx.hitStop(45), true);
+  fx.update(0.2);
+  assert.equal(fx.hitStop(45), false, 'the same again: no');
+  assert.equal(fx.hitStop(30), false, 'smaller: no');
+  assert.equal(fx.hitStop(110), true, 'bigger: yes');
+  fx.update(0.2);
+  assert.equal(fx.hitStop(110), false, 'and the gap starts again from the bigger one');
+  const g = new TimeFx();
+  g.hitStop(80); g.update(0.5);
+  assert.equal(g.hitStop(80), true, 'half a second on, the next one stops');
+});
+
+test('closing the gaps the mutation pass found in slow motion and switching off', () => {
+  // switching off ends what was going on: switched back on, it does not carry on
+  const h = new TimeFx(); h.slowMo(0.4, 800); h.hitStop(100); h.update(0.016);
+  h.enabled = false; h.update(0.016); h.enabled = true;
+  assert.equal(h.update(0.016), 1);
+  assert.equal(h.pitch, 1);
+  // only a slowing down is slow motion
+  assert.equal(new TimeFx().slowMo(1, 500), false);
+  assert.equal(new TimeFx().slowMo(1.5, 500), false);
+  // full slow until the last quarter second, then easing back in a straight line (each frame's speed is the one
+  // for the time left at its start)
+  const e = new TimeFx(); e.slowMo(0.4, 1000);
+  assert.ok(Math.abs(e.update(0.7) - 0.4) < 1e-12, 'held at 0.4 (1000 ms left)');
+  assert.ok(Math.abs(e.update(0.05) - 0.4) < 1e-12, '300 ms left');
+  assert.ok(Math.abs(e.update(0.125) - 0.4) < 1e-12, '250 ms left: about to ease');
+  assert.ok(Math.abs(e.update(0.1) - (1 - 0.6 * 0.5)) < 1e-12, '125 ms left: halfway back');
+  assert.ok(Math.abs(e.update(0.1) - (1 - 0.6 * 0.1)) < 1e-12, '25 ms left');
+  assert.equal(e.update(0.016), 1);
 });

@@ -185,3 +185,14 @@ test('the event queue plays each event once, when the picture reaches its moment
   assert.equal(q.length, 4);
   q.reset(); assert.equal(q.length, 0);
 });
+
+// review finding 6: the watcher heard no combo chime, because the award event carried only the text. It carries the
+// chain's count now, range-checked: a whole number from 0 to 60, anything else is 0 (no chime). An older phone that
+// sends no count is heard without the chime, as before.
+test('an award carries its chain count, checked: whole numbers 0 to 60 only', async () => {
+  const { cleanEvent } = await import('../js/net/playout.js');
+  const a = (cc) => cleanEvent({ e: 'a', k: 10, kind: 'post', label: 'Post', pts: 50, combo: 'Combo x1.5', cc });
+  assert.equal(a(3).cc, 3);
+  assert.equal(a(60).cc, 60);
+  for (const bad of [undefined, -1, 61, 2.5, NaN, Infinity, '4', null, 1e9]) assert.equal(a(bad).cc, 0, String(bad));
+});

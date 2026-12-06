@@ -195,7 +195,10 @@ function applySetting(name) {
   else if (name === 'effects') sfx.setVolume(SFX_FULL * v);
   else if (name === 'flashes') mayhem.flashSetting = v;
   else if (name === 'vibration') haptics.strength = v;
-  else if (name === 'motion') rig.motionScale = v >= 0.5 ? 1 : 0;      // (the camera's dip and kick; hit-stop reads it each frame)
+  else if (name === 'motion') {
+    rig.motionScale = v >= 0.5 ? 1 : 0;      // (the camera's dip and kick; hit-stop reads it each frame)
+    document.documentElement.classList.toggle('tr-calm', v < 0.5);       // (the page's own movement: the combo punch and the like)
+  }
 }
 /** The player changed a setting: store it, put it in force, and let them see, hear or feel what they chose (rule 15). */
 function changeSetting(name, value) {
@@ -748,7 +751,7 @@ function award(a) {
   if (!a.own) sfx.forAward(a.kind);      // (things that bring their own award make their own noise: see mayhem.js)
   if (a.combo > 1 && scoring) sfx.comboNote(scoring.comboCount);      // a chain: a chime a semitone higher each hit
   music.bump(a.points >= 500 ? 'big' : 'small');
-  mpEvent({ e: 'a', kind: String(a.kind || '').slice(0, 24), label: String(a.label || '').slice(0, 60), pts: Math.round(+a.points || 0), combo: a.comboText ? String(a.comboText).slice(0, 24) : '', own: a.own ? 1 : 0 });
+  mpEvent({ e: 'a', kind: String(a.kind || '').slice(0, 24), label: String(a.label || '').slice(0, 60), pts: Math.round(+a.points || 0), combo: a.comboText ? String(a.comboText).slice(0, 24) : '', cc: a.combo > 1 && scoring ? Math.min(60, scoring.comboCount | 0) : 0, own: a.own ? 1 : 0 });
 }
 
 /** Tell the other phone something happened to my tyre, stamped with my clock so it plays at the right moment there. */
@@ -806,7 +809,7 @@ function ghostPlayEvent(ev, lateMs = 0) {
     particles.emit(Math.round(Math.min(40, 6 + ev.h * 8)), p.x, terrain.heightAt(p.x, p.z) + 0.05, p.z, ghost.velocity.x * 0.25, 1.2, ghost.velocity.z * 0.25, 1.6 + ghost.spec.outerRadius, col, 1.0, 0.6, 2);
   } else if (ev.e === 's') { sfx.splash(ev.i); hud.toast('Splash!', 1200); }
   else if (ev.e === 'r') { sfx.clang(ev.i); rig.addShake(0.4); }
-  else if (ev.e === 'a') { hud.hit(ev.label, ev.pts, { combo: ev.combo }); if (!ev.own) sfx.forAward(ev.kind); music.bump(ev.pts >= 500 ? 'big' : 'small'); }
+  else if (ev.e === 'a') { hud.hit(ev.label, ev.pts, { combo: ev.combo }); if (!ev.own) sfx.forAward(ev.kind); if (ev.cc > 1) sfx.comboNote(ev.cc); music.bump(ev.pts >= 500 ? 'big' : 'small'); }
   } finally { sfx.here(); }
 }
 
@@ -1571,7 +1574,7 @@ function frame(now) {
   // page coming back from the background does not count as one giant frame.
   realDt = Math.min(rawDt, 0.25);
   // hit-stop and slow motion: only on my own throw, single-player, with full motion (the shake above runs on realDt)
-  timeFx.enabled = settings.motion >= 0.5 && !mpOn();
+  timeFx.enabled = state === 'run' && settings.motion >= 0.5 && !mpOn();     // (off clears it: nothing slowed carries past the run)
   const timeK = timeFx.update(realDt);
   sfx.timePitch = timeFx.pitch;
   if (state === 'run') dt *= timeK;

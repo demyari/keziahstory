@@ -4,6 +4,7 @@
 // Off with reduced motion, and in two-player games (slowing one phone's game would put the two out of step).
 //
 //   fx.hitStop(ms)            a hard hit: nearly stopped for ms (at most 150), at most once every HITSTOP_GAP_MS
+//                             (unless it is bigger than the last one)
 //   fx.slowMo(scale, ms)      very big air or a big bang: scale (0.3 at least) for ms (1 s at most), easing back
 //   fx.update(realDt) -> k    each frame: the clock's speed for this frame
 //   fx.reset()                a new throw
@@ -20,11 +21,13 @@ const EASE_MS = 250;                    // the last part of a slow motion eases 
 
 export class TimeFx {
   constructor() { this.enabled = true; this.stats = { stops: 0, slows: 0, skipped: 0 }; this.reset(); }
-  reset() { this.stopLeft = 0; this.slowLeft = 0; this.slowScale = 1; this.sinceStop = 1e9; this.sinceSlow = 1e9; this.pitch = 1; }
+  reset() { this.stopLeft = 0; this.slowLeft = 0; this.slowScale = 1; this.sinceStop = 1e9; this.sinceSlow = 1e9; this.pitch = 1; this.lastStop = 0; }
   hitStop(ms) {
     if (!this.enabled || typeof ms !== 'number' || !(ms > 0)) return false;
-    if (this.sinceStop < HITSTOP_GAP_MS) { this.stats.skipped++; return false; }
-    this.stopLeft = Math.min(HITSTOP_MAX_MS, ms); this.sinceStop = 0; this.stats.stops++;
+    const want = Math.min(HITSTOP_MAX_MS, ms);
+    // (inside the gap only a bigger hit than the last one gets a stop: the bull straight after a fence post)
+    if (this.sinceStop < HITSTOP_GAP_MS && !(want > this.lastStop)) { this.stats.skipped++; return false; }
+    this.stopLeft = want; this.lastStop = want; this.sinceStop = 0; this.stats.stops++;
     return true;
   }
   slowMo(scale, ms) {
@@ -56,13 +59,16 @@ export class TimeFx {
  * How hard a props event hits my own tyre: ms of hit-stop (0: none) and how strongly the phone buzzes (0..1), or null
  * for an event that is not a hit at all. The big bangs are not here: the mayhem code stops and buzzes for those itself.
  */
-const STUFF_FEEL = { smash: [90, 1], knock: [50, 0.6], squash: [50, 0.6], clang: [0, 0.6] };
-const EVENT_FEEL = { bullHit: [110, 1], postSnap: [45, 0.6], animalHit: [50, 0.6], treeFelled: [60, 0.6], wireHit: [0, 0.6], wireBreak: [0, 0.8] };
+// (stored and frozen: this runs inside the physics step, which allocates nothing)
+const feel = (stop, buzz) => Object.freeze({ stop, buzz });
+const STUFF_FEEL = { smash: feel(90, 1), knock: feel(50, 0.6), squash: feel(50, 0.6), clang: feel(0, 0.6) };
+// sheep and cows have hits of their own name (js/world/props/animals.js); every other animal sends animalHit
+const EVENT_FEEL = { bullHit: feel(110, 1), postSnap: feel(45, 0.6), animalHit: feel(50, 0.6), sheepHit: feel(50, 0.6), cowHit: feel(60, 0.6),
+  gateBurst: feel(45, 0.6), treeFelled: feel(60, 0.6), wireHit: feel(0, 0.6), wireBreak: feel(0, 0.8) };
+const SPLAT = feel(90, 1);
 export function impactFeel(type, d) {
   if (typeof type !== 'string') return null;
-  let f = null;
-  if (type === 'stuff') f = d && typeof d.what === 'string' && Object.hasOwn(STUFF_FEEL, d.what) ? STUFF_FEEL[d.what] : null;
-  else if (Object.hasOwn(EVENT_FEEL, type)) f = EVENT_FEEL[type];
-  else if (/Pop$/.test(type)) f = [90, 1];                 // an animal gone splat
-  return f ? { stop: f[0], buzz: f[1] } : null;
+  if (type === 'stuff') return d && typeof d.what === 'string' && Object.hasOwn(STUFF_FEEL, d.what) ? STUFF_FEEL[d.what] : null;
+  if (Object.hasOwn(EVENT_FEEL, type)) return EVENT_FEEL[type];
+  return /^[a-z]+Pop$/.test(type) ? SPLAT : null;          // an animal gone splat ('sheepPop', 'cowPop'...)
 }
