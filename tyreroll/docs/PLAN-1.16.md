@@ -217,7 +217,10 @@ and score as before the changes; 0 errors.
   the second hint ran under the LOFT slider (the hints now sit side by side); the garage's stat boxes cut their
   values short, at 780x360 too ("205 mm" showed as "20..."): the unit is now set smaller than the number, and all
   232 values the garage can show were measured to fit at four sizes.
-- Still there at 640x360: the garage's "Rim" tab cuts its sub-label short ("Cast all..."). For the UI redesign (5.7).
+- Partly fixed: the garage's tabs cut their sub-labels short ("Cast all..."). A sub-label may now take two lines
+  inside the same 48 px tab ("Cast / alloy", looked at in a picture at 640x360). Measured with all 37 names a tab
+  can show: 10 long ones are still cut at the end of the second line at 640x360 ("Forged aircraft wheel"), 3 at
+  780x360, 1 at 915x412. Short names for the tabs belong to the UI redesign (5.7).
 - The chat button sits on top of the aim hint ("...: straight") at the top left of the aim screen.
 - Watching from the hilltop, the ramp fills the bottom third of the screen and the tyre is small. Same.
 

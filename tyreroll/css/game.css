@@ -279,7 +279,11 @@ html, body { overscroll-behavior: none; }
 .tr-tabs[data-n="5"] .tr-tab { padding: 3px 2px; }
 .tr-tabs[data-n="5"] .tr-tab-k { font-size: 13px; }
 .tr-tab-k { font-size: 14px; font-weight: 900; line-height: 1.1; }
-.tr-tab-v { font-size: 11px; font-weight: 700; line-height: 1.1; color: var(--tr-text-dim); max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* (the value may take two lines, "Cast / alloy": a tab is 48 px tall and has the room; a third line is cut) */
+.tr-tab-v {
+  font-size: 11px; font-weight: 700; line-height: 1.1; color: var(--tr-text-dim); max-width: 100%; text-align: center;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere;
+}
 .tr-tab.is-on { background: var(--tr-accent); color: var(--tr-accent-ink); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3); }
 .tr-tab.is-on .tr-tab-v { color: rgba(42, 26, 0, 0.78); }
 
