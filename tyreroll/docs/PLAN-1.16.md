@@ -325,9 +325,10 @@ other tyre stopped the turn changed at once, cutting off whatever the picture ha
 
 Taking turns, the watcher's picture is now a recording:
 
-- The thrower's phone sends 30 positions a second on every kind of link, a few to a message (3 on Wi-Fi and direct,
-  6 relayed), on the path that re-sends until it arrives. So a relayed game sends 5 messages a second instead of 15
-  and gets twice as many positions.
+- The thrower's phone sends its positions a few to a message, on the path that re-sends until it arrives: 30 a
+  second phone to phone, 15 a second through the relay, three to a message either way. What happened to the tyre in
+  that time (thuds, knocks, breakages, score lines) rides in the same message. So a relayed game sends about 5
+  messages a second however busy the hill is.
 - The watcher plays them 0.25 to 1 s behind (Wi-Fi 0.25, direct 0.35, relayed 0.7 at least; more when the link is
   uneven). If the link stalls, the picture waits on the last position it has, the pill reads "Their turn · waiting
   for their phone…", and when the data comes it carries on from where it stopped. It does not skip and does not race:
@@ -352,7 +353,60 @@ OBSERVED with two real pages (`tools/mp-check.cjs`, which gained `--stall MS`):
 | relayed, 200 + 120 ms, dead for 2 s, fire + plane + balloon, then a second turn | 0.7 s, 1.6 s after | 1 (1.1 s) | 148 of 148 | 1.0 s | yes, after both turns | 0 |
 
 In the stalled runs nothing was skipped (no jump, nothing late, nothing lost) and the pill said so while it waited
-(looked at: the text fits at 640x360). 466 tests pass.
+(looked at: the text fits at 640x360). 466 tests passed at that point.
+
+**After an independent review** (a separate reviewer, given the code and not my conclusions; it wrote programs that
+showed each fault) one serious fault, two medium and three small ones were found and fixed, each with a test that
+failed first (`tests/buffered-review.test.mjs`, 34 tests):
+
+1. *Serious: the round changing hands.* In a round where the host throws second, the host has the scores the
+   moment its own tyre stops, while the other phone is still watching its recording of that go. The host could press
+   "Again!" (and even throw) in that time: on the other phone the scores flashed past, the start of the new go was
+   thrown away with the old recording, and it then sat on the launch view for the whole of the next go while its hill
+   drifted out of step. **Now** each phone says when the scores are on its screen. The host's choice waits for the
+   other phone (the card stays up and says "Waiting for the other phone to catch up…"; 35 s at the most), and if a
+   new round still reaches a phone that has not shown the scores, that phone keeps it, whole and in order, until it
+   has. Every update also says which round it belongs to, so a tyre lying where it stopped last round is never drawn
+   in this one.
+2. *The thrower's phone standing still.* If the thrower looked at another app for 5 s mid-roll, the recording
+   played those 5 s out as a tyre creeping along, and stayed 4.6 s behind for the rest of the go. **Now** the
+   recording can tell time in which their phone did nothing from slow going (each update says how much game time
+   passed): the picture holds still, as their screen did, the pill says it is waiting, and when their phone comes
+   back the recording carries on its usual distance behind. OBSERVED (in tests, same stream both ways): 257 ms
+   behind after a 5 s stop and after a 15 s one, against 252 ms on an ordinary roll and 4,584 ms before the fix;
+   nothing jumped over (largest move in one frame 0.44 m against 0.38 m ordinarily); a phone that hitches for 0.3,
+   0.5 or 1 s every 2 s for 30 s ends 250 ms behind.
+3. *What a relayed game costs the public brokers.* Each thud and knock was its own re-sent message, and the relay
+   was being sent 30 positions a second where both-at-once sends 15: two to four times the traffic of 1.16. **Now**
+   events ride with the positions and the relay is back to 15 a second (see the first point above).
+4. *A slow thrower.* Messages were closed by count, so a phone at 12 frames a second sent one every 250 ms and the
+   watcher kept running out. **Now** a message is also closed by time: at 12 frames a second one goes at least every
+   170 ms, and a recording of such a phone did not wait once in 14 s (it waited 16 frames' worth before).
+5. *Small things.* A "stopped" without a time could hold the turn back for nothing; the last update of a go shared
+   its timestamp with the one before and was thrown away as a copy; if the other player left while you were still
+   watching their go you got a single-player card instead of the scores; the "waiting for their phone" notice wiped
+   your own score off the pill; the animals' and the plane's places within one message were queued newest first.
+6. *Tests that were missing.* Five behaviours nothing tested now have tests, and `tools/mp-check.cjs` now ends
+   with a verdict and fails when the recording misbehaves (before, it only reported).
+
+OBSERVED after the fixes, in the real game (two pages, `tools/mp-check.cjs`, every run ending "verdict ok" with no
+page errors):
+
+| Link | Messages that must arrive | Recording behind | Events played | Round changing hands | Hills the same |
+|---|---|---|---|---|---|
+| direct, 80 + 60 ms | 10.2 a second | 0.43 s | 232 of 232 | turn 0.5 s after the stop | yes |
+| direct, dead for 3 s, three rounds | (same) | 2.9 s when the host pressed "Again!" | 41 of 41 in round 3 | host's "Again!" waited 3.0 s; the other phone showed the scores before the new go | yes, after rounds 1, 2 and 3 |
+| relayed, 200 + 120 ms, dead for 2 s, fire + plane + balloon, three rounds | 5.8 a second | (as before) | 128 of 128 | host waited 3.2 s; round 3 got 102 of 102 updates | yes (wires, burnt, charred, extras) |
+
+The waiting card was looked at (the note and a single "Leave game" button; fits at 640x360). The other player leaving
+mid-recording was run as its own check: the host went on watching for 2.8 s, then got the versus card with both
+scores, its ordinary buttons and "Game ended: the other player left" on top (looked at; the notice was hidden behind
+the card until it was given a higher layer), and "Again!" started a single-player go. That check used a link that
+delivers in order what was sent before the goodbye; whether a real connection does is NOT VERIFIED.
+
+Left as it is, on purpose: the camera and the HUD switch to "their tyre is away" when the news of the throw arrives,
+which is a third of a second to a second before the recording shows it leave the hand. Nothing is lost; it was like
+that before the recording too.
 
 NOT VERIFIED: two phones on a real network. What to try: a turns game on a poor connection. The watcher should see
 the whole roll with its sounds, now and then a pause with "waiting for their phone…", and "Your turn" a moment after

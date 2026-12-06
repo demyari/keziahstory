@@ -628,6 +628,7 @@ html, body { overscroll-behavior: none; }
   width: max-content; max-width: calc(100% - 32px);
   opacity: 0; pointer-events: none;
   transition: opacity 0.2s, transform 0.2s;
+  z-index: 3;      /* over the result card too: "Game ended: the other player left" comes up with the scores */
 }
 .tr-toast.is-on { opacity: 1; transform: translate(-50%, -50%) scale(1); }
 
