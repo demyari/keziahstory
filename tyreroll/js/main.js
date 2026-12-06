@@ -36,6 +36,7 @@ import { patchLog } from './render/shaderPatch.js';
 import { loadSettings, setSetting, settingFromText, FIELDS, SETTING_ROWS } from './game/settings.js';
 import { SettingsPanel } from './ui/settings.js';
 import { Haptics, nativeHaptics } from './game/haptics.js';
+import { TimeFx, impactFeel } from './game/timeFx.js';
 import { LINE_BESTS_KEY } from './game/highlights.js';
 import { FEAT_TABLE } from './data/featRarity.js';
 import { Music } from './audio/music.js';
@@ -175,6 +176,8 @@ let reducedMotion = false;      // the phone asks for less motion (the result ca
 // (reading localStorage can itself throw in a locked-down WebView: the settings code expects that)
 const safeStore = { getItem(k) { return localStorage.getItem(k); }, setItem(k, v) { localStorage.setItem(k, v); } };
 let haptics = null, settingsPanel = null;
+const timeFx = new TimeFx();     // hit-stop and slow motion (game/timeFx.js): they scale the time the physics is handed
+let bigAirSlow = false;          // (one slow motion for big air a throw)
 const SFX_FULL = 0.9;           // the sound effects' volume at "Full" (the sound engine's own default)
 /** Put one setting in force everywhere it acts (from storage at start, or when it changes). */
 function applySetting(name) {
@@ -261,7 +264,7 @@ async function boot() {
   aimPath = new PathPredictor(scene, terrain);
   mayhem = new Mayhem({ scene, terrain, props, particles, sfx, hud, rig,
     score: (aw, id) => { if (scoring && !puppetOn) award(scoring.onPropEvent('mayhem', { award: aw, id })); } });
-  mayhem.haptics = haptics;
+  mayhem.haptics = haptics; mayhem.timeFx = timeFx;
   for (const k of Object.keys(FIELDS)) applySetting(k);
   if (params.has('settings')) settingsPanel.show();       // (for checks: open on the settings screen)
   resize();
@@ -702,6 +705,7 @@ function release(params) {
   hud.setCamera(rig.mode);
   sfx.whoosh(params.power);
   haptics.play('throw', params.power);
+  timeFx.reset(); bigAirSlow = false;
   rig.hilltopEye = spotterEye(site.heading + (params.aimYaw || 0));
   const kmh = (info.speed * 3.6).toFixed(0), deg = Math.round(info.loft * 180 / Math.PI);
   const verb = !limits.canLift ? 'Shoved' : deg >= 20 ? 'Lobbed' : Math.abs(params.tilt || 0) > 1 ? 'Spun' : 'Bowled';
@@ -847,8 +851,13 @@ function propEvent(type, data) {
     if (!scoring) return;
     award(scoring.onPropEvent(type, data));
   }
+  if (mine) {
+    // a hard hit is felt in the hand, and for a moment the game nearly stops (the biggest hits the longest). Before
+    // the mayhem code, which keeps most events to itself.
+    const feel = impactFeel(type, data);
+    if (feel) { if (feel.stop) timeFx.hitStop(feel.stop); haptics.play(type === 'stuff' && data.what === 'clang' ? 'clang' : 'hit', feel.buzz); }
+  }
   if (mayhem.onEvent(type, data, mine)) return;
-  if (mine && /post|snap|wire|break|smash|knock|hit/i.test(type)) haptics.play('hit', 0.6);
   if (/sheep/i.test(type)) sfx.baa(); else if (/cow/i.test(type)) sfx.moo();
   else if (/wire/i.test(type)) sfx.twang(/break/i.test(type) ? 1 : 0.6);
   else if (/post|snap/i.test(type)) sfx.crack(0.8);
@@ -1536,6 +1545,10 @@ function frame(now) {
   // before the 50 ms clamp, or a shake would last longer the slower the phone; a quarter of a second at most, so a
   // page coming back from the background does not count as one giant frame.
   realDt = Math.min(rawDt, 0.25);
+  // hit-stop and slow motion: only on my own throw, single-player, with full motion (the shake above runs on realDt)
+  timeFx.enabled = settings.motion >= 0.5 && !mpOn();
+  const timeK = timeFx.update(realDt);
+  if (state === 'run') dt *= timeK;
   if (holdSim) dt = 0;     // test hook: time stands still between fastForward calls, so a scripted run is repeatable
   elapsed += dt;
 
@@ -1572,6 +1585,8 @@ function frame(now) {
       dustAcc += dt * st.speed * 0.6;
       if (dustAcc > 1) { dustBurst(Math.floor(dustAcc), body.ground); dustAcc %= 1; }
     }
+    // very big air: a moment of slow motion at the top
+    if (!bigAirSlow && st.airborne && st.heightAboveGround > 14 && body.velocity.y < 0) { bigAirSlow = true; timeFx.slowMo(0.45, 800); }
     rig.follow(dt, body, spec.outerRadius, realDt);
     if (mayhem.warped) { mayhem.warped = false; mpFlag |= FL.JUMP; rig.snap(body, spec.outerRadius); tracks.breakLine(); wasOnGround = false; }   // out of a cave: the camera jumps too
     const stopped = body.state === 'stopped' || body.state === 'sunk';
@@ -1789,7 +1804,7 @@ function demoResult({ records = 2, feat = FEAT_TABLE[0] && FEAT_TABLE[0].id, pb 
   state = 'result';
   return hud.showResult({ total, lines, medals, headline: 'Sweet as!', bill: 0 }, { tyreId: selection ? selection.tyreId : '?', siteId: selection ? selection.siteId : '?', tyreName: 'Car tyre', siteName: 'Trig', ...cardFx() });
 }
-window.__tyre = { hill() { return { colliders: props.colliders.length, puppet: props.puppet, broken: brokenOn(props) }; }, get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, useBoost, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, get boostRun() { return boostRun; }, setRamps, swivelRamp, get stands() { return stands; }, get rampSet() { return rampSet; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get settings() { return settings; }, setShake, setMusic, changeSetting, get settingsPanel() { return settingsPanel; }, get haptics() { return haptics; }, get music() { return music; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, launch, finishRun, snapshot, demoResult, hold(on = true) { holdSim = !!on; }, get perf() { return perf; }, get sfx() { return sfx; }, get wheel() { return wheel; }, get diag() { return diag; } };
+window.__tyre = { hill() { return { colliders: props.colliders.length, puppet: props.puppet, broken: brokenOn(props) }; }, get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, useBoost, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, get boostRun() { return boostRun; }, setRamps, swivelRamp, get stands() { return stands; }, get rampSet() { return rampSet; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get settings() { return settings; }, setShake, setMusic, changeSetting, get settingsPanel() { return settingsPanel; }, get haptics() { return haptics; }, get timeFx() { return timeFx; }, get music() { return music; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, launch, finishRun, snapshot, demoResult, hold(on = true) { holdSim = !!on; }, get perf() { return perf; }, get sfx() { return sfx; }, get wheel() { return wheel; }, get diag() { return diag; } };
 
 boot().catch(err => {
   console.error(err);

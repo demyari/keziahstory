@@ -33,7 +33,7 @@ export class Mayhem {
     Object.assign(this, { scene, terrain, props, particles, sfx, hud, rig, score });
     // screen flashes: never more than three a second; the Screen flashes setting scales them (0: none). The phone's
     // vibration, if the game hands one in, is felt with the big bangs.
-    this.flashLimit = new FlashLimiter(); this.flashSetting = 1; this.haptics = null;
+    this.flashLimit = new FlashLimiter(); this.flashSetting = 1; this.haptics = null; this.timeFx = null;
     // big soft sprites for flame and smoke (the ordinary particles are dust-sized)
     this.puffs = new Particles(scene, 700, 1.25);
     // blood, paint, cow pat and scorch marks on the ground
@@ -232,6 +232,7 @@ export class Mayhem {
         } else if (w === 'boom') {
           sfx.play(d.snd === 'fireworks' ? 'fireworks' : 'boom', 1); rig.addShake(d.boom > 12 ? 2.2 : 1);
           if (this.haptics) this.haptics.play('boom', d.boom > 12 ? 1 : 0.6);
+          if (this.timeFx) { this.timeFx.hitStop(110); if (d.boom > 12) this.timeFx.slowMo(0.4, 900); }
           if (d.boom > 12) {
             // the big one: a ring of fire, a column of smoke, bits of forecourt for the next few seconds
             this.flash(0.95);
