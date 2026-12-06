@@ -62,7 +62,7 @@ html, body { overscroll-behavior: none; }
   align-items: center;
   justify-content: center;
   gap: 8px;
-  transition: transform 0.08s ease, filter 0.15s ease, background 0.15s ease;
+  transition: transform 0.08s ease;      /* (only transform and opacity are animated: rule 21) */
   touch-action: manipulation;
   white-space: nowrap;
 }
@@ -943,3 +943,35 @@ html, body { overscroll-behavior: none; }
 .tr-diag-actions { flex: none; display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
 .tr-diag-actions .tr-btn { font-size: 15px; padding: 0 16px; }
 .tr-diag-line { position: absolute; z-index: 59; left: 50%; transform: translateX(-50%); bottom: calc(var(--tr-sab) + 2px); max-width: calc(100% - 120px); padding: 2px 10px; border-radius: 8px; background: rgba(0, 0, 0, 0.72); color: #fff; font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+
+/* ---------- settings screen (js/ui/settings.js); laid out like the diagnostics panel ---------- */
+.tr-set-card { width: min(100%, 560px); }
+.tr-set-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.tr-set-head .tr-lobby-title { font-size: 20px; margin: 0; }
+.tr-set-done { min-width: 96px; font-size: 16px; }
+.tr-set-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: grid; gap: 6px; padding-right: 4px; }
+.tr-set-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; padding: 4px 0; border-bottom: 1px solid var(--tr-line); }
+/* landscape: two columns, the label above its choices, so all six fit on a short screen */
+@media (min-width: 600px) and (max-height: 560px) {
+  .tr-set-card { width: min(100%, 760px); }
+  .tr-set-body { grid-template-columns: 1fr 1fr; column-gap: 18px; }
+  .tr-set-row { grid-template-columns: 1fr; gap: 4px; }
+  .tr-set-opts .tr-set-opt { flex: 1 1 0; }
+}
+.tr-set-label { font-size: 16px; font-weight: 800; color: var(--tr-text); }
+.tr-set-opts { display: flex; gap: 6px; }
+.tr-set-opt { min-height: 48px; min-width: 64px; padding: 0 12px; font-size: 15px; font-weight: 800; background: var(--tr-glass-2); color: var(--tr-text); border: 2px solid transparent; }
+.tr-set-opt.is-on { background: var(--tr-accent); color: var(--tr-accent-ink); border-color: #fff; }
+.tr-set-opt.is-on::before { content: "✓ "; }
+.tr-set-opt:disabled { opacity: 0.45; }
+.tr-set-note { grid-column: 1 / -1; font-size: 13px; color: var(--tr-text-dim); }
+@media (max-width: 520px) { .tr-set-row { grid-template-columns: 1fr; } .tr-set-opts .tr-set-opt { flex: 1 1 0; } }
+@media (min-width: 600px) and (max-height: 400px) {
+  .tr-settings { padding-top: 8px; padding-bottom: 8px; }
+  .tr-set-card { padding: 8px 14px 8px; gap: 4px; }
+  .tr-set-done { min-height: 48px; }
+  .tr-set-body { gap: 2px; }
+  .tr-set-row { padding: 2px 0 4px; gap: 2px; }
+  .tr-set-label { font-size: 14px; }
+  .tr-set-note { font-size: 12px; }
+}

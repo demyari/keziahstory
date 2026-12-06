@@ -10,6 +10,7 @@
 //   mayhem.flames(pos, R, dt)        draw fire on any tyre (the other player's, from their stream)
 //   score(award, id)                 called to score something only this module knows about (the tyre catching fire)
 import * as THREE from '../../vendor/three.module.min.js';
+import { FlashLimiter } from './flashes.js';
 import { Particles } from '../render/particles.js';
 import { mulberry32 } from '../world/terrain/noise.js';
 
@@ -30,6 +31,9 @@ const _up = new THREE.Vector3(0, 1, 0), _c = new THREE.Color(), _sample = {};
 export class Mayhem {
   constructor({ scene, terrain, props, particles, sfx, hud, rig, score = null }) {
     Object.assign(this, { scene, terrain, props, particles, sfx, hud, rig, score });
+    // screen flashes: never more than three a second; the Screen flashes setting scales them (0: none). The phone's
+    // vibration, if the game hands one in, is felt with the big bangs.
+    this.flashLimit = new FlashLimiter(); this.flashSetting = 1; this.haptics = null;
     // big soft sprites for flame and smoke (the ordinary particles are dust-sized)
     this.puffs = new Particles(scene, 700, 1.25);
     // blood, paint, cow pat and scorch marks on the ground
@@ -107,7 +111,9 @@ export class Mayhem {
   flash(strength = 0.8) {
     const el = this.flashEl;
     if (!el) return;
-    el.style.transition = 'none'; el.style.opacity = String(strength);
+    const v = this.flashLimit.level(strength, this.flashSetting, performance.now());
+    if (!(v > 0)) return;
+    el.style.transition = 'none'; el.style.opacity = String(v);
     void el.offsetWidth;
     el.style.transition = 'opacity .35s ease-out'; el.style.opacity = '0';
   }
@@ -225,6 +231,7 @@ export class Mayhem {
           }
         } else if (w === 'boom') {
           sfx.play(d.snd === 'fireworks' ? 'fireworks' : 'boom', 1); rig.addShake(d.boom > 12 ? 2.2 : 1);
+          if (this.haptics) this.haptics.play('boom', d.boom > 12 ? 1 : 0.6);
           if (d.boom > 12) {
             // the big one: a ring of fire, a column of smoke, bits of forecourt for the next few seconds
             this.flash(0.95);

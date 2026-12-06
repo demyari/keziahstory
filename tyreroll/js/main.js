@@ -33,7 +33,9 @@ import { brokenOn } from './net/propState.js';
 import { ContactTap, Trail, outcomeOf, applyOutcome, hillEvent, nearbyAnimals, planeFrac, REC, MAX_RECS } from './net/propSync.js';
 import { Diag } from './ui/diag.js';
 import { patchLog } from './render/shaderPatch.js';
-import { loadSettings, setSetting, settingFromText } from './game/settings.js';
+import { loadSettings, setSetting, settingFromText, FIELDS, SETTING_ROWS } from './game/settings.js';
+import { SettingsPanel } from './ui/settings.js';
+import { Haptics, nativeHaptics } from './game/haptics.js';
 import { LINE_BESTS_KEY } from './game/highlights.js';
 import { FEAT_TABLE } from './data/featRarity.js';
 import { Music } from './audio/music.js';
@@ -172,19 +174,35 @@ let settings = null;
 let reducedMotion = false;      // the phone asks for less motion (the result card's bursts, and the shake's default)
 // (reading localStorage can itself throw in a locked-down WebView: the settings code expects that)
 const safeStore = { getItem(k) { return localStorage.getItem(k); }, setItem(k, v) { localStorage.setItem(k, v); } };
-function setShake(v) {
-  rig.shakeScale = setSetting(safeStore, settings, 'shake', Number(v));
-  if (menu) menu.setShake(settings.shake);
-  return settings.shake;
+let haptics = null, settingsPanel = null;
+const SFX_FULL = 0.9;           // the sound effects' volume at "Full" (the sound engine's own default)
+/** Put one setting in force everywhere it acts (from storage at start, or when it changes). */
+function applySetting(name) {
+  const v = settings[name];
+  if (name === 'shake') rig.shakeScale = v;
+  else if (name === 'music') music.setVolume(v);
+  else if (name === 'effects') sfx.setVolume(SFX_FULL * v);
+  else if (name === 'flashes') mayhem.flashSetting = v;
+  else if (name === 'vibration') haptics.strength = v;
 }
+/** The player changed a setting: store it, put it in force, and let them see, hear or feel what they chose (rule 15). */
+function changeSetting(name, value) {
+  const v = setSetting(safeStore, settings, name, Number(value));
+  if (v === undefined) return undefined;
+  applySetting(name);
+  if (name === 'shake') { rig.addTrauma(0.6); sfx.thud(0.5); }
+  else if (name === 'music') sfx.ding();        // (heard at once, whichever way it went: the tune itself can take a moment)
+  else if (name === 'flashes') { mayhem.flash(0.5); sfx.ui('pop'); }      // (a sample of what was chosen; none if off)
+  else if (name === 'vibration') { haptics.play('ui', 1); sfx.ui('pop'); }
+  else sfx.ui('pop');
+  if (settingsPanel) settingsPanel.refresh();
+  return v;
+}
+function setShake(v) { return changeSetting('shake', v); }
 // ---------- music ----------
 let music = null;
 const musicSig = { scene: 'off', speed: 0, air: false, fire: false, water: false };   // what the music is told every frame
-function setMusic(v) {
-  music.setVolume(setSetting(safeStore, settings, 'music', Number(v)));
-  if (menu) menu.setMusic(settings.music);
-  return settings.music;
-}
+function setMusic(v) { return changeSetting('music', v); }
 const musicFacts = { state: 'boot', turns: false, watch: null, away: false, theirsThrown: false };   // (one object, filled in again each time)
 /** Which music the moment calls for: the rules are in audio/musicScene.js, this gathers the facts. */
 function musicScene() {
@@ -232,16 +250,20 @@ async function boot() {
   try { reducedMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) {}
   if (params.has('calm')) reducedMotion = params.get('calm') !== '0';      // (for checks: ?calm=1 as if the phone asked)
   settings = loadSettings(safeStore, { reducedMotion });
-  if (params.has('shake')) { const v = settingFromText('shake', params.get('shake')); if (v !== undefined) settings.shake = v; }
+  // (?shake=0..1, ?music=, ?effects=, ?flashes=, ?vibration=, ?motion=: for checks, not stored)
+  for (const k of Object.keys(FIELDS)) if (params.has(k)) { const v = settingFromText(k, params.get(k)); if (v !== undefined) settings[k] = v; }
   rig.shakeScale = settings.shake;
-  if (params.has('music')) { const v = settingFromText('music', params.get('music')); if (v !== undefined) settings.music = v; }
   sfx = new Sfx();
   music = new Music(sfx, { volume: settings.music });
+  haptics = new Haptics({ backend: nativeHaptics(window) });
   setupUi();
   // fire, explosions, blood, caves: everything the hill does back (the score for it goes through the same ticker)
   aimPath = new PathPredictor(scene, terrain);
   mayhem = new Mayhem({ scene, terrain, props, particles, sfx, hud, rig,
     score: (aw, id) => { if (scoring && !puppetOn) award(scoring.onPropEvent('mayhem', { award: aw, id })); } });
+  mayhem.haptics = haptics;
+  for (const k of Object.keys(FIELDS)) applySetting(k);
+  if (params.has('settings')) settingsPanel.show();       // (for checks: open on the settings screen)
   resize();
   window.addEventListener('resize', resize);
   goShortcut();            // (after everything a throw needs exists: it used to run inside setupUi and ?go=run threw)
@@ -384,10 +406,7 @@ function setupUi() {
     root, tyres: TYRES, rims: RIMS, rimsFor, sites: terrain.launchSites, buildWheelSpec,
     muted,
     onSound: (m) => { sfx.setMuted(m); try { localStorage.setItem('tyreroll.muted', m ? '1' : '0'); } catch (e) {} },
-    shake: settings.shake,
-    music: settings.music,
-    onMusic: (v) => { setMusic(v); sfx.ding(); },        // (heard at once, whichever way it went: the tune itself can take a moment to be made)
-    onShake: (v) => { setShake(v); rig.addTrauma(0.6); sfx.thud(0.5); },     // (show and sound what was just chosen)
+    onSettings: () => { settingsPanel.show(); sfx.ui('pop'); },
     onDiag: () => diag.show(),
     onPreview: (p) => {
       const key = `${p.tyreId}/${p.sizeIndex}/${p.rimId}/${p.spec && p.spec.weights ? p.spec.weights.kind + p.spec.weights.amount : ''}`;
@@ -441,10 +460,13 @@ function setupUi() {
   flick.disable();
 
   // what the game knows about itself, readable on the phone (?diag opens it; it is also on the title screen)
+  settingsPanel = new SettingsPanel({ root, rows: SETTING_ROWS, get: (k) => settings[k], onChange: changeSetting,
+    note: (k) => (k === 'vibration' && !haptics.supported ? 'Not on this phone (the Android app can vibrate)' : '') });
   diag = new Diag({ root, getSnapshot: snapshot, onTestSound: () => { sfx.unlock(); sfx.ding(1); setTimeout(() => sfx.thud(0.9), 350); } });
   if (params.has('diag')) { if (params.get('diag') === 'live') diag.setLive(true); else diag.show(); }
 
   window.tyreBack = () => {
+    if (settingsPanel.handleBack()) return true;
     if (diag.handleBack()) return true;
     if (chat.handleBack()) return true;
     if (lobby.handleBack()) return true;
@@ -679,6 +701,7 @@ function release(params) {
   showBoosts();
   hud.setCamera(rig.mode);
   sfx.whoosh(params.power);
+  haptics.play('throw', params.power);
   rig.hilltopEye = spotterEye(site.heading + (params.aimYaw || 0));
   const kmh = (info.speed * 3.6).toFixed(0), deg = Math.round(info.loft * 180 / Math.PI);
   const verb = !limits.canLift ? 'Shoved' : deg >= 20 ? 'Lobbed' : Math.abs(params.tilt || 0) > 1 ? 'Spun' : 'Bowled';
@@ -769,6 +792,7 @@ function onBodyEvent(type, data) {
     const h = data.height || 0;
     const thud = Math.min(1, 0.2 + h / 3) * Math.min(1.5, Math.sqrt(spec.mass / 15));
     sfx.thud(thud);
+    haptics.play('land', thud);
     mpEvent({ e: 'b', i: +thud.toFixed(2), h: +Math.min(50, h).toFixed(1), g: data.ground && data.ground.id || '' });
     if (h > 0.5) rig.addShake(Math.min(0.6, h * 0.05 * Math.sqrt(spec.mass / 20)));
     dustBurst(Math.min(40, 6 + h * 8), data.ground);
@@ -783,6 +807,7 @@ function onBodyEvent(type, data) {
   } else if (type === 'rimStrike') {
     // the tyre bottomed out on its rim: a hard metallic hit
     sfx.clang(Math.min(1, 0.4 + (data.speed || 3) / 12));
+    haptics.play('clang', 1);
     mpEvent({ e: 'r', i: +Math.min(1, 0.4 + (data.speed || 3) / 12).toFixed(2) });
     rig.addShake(0.5);
     hud.toast('Rim strike!', 900);
@@ -823,6 +848,7 @@ function propEvent(type, data) {
     award(scoring.onPropEvent(type, data));
   }
   if (mayhem.onEvent(type, data, mine)) return;
+  if (mine && /post|snap|wire|break|smash|knock|hit/i.test(type)) haptics.play('hit', 0.6);
   if (/sheep/i.test(type)) sfx.baa(); else if (/cow/i.test(type)) sfx.moo();
   else if (/wire/i.test(type)) sfx.twang(/break/i.test(type) ? 1 : 0.6);
   else if (/post|snap/i.test(type)) sfx.crack(0.8);
@@ -933,7 +959,7 @@ function finishRun() {
   }
   const res = hud.showResult(result, { tyreId: selection.tyreId, siteId: selection.siteId, tyreName: spec.name || tyre?.name, siteName: site.name, ...cardFx() });
   payout(result.total, { personalBest: !!(res && res.personalBest) });
-  if (res && (res.personalBest || res.overallBest)) sfx.cheer(); else sfx.ding();
+  if (res && (res.personalBest || res.overallBest)) { sfx.cheer(); haptics.play('best', 1); } else sfx.ding();
   music.finish(res && (res.personalBest || res.overallBest) ? 'fanfare' : result.total > 0 ? 'button' : 'sad');
 }
 
@@ -1103,7 +1129,7 @@ function mpToSetup(screen) {
 }
 
 /** How the result card brings things in: quietly if the phone asks for less motion; its sounds from the sound engine. */
-function cardFx() { return { calm: reducedMotion, sound: (name) => sfx.ui(name) }; }
+function cardFx() { return { calm: settings.motion < 0.5, sound: (name) => sfx.ui(name) }; }
 
 function mpShowResults(mine, theirs) {
   stopWatch();
@@ -1763,7 +1789,7 @@ function demoResult({ records = 2, feat = FEAT_TABLE[0] && FEAT_TABLE[0].id, pb 
   state = 'result';
   return hud.showResult({ total, lines, medals, headline: 'Sweet as!', bill: 0 }, { tyreId: selection ? selection.tyreId : '?', siteId: selection ? selection.siteId : '?', tyreName: 'Car tyre', siteName: 'Trig', ...cardFx() });
 }
-window.__tyre = { hill() { return { colliders: props.colliders.length, puppet: props.puppet, broken: brokenOn(props) }; }, get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, useBoost, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, get boostRun() { return boostRun; }, setRamps, swivelRamp, get stands() { return stands; }, get rampSet() { return rampSet; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get settings() { return settings; }, setShake, setMusic, get music() { return music; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, launch, finishRun, snapshot, demoResult, hold(on = true) { holdSim = !!on; }, get perf() { return perf; }, get sfx() { return sfx; }, get wheel() { return wheel; }, get diag() { return diag; } };
+window.__tyre = { hill() { return { colliders: props.colliders.length, puppet: props.puppet, broken: brokenOn(props) }; }, get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, useBoost, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, get boostRun() { return boostRun; }, setRamps, swivelRamp, get stands() { return stands; }, get rampSet() { return rampSet; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get settings() { return settings; }, setShake, setMusic, changeSetting, get settingsPanel() { return settingsPanel; }, get haptics() { return haptics; }, get music() { return music; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, launch, finishRun, snapshot, demoResult, hold(on = true) { holdSim = !!on; }, get perf() { return perf; }, get sfx() { return sfx; }, get wheel() { return wheel; }, get diag() { return diag; } };
 
 boot().catch(err => {
   console.error(err);

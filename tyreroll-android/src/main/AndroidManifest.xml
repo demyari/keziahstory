@@ -5,6 +5,9 @@
          message service, then directly where the routers allow) or straight over the same Wi-Fi.
          Single-player is fully offline. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- The game's vibration (landings, explosions, a personal best); the Vibration setting turns it down or off.
+         A normal permission: nothing is asked of the player. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <uses-feature android:glEsVersion="0x00030000" android:required="false" />
 
     <application

@@ -12,7 +12,31 @@ export const SETTINGS_VERSION = 1;
 export const FIELDS = {
   shake: { def: 1, min: 0, max: 1, calm: 0 },       // camera shake strength
   music: { def: 1, min: 0, max: 1 },                // music volume (0: off, and then none is made)
+  effects: { def: 1, min: 0, max: 1 },              // sound effects volume (the mute button on the title is apart from it)
+  flashes: { def: 1, min: 0, max: 1, calm: 0.5 },   // how strong a screen flash is (0: none)
+  vibration: { def: 1, min: 0, max: 1 },            // how strong the phone's vibration is (0: none)
+  motion: { def: 1, min: 0, max: 1, calm: 0 },      // 0: reduced (things appear rather than fly in), 1: full
 };
+
+/**
+ * The settings screen, as data: one row per setting, two or three choices each ([label, value]). A stored value
+ * between the choices shows as the nearest one (choiceFor).
+ */
+export const SETTING_ROWS = [
+  { field: 'effects', label: 'Sound effects', choices: [['Off', 0], ['Low', 0.5], ['Full', 1]] },
+  { field: 'music', label: 'Music', choices: [['Off', 0], ['Low', 0.5], ['Full', 1]] },
+  { field: 'shake', label: 'Camera shake', choices: [['Off', 0], ['Half', 0.5], ['Full', 1]] },
+  { field: 'flashes', label: 'Screen flashes', choices: [['Off', 0], ['Soft', 0.5], ['Full', 1]] },
+  { field: 'vibration', label: 'Vibration', choices: [['Off', 0], ['Light', 0.6], ['Full', 1]] },
+  { field: 'motion', label: 'Motion', choices: [['Reduced', 0], ['Full', 1]] },
+];
+
+/** Which of a row's choices a value shows as: the nearest. */
+export function choiceFor(row, v) {
+  let best = 0;
+  for (let i = 1; i < row.choices.length; i++) if (Math.abs(row.choices[i][1] - v) < Math.abs(row.choices[best][1] - v)) best = i;
+  return best;
+}
 
 export function defaultSettings(opts) {
   const calm = !!(opts && opts.reducedMotion), s = {};

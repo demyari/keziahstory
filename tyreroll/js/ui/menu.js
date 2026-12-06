@@ -9,6 +9,7 @@
 //   onSound(muted)          optional; shows a sound toggle on the title screen
 //   onShake(strength), shake  optional; shows a camera-shake button on the title screen (full, half, off)
 //   onMusic(volume), music    optional; shows a music button on the title screen (full, half, off)
+//   onSettings()              optional; shows a Settings button on the title screen
 
 import { el, ensureUiRoot, storeGet, storeSet, clamp, tyreIcon, scrollBox } from './dom.js';
 
@@ -57,7 +58,7 @@ export class Menu {
   constructor({
     root = null, tyres = [], rims = [], rimsFor = null, sites = [], buildWheelSpec = null,
     onStart = () => {}, onPreview = () => {}, initial = null,
-    onScreenChange = null, onSitePreview = null, onSound = null, muted = false, onShake = null, shake = 1, onMusic = null, music = 1, onDiag = null, onMultiplayer = null, onRamps = null,
+    onScreenChange = null, onSitePreview = null, onSound = null, muted = false, onShake = null, shake = 1, onMusic = null, music = 1, onDiag = null, onSettings = null, onMultiplayer = null, onRamps = null,
     wallet = null, boosts = [], boostsPerRun = 3, onBuy = null,
   } = {}) {
     this.root = root || ensureUiRoot();
@@ -70,7 +71,7 @@ export class Menu {
     this.onPreview = onPreview;
     this.onScreenChange = onScreenChange;
     this.onSitePreview = onSitePreview;
-    this.onSound = onSound; this.onDiag = onDiag;
+    this.onSound = onSound; this.onDiag = onDiag; this.onSettings = onSettings;
     this.onShake = onShake; this.shake = shake;
     this.onMusic = onMusic; this.music = music;
     this.onMultiplayer = onMultiplayer;
@@ -313,6 +314,7 @@ export class Menu {
         el('button.tr-btn.tr-btn-primary.tr-btn-xl', { type: 'button', onclick: () => this.show('garage') }, 'Play'),
         this.onMultiplayer ? el('button.tr-btn.tr-btn-ghost.tr-btn-2p', { type: 'button', onclick: () => { try { this.onMultiplayer(); } catch (e) { console.error(e); } } }, 'Two players') : null,
         el('div.tr-title-row', {}, this.soundBtn, this.musicBtn, this.shakeBtn,
+          this.onSettings ? el('button.tr-btn.tr-btn-ghost.tr-btn-sm.tr-settings-btn', { type: 'button', onclick: () => { try { this.onSettings(); } catch (e) { console.error(e); } } }, 'Settings') : null,
           this.onDiag ? el('button.tr-btn.tr-btn-ghost.tr-btn-sm', { type: 'button', onclick: () => { try { this.onDiag(); } catch (e) { console.error(e); } } }, 'Diagnostics') : null),
       ));
     this.screens = { title: node };
