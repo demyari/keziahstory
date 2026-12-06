@@ -83,6 +83,8 @@ class MainActivity : Activity() {
         web.addJavascriptInterface(net, "TyreNet")
         // The phone's vibration (the page decides when; see HapticsBridge)
         web.addJavascriptInterface(HapticsBridge(this), "TyreHaptics")
+        // "Share a picture" from the result card: Android's share sheet (see ShareBridge, PictureProvider)
+        web.addJavascriptInterface(ShareBridge(this), "TyreShare")
 
         val frame = FrameLayout(this)
         frame.setBackgroundColor(Color.parseColor("#8EC5E8"))

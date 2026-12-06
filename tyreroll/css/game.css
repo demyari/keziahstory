@@ -723,7 +723,9 @@ html, body { overscroll-behavior: none; }
 .tr-res-p { text-align: right; font-weight: 900; font-variant-numeric: tabular-nums; }
 .tr-res-best { display: grid; gap: 4px; }
 .tr-res-lines[hidden], .tr-res-toggle[hidden] { display: none; }
-.tr-res-toggle { min-height: 48px; width: 100%; font-size: 15px; }
+.tr-res-tools { display: flex; gap: 8px; }
+.tr-res-tools > .tr-btn { flex: 1 1 0; min-width: 0; min-height: 48px; font-size: 15px; padding-left: 8px; padding-right: 8px; }
+.tr-res-share[hidden] { display: none; }
 
 /* ---- the result card's reveal (js/game/highlights.js revealPlan; only transform and opacity move) ---- */
 .tr-res-line, .tr-feat, .tr-res-pb { position: relative; }

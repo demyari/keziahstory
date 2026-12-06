@@ -16,6 +16,7 @@
 import { RING_SEGMENTS, litSegments } from '../game/combo.js';
 import { el, ensureUiRoot, storeGet, storeSet, scrollBox } from './dom.js';
 import { spotMedals, bestAtSpot, medalWon } from '../data/spotMedals.js';
+import { shareData } from './sharePic.js';
 import { lineRecords, mergeBests, rareFeats, revealPlan, RevealPacer, LINE_BESTS_KEY, topMoments } from '../game/highlights.js';
 
 const BEST_KEY = 'tyreroll.best.v1';
@@ -100,6 +101,9 @@ export class Hud {
     // the best moments first; every line, in order, one tap away
     this.resAll = el('div.tr-res-lines.tr-res-all', { hidden: true });
     this.resToggle = el('button.tr-btn.tr-btn-ghost.tr-res-toggle', { type: 'button', hidden: true, 'aria-expanded': 'false', onclick: () => this._toggleBreakdown() });
+    // a picture of the throw for the share sheet (main.js draws and sends it: hud.onShare(data))
+    this.resShare = el('button.tr-btn.tr-btn-ghost.tr-res-share', { type: 'button', hidden: true, onclick: () => this._share() }, 'Share picture');
+    this.resTools = el('div.tr-res-tools', {}, this.resToggle, this.resShare);
     this.resMedals = el('div.tr-res-medals');
     this.resFeats = el('div.tr-res-feats');
     this.resBest = el('div.tr-res-best');
@@ -110,7 +114,7 @@ export class Hud {
       el('div.tr-res-card.tr-panel', {},
         el('div.tr-res-top', {}, this.resHeadline, this.resSub, this.resVersus),
         el('div.tr-res-score', {}, this.resTotal, el('div.tr-res-pts', { text: 'points' }), this.resPB, this.resCredits),
-        scrollBox(this.resScroll = el('div.tr-res-scroll', {}, this.resFeats, this.resBill, this.resMedals, this.resLines, this.resAll, this.resToggle, this.resBest)),
+        scrollBox(this.resScroll = el('div.tr-res-scroll', {}, this.resFeats, this.resBill, this.resMedals, this.resLines, this.resAll, this.resTools, this.resBest)),
         this.resBtns));
     this._setResultButtons(null);
 
@@ -347,7 +351,7 @@ export class Hud {
     this.resSub.textContent = '';
     // a new medal at this spot goes on the stamp too (a medal is always a personal best: it beats the spot's best)
     this.resPB.replaceChildren(...[
-      el('span', { text: overallBest && prevOverall > 0 ? 'New all-time record!' : 'Personal best!' }),
+      el('span', { text: overallBest && prevOverall > 0 ? 'New all-time record!' : 'Personal best!' }),       // (the share picture says the same)
       medal ? el('span.tr-res-medal', {}, el('span.tr-coin-medal.is-won', { class: `is-${medal.id}`, 'aria-hidden': 'true', text: medal.letter }), `${medal.name} medal here`) : null,
     ].filter(Boolean));
     this.resPB.hidden = !personalBest;
@@ -377,6 +381,11 @@ export class Hud {
     this._resLineCount = lines.length;
     this._showBreakdown(false);
     this.resToggle.hidden = !folded;
+    const stampText = overallBest && prevOverall > 0 ? 'New all-time record!' : 'Personal best!';
+    this._shareInfo = shareData(r, ctx, top, records, { stamp: personalBest ? stampText : '', medal });
+    this.resShare.hidden = typeof this.onShare !== 'function';
+    this.resShare.disabled = false;
+    this.resShare.textContent = 'Share picture';
     this.resFeats.replaceChildren(...feats.map((f) => el(`div.tr-feat.is-${f.tier.id}`, { role: 'status' },
       el('div.tr-feat-tier', { text: `${f.tier.name} ${f.combo ? 'combo' : 'feat'}` }),
       el('div.tr-feat-name', {}, el('span.tr-sr', { text: f.name }), ...[...f.name].map((ch, j) => el('span.tr-feat-ch', { 'aria-hidden': 'true', text: ch === ' ' ? '\u00a0' : ch, style: scatter(j) }))),
@@ -482,7 +491,21 @@ export class Hud {
     this.resLines.hidden = this._breakdown;
     this.resAll.hidden = !this._breakdown;
     this.resToggle.setAttribute('aria-expanded', String(this._breakdown));
-    this.resToggle.textContent = this._breakdown ? 'Just the best moments' : `Full breakdown (${this._resLineCount || 0} lines)`;
+    this.resToggle.textContent = this._breakdown ? `Best ${this.resLines.children.length} only` : `All ${this._resLineCount || 0} lines`;
+  }
+
+  _share() {
+    if (typeof this.onShare !== 'function' || !this._shareInfo || this.resShare.disabled) return;
+    if (this._resSound) try { this._resSound('pop'); } catch (e) { console.error(e); }      // (rule 15; the share sheet follows)
+    this.resShare.disabled = true;                                                         // (one picture per tap)
+    const btn = this.resShare;
+    Promise.resolve().then(() => this.onShare(this._shareInfo)).catch((e) => { console.error(e); return 'none'; })
+      .then((how) => {
+        // the share sheet answers for itself; a download or a failure is said on the button, then it is back
+        const say = how === 'download' ? 'Picture saved' : how === 'none' ? 'Could not share' : '';
+        if (say) btn.textContent = say;
+        setTimeout(() => { btn.disabled = false; btn.textContent = 'Share picture'; }, say ? 1800 : 800);
+      });
   }
 
   _toggleBreakdown() {

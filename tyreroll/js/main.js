@@ -13,6 +13,7 @@ import { Particles } from './render/particles.js';
 import { CameraRig, CAMERA_LABELS } from './render/cameraRig.js';
 import { Menu } from './ui/menu.js';
 import { Hud } from './ui/hud.js';
+import { drawSharePicture, sharePicture, SHARE_W, SHARE_H } from './ui/sharePic.js';
 import { FlickInput, throwCount, overrideThrows } from './ui/flick.js';
 import { aimStage, firstRunPick, throwsFromText, LEARN_THROWS } from './game/learning.js';
 import { bestAtSpot } from './data/spotMedals.js';
@@ -478,6 +479,7 @@ function setupUi() {
     onCameraToggle: (id) => { rig.mode = id; },
     onSkip: () => finishRun(),
   });
+  hud.onShare = shareThrow;
 
   flick = new FlickInput(root, {
     onAim: (y) => { aimYaw = y; throwParams.aimYaw = y; turnAim(); },
@@ -1168,6 +1170,21 @@ function mpToSetup(screen) {
 
 /** How the result card brings things in: quietly if the phone asks for less motion; its sounds from the sound engine. */
 // (calm: no bursts or wobbles; with reduced motion, and with screen flashes off, since a burst lights the card up)
+/**
+ * Result card "Share a picture": the hill as the throw ended (rendered now, without the card over it, and read in the
+ * same task so the drawing buffer is still there), with the score and the best moments on it. See ui/sharePic.js.
+ */
+let shareCanvas = null;
+async function shareThrow(data) {
+  if (!shareCanvas) { shareCanvas = document.createElement('canvas'); shareCanvas.width = SHARE_W; shareCanvas.height = SHARE_H; }
+  const g = shareCanvas.getContext('2d');
+  let bg = null;
+  try { renderer.render(scene, camera); bg = renderer.domElement; } catch (e) { console.error(e); }
+  const font = getComputedStyle(document.getElementById('ui') || document.body).fontFamily || 'system-ui, sans-serif';      // (the game's own font, as on the card)
+  drawSharePicture(g, data, bg, font);
+  return sharePicture(shareCanvas, data, window);      // (the card's button says how it went)
+}
+
 function cardFx() { return { calm: settings.motion < 0.5 || !(settings.flashes > 0), sound: (name) => sfx.ui(name) }; }
 
 function mpShowResults(mine, theirs) {
@@ -1843,7 +1860,7 @@ function demoResult({ records = 2, feat = FEAT_TABLE[0] && FEAT_TABLE[0].id, pb 
     for (const [k, v] of keep) { try { if (v === null) localStorage.removeItem(k); else safeStore.setItem(k, v); } catch (_) {} }
   }
 }
-window.__tyre = { hill() { return { colliders: props.colliders.length, puppet: props.puppet, broken: brokenOn(props) }; }, get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, useBoost, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, get boostRun() { return boostRun; }, setRamps, swivelRamp, get stands() { return stands; }, get rampSet() { return rampSet; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get settings() { return settings; }, setShake, setMusic, changeSetting, get settingsPanel() { return settingsPanel; }, get haptics() { return haptics; }, get timeFx() { return timeFx; }, get speedLines() { return speedLines; }, get throws() { return throwCount(); }, overrideThrows, get music() { return music; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, launch, finishRun, snapshot, demoResult, hold(on = true) { holdSim = !!on; }, get perf() { return perf; }, get sfx() { return sfx; }, get wheel() { return wheel; }, get diag() { return diag; } };
+window.__tyre = { hill() { return { colliders: props.colliders.length, puppet: props.puppet, broken: brokenOn(props) }; }, get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, useBoost, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, get boostRun() { return boostRun; }, setRamps, swivelRamp, get stands() { return stands; }, get rampSet() { return rampSet; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get settings() { return settings; }, setShake, setMusic, changeSetting, get settingsPanel() { return settingsPanel; }, get haptics() { return haptics; }, get timeFx() { return timeFx; }, get speedLines() { return speedLines; }, get throws() { return throwCount(); }, overrideThrows, get music() { return music; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, launch, finishRun, snapshot, demoResult, shareThrow, hold(on = true) { holdSim = !!on; }, get perf() { return perf; }, get sfx() { return sfx; }, get wheel() { return wheel; }, get diag() { return diag; } };
 
 boot().catch(err => {
   console.error(err);
