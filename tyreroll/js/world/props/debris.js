@@ -1,11 +1,14 @@
 // Bits that fly off things when they are hit: planks, glass, pumpkin, apples, feathers, chops. One pooled InstancedMesh
-// of small boxes; each piece is thrown, tumbles, bounces on the ground, and shrinks away at the end of its life.
+// of small boxes; each piece is thrown, tumbles and bounces on the ground. A piece that comes to rest on the ground stays
+// there for the rest of the run (things stay wrecked) and is not worked on again; one still in the air when its time is
+// up shrinks away. clear() (a new throw) takes them all away; past MAX_DEBRIS the oldest make way for new ones.
 //
 //   debris.spawn(n, x, y, z, vx, vy, vz, spread, colors, size, life)   colors: a hex colour or an array to pick from
-//   debris.update(dt)   debris.clear()   debris.mesh   debris.live (pieces in the air or on the ground right now)
+//   debris.update(dt)   debris.clear()   debris.mesh   debris.live (pieces moving)   debris.resting (pieces lying still)
 import { THREE, GeoBuilder, materials } from './util.js';
 
-const MAX = 240, G = 9.81;
+export const MAX_DEBRIS = 480;
+const MAX = MAX_DEBRIS, G = 9.81, REST_SPEED2 = 0.04;
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _ax = new THREE.Vector3();
 const _c = new THREE.Color();
 
@@ -15,7 +18,8 @@ export class Debris {
     this.p = new Float32Array(MAX * 3); this.v = new Float32Array(MAX * 3); this.ax = new Float32Array(MAX * 3);
     this.ang = new Float32Array(MAX); this.rate = new Float32Array(MAX);
     this.life = new Float32Array(MAX); this.size = new Float32Array(MAX * 3);
-    this.next = 0; this.live = 0;
+    this.rest = new Uint8Array(MAX);
+    this.next = 0; this.live = 0; this.resting = 0;
     const g = new GeoBuilder().add(new THREE.BoxGeometry(1, 1, 1), null, 0xffffff).build();
     this.mesh = new THREE.InstancedMesh(g, materials().lambert, MAX);
     this.mesh.name = 'debris';
@@ -31,6 +35,7 @@ export class Debris {
     for (let k = 0; k < n; k++) {
       const i = this.next; this.next = (this.next + 1) % MAX;
       const j = i * 3;
+      if (this.rest[i]) { this.rest[i] = 0; this.resting--; }       // (the oldest piece on the ground makes way)
       if (!(this.life[i] > 0)) this.live++;
       this.p[j] = x + (Math.random() - 0.5) * size * 3; this.p[j + 1] = y + Math.random() * size * 3; this.p[j + 2] = z + (Math.random() - 0.5) * size * 3;
       this.v[j] = vx + (Math.random() - 0.5) * spread; this.v[j + 1] = vy + Math.random() * spread * 0.9; this.v[j + 2] = vz + (Math.random() - 0.5) * spread;
@@ -66,6 +71,15 @@ export class Debris {
         this.v[j] *= f; this.v[j + 2] *= f; this.rate[i] *= f;
       }
       this.ang[i] += this.rate[i] * dt;
+      // on the ground and (nearly) still, or its time is up there: it stays where it lies, at full size, from now on
+      const onGround = this.p[j + 1] <= gy;
+      if (onGround && (this.life[i] <= 0.4 || this.v[j] * this.v[j] + this.v[j + 1] * this.v[j + 1] + this.v[j + 2] * this.v[j + 2] < REST_SPEED2)) {
+        live--; this.life[i] = 0; this.rest[i] = 1; this.resting++;
+        _q.setFromAxisAngle(_ax.set(this.ax[j], this.ax[j + 1], this.ax[j + 2]), this.ang[i]);
+        _m.compose(_p.set(this.p[j], this.p[j + 1], this.p[j + 2]), _q, _s.set(this.size[j], this.size[j + 1], this.size[j + 2]));
+        this.mesh.setMatrixAt(i, _m);
+        continue;
+      }
       const k = Math.min(1, this.life[i] / 0.4);
       _q.setFromAxisAngle(_ax.set(this.ax[j], this.ax[j + 1], this.ax[j + 2]), this.ang[i]);
       _m.compose(_p.set(this.p[j], this.p[j + 1], this.p[j + 2]), _q, _s.set(this.size[j] * k, this.size[j + 1] * k, this.size[j + 2] * k));
@@ -73,14 +87,14 @@ export class Debris {
     }
     this.live = live;
     this.mesh.instanceMatrix.needsUpdate = true;
-    if (!live) this.mesh.visible = false;
+    if (!live && !this.resting) this.mesh.visible = false;
   }
 
   clear() {
-    if (!this.live) return;
+    if (!this.live && !this.resting) return;
     _m.makeScale(0, 0, 0);
-    for (let i = 0; i < MAX; i++) { this.life[i] = 0; this.mesh.setMatrixAt(i, _m); }
-    this.live = 0;
+    for (let i = 0; i < MAX; i++) { this.life[i] = 0; this.rest[i] = 0; this.mesh.setMatrixAt(i, _m); }
+    this.live = 0; this.resting = 0;
     this.mesh.instanceMatrix.needsUpdate = true;
     this.mesh.visible = false;
   }
