@@ -15,6 +15,7 @@
 
 import { RING_SEGMENTS, litSegments } from '../game/combo.js';
 import { el, ensureUiRoot, storeGet, storeSet, scrollBox } from './dom.js';
+import { spotMedals, bestAtSpot, medalWon } from '../data/spotMedals.js';
 import { lineRecords, mergeBests, rareFeats, revealPlan, RevealPacer, LINE_BESTS_KEY } from '../game/highlights.js';
 
 const BEST_KEY = 'tyreroll.best.v1';
@@ -317,6 +318,7 @@ export class Hud {
     const prevTyre = best.byTyre[ctx.tyreId || '?'] || 0;
     const prevOverall = best.overall ? best.overall.score : 0;
     const personalBest = total > 0 && total > prevCombo;
+    const medal = ctx.siteId ? medalWon(bestAtSpot(best.byCombo, ctx.siteId), total, spotMedals(ctx.siteId)) : null;     // (before this throw is saved)
     const overallBest = total > 0 && total > prevOverall;
     if (personalBest) best.byCombo[comboKey] = total;
     if (total > prevTyre) best.byTyre[ctx.tyreId || '?'] = total;
@@ -340,7 +342,11 @@ export class Hud {
 
     this.resHeadline.textContent = r.headline || 'Good as gold';
     this.resSub.textContent = '';
-    this.resPB.textContent = overallBest && prevOverall > 0 ? 'New all-time record!' : 'Personal best!';
+    // a new medal at this spot goes on the stamp too (a medal is always a personal best: it beats the spot's best)
+    this.resPB.replaceChildren(...[
+      el('span', { text: overallBest && prevOverall > 0 ? 'New all-time record!' : 'Personal best!' }),
+      medal ? el('span.tr-res-medal', {}, el('span.tr-coin-medal.is-won', { class: `is-${medal.id}`, 'aria-hidden': 'true', text: medal.letter }), `${medal.name} medal here`) : null,
+    ].filter(Boolean));
     this.resPB.hidden = !personalBest;
     this.resPB.classList.remove('is-stamp', 'is-wait', 'is-on');      // (a card taken down mid-reveal left it see-through)
     this.resCredits.hidden = true;
@@ -395,7 +401,7 @@ export class Hud {
     const countMs = this._countUp(total);
     this._reveal(records, feats, { calm: !!ctx.calm, sound: ctx.sound, pb: personalBest && !vs, pbAt: countMs });
     setTimeout(() => { try { const b = this.resultEl.querySelector('.tr-res-again'); if (b) b.focus({ preventScroll: true }); } catch (_) {} }, 50);
-    return { personalBest, overallBest, best };
+    return { personalBest, overallBest, best, medal: medal ? medal.id : null };
   }
 
   /** Result-card buttons: null = the single-player set, or [{ label, primary, onClick }] plus an optional note line. */

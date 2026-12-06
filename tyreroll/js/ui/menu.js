@@ -14,6 +14,7 @@
 //                             goes straight to the hill); otherwise Play opens the garage
 
 import { el, ensureUiRoot, storeGet, storeSet, clamp, tyreIcon, scrollBox } from './dom.js';
+import { MEDALS, spotMedals, medalTier, nextMedal } from '../data/spotMedals.js';
 
 const STORE_KEY = 'tyreroll.selection.v1';
 const TURNS_KEY = 'tyreroll.mp.turns';
@@ -60,7 +61,7 @@ export class Menu {
   constructor({
     root = null, tyres = [], rims = [], rimsFor = null, sites = [], buildWheelSpec = null,
     onStart = () => {}, onPreview = () => {}, initial = null,
-    onScreenChange = null, onSitePreview = null, onSound = null, muted = false, onShake = null, shake = 1, onMusic = null, music = 1, onDiag = null, onSettings = null, onMultiplayer = null, onRamps = null, onPlay = null,
+    onScreenChange = null, onSitePreview = null, onSound = null, muted = false, onShake = null, shake = 1, onMusic = null, music = 1, onDiag = null, onSettings = null, onMultiplayer = null, onRamps = null, onPlay = null, spotBest = null,
     wallet = null, boosts = [], boostsPerRun = 3, onBuy = null,
   } = {}) {
     this.root = root || ensureUiRoot();
@@ -78,7 +79,8 @@ export class Menu {
     this.onMusic = onMusic; this.music = music;
     this.onMultiplayer = onMultiplayer;
     this.onRamps = onRamps;
-    this.onPlay = onPlay;      // optional: Play on the title; returns true if it took the player somewhere itself (the first run)
+    this.onPlay = onPlay;
+    this.spotBest = spotBest;  // optional: (siteId) -> the best score at that spot with any tyre (for the spot medals)      // optional: Play on the title; returns true if it took the player somewhere itself (the first run)
     this.wallet = wallet;      // credits and boosts in hand (js/game/boosts.js); the Boosts tab is its shop
     this.boosts = wallet ? boosts || [] : [];
     this.boostsPerRun = boostsPerRun;
@@ -657,7 +659,12 @@ export class Menu {
     this.siteList = el('div.tr-sitelist', { role: 'radiogroup', 'aria-label': 'Launch spot' });
     const go = el('button.tr-btn.tr-btn-primary.tr-btn-wide', { type: 'button', onclick: () => this._start() }, 'Let’s roll!');
     this.sitesGoBtn = go;
-    this.siteWin = el('div.tr-preview-window.tr-site-window', {}, el('div.tr-preview-label', {}, el('span.tr-preview-name'), el('span.tr-preview-size')));
+    // the picture is the live view of the spot behind this window; over it, what is special there and its medals
+    this.spotAbout = el('p.tr-spot-about');
+    this.spotBestEl = el('div.tr-spot-best');
+    this.spotMedalRow = el('div.tr-spot-medals', { role: 'list', 'aria-label': 'Medals at this spot' });
+    this.spotCard = el('div.tr-spot-card', {}, this.spotAbout, el('div.tr-spot-score', {}, this.spotBestEl, this.spotMedalRow));
+    this.siteWin = el('div.tr-preview-window.tr-site-window', {}, el('div.tr-preview-label', {}, el('span.tr-preview-name'), el('span.tr-preview-size')), this.spotCard);
     // every spot has a second version with a giant ski jump and kickers down the hill
     this.rampToggle = el('button.tr-toggle.tr-ramp-toggle', {
       type: 'button', role: 'switch', 'aria-label': 'Ramps',
@@ -704,8 +711,11 @@ export class Menu {
     nm.textContent = tyre ? tyre.name : '';
     const rim = this._rimChoices(this.sel.tyreId).find((r) => r.id === this.sel.rimId);
     sz.textContent = [tyre && tyre.sizes && tyre.sizes[this.sel.sizeIndex] && tyre.sizes[this.sel.sizeIndex].label, rim ? rim.name : 'no rim'].filter(Boolean).join(' · ');
-    this._sync(this.siteList, this.sites.map((s) => s.id).join(), () => this.sites.map((s) => {
+    const best = (id) => { try { const v = this.spotBest ? this.spotBest(id) : 0; return Number.isFinite(v) && v > 0 ? Math.round(v) : 0; } catch (_) { return 0; } };
+    const tiers = this.sites.map((s) => medalTier(best(s.id), spotMedals(s.id)));
+    this._sync(this.siteList, this.sites.map((s, i) => `${s.id}:${tiers[i]}`).join(), () => this.sites.map((s, i) => {
       const d = difficulty5(s.difficulty);
+      const won = tiers[i] ? MEDALS[tiers[i] - 1] : null;
       const pips = el('span.tr-pips', { role: 'img', 'aria-label': `Difficulty ${d} of 5` },
         ...[1, 2, 3, 4, 5].map((i) => el('span.tr-pip', { class: i <= d ? 'is-on' : '' })));
       return this._opt('tr-site', s.id, () => {
@@ -715,10 +725,35 @@ export class Menu {
         this._renderSites();
       },
       el('span.tr-site-name', { text: s.name || s.id }),
-      el('span.tr-site-meta', {}, pips, s.bigAir ? el('span.tr-site-tag', { text: 'Ski jump' }) : null));
+      el('span.tr-site-meta', {}, pips, s.bigAir ? el('span.tr-site-tag', { text: 'Ski jump' }) : null,
+        won ? el('span.tr-coin-medal.is-won', { class: `is-${won.id}`, role: 'img', 'aria-label': `${won.name} medal`, text: won.letter }) : null));
     }), (id) => id === this.sel.siteId);
+    this._renderSpotCard(this.sites.find((x) => x.id === this.sel.siteId) || null, best(this.sel.siteId));
     this._restoreScroll();
     this._emitSite();
+  }
+
+  /** The selected spot: what is special there, the best score, and its three medals (won ones filled and ticked). */
+  _renderSpotCard(site, best) {
+    this.spotCard.hidden = !site;
+    if (!site) return;
+    this.spotAbout.textContent = site.description || '';
+    const thr = spotMedals(site.id);
+    const tier = medalTier(best, thr);
+    const next = nextMedal(best, thr);
+    // (replaceChildren would write a null as the word "null": leave the missing ones out)
+    this.spotBestEl.replaceChildren(...[
+      el('span.tr-spot-best-k', { text: best > 0 ? 'Best' : 'Not rolled here yet' }),
+      best > 0 ? el('b', { text: best.toLocaleString('en-NZ') }) : null,
+      next && best > 0 ? el('span.tr-spot-next', { text: `${next.need.toLocaleString('en-NZ')} to ${next.name.toLowerCase()}` }) : null,
+    ].filter(Boolean));
+    this.spotMedalRow.replaceChildren(...MEDALS.map((m, i) => {
+      const won = tier >= m.tier;
+      return el('span.tr-spot-medal', { class: `is-${m.id}${won ? ' is-won' : ''}`, role: 'listitem',
+        'aria-label': `${m.name}: ${thr[i].toLocaleString('en-NZ')} points${won ? ', won' : ''}` },
+        el('span.tr-coin-medal', { class: `is-${m.id}${won ? ' is-won' : ''}`, 'aria-hidden': 'true', text: won ? '✓' : m.letter }),
+        el('span.tr-spot-medal-v', { 'aria-hidden': 'true', text: shortScore(thr[i]) }));
+    }));
   }
 
   _emitSite() {
@@ -745,6 +780,14 @@ export class Menu {
     this.hide();
     try { this.onStart(sel); } catch (e) { console.error(e); }
   }
+}
+
+/** 1200 -> "1.2k", 15000 -> "15k" (the medal chips are small). */
+export function shortScore(n) {
+  if (!Number.isFinite(n) || n < 0) return '';
+  if (n < 1000) return String(Math.round(n));
+  const k = n / 1000;
+  return `${k < 10 ? +k.toFixed(1) : Math.round(k)}k`;
 }
 
 export function difficulty5(d) {

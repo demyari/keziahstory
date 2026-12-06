@@ -1,0 +1,60 @@
+// Launch spots as cards: each spot has bronze, silver and gold at three scores measured from throws there, and the
+// card shows the best score at the spot (with any tyre) and which medals it has won.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { MEDALS, SPOT_MEDALS, spotMedals, medalTier, nextMedal, bestAtSpot, medalWon } from '../js/data/spotMedals.js';
+import { Terrain } from '../js/world/terrain.js';
+
+test('every launch spot has three medal scores, rising, in tidy numbers', () => {
+  const sites = new Terrain().launchSites;
+  assert.ok(sites.length >= 10);
+  for (const s of sites) {
+    const t = SPOT_MEDALS[s.id];
+    assert.ok(Array.isArray(t) && t.length === 3, `${s.id} is measured`);
+    assert.ok(t[0] > 0 && t[0] < t[1] && t[1] < t[2], `${s.id}: ${t}`);
+    for (const v of t) assert.ok(Number.isInteger(v) && v % 50 === 0, `${s.id}: ${v} is a tidy number`);
+    assert.deepEqual(spotMedals(s.id), t);
+  }
+  assert.equal(spotMedals('nowhere').length, 3, 'a spot not measured yet still has medals');
+  assert.equal(spotMedals('__proto__').length, 3);
+  assert.deepEqual(MEDALS.map((m) => m.letter), ['B', 'S', 'G'], 'a letter on each, not colour alone');
+});
+
+test('the tier a score reaches, and what the next one needs', () => {
+  const t = [1000, 4000, 12000];
+  assert.equal(medalTier(0, t), 0); assert.equal(medalTier(999, t), 0);
+  assert.equal(medalTier(1000, t), 1); assert.equal(medalTier(4000, t), 2); assert.equal(medalTier(99999, t), 3);
+  for (const bad of [NaN, -5, Infinity, '5000', null]) assert.equal(medalTier(bad, t), 0, String(bad));
+  assert.deepEqual(nextMedal(0, t), { tier: 1, name: 'Bronze', at: 1000, need: 1000 });
+  assert.deepEqual(nextMedal(2500, t), { tier: 2, name: 'Silver', at: 4000, need: 1500 });
+  assert.equal(nextMedal(12000, t), null, 'gold in hand');
+});
+
+test('the best at a spot is the best with any tyre, and junk in the saved bests is ignored', () => {
+  const byCombo = { 'car|trig': 3200, 'truck|trig': 5100, 'car|gully': 9000, 'bike|trigger': 99999, 'x|trig': 'lots', 'y|trig': -4, 'z|trig': Infinity };
+  assert.equal(bestAtSpot(byCombo, 'trig'), 5100);
+  assert.equal(bestAtSpot(byCombo, 'gully'), 9000);
+  assert.equal(bestAtSpot(byCombo, 'lighthouse'), 0);
+  for (const bad of [null, undefined, 'x', 5]) assert.equal(bestAtSpot(bad, 'trig'), 0);
+  assert.equal(bestAtSpot(byCombo, ''), 0);
+});
+
+test('the medal chips use short numbers', async () => {
+  const { shortScore } = await import('../js/ui/menu.js');
+  assert.equal(shortScore(650), '650');
+  assert.equal(shortScore(1200), '1.2k');
+  assert.equal(shortScore(4000), '4k');
+  assert.equal(shortScore(15000), '15k');
+  assert.equal(shortScore(NaN), '');
+});
+
+test('the medal a throw has just won: the highest new one, none for a throw that wins nothing new', () => {
+  const t = [1000, 4000, 12000];
+  assert.equal(medalWon(0, 999, t), null);
+  assert.equal(medalWon(0, 1000, t).id, 'bronze');
+  assert.equal(medalWon(0, 50000, t).id, 'gold', 'straight to gold: gold is the one to say');
+  assert.equal(medalWon(4500, 5000, t), null, 'a better silver is not a new medal');
+  assert.equal(medalWon(4500, 12000, t).id, 'gold');
+  assert.equal(medalWon(NaN, 1500, t).id, 'bronze', 'a broken saved best counts as none');
+  assert.equal(medalWon(0, NaN, t), null);
+});

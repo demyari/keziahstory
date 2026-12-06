@@ -406,6 +406,32 @@ html, body { overscroll-behavior: none; }
 .tr-site-name { font-weight: 900; font-size: 15px; line-height: 1.15; }
 .tr-site-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
 .tr-site-tag { flex: none; padding: 1px 7px; border-radius: 999px; background: var(--tr-accent); color: #1a1a1a; font-size: 10px; font-weight: 900; text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap; }
+/* spot medals: a letter (or a tick once won) in a coin, so the colour is never the only sign */
+.tr-coin-medal {
+  --m: #d08a52;
+  flex: none; display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%;
+  font-size: 11px; font-weight: 900; line-height: 1; color: #fff; border: 2px solid var(--m); box-sizing: border-box;
+}
+.tr-coin-medal.is-silver { --m: #cfd6dd; }
+.tr-coin-medal.is-gold { --m: #ffc21a; }
+.tr-coin-medal.is-won { background: var(--m); color: #1a1408; }
+.tr-site-meta .tr-coin-medal { margin-left: auto; }
+.tr-res-medal { display: inline-flex; align-items: center; gap: 5px; margin-left: 10px; vertical-align: middle; }
+.tr-res-medal .tr-coin-medal { border-color: rgba(42, 26, 0, 0.55); }     /* (a dark rim: the gold coin on the gold stamp) */
+.tr-spot-card {
+  margin-top: auto; margin-bottom: 8px; padding: 8px 10px; border-radius: 14px;
+  background: var(--tr-glass); border: 1px solid var(--tr-line);
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  display: flex; flex-direction: column; gap: 6px; max-width: 420px;
+}
+.tr-spot-about { margin: 0; font-size: 12.5px; font-weight: 700; line-height: 1.3; color: var(--tr-text); }
+.tr-spot-about:empty { display: none; }
+.tr-spot-score { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.tr-spot-best { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; font-size: 12px; font-weight: 800; color: var(--tr-text-dim); }
+.tr-spot-best b { font-size: 17px; font-weight: 900; color: var(--tr-text); }
+.tr-spot-next { color: var(--tr-accent); }
+.tr-spot-medals { display: flex; gap: 6px; }
+.tr-spot-medal { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; font-weight: 900; }
 .tr-pips { display: inline-flex; gap: 4px; flex: none; }
 .tr-pip { width: 10px; height: 10px; border-radius: 50%; background: rgba(255, 255, 255, 0.22); }
 .tr-pip.is-on { background: var(--tr-accent-2); box-shadow: 0 0 0 1.5px rgba(255, 194, 26, 0.6); }

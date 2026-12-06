@@ -15,6 +15,7 @@ import { Menu } from './ui/menu.js';
 import { Hud } from './ui/hud.js';
 import { FlickInput, throwCount, overrideThrows } from './ui/flick.js';
 import { aimStage, firstRunPick, throwsFromText, LEARN_THROWS } from './game/learning.js';
+import { bestAtSpot } from './data/spotMedals.js';
 import { ensureUiRoot } from './ui/dom.js';
 import { Scoring, COMBO_WINDOW } from './game/scoring.js';
 import { BOOSTS, MAX_PER_RUN, Wallet, BoostRunner, boostById, creditsFor } from './game/boosts.js';
@@ -444,6 +445,7 @@ function setupUi() {
     onSitePreview: (s) => { previewSite = s; setNight(!!s.night); setRamps(s.id, menu.selection.ramps); if (targets.site !== s) targets.setSite(s); },
     onRamps: (on, s) => { if (s) setRamps(s.id, on); },
     onStart: (sel) => startAim(sel),
+    spotBest: (id) => bestAtSpot(Hud.loadBest().byCombo, id),
     // a brand-new player's Play goes straight to the car tyre on the easiest hill (the garage comes later)
     onPlay: () => {
       if (mpOn() || aimStage(throwCount()) !== 'first') return false;
