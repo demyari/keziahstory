@@ -1,6 +1,7 @@
 // Camera modes: aim (stand behind the tyre at the top), hilltop POV (stay at the top, track and zoom
 // like a spotter with binoculars), chase (follow behind), and drone (high side view).
 import * as THREE from '../../vendor/three.module.min.js';
+import { Spring } from './punch.js';
 
 export const CAMERA_MODES = ['hilltop', 'chase', 'drone'];
 export const CAMERA_LABELS = { hilltop: 'Hilltop POV', chase: 'Chase cam', drone: 'Drone' };
@@ -34,6 +35,17 @@ export const SHAKE = {
  * during the step. Following a moving thing this way leaves the same gap whatever the frame time, and the gap does
  * not flutter when frame times are uneven; a plain "move a share of the way" does neither.
  */
+/**
+ * Anticipation: the view tips down when the tyre lands hard and widens for a moment on the throw, then springs back
+ * (render/punch.js). Like shake, it turns and widens the view only, in real time, sized as a share of what is in view.
+ */
+export const PUNCH = {
+  dip: 0.05,           // the most the view tips down on a landing, as a share of the vertical field of view
+  kick: 0.12,          // the most the view widens on the throw, as a share of the field of view
+};
+const _dipAxis = new THREE.Vector3(1, 0, 0);
+const _dipQ = new THREE.Quaternion();
+
 function ease(x, from, to, rate, dt) {
   const a = rate * dt;
   if (!(a > 1e-9)) return x;
@@ -78,6 +90,9 @@ export class CameraRig {
     this.hilltopEye = new THREE.Vector3();
     this.trauma = 0;
     this.shakeScale = 1;        // the player's setting, 0 to 1
+    this.motionScale = 1;       // the motion setting: 0 turns the dip and the kick off
+    this.dip = new Spring(16, 0.55, 1);      // 0..1 of PUNCH.dip
+    this.kick = new Spring(12, 0.6, 1);      // 0..1 of PUNCH.kick
     this._shakeT = 0;
   }
 
@@ -91,6 +106,7 @@ export class CameraRig {
     this._menu = false;
     this.fov = this.baseFov;
     this.trauma = 0;
+    this.dip.reset(); this.kick.reset();
     this._pose();
   }
 
@@ -139,6 +155,18 @@ export class CameraRig {
   addShake(a) {
     if (!(a > 0) || this._menu) return;      // (the hill carries on behind a menu: what goes off there does not shake it)
     this.trauma = Math.sqrt(Math.min(1, this.trauma * this.trauma + a / SHAKE.full));
+  }
+
+  /** The tyre landed: strength 0..1 (1 is a big drop). The view tips down and springs back. */
+  land(strength) {
+    if (!(strength > 0) || this._menu) return;
+    this.dip.punch(Math.min(1, strength));
+  }
+
+  /** The throw: power 0..1. The view widens for a moment, as if the camera were left behind. */
+  launchKick(power) {
+    if (!(power > 0) || this._menu) return;
+    this.kick.punch(Math.min(1, power));
   }
 
   /** After a teleport: cut to where the camera would settle, with nothing left to ease out. */
@@ -219,8 +247,16 @@ export class CameraRig {
 
   /** Put the camera where the follow says, then add the shake on top (the follow never sees the shake). */
   apply(realDt) {
+    this.dip.update(realDt); this.kick.update(realDt);
     this._pose();
+    this._dip();
     this._shake(realDt);
+  }
+
+  _dip() {
+    const d = this.dip.x * this.motionScale;
+    if (!d) return;
+    this.camera.quaternion.multiply(_dipQ.setFromAxisAngle(_dipAxis, -d * PUNCH.dip * this.camera.fov * (Math.PI / 180)));
   }
 
   _shake(realDt) {
@@ -243,7 +279,8 @@ export class CameraRig {
     const c = this.camera;
     c.position.copy(this.posSmooth);
     c.lookAt(this.lookSmooth);
-    if (Math.abs(c.fov - this.fov) > 0.01) { c.fov = this.fov; c.updateProjectionMatrix(); }
+    const f = this.fov * (1 + this.kick.x * this.motionScale * PUNCH.kick);
+    if (Math.abs(c.fov - f) > 0.01) { c.fov = f; c.updateProjectionMatrix(); }
   }
 
   _drain(realDt) {
@@ -254,7 +291,7 @@ export class CameraRig {
   /** Free orbit for the garage preview is handled elsewhere; this is for the menu backdrop. */
   idle(dt, t, center) {
     this._wasMode = ''; this._wasBody = null;
-    if (!this._menu) { this._menu = true; this.trauma = 0; }      // (a run's shake is not carried onto the menu)
+    if (!this._menu) { this._menu = true; this.trauma = 0; this.dip.reset(); this.kick.reset(); }      // (a run's shake is not carried onto the menu)
     const a = t * 0.04;
     this.camera.position.set(center.x + Math.sin(a) * 60, center.y + 25, center.z + Math.cos(a) * 60);
     this.camera.lookAt(center.x, center.y - 20, center.z - 80);

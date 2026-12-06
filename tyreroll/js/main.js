@@ -187,6 +187,7 @@ function applySetting(name) {
   else if (name === 'effects') sfx.setVolume(SFX_FULL * v);
   else if (name === 'flashes') mayhem.flashSetting = v;
   else if (name === 'vibration') haptics.strength = v;
+  else if (name === 'motion') rig.motionScale = v >= 0.5 ? 1 : 0;      // (the camera's dip and kick; hit-stop reads it each frame)
 }
 /** The player changed a setting: store it, put it in force, and let them see, hear or feel what they chose (rule 15). */
 function changeSetting(name, value) {
@@ -705,6 +706,7 @@ function release(params) {
   hud.setCamera(rig.mode);
   sfx.whoosh(params.power);
   haptics.play('throw', params.power);
+  rig.launchKick(0.4 + 0.6 * (params.power || 0));        // the view widens for a moment as the tyre goes
   timeFx.reset(); bigAirSlow = false;
   rig.hilltopEye = spotterEye(site.heading + (params.aimYaw || 0));
   const kmh = (info.speed * 3.6).toFixed(0), deg = Math.round(info.loft * 180 / Math.PI);
@@ -778,6 +780,7 @@ function ghostPlayEvent(ev, lateMs = 0) {
   if (ev.e === 'b') {
     sfx.thud(ev.i);
     if (ev.h > 0.5) rig.addShake(Math.min(0.5, ev.h * 0.04));
+    if (ev.h > 0.8) rig.land(Math.min(1, ev.h / 8));       // (the view dips with a hard landing; turning only, so fine to watch)
     const p = ghost.position, g = ev.g;
     const col = g === 'mud' ? 0x5a4630 : g === 'sand' ? 0x2e2b2a : g === 'gravelRoad' ? 0xb8ab90 : g === 'sealedRoad' ? 0x9a9a9a : g === 'water' ? 0xe6f4ff : 0x6f9a3c;
     particles.emit(Math.round(Math.min(40, 6 + ev.h * 8)), p.x, terrain.heightAt(p.x, p.z) + 0.05, p.z, ghost.velocity.x * 0.25, 1.2, ghost.velocity.z * 0.25, 1.6 + ghost.spec.outerRadius, col, 1.0, 0.6, 2);
@@ -799,6 +802,7 @@ function onBodyEvent(type, data) {
     haptics.play('land', thud);
     mpEvent({ e: 'b', i: +thud.toFixed(2), h: +Math.min(50, h).toFixed(1), g: data.ground && data.ground.id || '' });
     if (h > 0.5) rig.addShake(Math.min(0.6, h * 0.05 * Math.sqrt(spec.mass / 20)));
+    if (h > 0.8) rig.land(Math.min(1, h / 8));             // the view dips and springs back (render/punch.js)
     dustBurst(Math.min(40, 6 + h * 8), data.ground);
   } else if (type === 'impact') {
     rig.addShake(Math.min(0.8, (data.speed || 1) * 0.06));
