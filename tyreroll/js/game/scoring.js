@@ -73,9 +73,9 @@ function guessCost(a) {
 
 const DESTRUCTIVE = new Set(['wireBreak', 'postSnap', 'letterbox', 'woolshed', 'ute', 'gate', 'trig', 'water_tank', 'pole']);
 
-const COMBO_WINDOW = 3.0; // s
-const COMBO_STEP = 0.25;
-const COMBO_MAX = 3;
+export const COMBO_WINDOW = 3.0; // s (the HUD's combo ring shows it running down: game/combo.js)
+export const COMBO_STEP = 0.25;
+export const COMBO_MAX = 3;
 // events that only score when they carry their own award (see props: stuff, fire, flora, animals)
 const OWN_AWARD = new Set(['stuff', 'ignite', 'burn', 'treeDown', 'treeFelled', 'possum', 'roast', 'dogChase', 'animalHit',
   'animalFire', 'bullCharge', 'bullHit', 'swoop', 'magpie', 'possumStare', 'looRun', 'bat', 'planeDown', 'balloon']);

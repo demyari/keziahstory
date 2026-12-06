@@ -15,7 +15,7 @@ import { Menu } from './ui/menu.js';
 import { Hud } from './ui/hud.js';
 import { FlickInput } from './ui/flick.js';
 import { ensureUiRoot } from './ui/dom.js';
-import { Scoring } from './game/scoring.js';
+import { Scoring, COMBO_WINDOW } from './game/scoring.js';
 import { BOOSTS, MAX_PER_RUN, Wallet, BoostRunner, boostById, creditsFor } from './game/boosts.js';
 import { Sfx } from './audio/sfx.js';
 import { Targets } from './game/targets.js';
@@ -38,6 +38,7 @@ import { SettingsPanel } from './ui/settings.js';
 import { Haptics, nativeHaptics } from './game/haptics.js';
 import { TimeFx, impactFeel } from './game/timeFx.js';
 import { SpeedLines, speedLineTarget } from './ui/speedLines.js';
+import { comboView } from './game/combo.js';
 import { LINE_BESTS_KEY } from './game/highlights.js';
 import { FEAT_TABLE } from './data/featRarity.js';
 import { Music } from './audio/music.js';
@@ -179,6 +180,7 @@ const safeStore = { getItem(k) { return localStorage.getItem(k); }, setItem(k, v
 let haptics = null, settingsPanel = null;
 const timeFx = new TimeFx();     // hit-stop and slow motion (game/timeFx.js): they scale the time the physics is handed
 let bigAirSlow = false;          // (one slow motion for big air a throw)
+const comboOut = {};             // (the combo ring's view, written into each frame: game/combo.js)
 let speedLines = null;           // streaks at the screen's edges when my tyre is really going (ui/speedLines.js)
 const SFX_FULL = 0.9;           // the sound effects' volume at "Full" (the sound engine's own default)
 /** Put one setting in force everywhere it acts (from storage at start, or when it changes). */
@@ -730,6 +732,7 @@ function award(a) {
   if (!a) return;
   hud.award(a);
   if (!a.own) sfx.forAward(a.kind);      // (things that bring their own award make their own noise: see mayhem.js)
+  if (a.combo > 1 && scoring) sfx.comboNote(scoring.comboCount);      // a chain: a chime a semitone higher each hit
   music.bump(a.points >= 500 ? 'big' : 'small');
   mpEvent({ e: 'a', kind: String(a.kind || '').slice(0, 24), label: String(a.label || '').slice(0, 60), pts: Math.round(+a.points || 0), combo: a.comboText ? String(a.comboText).slice(0, 24) : '', own: a.own ? 1 : 0 });
 }
@@ -1651,6 +1654,7 @@ function frame(now) {
     shadowTarget.copy(s.position);
     focus.copy(s.position);
   }
+  hud.setCombo(state === 'run' && scoring && !puppetOn ? comboView(scoring.comboCount, scoring.time - scoring.lastHitTime, COMBO_WINDOW, comboOut) : null);
   if (speedLines) speedLines.update(state === 'run' && body ? speedLineTarget(body.stats.speed, rig.mode, settings.motion) : 0, realDt);
 
   if (lookCam) {

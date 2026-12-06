@@ -77,6 +77,8 @@ function tone(s, t, dur, { type = 'sine', freq = 440, freqEnd = null, peak = 0.3
 //         lv: intensities rendered (default one, at 0.8), k: 0 the recipe ignores intensity, 1 it sets loudness,
 //         2 loudness is proportional to it, semis: pitch varied by this much either way (default 0.6, 0 for tunes),
 //         core: rendered at start-up, len: seconds (only for recipes that build their own nodes), make(s, t, k) }
+import { comboPitch } from '../game/combo.js';
+
 export const RECIPES = Object.create(null);
 // (sounds with their own call that takes more than a loudness, and the card's: the hill does not play these by name)
 const NOT_BY_NAME = { thud: 1, twang: 1, crack: 1, baa: 1, moo: 1, ding: 1, cheer: 1, cheerBig: 1, cardPop: 1, cardRecord: 1, cardRare: 1 };
@@ -927,6 +929,15 @@ export class Sfx {
     const placed = this._placed;
     this._placed = false;
     this._one('ding', 1, Math.pow(2, unit(level, 0, 0, 6) / 6));
+    this._placed = placed;
+  }
+
+  /** A hit in a chain: the ding, a semitone higher for each hit (game/combo.js comboPitch). Heard in the middle. */
+  comboNote(count) {
+    if (!(count >= 2)) return;
+    const placed = this._placed;
+    this._placed = false;
+    this._one('ding', 0.55, comboPitch(count));
     this._placed = placed;
   }
 

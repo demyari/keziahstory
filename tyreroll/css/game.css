@@ -547,7 +547,7 @@ html, body { overscroll-behavior: none; }
 .tr-hud-score .tr-hud-u { color: rgba(42, 26, 0, 0.75); }
 .tr-hud-btns { display: flex; gap: 8px; margin-left: auto; }
 .tr-cam-ico { display: inline-flex; }
-.tr-hud-sub { display: flex; gap: 8px; margin-top: 8px; min-height: 0; flex-wrap: wrap; }
+.tr-hud-sub { display: flex; align-items: flex-start; gap: 8px; margin-top: 8px; min-height: 0; flex-wrap: wrap; }
 .tr-hud-ground, .tr-hud-air {
   font-size: 14px; font-weight: 800; padding: 6px 12px; border-radius: 999px; background: var(--tr-glass);
   backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
@@ -988,3 +988,17 @@ html, body { overscroll-behavior: none; }
 .tr-speedlines.is-on { animation: tr-speedlines 0.27s steps(3) infinite; }
 @keyframes tr-speedlines { from { transform: rotate(0deg); } to { transform: rotate(6deg); } }
 @media (prefers-reduced-motion: reduce) { .tr-speedlines.is-on { animation: none; } }
+
+/* the combo ring (hud.js setCombo): segments go out as the chain's window runs down; only opacity and transform move */
+.tr-combo { display: flex; align-items: center; gap: 8px; padding: 4px 12px 4px 4px; border-radius: 999px; background: var(--tr-glass);
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border: 1px solid rgba(255, 194, 26, 0.6); }
+.tr-combo[hidden] { display: none; }
+.tr-combo-ring { position: relative; width: 64px; height: 64px; flex: none; display: grid; place-items: center; }
+.tr-combo-seg { position: absolute; left: 50%; top: 50%; width: 5px; height: 8px; margin: -4px 0 0 -2.5px; border-radius: 3px;
+  background: var(--tr-accent); transition: opacity 0.15s linear; }
+.tr-combo-seg.is-off { opacity: 0.15; }
+.tr-combo-x { font-size: 15px; letter-spacing: -0.02em; font-weight: 900; color: #fff; font-variant-numeric: tabular-nums; }
+.tr-combo-l { font-size: 14px; font-weight: 800; color: var(--tr-text); white-space: nowrap; }
+.tr-combo.is-punch .tr-combo-ring { animation: tr-combo-punch 0.28s cubic-bezier(.2, .9, .3, 1.4); }
+@keyframes tr-combo-punch { from { transform: scale(1.45); } to { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .tr-combo.is-punch .tr-combo-ring { animation: none; } }

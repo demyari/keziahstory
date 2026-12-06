@@ -13,6 +13,7 @@
 // hud.showResult(result, { tyreId, siteId, tyreName, siteName }) -> { personalBest, overallBest, best }
 // hud.hideResult(); hud.handleBack() -> bool
 
+import { RING_SEGMENTS, litSegments } from '../game/combo.js';
 import { el, ensureUiRoot, storeGet, storeSet, scrollBox } from './dom.js';
 import { lineRecords, mergeBests, rareFeats, revealPlan, RevealPacer, LINE_BESTS_KEY } from '../game/highlights.js';
 
@@ -75,7 +76,13 @@ export class Hud {
         stat('height', 'm up'),
         el('div.tr-hud-score', {}, this.scoreV, el('span.tr-hud-u', { text: 'pts' }))),
       el('div.tr-hud-btns', {}, this.camBtn, this.skipBtn));
-    this.sub = el('div.tr-hud-sub', {}, this.groundPill, this.airPill);
+    // the combo: a ring of segments that go out as the chain's window runs down, the multiplier inside (game/combo.js)
+    this.comboSegs = Array.from({ length: RING_SEGMENTS }, (_, i) => el('span.tr-combo-seg', { style: `transform: rotate(${(i * 360 / RING_SEGMENTS).toFixed(1)}deg) translateY(-27px)` }));
+    this.comboMult = el('span.tr-combo-x', { text: '' });
+    this.comboLabel = el('span.tr-combo-l', { text: '' });
+    this.comboEl = el('div.tr-combo', { hidden: true }, el('div.tr-combo-ring', { 'aria-hidden': 'true' }, ...this.comboSegs, this.comboMult), this.comboLabel);
+    this._combo = { count: -1, lit: -1, show: false };
+    this.sub = el('div.tr-hud-sub', {}, this.groundPill, this.airPill, this.comboEl);
     this.tickerEl = el('div.tr-ticker', { 'aria-live': 'polite' });
     this.boostTray = el('div.tr-boosts', { hidden: true });
     this.hudEl = el('div.tr-hud', {}, this.bar, this.sub, this.tickerEl, this.boostTray);
@@ -169,6 +176,27 @@ export class Hud {
     if (this._shown.gHidden !== !g) {
       this._shown.gHidden = !g;
       this.groundPill.hidden = !g;
+    }
+  }
+
+  /**
+   * The combo ring (v from game/combo.js comboView). Touches the page only when something it shows changes: the chain
+   * grows (the multiplier punches in), a segment goes out, or the chain ends.
+   */
+  setCombo(v) {
+    const c = this._combo, show = !!(v && v.show);
+    if (show !== c.show) { c.show = show; this.comboEl.hidden = !show; if (!show) { c.count = -1; c.lit = -1; } }
+    if (!show) return;
+    if (v.count !== c.count) {
+      c.count = v.count;
+      this.comboMult.textContent = `x${(+v.mult.toFixed(2)).toString()}`;
+      this.comboLabel.textContent = `${v.count} hit chain`;
+      this.comboEl.classList.remove('is-punch'); void this.comboEl.offsetWidth; this.comboEl.classList.add('is-punch');
+    }
+    const lit = litSegments(v.frac);
+    if (lit !== c.lit) {
+      c.lit = lit;
+      for (let i = 0; i < this.comboSegs.length; i++) this.comboSegs[i].classList.toggle('is-off', i >= lit);
     }
   }
 
