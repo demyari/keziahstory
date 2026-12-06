@@ -352,6 +352,16 @@ const p95 = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s
     rounds.hill3 = await settle(A, B);
     rounds.hostChanges = await A.evaluate(() => window.__changes.map((c) => c[1]));
     rounds.otherChanges = await B.evaluate(() => window.__changes.map((c) => c[1]));
+    // how long each round's score card was on the other phone's screen before something else took its place
+    rounds.otherCardUpMs = await B.evaluate(() => {
+      const c = window.__changes, out = [];
+      for (let i = 0; i < c.length; i++) {
+        if (!/^result /.test(c[i][1]) || (i > 0 && /^result /.test(c[i - 1][1]))) continue;
+        let j = i + 1; while (j < c.length && /^result /.test(c[j][1])) j++;
+        if (j < c.length) out.push(c[j][0] - c[i][0]);
+      }
+      return out;
+    });
   }
   await browser.close(); srv.close();
 
@@ -387,7 +397,7 @@ const p95 = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s
   if (po && po.recording) {
     const ev = handover ? handover.events : res.events, pf = handover ? handover.playout : po;
     if (pf.lost) failed.push(`${pf.lost} updates lost from the recording`);
-    if (pf.snaps) failed.push(`the recording skipped ${pf.snaps} times`);
+    if (pf.snaps || pf.skippedMs) failed.push(`the recording skipped (${pf.snaps} jumps, ${pf.skippedMs} ms passed over)`);
     if (r.back) failed.push(`the picture went backwards ${r.back} times`);
     if (ev && (ev.dropped || ev.lost || ev.refused)) failed.push(`events not played: dropped ${ev.dropped}, lost ${ev.lost}, refused ${ev.refused}`);
     if (!handover) failed.push('the watcher\'s turn was not looked at');
@@ -409,7 +419,7 @@ const p95 = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s
       const R = rounds, order = R.otherChanges || [];
       const need = (ok, what) => { if (!ok) failed.push(`rounds: ${what}`); };
       need(R.round1Scores && R.round1Scores[0] && R.round1Scores[1], 'round 1 did not get to the scores on both phones');
-      need(R.againAfterRound1WentAtOnce === true, 'after round 1 the other phone had the scores first, yet the host\'s "Again!" waited');
+      need(R.otherCardUpMs && R.otherCardUpMs.length >= 2 && R.otherCardUpMs.every((ms) => ms >= 2400), `the other phone's score card was whisked away (it was up for ${JSON.stringify(R.otherCardUpMs)} ms; 2500 is the least)`);
       need(R.round2Started && R.hostTurnCame, 'round 2 did not get going');
       need(R.hostPressedAgain && R.hostPressedAgain.hostState === 'result', 'the host did not have the scores when its own tyre stopped in round 2');
       // (the point of the test: the other phone was still watching when the host pressed)
@@ -425,7 +435,7 @@ const p95 = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s
       need(R.otherPhoneTurnCame, 'in round 3 the other phone\'s turn never came');
       if (R.round3) {
         const p3 = R.round3.playout, g3 = R.round3.gate;
-        need(!p3.lost && !p3.snaps, 'round 3\'s recording lost or skipped something');
+        need(!p3.lost && !p3.snaps && !p3.skippedMs, 'round 3\'s recording lost or skipped something');
         need(p3.received + p3.duplicate + p3.late >= R.round3.statesSent - 12, `round 3's recording got ${p3.received} of the ${R.round3.statesSent} updates the host sent`);
         need(!g3.gaveUp, 'round 3: the gate gave up');
         need(!R.round3.events.dropped && !R.round3.events.lost, 'round 3: events not played');

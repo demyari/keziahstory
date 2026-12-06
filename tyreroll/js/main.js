@@ -1022,7 +1022,8 @@ async function mpSession() {
     onPeerDone: (r, k) => {
       if (state === 'run') hud.toast(`${r.total} to beat`, 2200);
       // watching their go: what follows waits until my recording of it has got to the end (see gate)
-      if (mpTurns && watch === 'run' && ghost.wheel && ghost.po.out.ok) gate.hold(k, ghost.po.playK, performance.now());
+      // (where the recording is: before this phone has drawn a frame of the go, that is the start of what has arrived)
+      if (mpTurns && watch === 'run' && ghost.wheel) gate.hold(k, ghost.po.where(), performance.now());
     },
     onBothDone: gated(({ mine, theirs }) => mpShowResults(mine, theirs)),
     // the host chose what is next before the other phone had shown the scores (taking turns, it is still watching)
@@ -1119,8 +1120,9 @@ function mpShowResults(mine, theirs) {
   const res = hud.showResult(result, { tyreId: selection.tyreId, siteId: selection.siteId, tyreName: spec.name || tyre?.name, siteName: site.name,
     versus: { total: theirs.total, tyreName: theirs.tyreName, who: 'Them' }, buttons,
     note: !live || mp.isHost ? '' : 'Host picks next' });
-  // the scores are on my screen: the other phone's choice of what is next has been waiting for this
-  if (live) mp.seen();
+  // the scores are on my screen: the other phone's choice of what is next waits until they have been there long
+  // enough to read (mp.frame, in the frame loop, says so)
+  if (live) mp.scoresShown();
   payout(result.total, { personalBest: !!(res && res.personalBest), won: mine.total > theirs.total });
   if (mine.total >= theirs.total) sfx.cheer(); else sfx.ding();
   music.finish(mine.total > theirs.total ? 'fanfare' : mine.total < theirs.total ? 'sad' : 'button');
@@ -1473,11 +1475,12 @@ const shadowTarget = new THREE.Vector3();
 function frame(now) {
   requestAnimationFrame(frame);
   // (between frames, like the news it held back: my turn, the scores)
-  if (gate.holding) gate.update(ghost.wheel && ghost.po.out.ok ? ghost.po.playK : NaN, performance.now());
+  if (gate.holding) gate.update(ghost.wheel ? ghost.po.where() : NaN, performance.now());
   const tFrame0 = performance.now();
   let dt = (now - last) / 1000; last = now;
   if (!(dt > 0)) dt = 0.016;
   const rawDt = dt;        // (the real time since the last frame, for the frame-rate readout)
+  if (mp) mp.frame(rawDt * 1000);        // (the scores must be on screen a while before the other phone is told they were shown)
   mpClock = now;           // (real time, never the clamped step: see mpClock. The frame's own timestamp, which is what
                            // the game is stepped by: the moment this callback happened to start wobbles by milliseconds)
   if (sfx) sfx.tick(dt);

@@ -7,7 +7,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Playout, LINK, FL, cleanSample, nextStamp } from '../js/net/playout.js';
-import { Session, PROTOCOL, PACK_MAX, EV_MAX, HELD_MAX, NEXT_WAIT_MS } from '../js/net/session.js';
+import { Session, PROTOCOL, PACK_MAX, EV_MAX, HELD_MAX, NEXT_WAIT_MS, CARD_MS, cleanSel } from '../js/net/session.js';
 import { TurnGate } from '../js/net/turnGate.js';
 import { makeTruth, makeSamples, rng } from './lib/netsim.mjs';
 
@@ -572,9 +572,11 @@ test('the gate: a later stopping time moves it on; an earlier one does not bring
   // and the time it will wait at most moves with it
   const h = new TurnGate(); let ran = 0;
   h.hold(9000, 6000, 0); h.defer(() => ran++);
+  let t = 0, let1 = -1;
+  for (; t < 500; t += 10) h.update(6400, t);
   h.hold(20000, 6500, 500);
-  assert.equal(h.update(7000, 6100), false, 'the first go\'s patience (6 s) is not the limit any more');
-  assert.equal(h.update(7000, 500 + 13500 + 3000), true);
+  for (; t <= 40000 && let1 < 0; t += 10) if (h.update(7000, t)) let1 = t;
+  assert.ok(Math.abs(let1 - (500 + 13500 + 3000)) <= 20, `the first go's patience (6 s) is not the limit any more: it is what the second needs (it let go at ${let1})`);
   assert.equal(ran, 1); assert.equal(h.stats.gaveUp, 1);
 });
 
@@ -655,4 +657,312 @@ test('an update can say the tyre is in the water (the watcher\'s music and sound
   const good = st(100);
   assert.equal(cleanSample({ ...good, fl: FL.WET | FL.AIR }).fl, FL.WET | FL.AIR);
   assert.equal(cleanSample({ ...good, fl: 4095 }).fl, 127, 'bits that mean nothing are still dropped');
+});
+
+// =====================================================================================================================
+// 6. After the second review
+// =====================================================================================================================
+
+/** One go as a watcher gets it: aim, a roll at 20 m/s, the stop. Each message says when it arrives. */
+function plainGo({ mode = 'lan', lat = 20, rollMs = 12000, awayAt = 0, away = 0, stallFrom = 0, stall = 0 } = {}) {
+  const T = LINK[mode].turns, msgs = [];
+  let k = 0, sk = 0, x = 0, pack = [];
+  const mk = (fl) => ({ k: Math.round(k), sk: Math.round(sk), p: [+x.toFixed(3), 1, 0], v: fl ? [0, 0, 0] : [20, 0, 0], q: [0, 0, 0, 1], w: [0, 0, 0], fl });
+  for (let i = 0; i < 4; i++) { msgs.push({ sent: k, list: [mk(FL.AIM)] }); k += 250; sk += 250; }
+  msgs.push({ sent: k, list: [mk(FL.AIM)] });
+  const throwK = k, stops = [];
+  let g = 0, gone = false;
+  while (g < rollMs) {
+    let frame = T.sendMs, game = T.sendMs;
+    if (away && !gone && g >= awayAt) { gone = true; stops.push([Math.round(k), Math.round(k + away)]); frame += away; game = 50; }
+    k += frame; sk += game; g += game; x += 20 * game / 1000;
+    pack.push(mk(0));
+    if (pack.length === T.pack || frame > T.sendMs * 2) { msgs.push({ sent: k, list: pack }); pack = []; }
+  }
+  k += 1; pack.push(mk(FL.REST)); msgs.push({ sent: k, list: pack });
+  const doneK = Math.round(k);
+  for (let i = 0; i < 40; i++) { k += 250; sk += 250; msgs.push({ sent: k, list: [mk(FL.REST)] }); }
+  // the link: for `stall` ms from `stallFrom` after the throw nothing arrives; it all comes together afterwards, in order
+  const q0 = throwK + stallFrom, q1 = q0 + stall;
+  let last = 0;
+  for (const m of msgs) { let at = m.sent + lat; if (stall && m.sent >= q0 && at < q1) at = q1; if (at <= last) at = last + 0.01; last = at; m.at = at; }
+  return { msgs, throwK, doneK, stops, mode };
+}
+/** Draw it, frames starting `firstFrame` ms in. How much of the roll was never drawn (their phone standing still is not roll)? */
+function drawGo(go, { firstFrame = 0 } = {}) {
+  const { msgs, throwK, doneK, stops, mode } = go;
+  const po = new Playout(LINK[mode]); po.configure(LINK[mode], true); po.reset();
+  const stopped = (a, b) => stops.reduce((n, [from, to]) => n + Math.max(0, Math.min(b, to) - Math.max(a, from)), 0);
+  let di = 0, prevK = NaN, prevX = NaN, neverDrawn = 0, jump = 0, first = NaN, end = false;
+  const feed = (now) => { while (di < msgs.length && msgs[di].at <= now) { const d = msgs[di++]; for (let i = d.list.length - 1; i >= 0; i--) po.push(d.list[i], SKEW + d.at, i === d.list.length - 1); } };
+  for (let now = firstFrame; now < firstFrame + 90000 && !end; now += FRAME) {
+    feed(now);
+    const o = po.update(SKEW + now);
+    if (!o.ok) continue;
+    if (!(first === first)) { first = o.k; if (o.k > throwK) neverDrawn += o.k - throwK; }
+    else if (o.k > throwK && prevK < doneK) {
+      const moving = (Math.min(o.k, doneK) - Math.max(prevK, throwK)) - stopped(prevK, o.k);
+      if (moving > FRAME * 2.2 + 5) { neverDrawn += moving; jump = Math.max(jump, Math.abs(o.p[0] - prevX)); }
+    }
+    prevK = o.k; prevX = o.p[0];
+    if (o.k >= doneK) end = true;
+  }
+  return { neverDrawn: Math.round(neverDrawn), jump, first, end, po, report: po.report() };
+}
+
+test('a recording starts at the beginning of what it has, however late the watcher\'s first frame is', () => {
+  for (const late of [0, 3000, 10000]) {
+    const go = plainGo({}), r = drawGo(go, { firstFrame: go.throwK + late });
+    assert.ok(r.end, 'it got to the end');
+    assert.equal(r.neverDrawn, 0, `first frame ${late} ms after the throw: ${r.neverDrawn} ms of the roll was never drawn (it began at ${Math.round(r.first - go.throwK)} ms into the go)`);
+    assert.equal(r.report.skippedMs, 0, 'and its own count of what it passed over agrees');
+    assert.equal(r.report.lost + r.report.refused + r.report.late, 0);
+  }
+});
+
+test('where a recording is, before it has drawn anything: at the start of what it holds', () => {
+  const po = new Playout(LINK.lan); po.configure(LINK.lan, true); po.reset();
+  assert.ok(Number.isNaN(po.where()), 'nothing yet');
+  po.push(st(5000, FL.AIM), SKEW + 5020); po.push(st(5250), SKEW + 5270); po.push(st(5283), SKEW + 5303);
+  assert.equal(po.where(), 5000);
+  // the news that their tyre has stopped comes before this phone has drawn a frame of the go: the turn waits for it
+  const gate = new TurnGate();
+  assert.equal(gate.hold(9000, po.where(), 0), true);
+  for (let now = 5400; now < 6400; now += FRAME) po.update(SKEW + now);
+  assert.ok(po.playK > 5100, 'it is playing');
+  assert.equal(po.where(), po.playK);
+  assert.equal(gate.update(po.where(), 16), false, 'and goes on waiting while the recording plays');
+  po.reset();
+  assert.ok(Number.isNaN(po.where()));
+});
+
+test('the link goes quiet while the thrower\'s phone stands still: when it all arrives nothing is thrown away', () => {
+  const cases = [
+    ['link quiet 6 s, their phone never stops', { mode: 'relay', lat: 180, stallFrom: 3000, stall: 6000 }],
+    ['their phone away 3 s, link fine', { mode: 'relay', lat: 180, awayAt: 5000, away: 3000 }],
+    ['link quiet 6 s, their phone away 3 s inside it (relay)', { mode: 'relay', lat: 180, stallFrom: 3000, stall: 6000, awayAt: 5000, away: 3000 }],
+    ['the same on a direct link', { mode: 'direct', lat: 60, stallFrom: 3000, stall: 6000, awayAt: 5000, away: 3000 }],
+    ['link quiet 4 s, away 2.5 s inside it', { mode: 'relay', lat: 180, stallFrom: 3000, stall: 4000, awayAt: 4000, away: 2500 }],
+    ['link quiet 12 s from the throw, away 3 s at 8 s', { mode: 'relay', lat: 180, stallFrom: 500, stall: 12000, awayAt: 8000, away: 3000 }],
+  ];
+  for (const [name, opt] of cases) {
+    const r = drawGo(plainGo(opt));
+    assert.ok(r.end, `${name}: it got to the end`);
+    assert.equal(r.neverDrawn, 0, `${name}: ${r.neverDrawn} ms of rolling never drawn (the tyre jumped ${r.jump.toFixed(1)} m)`);
+    assert.equal(r.report.refused, 0, `${name}: updates refused`);
+    assert.equal(r.report.skippedMs, 0, `${name}: its own count`);
+  }
+});
+
+test('the live picture (both at once) still refuses an update stamped seconds ahead', () => {
+  const po = new Playout(LINK.lan); po.configure(LINK.lan, false);
+  for (let k = 0; k < 2000; k += 33) po.push(st(k), SKEW + k + 20);
+  assert.equal(po.push(st(60000), SKEW + 2053), false);
+  assert.equal(po.stats.refused, 1);
+});
+
+test('the scores stay up a while before a phone says it has shown them, and time the page was not drawing does not count', async () => {
+  assert.ok(CARD_MS >= 2000 && CARD_MS + 30000 < NEXT_WAIT_MS, 'long enough to read; and the host still outwaits the gate and the card together');
+  const g = await game(true);
+  g.join.frame(16); g.join.scoresShown(); g.join.frame(16); await tick();            // (not at the scores: it starts nothing)
+  await playRound(g);
+  for (let t = 0; t < CARD_MS * 2; t += 16) g.join.frame(16);
+  await tick();
+  assert.equal(g.tb.sent.filter((m) => m.t === 'seen').length, 0, 'said too early, it counts for nothing once the scores do come');
+  const from = g.ta.sent.length;
+  g.join.scoresShown();
+  assert.equal(g.host.next('again'), false, 'the host is quick: its choice waits');
+  for (let t = 16; t < CARD_MS - 20; t += 16) g.join.frame(16);
+  await tick();
+  assert.equal(g.tb.sent.filter((m) => m.t === 'seen').length, 0, 'not said yet');
+  assert.equal(g.join.phase, 'results'); assert.equal(g.host.round, 1);
+  g.join.frame(16); g.join.frame(16); g.join.frame(16); await tick();
+  assert.equal(g.tb.sent.filter((m) => m.t === 'seen').length, 1, 'said once the card has been up long enough');
+  assert.deepEqual(sentTypes(g.ta, from), ['next', 'start']);
+  assert.equal(g.join.round, 2);
+  g.join.frame(5000); await tick();
+  assert.equal(g.tb.sent.filter((m) => m.t === 'seen').length, 1, 'and only once');
+  // a page that was not drawing (one frame, seconds long): that is not time the player had to read the card
+  const h = await game(true);
+  await playRound(h);
+  h.join.scoresShown();
+  h.join.frame(60000); await tick();
+  assert.equal(h.tb.sent.filter((m) => m.t === 'seen').length, 0);
+  // and a countdown left over from one round says nothing in the next
+  const j = await game(true);
+  await playRound(j);
+  j.join.scoresShown(); j.join.seen(); j.host.next('again'); await tick();
+  await playRound(j);
+  for (let t = 0; t < CARD_MS * 2; t += 16) j.join.frame(16);
+  await tick();
+  assert.equal(j.tb.sent.filter((m) => m.t === 'seen').length, 1, 'round 2\'s card was never shown: nothing said');
+});
+
+test('a new round kept for a phone that was away is let in from a frame, not from inside the showing of the scores', async () => {
+  const g = await game(true);
+  await playRound(g);
+  g.clock.t += NEXT_WAIT_MS;
+  g.host.next('again'); await tick();
+  const b0 = g.B.ev.length;
+  g.join.scoresShown();                              // (the game: the card is going up)
+  assert.equal(g.join.round, 1, 'the card is not replaced by the new round in the same breath');
+  assert.deepEqual(names(g.B.ev, b0), []);
+  for (let t = 0; t <= CARD_MS + 32; t += 16) g.join.frame(16);
+  assert.equal(g.join.round, 2);
+  assert.deepEqual(names(g.B.ev, b0), ['onStartAim']);
+});
+
+test('what the other phone says its score was is kept within sane numbers', async () => {
+  const g = await game(true);
+  g.host.throwNow(); await tick();
+  // (as the text of a message gives them: 1e999 reads as infinity. Straight to the session, as a real link hands it over)
+  g.tb.onMessage(JSON.parse('{"t":"done","pv":' + PROTOCOL + ',"k":5000,"result":{"total":1e999,"distance":1e999,"topSpeed":1e999,"targets":1e999,"headline":7,"tyreName":{"a":1}}}'));
+  await tick();
+  const d = g.join.theirs.done;
+  assert.ok(d, 'it still counts as their tyre having stopped');
+  for (const f of ['total', 'distance', 'topSpeed', 'targets']) assert.ok(Number.isFinite(d[f]) && d[f] >= 0 && d[f] <= 1e7, `${f}: ${d[f]}`);
+  assert.equal(typeof d.headline, 'string'); assert.equal(typeof d.tyreName, 'string');
+  const h = await game(true);
+  h.host.throwNow(); await tick();
+  h.tb.onMessage(JSON.parse('{"t":"done","pv":' + PROTOCOL + ',"k":5000,"result":{"total":-50,"distance":"far","topSpeed":-1e999,"targets":-3}}')); await tick();
+  assert.deepEqual([h.join.theirs.done.total, h.join.theirs.done.distance, h.join.theirs.done.topSpeed, h.join.theirs.done.targets], [0, 0, 0, 0]);
+});
+
+test('a "start" is only taken for the next round, with a real spot and two real tyre choices', async () => {
+  const g = await game(true);
+  const sels = { host: g.host.mine.sel, join: g.join.mine.sel }, b0 = g.B.ev.length;
+  const start = (o) => ({ t: 'start', pv: PROTOCOL, siteId: 'trig', ramps: false, sels, round: 2, turns: true, first: 'join', seed: 7, ...o });
+  // (the round is under way: the host's tyre is rolling)
+  g.host.throwNow(); await tick();
+  for (const bad of [start({ round: 1 }), start({ round: -3 }), start({ round: 2.5 }), start({ round: '2' }), start({ round: 1e9 }), start({ round: 2 })]) g.ta.send(bad);
+  await tick();
+  assert.equal(g.join.round, 1); assert.equal(g.join.phase, 'run');
+  assert.equal(g.join.theirs.thrown, true, 'a second "start" in the middle of a round does not wipe it');
+  assert.deepEqual(names(g.B.ev, b0).filter((n) => n === 'onStartAim'), []);
+  g.host.finish({ total: 100 }, 5000); await tick();
+  g.join.throwNow(); await tick(); g.join.finish({ total: 200 }, 9000); await tick();
+  g.join.seen(); await tick();
+  const b1 = g.B.ev.length;
+  // (at the scores, where a "start" is expected: still only the next round's)
+  for (const bad of [start({ round: 1 }), start({ round: 0 }), start({ round: 2.5 }), start({ round: '2' }), start({ round: 1e9 }), start({ round: null })]) g.ta.send(bad);
+  await tick();
+  assert.equal(g.join.round, 1); assert.equal(g.join.phase, 'results', 'a round number that is not the next one starts nothing');
+  for (const bad of [start({ siteId: 'x'.repeat(5000) }), start({ siteId: 7 }), start({ sels: { host: 7, join: sels.join } }), start({ sels: { host: sels.host, join: { tyreId: { a: 1 } } } }), start({ sels: null })]) g.ta.send(bad);
+  await tick();
+  assert.equal(g.join.round, 1, 'none of those started anything'); assert.equal(g.join.phase, 'results');
+  g.ta.send(start({ sels: { host: { tyreId: 'truck', sizeIndex: 1e9, rimId: 'r'.repeat(5000), psi: 500, evil: 'x' }, join: sels.join } }));
+  await tick();
+  assert.equal(g.join.round, 2);
+  const at = g.B.ev.slice(b1).find((e) => e[0] === 'onStartAim')[1];
+  assert.deepEqual(Object.keys(at.theirs).sort(), ['psi', 'rimId', 'sizeIndex', 'tyreId'], 'only known fields');
+  assert.ok(at.theirs.sizeIndex >= 0 && at.theirs.sizeIndex <= 31 && at.theirs.rimId.length <= 32 && at.theirs.psi <= 1.6, JSON.stringify(at.theirs).slice(0, 120));
+});
+
+test('names of things from the other phone are cut to a sane length', async () => {
+  assert.equal(cleanSel({ tyreId: 't'.repeat(5000), sizeIndex: -4, rimId: 'r'.repeat(5000) }).tyreId.length, 32);
+  assert.equal(cleanSel({ tyreId: 'car', sizeIndex: -4 }).sizeIndex, 0);
+  const [ta, tb] = pair(), B = log();
+  const opts = { setInterval: () => 1, clearInterval: () => {} };
+  const host = new Session(ta, {}, opts), join = new Session(tb, B.cb, opts);
+  await host.host(1); await join.join('10.0.0.1', 1); await tick();
+  ta.send({ t: 'site', pv: PROTOCOL, siteId: 's'.repeat(5000) }); await tick();
+  assert.deepEqual(B.ev.filter((e) => e[0] === 'onSite'), [], 'a spot with a name that long is not a spot');
+  ta.send({ t: 'ready', pv: PROTOCOL, sel: { tyreId: 't'.repeat(5000), sizeIndex: 2, rimId: 'none' } }); await tick();
+  assert.equal(B.ev.find((e) => e[0] === 'onPeerReady')[1].tyreId.length, 32);
+});
+
+test('"I am changing my tyre" said at the scores does not leave the host with nothing to press', async () => {
+  const g = await game(true);
+  await playRound(g);
+  g.join.seen(); await tick();
+  g.tb.send({ t: 'unready', pv: PROTOCOL }); await tick();
+  const a0 = g.A.ev.length;
+  assert.equal(g.host.next('again'), true);
+  await tick();
+  assert.equal(g.host.round, 2, 'the round starts: both tyres are still chosen');
+  assert.ok(names(g.A.ev, a0).includes('onStartAim'));
+});
+
+test('the link dies while the host\'s choice is waiting: the game ends, and the choice goes nowhere', async () => {
+  const g = await game(true);
+  await playRound(g);
+  const a0 = g.A.ev.length;
+  assert.equal(g.host.next('again'), false);
+  g.clock.t += NEXT_WAIT_MS + 1000;                    // (longer than both the silence allowed and the wait)
+  g.ticks[0]();                                        // the host's own keep-alive tick; nothing has come from the other phone
+  await tick();
+  assert.equal(g.host.phase, 'idle');
+  assert.equal(g.host.round, 1);
+  assert.deepEqual(g.A.ev.slice(a0).filter((e) => e[0] !== 'onPhase'), [['onNextWaiting', true], ['onClosed', 'the other player stopped responding']]);
+  assert.equal(g.host.next('again'), false, 'and pressing again does nothing');
+});
+
+test('a second choice while waiting does not say "waiting" twice; outside the scores a choice never waits', async () => {
+  const g = await game(true);
+  await playRound(g);
+  const a0 = g.A.ev.length;
+  g.host.next('again'); g.host.next('sites'); g.host.next('garage');
+  assert.deepEqual(g.A.ev.slice(a0).filter((e) => e[0] === 'onNextWaiting'), [['onNextWaiting', true]]);
+  const h = await game(true);                          // (in the middle of a round)
+  assert.equal(h.host.phase, 'aim');
+  assert.equal(h.host.next('garage'), true);
+});
+
+test('after letting a flood through, the next round is kept again as usual', async () => {
+  const g = await game(true);
+  await playRound(g);
+  g.clock.t += NEXT_WAIT_MS;
+  g.host.next('again');
+  for (let i = 0; i < HELD_MAX + 5; i++) g.ta.send({ t: 'chatx', pv: PROTOCOL });
+  await tick();
+  assert.equal(g.join.round, 2);
+  await playRound(g);
+  g.clock.t += NEXT_WAIT_MS;
+  g.host.next('again'); await tick();
+  assert.equal(g.join.round, 2, 'round 3 waits for round 2\'s scores to be shown');
+  g.join.seen(); await tick();
+  assert.equal(g.join.round, 3);
+});
+
+test('what happened on the hill is only passed on during a round', async () => {
+  const g = await game(true);
+  await playRound(g);
+  g.join.seen(); await tick();
+  g.host.next('garage'); await tick();
+  assert.equal(g.join.phase, 'setup');
+  const b0 = g.B.ev.length;
+  g.ta.send({ t: 'sb', pv: PROTOCOL, r: g.join.round, b: [], e: [{ e: 'b', k: 9000, i: 0.5, h: 1, g: 'pasture' }] }); await tick();
+  assert.deepEqual(names(g.B.ev, b0).filter((n) => n === 'onPeerEvent'), []);
+});
+
+test('the gate: time in which this phone drew nothing is not time the recording had to get there', () => {
+  // their tyre stopped; my recording has 2 s to go. Then this page draws nothing for a minute (another app in front).
+  const g = new TurnGate(); let ran = 0;
+  g.hold(9000, 7000, 0); g.defer(() => ran++);
+  for (let t = 16; t < 500; t += 16) g.update(7000 + t, t);
+  assert.equal(g.update(7500, 60500), false, 'back after a minute, the recording where it was: it is still waited for');
+  assert.equal(ran, 0); assert.equal(g.stats.gaveUp, 0);
+  let t = 60500, k = 7500;
+  for (; k < 9000; t += 16, k += 16) assert.equal(g.update(k, t), false);
+  assert.equal(g.update(9000, t), true);
+  assert.equal(ran, 1); assert.equal(g.stats.gaveUp, 0);
+});
+
+test('a recording counts any of their time it passes over (it never should: this is what the two-page check reads)', () => {
+  const go = plainGo({});
+  const run = (jumpAt) => {
+    const po = new Playout(LINK.lan); po.configure(LINK.lan, true); po.reset();
+    let di = 0;
+    for (let now = 0; now < 9000; now += FRAME) {
+      while (di < go.msgs.length && go.msgs[di].at <= now) { const d = go.msgs[di++]; for (let i = d.list.length - 1; i >= 0; i--) po.push(d.list[i], SKEW + d.at, i === d.list.length - 1); }
+      if (Math.abs(now - jumpAt) < FRAME / 2) po.playK += 200;         // (something moves its clock on, inside what it holds)
+      po.update(SKEW + now);
+    }
+    return po;
+  };
+  assert.equal(run(-1).stats.skippedMs, 0, 'an ordinary go: nothing');
+  const po = run(6000);
+  assert.ok(po.stats.skippedMs > 150 && po.stats.skippedMs <= 200 && po.report().skippedMs === Math.round(po.stats.skippedMs), `it counted ${po.stats.skippedMs} ms of a 200 ms jump`);
+  po.reset();
+  assert.equal(po.stats.skippedMs, 0, 'a new round counts from nothing');
 });

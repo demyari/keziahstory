@@ -253,12 +253,22 @@ counted (`stats.stale`) and not acted on.
   - No two samples share a stamp (`nextStamp`): the last moving one and the "stopped" one are made in the same frame.
   - Because the news that their tyre stopped (`done {k}`) outruns the recording, `turnGate.js` holds what follows
     (`onTurn`, `onBothDone`, `onStartAim`, `onNext`, and the session ending, wrapped by `gated()` in `main.js`) until
-    the recording reaches `k`, with a deadline so it can never wait for ever.
-  - The round changes hands by a handshake. Each game calls `Session.seen()` when the scores are on its screen
-    (`mpShowResults`); the host's `next()` returns false and waits (`onNextWaiting`) until the other phone has said
+    the recording reaches `k`, with a limit so it can never wait for ever. The limit is counted in frames drawn (at
+    most 250 ms each, like the recording's own clock): while this phone draws nothing the recording gets no nearer.
+    Where the recording is comes from `Playout.where()`, which before the first frame of a round is the start of what
+    has arrived.
+  - A recording begins at the first sample it holds, however late the watcher's first frame is, and it never
+    refuses a sample for being "stamped ahead" (that check is for the live picture: on the in-order path it is simply
+    the next sample, after a stop that happened while the link was quiet). `stats.skippedMs` counts any of the
+    sender's time it passed over that was not a stop; it should stay 0 and `tools/mp-check.cjs` fails on it.
+  - The round changes hands by a handshake. Each game calls `Session.scoresShown()` when the scores go up
+    (`mpShowResults`) and `Session.frame(dt)` every frame; after `CARD_MS` (2.5 s) of frames drawn the session says
+    `seen`. The host's `next()` returns false and waits (`onNextWaiting`) until the other phone has said
     so, or `NEXT_WAIT_MS` (35 s) has passed since the scores. Should a `start` or `next` still reach a phone that has
     not shown the scores, `Session._dispatch` keeps it and everything after it (chat and `bye` excepted, at most
     `HELD_MAX` messages), and `seen()` lets them through in order: a new round is never fed into the old recording.
+    What arrives is range-checked in `Session._handle`: `done` numbers, a `start` only for the next round with a
+    known-shaped spot and two cleaned tyre choices, `unready` only in the tyre shed.
   Both at once still uses the live picture (and the same handshake).
 - `propSync.js` (taking turns only): what the thrower's tyre did to the hill.
   - `ContactTap` (thrower): `TyreBody.onPropContact` feeds it every 1 ms substep in contact; per collider it adds up

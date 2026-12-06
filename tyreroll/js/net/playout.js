@@ -128,7 +128,7 @@ export class Playout {
     this._pool = [];
     this._qa = [0, 0, 0, 1]; this._qb = [0, 0, 0, 1]; this._qc = [0, 0, 0, 1]; this._qd = [0, 0, 0, 1];
     this._fix = [0, 0, 0];
-    this.stats = { received: 0, refused: 0, late: 0, duplicate: 0, starvedFrames: 0, frames: 0, snaps: 0, delayMs: 0, jitterMs: 0, aheadMs: 0, rate: 1, behindMs: 0, heldFrames: 0, holds: 0, lost: 0 };
+    this.stats = { received: 0, refused: 0, late: 0, duplicate: 0, starvedFrames: 0, frames: 0, snaps: 0, delayMs: 0, jitterMs: 0, aheadMs: 0, rate: 1, behindMs: 0, heldFrames: 0, holds: 0, lost: 0, skippedMs: 0 };
     this.configure(link);
     this.reset();
   }
@@ -148,6 +148,7 @@ export class Playout {
     if (this.buf) for (const s of this.buf) this._pool.push(s);
     this.buf = [];
     this.playK = NaN;          // the sender's clock time being drawn
+    this._drawnK = NaN;        // ...and what the last frame drew (a recording: see skippedMs)
     this.lastNow = NaN;
     this.base = NaN;           // the smallest (arrival time - sender time) seen lately: the link at its quickest
     this._minA = Infinity; this._minB = Infinity; this._minAt = 0;
@@ -163,7 +164,7 @@ export class Playout {
     // a new round counts from nothing (the diagnostics panel shows these)
     const st = this.stats;
     st.received = 0; st.refused = 0; st.late = 0; st.duplicate = 0; st.starvedFrames = 0; st.frames = 0; st.snaps = 0; st.aheadMs = 0; st.rate = 1;
-    st.behindMs = 0; st.heldFrames = 0; st.holds = 0; st.lost = 0;
+    st.behindMs = 0; st.heldFrames = 0; st.holds = 0; st.lost = 0; st.skippedMs = 0;
   }
 
   /**
@@ -182,7 +183,9 @@ export class Playout {
     // Stamped seconds ahead of everything else: a broken update (it would sit in the buffer as "the newest" for the
     // rest of the round). Refused, unless three in a row tell the same story (within half a second of each other),
     // which means the sender's clock really has moved.
-    if (Number.isFinite(this.base) && offset < this.base - 2000) {
+    // (not a recording: its updates arrive in order on the path that loses nothing, so one "ahead" is simply the next
+    // one, sent after their phone stood still while the link was quiet. Refusing it threw away what had not been played)
+    if (!this.recording && Number.isFinite(this.base) && offset < this.base - 2000) {
       if (!(Math.abs(offset - this._earlyOffset) < 500)) { this._early = 0; this._earlyOffset = offset; }
       if (++this._early < 3) { this._pool.push(s); this.stats.refused++; return false; }
       for (const old of b) this._pool.push(old);
@@ -222,11 +225,18 @@ export class Playout {
     return true;
   }
 
+  /**
+   * Where the picture is on the sender's clock: what is being drawn, or, before the first frame of a round has been
+   * drawn, the start of what has arrived. NaN: there is nothing to draw.
+   */
+  where() { return this.playK === this.playK ? this.playK : this.buf.length ? this.buf[0].k : NaN; }
+
   /** Advance the playback clock to the local time nowMs and work out where the tyre is. Returns this.out. */
   update(nowMs) {
     const o = this.out, b = this.buf, st = this.stats;
     if (!b.length || !Number.isFinite(this.base)) { o.ok = false; return o; }
     st.frames++;
+    const wasK = this._drawnK;
 
     // how far behind to play: far enough that the latest update lately would still have been in time, plus one
     // send interval (so there is always a sample ahead to curve towards) and a frame. It moves gently.
@@ -237,7 +247,8 @@ export class Playout {
     const target = nowMs - this.base - this.delay, rec = this.recording;
     if (!Number.isFinite(this.playK) || (!rec && Math.abs(target - this.playK) > 2500)) {
       if (Number.isFinite(this.playK)) st.snaps++;       // seconds adrift: give up and be where we should be
-      this.playK = target;
+      // (a recording begins at the beginning of what it has, however late this first frame is)
+      this.playK = rec ? Math.min(target, b[0].k) : target;
     } else if (rec) {
       // A recording: however far behind it has fallen it skips nothing. It makes the time up too slowly to notice
       // while the tyre is moving, and quickly while nothing is (they are aiming, or it has stopped).
@@ -273,16 +284,23 @@ export class Playout {
     // A recording: between these two updates their phone stood still (the clock ran on, the game did not: see the top
     // of this file). The stop is at the front of the stretch; what the game did do is the last `live` ms of it. If the
     // recording is behind where it means to be, the rest of the stop is not sat through.
-    let live = -1;
+    let live = -1, jumped = 0;
     while (rec && s1) {
       const tw = s1.k - s0.k, tg = Math.max(0, Math.min(tw, s1.sk - s0.sk));
       if (tw - tg <= STOPPED_MS) break;
       const from = s1.k - tg;
-      if (k < from && target > k) k = this.playK = Math.min(target, from);
+      if (k < from && target > k) { const to = Math.min(target, from); jumped += to - k; k = this.playK = to; }
       if (k < s1.k) { live = tg; break; }
       i++; s0 = s1; s1 = b[i + 1] || null;
     }
     st.aheadMs = lastS.k - k; st.behindMs = nowMs - this.base - k;
+    // A recording skips nothing. This counts any of their time it passed over all the same, other than time their
+    // phone stood still (it should stay 0: the two-page check fails on it)
+    if (rec) {
+      const over = k - wasK - jumped - dtMs * (1 + CATCH_UP + 1);      // (NaN on the first frame of a round)
+      if (over > 1) st.skippedMs += over;
+      this._drawnK = k;
+    }
     if (rec) while (i > 0 && b.length > 2) { this._pool.push(b.shift()); i--; }      // (played: let go)
     let starved = false;
     this._still = (s0.fl & (FL.REST | FL.AIM)) !== 0 && (!s1 || (s1.fl & (FL.REST | FL.AIM)) !== 0);
@@ -378,7 +396,7 @@ export class Playout {
     const s = this.stats;
     return { samples: this.buf.length, refused: s.refused, delayMs: Math.round(s.delayMs), jitterMs: +s.jitterMs.toFixed(1), peakLateMs: Math.round(this.peak), aheadMs: Math.round(s.aheadMs),
       rate: +s.rate.toFixed(3), received: s.received, late: s.late, duplicate: s.duplicate, starvedFrames: s.starvedFrames, frames: s.frames, snaps: s.snaps,
-      recording: this.recording, behindMs: Math.round(s.behindMs), holds: s.holds, heldFrames: s.heldFrames, lost: s.lost };
+      recording: this.recording, behindMs: Math.round(s.behindMs), holds: s.holds, heldFrames: s.heldFrames, lost: s.lost, skippedMs: Math.round(s.skippedMs) };
   }
 }
 

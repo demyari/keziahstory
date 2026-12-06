@@ -338,14 +338,14 @@ test('it does not wait when there is nothing to wait for, and never for ever', (
   assert.equal(g.hold(NaN, 5000, 0), false, 'they did not say when');
   // the recording stops coming (their phone went away): it lets go once it has had the time it needed and some more
   const did = [];
+  // (the time is counted in frames drawn: here one every 10 ms)
+  const letsGoAfter = (playK, from, most) => { for (let t = 10; t <= most; t += 10) if (g.update(playK, from + t)) return t; return -1; };
   g.hold(9000, 7000, 50000); g.defer(() => did.push('go'));
-  assert.equal(g.update(7500, 50000 + 2000 + GATE_GRACE_MS - 1), false);
-  assert.equal(g.update(7500, 50000 + 2000 + GATE_GRACE_MS), true);
+  assert.equal(letsGoAfter(7500, 50000, 60000), 2000 + GATE_GRACE_MS);
   assert.deepEqual(did, ['go']); assert.equal(g.stats.gaveUp, 1);
   // however far behind it claims to be
   g.hold(1e9, 0, 0); g.defer(() => did.push('late'));
-  assert.equal(g.update(1, GATE_MAX_MS - 1), false);
-  assert.equal(g.update(1, GATE_MAX_MS), true);
+  assert.equal(letsGoAfter(1, 0, 90000), GATE_MAX_MS);
   // the picture going away lets go at once
   g.hold(9000, 7000, 0); g.defer(() => did.push('gone'));
   assert.equal(g.update(NaN, 1), true);

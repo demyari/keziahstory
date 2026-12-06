@@ -25,12 +25,18 @@
 //   next {action}  chat {text}  bye  p (keep-alive)
 
 export const PROTOCOL = 11;     // 11: taking turns, states and events travel in bundles that must arrive ('sb') and 'done' says when; the watcher plays a recording. States say their round; 'seen'. 10: events carry the round they belong to; fire, the plane and the balloon are told too. 9: taking turns, the thrower's phone tells the watcher's what its tyre touched and what broke. 8: updates carry the sender's clock, velocity and spin; events (bounces, awards) travel too. 7: loose stuff dealt out again each roll (the seed comes with the round), more fences and trees. 6: the night stage, bulls, turbines and the rest (the world changed). 5: fire, caves, five more stages. 4: taking turns, chat. 3: boosts. 2: launch ramps, the Big Air stage, pressure and wheel weights
+const okNum = (v, max) => (typeof v === 'number' && v >= 0 ? Math.min(max, v) : 0);              // a count or a measure from the network: 0..max
+const okText = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
+const okName = (v) => typeof v === 'string' && v.length > 0 && v.length <= 40;                   // the id of a spot
+const okSel = (sel) => !!sel && typeof sel === 'object' && typeof sel.tyreId === 'string';       // a tyre choice (cleanSel makes it safe)
 const okTime = (k) => (typeof k === 'number' && Number.isFinite(k) && k >= 0 && k <= 4e9 ? [k] : []);   // a clock reading from the network, if it is one
 export const PACK_MAX = 16;     // the most states one bundle may carry
 export const EV_MAX = 24;       // the most events one bundle may carry
 const EV_NUMBERS = 600;         // ...and about how many numbers (a contact event is up to 192 of them): a message stays under about 8 kB
 /** How long the host's choice waits for the other phone to show the scores (its gate holds for 30 s at most). */
 export const NEXT_WAIT_MS = 35000;
+/** How long the scores are on a phone's screen (counted in frames drawn) before it says it has shown them. */
+export const CARD_MS = 2500;
 /** How many messages a phone keeps while it finishes watching, before it lets them through as they are. */
 export const HELD_MAX = 4096;
 const PING_MS = 2000, DEAD_MS = 20000, GO_DELAY_MS = 1200;   // 20 s of silence before giving up (a glance at another app is fine)
@@ -44,7 +50,7 @@ export function cleanChat(text) {
 
 /** A tyre choice as it travels between phones: only known fields, with sane values. */
 export function cleanSel(sel) {
-  const out = { tyreId: String(sel.tyreId), sizeIndex: sel.sizeIndex | 0, rimId: String(sel.rimId || 'none') };
+  const out = { tyreId: String(sel.tyreId).slice(0, 32), sizeIndex: Math.min(31, Math.max(0, sel.sizeIndex | 0)), rimId: String(sel.rimId || 'none').slice(0, 32) };
   if (Number.isFinite(sel.psi)) out.psi = Math.min(1.6, Math.max(0.33, +sel.psi));           // pressure, as a fraction of the usual
   const w = sel.weights;
   if (w && ['balanced', 'lopsided', 'wobble'].includes(w.kind) && Number.isFinite(w.amount)) out.weights = { kind: w.kind, amount: Math.min(0.6, Math.max(0, +w.amount)) };
@@ -89,6 +95,7 @@ export class Session {
     this._wantNext = null;       // host: what was chosen, waiting for the other phone to have shown the scores
     this._held = null;           // a new round that came before I had shown the scores, and everything after it
     this._noHold = false;        // ...unless that grew too long this round
+    this._cardLeft = 0;          // how much longer the scores must be on my screen before I say they have been shown
     this.stats = { wrongVersion: 0, stale: 0 };   // messages not acted on: they spoke another version / they were events from another round
     transport.onOpen = (addr) => this._onOpen(addr);
     transport.onMessage = (m) => this._onMessage(m);
@@ -213,6 +220,19 @@ export class Session {
   }
 
   /** The scores of this round are on my screen (the game says so: taking turns, that is after the recording has played out). */
+  /**
+   * The game: the scores have just gone up on my screen. The other phone is told once they have been up for CARD_MS
+   * of frames drawn (frame(), below), so a host that was quicker does not whisk them away; time in which the page
+   * drew nothing is not time anybody had to read them.
+   */
+  scoresShown() { if (this.phase === 'results' && !this.mine.seen) this._cardLeft = CARD_MS; }
+  /** The game, every frame it draws: dtMs since the last one. */
+  frame(dtMs) {
+    if (!(this._cardLeft > 0)) return;
+    this._cardLeft -= Math.max(0, Math.min(100, dtMs));
+    if (!(this._cardLeft > 0)) { this._cardLeft = 0; this.seen(); }
+  }
+  /** The scores of this round have been on my screen long enough (see scoresShown): said once. */
   seen() {
     if (this.phase !== 'results' || this.mine.seen) return;
     this.mine.seen = true;
@@ -296,7 +316,7 @@ export class Session {
     this.mine.seen = false; this.theirs.seen = false;
     this._goSent = false;
     this._pack.length = 0; this._evs.length = 0; this._evSize = 0; this._flushK = NaN; this._lastK = NaN;
-    this._wantNext = null; this._noHold = false;
+    this._wantNext = null; this._noHold = false; this._cardLeft = 0;
     this.turn = null;
     if (all) { this.mine.sel = null; this.theirs.sel = null; }
   }
@@ -406,7 +426,7 @@ export class Session {
   _handle(m) {
     switch (m.t) {
       case 'site':
-        if (!this.isHost && typeof m.siteId === 'string') { this.siteId = m.siteId; this.ramps = !!m.ramps; this.turns = !!m.turns; this._call('onSite', m.siteId, this.ramps); }
+        if (!this.isHost && okName(m.siteId)) { this.siteId = m.siteId; this.ramps = !!m.ramps; this.turns = !!m.turns; this._call('onSite', m.siteId, this.ramps); }
         break;
       case 'ready':
         if (m.sel && typeof m.sel.tyreId === 'string') {
@@ -416,11 +436,18 @@ export class Session {
         }
         break;
       case 'unready':
+        // (only where a tyre is being chosen. At the scores it would leave "Again!" with nothing to start)
+        if (this.phase !== 'setup') { this.stats.stale++; break; }
         this.theirs.sel = null;
         this._call('onPeerReady', null);
         break;
       case 'start':
-        if (!this.isHost && m.sels && m.sels.host && m.sels.join && typeof m.siteId === 'string') this._startAim(m);
+        // (only the round after this one, from the tyre shed or the scores; both choices are cleaned as 'ready' cleans one)
+        if (!this.isHost && (this.phase === 'setup' || this.phase === 'results') && Number.isInteger(m.round) && m.round > this.round && m.round < 1e6
+          && okName(m.siteId) && okSel(m.sels && m.sels.host) && okSel(m.sels && m.sels.join)) {
+          m.sels = { host: cleanSel(m.sels.host), join: cleanSel(m.sels.join) };
+          this._startAim(m);
+        }
         break;
       case 'throw':
         if (this.turns) {
@@ -468,8 +495,8 @@ export class Session {
       case 'done':
         if (!this.theirs.done && !(this.turns && !this.theirs.thrown)) {
           const r = m.result && typeof m.result === 'object' ? m.result : {};
-          this.theirs.done = { total: Math.round(+r.total || 0), headline: String(r.headline || '').slice(0, 80), distance: +r.distance || 0,
-            topSpeed: +r.topSpeed || 0, targets: r.targets | 0, tyreName: String(r.tyreName || '').slice(0, 60) };
+          this.theirs.done = { total: Math.round(okNum(r.total, 1e7)), headline: okText(r.headline, 80), distance: okNum(r.distance, 1e6),
+            topSpeed: okNum(r.topSpeed, 1e4), targets: Math.round(okNum(r.targets, 1e4)), tyreName: okText(r.tyreName, 60) };
           this._call('onPeerDone', this.theirs.done, ...okTime(m.k));
           if (this.turns && this.turn === 'theirs' && !this.mine.thrown) { this.turn = 'mine'; this._call('onTurn', true, this.theirs.done); }
           this._maybeResults();
