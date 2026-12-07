@@ -713,6 +713,31 @@ html, body { overscroll-behavior: none; }
 .tr-res-tools { display: flex; gap: 8px; }
 .tr-res-tools > .tr-btn { flex: 1 1 0; min-width: 0; min-height: 48px; font-size: 15px; padding-left: 8px; padding-right: 8px; }
 .tr-res-share[hidden] { display: none; }
+.tr-res-bestbit[hidden] { display: none; }
+/* the best bit playing: the card steps aside (opacity only, rule 21), a tag and a way back stay on screen */
+.tr-result { transition: opacity 0.2s ease-out; }
+.tr-result.is-replay { opacity: 0; pointer-events: none; }
+.tr-replay {
+  position: absolute; inset: 0; pointer-events: none; z-index: 2;
+  padding: var(--tr-sat) var(--tr-sar) var(--tr-sab) var(--tr-sal);
+  display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+}
+.tr-replay[hidden] { display: none; }
+.tr-replay-tag {
+  align-self: flex-start; display: flex; align-items: center; gap: 8px;
+  font-weight: 900; font-size: 15px; letter-spacing: 0.12em; text-transform: uppercase;
+  color: #fff; background: rgba(0, 0, 0, 0.62); border-radius: 999px; padding: 8px 14px;
+}
+.tr-replay-dot { width: 10px; height: 10px; border-radius: 50%; background: #ff4b3a; animation: tr-blink 1s steps(2, start) infinite; }
+@keyframes tr-blink { to { opacity: 0.2; } }
+@media (prefers-reduced-motion: reduce) { .tr-replay-dot { animation: none; } }
+.tr-replay-label {
+  margin-top: auto; margin-bottom: 10px; max-width: 100%;
+  font-weight: 800; font-size: 18px; color: #fff; text-align: center;
+  background: rgba(0, 0, 0, 0.62); border-radius: 12px; padding: 8px 14px;
+}
+.tr-replay-label:empty { display: none; }
+.tr-replay-back { pointer-events: auto; min-height: 64px; min-width: 200px; }
 
 /* ---- the result card's reveal (js/game/highlights.js revealPlan; only transform and opacity move) ---- */
 .tr-res-line, .tr-feat, .tr-res-pb { position: relative; }

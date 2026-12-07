@@ -105,7 +105,9 @@ export class Hud {
     this.resToggle = el('button.tr-btn.tr-btn-ghost.tr-res-toggle', { type: 'button', hidden: true, 'aria-expanded': 'false', onclick: () => this._toggleBreakdown() });
     // a picture of the throw for the share sheet (main.js draws and sends it: hud.onShare(data))
     this.resShare = el('button.tr-btn.tr-btn-ghost.tr-res-share', { type: 'button', hidden: true, onclick: () => this._share() }, 'Share picture');
-    this.resTools = el('div.tr-res-tools', {}, this.resToggle, this.resShare);
+    // the run's best moment, played again (main.js: hud.onBestBit; hud.setBestBit says whether there is one)
+    this.resBestBit = el('button.tr-btn.tr-btn-ghost.tr-res-bestbit', { type: 'button', hidden: true, onclick: () => this._bestBit() }, '▶ Best bit');
+    this.resTools = el('div.tr-res-tools', {}, this.resBestBit, this.resToggle, this.resShare);
     this.resMedals = el('div.tr-res-medals');
     this.resFeats = el('div.tr-res-feats');
     this.resBest = el('div.tr-res-best');
@@ -120,7 +122,12 @@ export class Hud {
         this.resBtns));
     this._setResultButtons(null);
 
-    this.root.append(this.hudEl, this.toastEl, this.resultEl);
+    // while the best bit plays: the card fades away, a tag says it is a replay, and a button brings the card back
+    this.replayLabel = el('div.tr-replay-label');
+    this.replayEl = el('div.tr-replay', { hidden: true, role: 'status' },
+      el('div.tr-replay-tag', {}, el('span.tr-replay-dot', { 'aria-hidden': 'true' }), 'Replay'), this.replayLabel,
+      el('button.tr-btn.tr-btn-primary.tr-replay-back', { type: 'button', onclick: () => this._bestBitDone() }, 'Back to score'));
+    this.root.append(this.hudEl, this.toastEl, this.resultEl, this.replayEl);
     this.setCamera(this.cameras[this.camIndex].id);
   }
 
@@ -367,6 +374,7 @@ export class Hud {
     const stampText = overallBest && prevOverall > 0 ? 'New all-time record!' : 'Personal best!';
     this._shareInfo = shareData(r, ctx, top, records, { stamp: personalBest ? stampText : '', medal });
     this.resShare.hidden = typeof this.onShare !== 'function';
+    this.resBestBit.hidden = true;                 // (main.js offers it, setBestBit, once it knows there is one)
     this.resShare.disabled = false;
     this.resShare.textContent = 'Share picture';
     this.resFeats.replaceChildren(...feats.map((f) => el(`div.tr-feat.is-${f.tier.id}`, { role: 'status' },
@@ -413,6 +421,33 @@ export class Hud {
   /** Result-card buttons: null = the single-player set, or [{ label, primary, onClick }] plus an optional note line. */
   /** Change the result card's buttons and the line above them while it is up (two-player: "waiting for the other phone"). */
   setResultButtons(list, note = '') { this._setResultButtons(list, note); }
+
+  /** Offer the best bit on the result card: label, the moment's line ('' = there is none, and no button). */
+  setBestBit(label) {
+    const on = typeof label === 'string' && label !== '' && typeof this.onBestBit === 'function';
+    this.resBestBit.hidden = !on;
+    if (on) this.resBestBit.setAttribute('aria-label', `Watch the best bit again: ${label.slice(0, 60)}`);
+  }
+
+  /** The best bit is playing (on) or over: the card steps aside for it and comes back after. */
+  replayMode(on, label = '') {
+    this._replaying = !!on;
+    this.resultEl.classList.toggle('is-replay', !!on);
+    this.resultEl.setAttribute('aria-hidden', on ? 'true' : 'false');
+    this.replayEl.hidden = !on;
+    this.replayLabel.textContent = on ? String(label || '').slice(0, 60) : '';
+  }
+
+  _bestBit() {
+    if (this._replaying || typeof this.onBestBit !== 'function') return;
+    try { this.onBestBit(); } catch (e) { console.error(e); }
+  }
+
+  _bestBitDone() {
+    if (this._resSound) try { this._resSound('pop'); } catch (e) { console.error(e); }      // (rule 15)
+    if (typeof this.onBestBitDone === 'function') try { this.onBestBitDone(); } catch (e) { console.error(e); }
+    else this.replayMode(false);
+  }
 
   _setResultButtons(list, note = '') {
     const kids = [];
@@ -515,6 +550,7 @@ export class Hud {
   }
 
   hideResult() {
+    if (this._replaying) this.replayMode(false);
     cancelAnimationFrame(this._countRaf);
     this._stopReveal();
     this.resultEl.hidden = true;
@@ -527,6 +563,7 @@ export class Hud {
 
   /** Android back: result card -> change tyre (garage); during a run -> skip. Returns true if handled. */
   handleBack() {
+    if (this._replaying) { this._bestBitDone(); return true; }
     if (this.resultVisible) { if (this._customButtons) return false; this._act(this.onChangeTyre); return true; }
     if (this.visible) { try { this.onSkip(); } catch (e) { console.error(e); } return true; }
     return false;

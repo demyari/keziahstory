@@ -44,6 +44,7 @@ import { TimeFx, impactFeel } from './game/timeFx.js';
 import { SpeedLines, speedLineTarget } from './ui/speedLines.js';
 import { comboView } from './game/combo.js';
 import { LINE_BESTS_KEY } from './game/highlights.js';
+import { Tape, bestMoment, replaySpeed, replayCamera, cameraAt } from './game/replay.js';
 import { FEAT_TABLE } from './data/featRarity.js';
 import { Music } from './audio/music.js';
 import { musicScene as sceneFor, musicBump } from './audio/musicScene.js';
@@ -304,6 +305,10 @@ const qAxleX = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1
 const yAxis = new THREE.Vector3(0, 1, 0);
 const qFlat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
 let aimPath = null;            // the band on the ground that shows where the tyre is likely to go
+// the best bit, again (game/replay.js): my run's poses on tape, and the clip of its best moment the result card can play
+const tape = new Tape();
+const bestBit = { on: false, m: null, t: 0, fired: false, cam: { hit: { x: 0, y: 0, z: 0 }, sx: 0, sz: 0, hitT: 0 },
+  pos: { x: 0, y: 0, z: 0 }, q: { x: 0, y: 0, z: 0, w: 1 }, want: { x: 0, y: 0, z: 0 }, eye: new THREE.Vector3(), look: new THREE.Vector3() };
 // throwing: the pose the UI is asking for, where the finger has dragged the held tyre, and the pop-free hand-off at release
 let throwParams = { power: 0.7, aimYaw: 0, loft: 0, tilt: 0, yawOffset: 0, spin: 0.8, style: 'roll' };
 let limits = null;
@@ -485,6 +490,8 @@ function setupUi() {
     onSkip: () => finishRun(),
   });
   hud.onShare = shareThrow;
+  hud.onBestBit = () => startBestBit();
+  hud.onBestBitDone = () => stopBestBit();
 
   flick = new FlickInput(root, {
     onAim: (y) => { aimYaw = y; throwParams.aimYaw = y; turnAim(); },
@@ -560,6 +567,8 @@ function setNight(on) {
 }
 
 function cleanupRun() {
+  stopBestBit();
+  bestBit.m = null;
   if (wheel) { scene.remove(wheel); disposeWheel(wheel); wheel = null; }
   if (aimPath) aimPath.hide();
   body = null; scoring = null;
@@ -722,6 +731,7 @@ function release(params) {
   // hand over from where the finger had it to where the physics starts, without a visible pop
   releaseOff.copy(wheel.position).sub(body.position);
   scoring = new Scoring({ tyreSpec: spec, site, onAward: null });
+  tape.clear(); bestBit.m = null;
   scoring.start();
   if (scoring.setThrow) scoring.setThrow(params, info);
   body.onEvent = onBodyEvent;
@@ -939,6 +949,67 @@ function payout(total, opts) {
   hud.setCredits(n, wallet.credits);
 }
 
+// ---------- the best bit, again ----------
+/** Play the run's best moment back (from the result card, or __tyre.bestBit()). Returns false if there is none. */
+function startBestBit() {
+  const m = bestBit.m;
+  if (state !== 'result' || !m || !body || !wheel || bestBit.on) return false;
+  bestBit.on = true; bestBit.t = m.t0; bestBit.fired = false;
+  replayCamera(m, tape, heightAtFn, bestBit.cam);
+  tape.sample(bestBit.t, bestBit.pos, null);
+  // (rule 9: the smoothing starts where it should be, not where the result card's camera was)
+  bestBit.look.set(bestBit.pos.x, bestBit.pos.y, bestBit.pos.z);
+  cameraAt(bestBit.cam, bestBit.pos, bestBit.t, heightAtFn, bestBit.want);
+  bestBit.eye.set(bestBit.want.x, bestBit.want.y, bestBit.want.z);
+  hud.replayMode(true, m.label);
+  sfx.whoosh(0.5);                                                      // (rule 15: the tap is answered at once)
+  return true;
+}
+
+/** Back to the result card (the clip ended, Skip, Android back, or the run was thrown away). */
+function stopBestBit() {
+  if (!bestBit.on) return;
+  bestBit.on = false;
+  if (body && wheel) { wheel.position.copy(body.position); wheel.quaternion.copy(body.quaternion); }
+  hud.replayMode(false);
+}
+
+const heightAtFn = (x, z) => terrain.heightAt(x, z);      // (made once: no closure per frame, rule 10)
+/** One frame of the clip: the tyre's mesh (not its body) where it was then, and the camera beside its path. */
+function bestBitFrame(rdt) {
+  const m = bestBit.m, B = bestBit;
+  B.t += rdt * replaySpeed(B.t, m.t);
+  tape.sample(B.t, B.pos, B.q);
+  wheel.position.set(B.pos.x, B.pos.y, B.pos.z);
+  wheel.quaternion.set(B.q.x, B.q.y, B.q.z, B.q.w);
+  deform.active = false; updateWheelDeform(wheel, deform);
+  cameraAt(B.cam, B.pos, B.t, heightAtFn, B.want);
+  const ke = 1 - Math.exp(-8 * rdt), kl = 1 - Math.exp(-16 * rdt);        // (rule 9)
+  B.eye.x += (B.want.x - B.eye.x) * ke; B.eye.y += (B.want.y - B.eye.y) * ke; B.eye.z += (B.want.z - B.eye.z) * ke;
+  const g = terrain.heightAt(B.eye.x, B.eye.z) + 0.6;
+  if (B.eye.y < g) B.eye.y = g;                                          // (eased, it can cut a corner into a bank)
+  camera.position.copy(B.eye);
+  if (camera.fov !== 45) { camera.fov = 45; camera.updateProjectionMatrix(); }   // (the rig sets its own every frame: a hilltop zoom is a few degrees)
+  B.look.x += (B.pos.x - B.look.x) * kl; B.look.y += (B.pos.y - B.look.y) * kl; B.look.z += (B.pos.z - B.look.z) * kl;
+  camera.lookAt(B.look);
+  focus.copy(wheel.position); shadowTarget.copy(wheel.position);
+  if (!B.fired && B.t >= m.t) { B.fired = true; bestBitHit(m, B.pos); }
+  if (B.t >= m.t1) stopBestBit();
+}
+
+/** The moment itself, again: what it broke stays broken, so its burst and its sound are played once more. */
+function bestBitHit(m, p) {
+  const bang = /boom|bang|blew|went off|explo|firework|kaboom/i.test(m.label + ' ' + m.kind);
+  sfx.at(p.x, p.y, p.z);
+  try { if (bang) sfx.play('boom', 1); else sfx.forAward(m.kind, 1); } finally { sfx.here(); }
+  const y = terrain.heightAt(p.x, p.z) + 0.3;
+  if (bang) {
+    particles.emit(28, p.x, y + 0.5, p.z, 0, 5, 0, 6, 0xff9a2e, 1.6, 0.2, 1.2);
+    particles.emit(18, p.x, y + 0.5, p.z, 0, 3, 0, 4, 0x4a4440, 2.2, -0.1, 2.2);
+  } else particles.emit(16, p.x, y, p.z, 0, 3, 0, 4, 0x8a6f4a, 1.1, 0.6, 1.4);
+  haptics.play('hit', 0.6);
+}
+
 function finishRun() {
   if (state !== 'run' || finished) return;
   finished = true;
@@ -966,6 +1037,8 @@ function finishRun() {
     return;
   }
   const res = hud.showResult(result, { tyreId: selection.tyreId, siteId: selection.siteId, tyreName: spec.name || tyre?.name, siteName: site.name, ...cardFx() });
+  bestBit.m = bestMoment(scoring.hits, tape);
+  hud.setBestBit(bestBit.m ? bestBit.m.label : '');
   payout(result.total, { personalBest: !!(res && res.personalBest) });
   if (res && (res.personalBest || res.overallBest)) { sfx.cheer(); haptics.play('best', 1); } else sfx.ding();
   music.finish(res && (res.personalBest || res.overallBest) ? 'fanfare' : result.total > 0 ? 'button' : 'sad');
@@ -1588,6 +1661,7 @@ function frame(now) {
     const st = body.stats;
     hud.update({ speed: st.speed, distance: st.distance, height: st.heightAboveGround, airTime: st.airborne ? st.airTime : 0, airborne: st.airborne, ground: body.ground, score: scoring.liveScore }, false, dt);
     award(scoring.update(dt, st));
+    tape.push(scoring.time, body.position, body.quaternion);
     trackAndDeform(dt);
     hitTargets(dt);
     const gid = body.ground && body.ground.id || '';
@@ -1633,6 +1707,7 @@ function frame(now) {
     rig.follow(dt, watch ? ghost : body, watch ? ghost.spec.outerRadius : spec.outerRadius, realDt);
     shadowTarget.copy(watch ? ghost.position : body.position);
     if (watch) focus.copy(ghost.position);
+    if (bestBit.on) bestBitFrame(realDt);
   } else if (state === 'aim') {
     rig.aim(dt, realDt);
     if (aimPath) aimPath.update(dt, camera);
@@ -1809,6 +1884,7 @@ function fastForward(seconds) {
     tyreState.vx = body.velocity.x; tyreState.vz = body.velocity.z; tyreState.speed = body.stats.speed; tyreState.onFire = mayhem.onFire; props.tyre = tyreState;
     body.step(1 / 60, terrain, props); props.update(1 / 60); mayhem.update(1 / 60); runTime += 1 / 60;
     award(scoring.update(1 / 60, body.stats));
+    tape.push(scoring.time, body.position, body.quaternion);
     trackAndDeform(1 / 60); tracks.update(1 / 60); hitTargets(1 / 60);
     wheel.position.copy(body.position); wheel.quaternion.copy(body.quaternion);
     rig.follow(1 / 60, body, spec.outerRadius, 1 / 60);      // (stepped time: a scripted run's shake is repeatable)
@@ -1840,7 +1916,7 @@ function demoResult({ records = 2, feat = FEAT_TABLE[0] && FEAT_TABLE[0].id, pb 
     for (const [k, v] of keep) { try { if (v === null) localStorage.removeItem(k); else safeStore.setItem(k, v); } catch (_) {} }
   }
 }
-window.__tyre = { hill() { return { colliders: props.colliders.length, puppet: props.puppet, broken: brokenOn(props) }; }, get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, get myLook() { return myLook; }, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, setRamps, swivelRamp, get stands() { return stands; }, get rampSet() { return rampSet; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get settings() { return settings; }, setShake, setMusic, changeSetting, get settingsPanel() { return settingsPanel; }, get haptics() { return haptics; }, get timeFx() { return timeFx; }, get speedLines() { return speedLines; }, get throws() { return throwCount(); }, overrideThrows, get music() { return music; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, launch, finishRun, playOut, snapshot, demoResult, shareThrow, hold(on = true) { holdSim = !!on; }, get perf() { return perf; }, get sfx() { return sfx; }, get wheel() { return wheel; }, get diag() { return diag; } };
+window.__tyre = { hill() { return { colliders: props.colliders.length, puppet: props.puppet, broken: brokenOn(props) }; }, get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, get myLook() { return myLook; }, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, setRamps, swivelRamp, get stands() { return stands; }, get rampSet() { return rampSet; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get settings() { return settings; }, setShake, setMusic, changeSetting, get settingsPanel() { return settingsPanel; }, get haptics() { return haptics; }, get timeFx() { return timeFx; }, get speedLines() { return speedLines; }, get throws() { return throwCount(); }, overrideThrows, get music() { return music; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, launch, finishRun, playOut, bestBit: () => startBestBit(), stopBestBit, get bestBitInfo() { return { on: bestBit.on, t: bestBit.t, moment: bestBit.m, taped: tape.n }; }, snapshot, demoResult, shareThrow, hold(on = true) { holdSim = !!on; }, get perf() { return perf; }, get sfx() { return sfx; }, get wheel() { return wheel; }, get diag() { return diag; } };
 
 boot().catch(err => {
   console.error(err);
