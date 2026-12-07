@@ -973,6 +973,13 @@ export class Sfx {
 
   /** A slightly silly sheep. */
   baa() { this._one('baa', 1); }
+  /** A sheep somewhere nearby, just being a sheep: softer and a touch lower than one that was hit, and as loud as
+   *  the ambience setting (level 0..1) says. */
+  ambientBaa(level = 1) {
+    const v = num(level, 0);
+    if (!(v > 0)) return;
+    this._one('baa', 0.25 + 0.35 * Math.min(1, v), 0.92);
+  }
 
   moo() { this._one('moo', 1); }
 

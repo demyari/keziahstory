@@ -605,8 +605,8 @@ function setupUi() {
   about = new AboutPanel({ root, version: VERSION, build: BUILD, credits: CREDITS, ownWork: OWN_WORK, store: safeStore,
     onReload: () => setTimeout(() => location.reload(), 600), onSound: () => sfx.ui('pop'), onClose: () => overlays.closed(about) });
   goalsPanel = new GoalsPanel({ root, list: () => goalList(safeStore), onClose: () => { overlays.closed(goalsPanel); if (menu.screen === 'title') menu._renderDaily(); } });
-  if (params.has('about')) overlays.open(about);
-  if (params.has('goals')) overlays.open(goalsPanel);       // (for checks: open on the Goals screen)          // (for checks: open on the About screen)
+  if (params.has('about')) overlays.open(about);            // (for checks: open on the About screen)
+  if (params.has('goals')) overlays.open(goalsPanel);       // (for checks: open on the Goals screen)
   pauseSheet = new PauseSheet({ root,
     onResume: () => pauser.resume(),
     onRestart: () => { unpause(); flick.disable(); hud.hide(); cleanupRun(); if (!(daily && startDaily(daily.day))) startAim({ ...selection, seed: 0 }); sfx.ui('pop'); },
@@ -1036,8 +1036,8 @@ function ambienceFrame(dt) {
   if ((seaProbe -= dt) <= 0 && terrain) { seaProbe = 0.5; seaWant = seaNear(heightAtFn, c.x, c.z, terrain.waterLevel); }
   if (seaSnap) { seaK = seaWant; seaSnap = false; } else seaK += (seaWant - seaK) * (1 - Math.exp(-1.5 * dt));
   sfx.ambience(dt, seaK, on);
-  const a = props && props.animals ? sheepCalls.update(on ? dt : 0, props.animals.list, c.x, c.z) : null;
-  if (a) { sfx.at(a.x, (a.cy || terrain.heightAt(a.x, a.z)) + 0.5, a.z); try { sfx.baa(); } finally { sfx.here(); } }
+  const a = props && props.animals ? sheepCalls.update(on ? dt : 0, props.animals.list, c.x, c.z, settings.ambience) : null;
+  if (a) { sfx.at(a.x, (a.cy || terrain.heightAt(a.x, a.z)) + 0.5, a.z); try { sfx.ambientBaa(settings.ambience); } finally { sfx.here(); } }
 }
 /** A new place (another spot, or the camera jumped): the sea is heard as it is there at once, not faded across. */
 function snapAmbience() { seaProbe = 0; seaSnap = true; }
@@ -1045,9 +1045,17 @@ function snapAmbience() { seaProbe = 0; seaSnap = true; }
 // A camera cut (a new spot, Again, the replay starting or ending) comes up out of a dark veil instead of jumping
 // (rule 21: only its opacity moves). It goes on at once and starts to lift two frames later, so a slow first frame
 // at a new place is hidden behind it rather than half-faded.
-let veilEl = null, veilFrames = 0;
+// It counts as a change of light (rule 16): never more than one dark cut in VEIL_GAP ms (taps in a row get the plain
+// cut), and with screen flashes off or motion reduced it is half as dark.
+const VEIL_GAP = 400;
+let veilEl = null, veilFrames = 0, veilAt = -1e9;
 function veil() {
+  const now = performance.now();
+  if (now - veilAt < VEIL_GAP) return;
+  veilAt = now;
   if (!veilEl) { veilEl = document.createElement('div'); veilEl.className = 'tr-veil'; document.body.appendChild(veilEl); }
+  const soft = !(settings.flashes > 0) || settings.motion < 0.5 || (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  veilEl.classList.toggle('is-soft', soft);
   veilEl.classList.remove('is-going'); veilEl.classList.add('is-on'); veilFrames = 2;
 }
 function veilFrame() {
@@ -1088,16 +1096,17 @@ function rollDust(dt) {
   if (dustAcc > 1) { dustBurst(Math.floor(dustAcc), body.ground); dustAcc %= 1; }
 }
 
+const NO_GROUND = {}, GRASSY = /pasture|grass|long|scrub/;
 function dustBurst(n, ground) {
   if (!body) return;
   // kicked up behind the tyre: from just behind the contact patch, thrown back and up by the tread, more the faster
   // it goes; on grass, torn grass with the dirt (the particles are a picture only: nothing here touches the run)
-  const g = ground || body.ground || {}, p = body.position, v = body.velocity, R = spec.outerRadius;
+  const g = ground || body.ground || NO_GROUND, p = body.position, v = body.velocity, R = spec.outerRadius;
   const sp = Math.hypot(v.x, v.z) || 1, bx = -v.x / sp, bz = -v.z / sp;
   const x = p.x + bx * R * 0.85, z = p.z + bz * R * 0.85, y = terrain.heightAt(x, z) + 0.05;
   const kick = Math.min(sp, 25), up = 1.0 + kick * 0.07, back = kick * 0.12;
   const id = g.id || '';
-  const grassy = !id || /pasture|grass|long|scrub/.test(id);
+  const grassy = !id || GRASSY.test(id);
   const col = id === 'mud' ? 0x5a4630 : id === 'sand' ? 0x2e2b2a : id === 'gravelRoad' ? 0xb8ab90 : id === 'sealedRoad' ? 0x9a9a9a : id === 'water' ? 0xe6f4ff : grassy ? 0xb89a6a : 0x6f9a3c;
   const k = Math.max(1, Math.round(n));
   particles.emit(k, x, y, z, v.x * 0.1 + bx * back, up, v.z * 0.1 + bz * back, 0.8 + R, col, 0.9, 0.8, 2);
@@ -1157,7 +1166,7 @@ function startBestBit() {
   } else cameraAt(bestBit.cam, bestBit.pos, bestBit.t, heightAtFn, bestBit.want);
   bestBit.eye.set(bestBit.want.x, bestBit.want.y, bestBit.want.z);
   hud.replayMode(true, m.label);
-  veil();
+  veil(); snapAmbience();
   sfx.whoosh(0.5);                                                      // (rule 15: the tap is answered at once)
   return true;
 }
@@ -1168,7 +1177,7 @@ function stopBestBit() {
   bestBit.on = false;
   if (body && wheel) { wheel.position.copy(body.position); wheel.quaternion.copy(body.quaternion); }
   hud.replayMode(false);
-  veil();
+  veil(); snapAmbience();
 }
 
 const heightAtFn = (x, z) => terrain.heightAt(x, z);      // (made once: no closure per frame, rule 10)
@@ -1235,7 +1244,11 @@ function finishRun() {
     return;
   }
   let dayRec = null;
-  if (daily) { const r = recordDaily(safeStore, daily.day, result.total); dayRec = { label: dayLabel(daily.day), ...r }; }
+  if (daily) {
+    // (only today's daily is kept: another day's, from a test link, is told but not stored)
+    const r = daily.day === dayKey() ? recordDaily(safeStore, daily.day, result.total) : { best: Math.round(result.total), tries: 1, streak: 0, newBest: false };
+    dayRec = { label: dayLabel(daily.day), ...r };
+  }
   const res = hud.showResult(result, { tyreId: selection.tyreId, siteId: selection.siteId, tyreName: spec.name || tyre?.name, siteName: site.name, ...cardFx(), ...(dayRec ? { daily: dayRec } : {}) });
   bestBit.m = bestMoment(scoring.hits, tape);
   hud.setBestBit(bestBit.m ? bestBit.m.label : '');
@@ -1247,7 +1260,8 @@ function finishRun() {
   if (goals.done.length) {
     // (said once the score has counted up, so it does not cover the stamp; the credits line already shows the sum)
     const say = goals.done.length === 1 ? `Goal done: ${goals.done[0].text} · +${goals.credits} credits` : `${goals.done.length} goals done · +${goals.credits} credits`;
-    setTimeout(() => { if (state === 'result') { hud.toast(say, 3000); sfx.ui('record'); } }, 1700);
+    // (said 1.7 s on, wherever the player is by then: leaving the card early does not lose it)
+    setTimeout(() => { hud.toast(say, 3000); sfx.ui('record'); }, 1700);
   }
   if (res && (res.personalBest || res.overallBest)) { sfx.cheer(); haptics.play('best', 1); } else sfx.ding();
   music.finish(res && (res.personalBest || res.overallBest) ? 'fanfare' : result.total > 0 ? 'button' : 'sad');

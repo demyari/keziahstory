@@ -33,12 +33,25 @@ export const GOALS = Object.freeze([
 const BY_ID = new Map(GOALS.map((g) => [g.id, g]));
 
 const ids = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x.length <= 40).slice(-MAX_SEEN) : []);
+// Goals already paid while the game runs, per store: storage that cannot be read or written (a locked-down WebView,
+// a full disk) must not pay the same goal on every throw.
+const paid = new WeakMap();
+function paidFor(store) {
+  if (!store || (typeof store !== 'object' && typeof store !== 'function')) return null;
+  let p = paid.get(store);
+  if (!p) { p = new Set(); paid.set(store, p); }
+  return p;
+}
+
 export function loadGoals(store) {
   let o = null;
   try { o = JSON.parse(store.getItem(GOALS_KEY)); } catch (_) { o = null; }
   if (!o || typeof o !== 'object' || Array.isArray(o)) o = {};
   const t = Number(o.throws);
-  return { done: new Set(ids(o.done).filter((id) => BY_ID.has(id))), sites: [...new Set(ids(o.sites))], tyres: [...new Set(ids(o.tyres))],
+  const done = new Set(ids(o.done).filter((id) => BY_ID.has(id)));
+  const mem = paidFor(store);
+  if (mem) for (const id of mem) done.add(id);
+  return { done, sites: [...new Set(ids(o.sites))], tyres: [...new Set(ids(o.tyres))],
     throws: Number.isFinite(t) ? Math.max(0, Math.min(MAX_THROWS, Math.round(t))) : 0 };
 }
 function save(store, g) {
@@ -58,7 +71,7 @@ export function checkGoals(store, run) {
     if (g.done.has(goal.id)) continue;
     let ok = false;
     try { ok = !!goal.met(r, g); } catch (_) { ok = false; }
-    if (ok) { g.done.add(goal.id); done.push(goal); }
+    if (ok) { g.done.add(goal.id); done.push(goal); const mem = paidFor(store); if (mem) mem.add(goal.id); }
   }
   save(store, g);
   return { done, credits: done.reduce((a, x) => a + x.credits, 0) };

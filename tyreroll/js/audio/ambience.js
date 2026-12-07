@@ -4,7 +4,7 @@
 //   gust(t) -> 0..1          the breeze's strength t seconds in (slow, never a buzz)
 //   swell(t) -> 0..1         a wave coming in and drawing back, about every 7.5 s
 //   seaNear(heightAt, x, z, waterLevel) -> 0..1   how much of the land around is under the sea
-//   new SheepCalls(rand).update(dt, animals, x, z) -> a sheep to call out, or null
+//   new SheepCalls(rand).update(dt, animals, x, z, level) -> a sheep to call out, or null
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const TAU = Math.PI * 2;
@@ -50,11 +50,13 @@ export class SheepCalls {
   }
 
   // Once the wait is over: the nearest standing sheep within earshot, or null (and the wait starts again either way).
-  update(dt, animals, x, z) {
+  // level: the ambience setting; at 0 no sheep calls.
+  update(dt, animals, x, z, level = 1) {
     if (!(dt > 0) || !Number.isFinite(dt)) return null;
     this.wait -= Math.min(dt, 1);
     if (this.wait > 0) return null;
     this.wait = BAA_MIN + this.rand() * (BAA_MAX - BAA_MIN);
+    if (!(level > 0)) return null;
     if (!animals || !animals.length || !Number.isFinite(x) || !Number.isFinite(z)) return null;
     let best = null, bd = BAA_RANGE * BAA_RANGE;
     for (let i = 0; i < animals.length; i++) {

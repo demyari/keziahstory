@@ -75,3 +75,15 @@ test('a damaged record, hostile numbers or a store that throws: no crash, nothin
   const rec = JSON.parse(big.m.get(GOALS_KEY));
   assert.ok(rec.sites.length <= 64 && rec.tyres.length <= 64);
 });
+
+test('storage that cannot be read or written: a goal still pays only once while the game runs (review 2)', () => {
+  const broken = { getItem() { throw new Error('blocked'); }, setItem() { throw new Error('blocked'); } };
+  const first = checkGoals(broken, run({ total: 1500 }));
+  assert.ok(first.done.some((g) => g.id === 'score1k'));
+  const again = checkGoals(broken, run({ total: 1500 }));
+  assert.ok(!again.done.some((g) => g.id === 'score1k'), 'not paid twice');
+  assert.equal(again.credits, 0);
+  const full = { getItem: () => null, setItem() { throw new Error('quota'); } };
+  checkGoals(full, run({ total: 1500 }));
+  assert.equal(checkGoals(full, run({ total: 1500 })).credits, 0, 'storage full: the same');
+});

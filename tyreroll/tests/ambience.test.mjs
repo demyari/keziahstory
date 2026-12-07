@@ -84,3 +84,17 @@ test('the ambience survives the context being made again (Android closed it) at 
   sfx._create();
   assert.equal(sfx.ambBus.gain.value, 0.5);
 });
+
+test('the ambience setting covers the sheep too: off, none call; low, they are quieter (review 1)', () => {
+  const flock = [{ kind: 'sheep', x: 10, z: 0 }];
+  const off = new SheepCalls(() => 0.5);
+  let n = 0;
+  for (let t = 0; t < 120; t += 0.5) if (off.update(0.5, flock, 0, 0, 0)) n++;
+  assert.equal(n, 0, 'setting off: no sheep');
+  const sfx = make();
+  sfx.ctx.takeStarted();
+  sfx.ambientBaa(0);
+  assert.equal(sfx.ctx.takeStarted().length, 0, 'level 0 plays nothing');
+  sfx.ambientBaa(1);
+  assert.equal(sfx.stats.played, 1, 'a background sheep plays');
+});

@@ -60,3 +60,12 @@ test('a damaged or hostile record is ignored, a store that throws is survived, a
   assert.equal(recordDaily(broken, '2026-12-07', 50).best, 50);
   assert.ok(PROGRESS_KEYS.includes(DAILY_KEY));
 });
+
+test('playing another day\'s daily (a test link) leaves today\'s record and the streak alone (review 3)', () => {
+  const s = mem();
+  recordDaily(s, '2026-12-06', 100); recordDaily(s, '2026-12-07', 4000); recordDaily(s, '2026-12-07', 3000);
+  const r = recordDaily(s, '2026-12-01', 9000);
+  assert.equal(r.best, 9000, 'its own result is still told');
+  const today = loadDaily(s, '2026-12-07');
+  assert.deepEqual([today.best, today.tries, today.streak], [4000, 2, 2], 'today untouched');
+});

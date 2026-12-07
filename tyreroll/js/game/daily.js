@@ -64,6 +64,8 @@ export function recordDaily(store, key, score) {
   const s = whole(+score, MAX_SCORE);
   const today = r.day === key;
   const gap = dayNumber(key) - dayNumber(r.last);
+  // an earlier day than the last one played (a test link to another day): its result is told, and nothing is stored
+  if (gap < 0) return { day: key, best: s, tries: 1, streak: r.streak, newBest: false };
   const streak = gap === 0 ? Math.max(1, r.streak) : gap === 1 ? Math.min(MAX_STREAK, r.streak + 1) : 1;
   const best = today ? Math.max(r.best, s) : s;
   const out = { day: key, best, tries: Math.min(MAX_TRIES, (today ? r.tries : 0) + 1), streak, last: key };
