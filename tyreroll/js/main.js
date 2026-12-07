@@ -44,7 +44,7 @@ import { TimeFx, impactFeel } from './game/timeFx.js';
 import { SpeedLines, speedLineTarget } from './ui/speedLines.js';
 import { comboView } from './game/combo.js';
 import { LINE_BESTS_KEY } from './game/highlights.js';
-import { Tape, bestMoment, replaySpeed, replayCamera, cameraAt } from './game/replay.js';
+import { Tape, bestMoment, replaySpeed, replayCamera, cameraAt, CAM_SIDE, CAM_UP, CAM_CLEAR, CALM_BACK } from './game/replay.js';
 import { FEAT_TABLE } from './data/featRarity.js';
 import { Music } from './audio/music.js';
 import { musicScene as sceneFor, musicBump } from './audio/musicScene.js';
@@ -864,7 +864,7 @@ function onBodyEvent(type, data) {
     rig.addShake(0.5);
     hud.toast('Rim strike!', 900);
   } else if (type === 'toppled') {
-    hud.toast('Down she goes…', 1200);
+    if (state === 'run') hud.toast('Down she goes…', 1200);      // (not over the result card or its replay: the tyre can fall over after the run ends)
   }
   award(scoring.onBodyEvent(type, data));
   } finally { sfx.here(); }
@@ -963,8 +963,13 @@ function startBestBit() {
   // motion set to reduced (or the phone asks for less): the camera stands still beside the hit and only turns to
   // follow the tyre (rule 16); otherwise it travels alongside the tyre
   bestBit.calm = !(settings.motion >= 0.5);
-  if (bestBit.calm) cameraAt(bestBit.cam, bestBit.cam.hit, m.t, heightAtFn, bestBit.want);
-  else cameraAt(bestBit.cam, bestBit.pos, bestBit.t, heightAtFn, bestBit.want);
+  if (bestBit.calm) {
+    // (well back, CALM_BACK times as far and higher, so the tyre crosses a small part of the view)
+    const c = bestBit.cam, h = c.hit, w = bestBit.want, d = CAM_SIDE * CALM_BACK;
+    w.x = h.x + c.sx * d; w.z = h.z + c.sz * d;
+    w.y = Math.max(h.y, terrain.heightAt(h.x, h.z)) + CAM_UP * CALM_BACK;
+    w.y = Math.max(w.y, terrain.heightAt(w.x, w.z) + CAM_CLEAR);
+  } else cameraAt(bestBit.cam, bestBit.pos, bestBit.t, heightAtFn, bestBit.want);
   bestBit.eye.set(bestBit.want.x, bestBit.want.y, bestBit.want.z);
   hud.replayMode(true, m.label);
   sfx.whoosh(0.5);                                                      // (rule 15: the tap is answered at once)
@@ -989,7 +994,7 @@ function bestBitFrame(rdt) {
   wheel.quaternion.set(B.q.x, B.q.y, B.q.z, B.q.w);
   deform.active = false; updateWheelDeform(wheel, deform);
   if (!B.calm) cameraAt(B.cam, B.pos, B.t, heightAtFn, B.want);
-  const ke = 1 - Math.exp(-8 * rdt), kl = 1 - Math.exp(-16 * rdt);        // (rule 9)
+  const ke = 1 - Math.exp(-8 * rdt), kl = 1 - Math.exp(-(B.calm ? 3 : 16) * rdt);   // (rule 9; calm: the view turns slowly)
   B.eye.x += (B.want.x - B.eye.x) * ke; B.eye.y += (B.want.y - B.eye.y) * ke; B.eye.z += (B.want.z - B.eye.z) * ke;
   const g = terrain.heightAt(B.eye.x, B.eye.z) + 0.6;
   if (B.eye.y < g) B.eye.y = g;                                          // (eased, it can cut a corner into a bank)

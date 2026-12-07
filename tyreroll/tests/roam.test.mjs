@@ -220,15 +220,19 @@ test('the same seed deals the same hill whatever the animals did, and whatever r
   // (review of 1.18: the farm fill read the animals' positions and the last round's put-away stuff, so two phones that
   // had sat on the result card for different times, or had different ramps up before, dealt different hills)
   const { RAMP_DATA } = await import('../js/world/rampData.js');
+  const { RampSet, launchRampDef } = await import('../js/world/ramps.js');
   const a = new Props(new Terrain()), b = new Props(new Terrain()), c = new Props(new Terrain());
+  const dT = new Terrain(), d = new Props(dT);
   const deal = (p) => { p.shuffle(777, 'bigAir'); return p.stuff.roamers.map((o) => (o.out ? '-' : `${o.x0.toFixed(2)},${o.z0.toFixed(2)}`)).join(';'); };
-  // phone b: the animals have wandered for 10 s, and the last round had ramps up
   // phone b: the animals have wandered; phone c: the last round had Te Hihi's ramps up (they put a gate or two away)
   b.animals.list.forEach((m, i) => { m.x += 25 * Math.cos(i); m.z += 25 * Math.sin(i); });
   c.keepOff(RAMP_DATA.teHihi);
   assert.ok(c.stuff.list.some((o) => !o.roam && o.off), 'the ramps put something away (the test needs them to)');
   const A = deal(a).split(';');
-  for (const [name, p] of [['animals moved', b], ['ramps up', c]]) {
+  // phone d: the last round's ramps are still on its ground (the host's menu puts up the ramps of the spot it shows)
+  const trig = d.sites.find((s) => s.id === 'trig');
+  dT.setRamps(new RampSet(dT, [launchRampDef(trig, 0, trig.launch), ...RAMP_DATA.trig]));
+  for (const [name, p] of [['animals moved', b], ['ramps put stuff away', c], ['ramps on the ground', d]]) {
     const B = deal(p).split(';'), diff = A.filter((v, i) => v !== B[i]).length;
     assert.equal(diff, 0, `${name}: ${diff} of ${A.length} dealt somewhere else`);
   }

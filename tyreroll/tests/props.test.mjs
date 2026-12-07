@@ -5,7 +5,7 @@ import { Props, WIRE } from '../js/world/props.js';
 
 // whole-map totals for everything that is not ground; what is on screen at once is far less (see the culling test)
 // (the whole map, with nothing culled: what is drawn at once is a fraction of it, see mayhem.test.mjs)
-const TRI_BUDGET = 400000, CALL_BUDGET = 450;      // the whole map, nothing culled (v1.15: ~378k and ~417; in view it is about half the draw calls). 1.18: +6 kinds of loose stuff, one draw call each (so 450)
+const TRI_BUDGET = 400000, CALL_BUDGET = 450;      // the whole map, nothing culled (v1.15: ~378k and ~417; in view it is about half the draw calls). 1.18: +5 kinds of loose stuff, one draw call each (so 450; the game's own map measured 451 with a sixth, the trolley, which the fill now goes without)
 const FILL_TRI_BUDGET = 25000;                     // 1.18: the stuff spread over the rest of the farm (roam.js: thousands of things) on top of that, counted as the game draws it (only near the eye and the tyre), from the worst place on the map (worstView)
 
 // ---------------------------------------------------------------- stand-in terrain (contract shape)
@@ -420,6 +420,11 @@ test('builds on the real Terrain (skipped if terrain.js is not available)', asyn
   try { terr = new Terrain(1); } catch (e) { t.skip(`Terrain failed to construct: ${e.message}`); return; }
   const p = new Props(terr, 1);
   const s = { ...p.stats(), ...worstView(p) };
+  // and the map the game builds (main.js: its own triangle budget and the default seed)
+  const g = new Props(new Terrain(undefined, { triangleBudget: 88000 })), gs = worstView(g);
+  assert.ok(gs.triangles <= TRI_BUDGET, `the game's map: triangles ${gs.triangles}`);
+  assert.ok(gs.fill <= FILL_TRI_BUDGET, `the game's map: farm fill triangles ${gs.fill} (eye, tyre at ${gs.at})`);
+  assert.ok(gs.drawCalls <= CALL_BUDGET, `the game's map: draw calls ${gs.drawCalls}`);
   assert.ok(s.spans > 200, `spans ${s.spans}`);
   assert.ok(s.triangles <= TRI_BUDGET, `triangles ${s.triangles}`);
   assert.ok(s.fill <= FILL_TRI_BUDGET, `farm fill triangles ${s.fill} (eye, tyre at ${s.at})`);

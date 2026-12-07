@@ -131,7 +131,9 @@ export class StuffSystem {
     o.moved = true;
     if (x == null) { o.out = true; return; }
     o.out = false;
-    const base = this.terrain.heightAt(x, z);
+    // (the hill itself, not a ramp on it: the same seed must give the same heights on both phones, and stuff that would
+    // stand where a ramp is up is put away, keepOff())
+    const T0 = this.terrain, base = T0.groundHeightAt ? T0.groundHeightAt(x, z) : T0.heightAt(x, z);
     o.x0 = x; o.z0 = z; o.base = base; o.y0 = base + o.hy + (T.lift || 0); o.yaw0 = yaw;
     if (o.src) { o.src.x = x; o.src.y = base + (T.fire[2] || 0); o.src.z = z; }
     if (o.fl && this.props.fire) this.props.fire.move(o.fl, x, base, z);

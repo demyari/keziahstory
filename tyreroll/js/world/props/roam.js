@@ -37,7 +37,7 @@ export const FILL_SCENES = [
   [2, ['bathtub', 0, 1], ['toilet', 1, 1], ['wheelieBin', 1, 2]],
   [2, ['gnome', 2, 3], ['pumpkin', 1, 3], ['scarecrow', 0, 1]],
   [3, ['roadCone', 3, 5], ['wheelieBin', 0, 1]],
-  [2, ['wheelbarrow', 1, 1], ['palletStack', 1, 2], ['trolley', 0, 1]],
+  [2, ['wheelbarrow', 1, 1], ['palletStack', 1, 2], ['oldTyre', 0, 2]],
   [2, ['fireworks', 1, 2], ['redDrum', 1, 2]],
   [2, ['picnicTable', 1, 1], ['chillyBin', 1, 2], ['gasBottle', 0, 1]],
   [3, ['pumpkin', 3, 5]],
@@ -46,7 +46,7 @@ export const FILL_SCENES = [
 export const FILL_POOL = {
   redDrum: 1110, gasBottle: 210, oilDrum: 530, palletStack: 295, hayBale: 1020, woolBale: 145, fridge: 100, couch: 95,
   mattress: 95, tv: 285, oldTyre: 1240, carWreck: 140, bathtub: 70, toilet: 135, wheelieBin: 295, gnome: 300,
-  pumpkin: 1080, scarecrow: 68, roadCone: 770, wheelbarrow: 133, trolley: 67, fireworks: 192, picnicTable: 138,
+  pumpkin: 1080, scarecrow: 68, roadCone: 770, wheelbarrow: 133, fireworks: 192, picnicTable: 138,
   chillyBin: 198,
 };
 /** How far from a place where throws stop the stuff dealt around it lands (m, the typical distance). */
@@ -67,7 +67,9 @@ const radius = (type) => {
   if (!b) return 1.2;
   return b[0] === 'box' ? Math.hypot(b[1], b[3]) * 0.85 : b[1];
 };
-const slopeAt = (T, x, z) => Math.hypot(T.heightAt(x + 1.5, z) - T.heightAt(x - 1.5, z), T.heightAt(x, z + 1.5) - T.heightAt(x, z - 1.5)) / 3;
+// (the hill itself, never the ramps on it: which ramps are up differs between phones, and the deal must not)
+const ground = (T, x, z) => (T.groundHeightAt ? T.groundHeightAt(x, z) : T.heightAt(x, z));
+const slopeAt = (T, x, z) => Math.hypot(ground(T, x + 1.5, z) - ground(T, x - 1.5, z), ground(T, x, z + 1.5) - ground(T, x, z - 1.5)) / 3;
 
 class Taken {
   constructor() { this.m = new Map(); }
@@ -150,7 +152,7 @@ export function shuffleRoamers(P, seed, siteId) {
     // (the cheap tests first: most spots that fail are already taken)
     if (!here.free(x, z, r + 0.3) || !P._roamTaken.free(x, z, r + 0.4)) return false;
     if (!P._placeOk(x, z, r + 0.6) || P._nearFenceLine(x, z, r + 0.6)) return false;
-    return !(T.heightAt(x, z) < (P.waterLevel || 0) + 0.6 || slopeAt(T, x, z) > 0.55);
+    return !(ground(T, x, z) < (P.waterLevel || 0) + 0.6 || slopeAt(T, x, z) > 0.55);
   };
   // somewhere to try: down my hill, down someone else's, or anywhere at all
   const spot = (bang) => {
@@ -223,7 +225,7 @@ function dealFill(P, rng, ok, here) {
     for (const a of P.animals.list) has.add(key(a.x0, a.z0));
     const free = P._fillCells = [], n = Math.floor(960 / C);
     for (let i = -n; i < n; i++) for (let j = -n; j < n; j++) {
-      if (has.has(i * 1000 + j) || T.heightAt((i + 0.5) * C, (j + 0.5) * C) < (P.waterLevel || 0) + 0.6) continue;
+      if (has.has(i * 1000 + j) || ground(T, (i + 0.5) * C, (j + 0.5) * C) < (P.waterLevel || 0) + 0.6) continue;
       free.push(i, j);
     }
   }

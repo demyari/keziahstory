@@ -24,6 +24,8 @@ export const BEFORE = 1.8, AFTER = 2.2;
 export const SLOWEST = 0.3, SLOW_SPREAD = 0.5;
 /** The camera: this far to the side of the tyre (m), this high, this much closer at the hit, and clear of the ground. */
 export const CAM_SIDE = 4.5, CAM_UP = 1.4, CAM_PUSH = 0.3, CAM_CLEAR = 0.8;
+/** Motion set to reduced: the camera stands still this many times further back (and up) from the hit. */
+export const CALM_BACK = 2.5;
 
 export class Tape {
   constructor(seconds = TAPE_SECONDS) {
