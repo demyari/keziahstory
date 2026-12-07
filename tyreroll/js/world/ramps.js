@@ -186,6 +186,18 @@ export class RampSet {
     }
   }
 
+  /**
+   * For working out a throw without moving what is drawn: put the shape of ramp `index` as `def` would make it into the
+   * surface (the mesh stays as it is) and get back what was there, to hand to putShape again afterwards.
+   */
+  shapeFor(index, def) { return buildRamp(this.terrain, def, index); }
+  putShape(index, shape) {
+    if (index < 0 || index >= this.count) return null;
+    const was = this.ramps[index];
+    this.ramps[index] = shape;
+    return was;
+  }
+
   /** Surface height given the ground height g at (x, z). */
   heightAt(x, z, g) {
     const list = this.ramps;

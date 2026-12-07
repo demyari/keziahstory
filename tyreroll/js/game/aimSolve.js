@@ -1,9 +1,11 @@
 // Aim at a spot: the player puts a marker on the hill where they would like the tyre to go, and this finds the aim
 // (and, if it has to, the power) that rolls the tyre through it. It rolls a copy of the tyre down the bare hill (as the
-// projected path does: no fences, no junk, no animals), sees where that went by the marker, turns the aim by what it
+// projected path does: no fences, no junk, no animals; steering for the spot as the real tyre will), sees where that went by the marker, turns the aim by what it
 // missed by, and goes again; a few goes are enough. The same marker, tyre and grip give the same answer every time.
 //
-//   const job = aimSolver(spec, params, site, terrain, target, { maxAim })   a generator: next() does a little work
+//   const job = aimSolver(spec, params, site, terrain, target, { maxAim, ramp })   a generator: next() does a little work
+//     ramp (optional) { on(aimYaw), off() }: the launch ramp turns with the aim, so each try is rolled with it turned that
+//     way: on() is called before the copy rolls and off() before every pause and at the end (what is drawn never moves)
 //   const r = solveAimNow(spec, params, site, terrain, target, opts)         all at once (tests, tools)
 //   r = { aimYaw, power, miss, reached, edge, tries }   miss: how far (m) the copy's line passed from the marker
 //                                                  reached: false when even full power stops short of it
@@ -20,19 +22,22 @@ const TRIES = 7;
 const POWERS = [0.85, 1];    // the power the projected path is drawn at, then everything
 
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+const NOTHING = { queryColliders: () => 0 };   // (the bare hill: nothing to hit, but the tyre still steers for the spot)
 const bearing = (sx, sz, x, z) => Math.atan2(-(x - sx), -(z - sz));
 
 /** Roll a copy and report where it crossed the marker's distance from the start (or how near it came). */
-function* rollPast(spec, params, site, terrain, target, aimYaw, power) {
+function* rollPast(spec, params, site, terrain, target, aimYaw, power, ramp) {
+  if (ramp) ramp.on(aimYaw);
   const b = new TyreBody(spec);
   b.applyThrow({ ...params, held: null, aimYaw, power, position: site.position, heading: site.heading, terrain });
+  b.goal = { x: target.x, z: target.z };
   let stopped = false;
   b.onEvent = (type) => { if (type === 'stopped') stopped = true; };
   const sx = site.position.x, sz = site.position.z;
   const R = Math.hypot(target.x - sx, target.z - sz);
   let closest = Infinity, cross = null, far = 0, px = b.position.x, pz = b.position.z;
   for (let t = 0, k = 0; t < MAX_SIM; t += FRAME, k++) {
-    b.step(FRAME, terrain);
+    b.step(FRAME, terrain, NOTHING);
     const x = b.position.x, z = b.position.z;
     if (!Number.isFinite(x) || !Number.isFinite(z)) break;
     closest = Math.min(closest, Math.hypot(x - target.x, z - target.z));
@@ -45,12 +50,13 @@ function* rollPast(spec, params, site, terrain, target, aimYaw, power) {
     px = x; pz = z;
     if (cross && d1 > R + 15) break;
     if (stopped || b.submerged > 0.3) break;
-    if ((k & 15) === 15) yield;
+    if ((k & 15) === 15) { if (ramp) ramp.off(); yield; if (ramp) ramp.on(aimYaw); }
   }
+  if (ramp) ramp.off();
   return { cross, closest, far };
 }
 
-export function* aimSolver(spec, params, site, terrain, target, { maxAim = 0.61 } = {}) {
+export function* aimSolver(spec, params, site, terrain, target, { maxAim = 0.61, ramp = null } = {}) {
   const sx = site.position.x, sz = site.position.z;
   const want = bearing(sx, sz, target.x, target.z);
   const clampAim = (a) => Math.max(-maxAim, Math.min(maxAim, a));
@@ -60,7 +66,7 @@ export function* aimSolver(spec, params, site, terrain, target, { maxAim = 0.61 
     let aim = best.aimYaw, prevAim = null, prevErr = null;
     let reached = false;
     for (let i = 0; i < TRIES; i++) {
-      const r = yield* rollPast(spec, params, site, terrain, target, aim, power);
+      const r = yield* rollPast(spec, params, site, terrain, target, aim, power, ramp);
       tries++;
       if (!r.cross) {
         // stopped short of it: remember how near it came; more power is the only help

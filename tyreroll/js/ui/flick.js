@@ -565,7 +565,8 @@ export class FlickInput {
     const p = this._local(e);
     const t = this._targetPx(p.r);
     const nearTyre = Math.hypot(p.x - t.x, p.y - t.y) < Math.max(t.R * 1.5, 64);
-    const lower = p.y > Math.min(p.r.height * 0.62, t.y - t.R * 1.2);
+    // (aiming at a spot, the hill above the tyre is for picking the spot: a flick starts on the tyre or below it)
+    const lower = this.aimMode === 'spot' ? p.y > t.y : p.y > Math.min(p.r.height * 0.62, t.y - t.R * 1.2);
     const kind = this.mode === 'swipe' && (nearTyre || lower) ? 'throw' : 'aim';
     this.gesture = { id: e.pointerId, kind, pts: [{ x: p.x, y: p.y, t: p.t }], startAim: this.params.aimYaw, H: p.r.height, W: p.r.width };
     try { this.layer.setPointerCapture(e.pointerId); } catch (_) {}
@@ -642,7 +643,9 @@ export class FlickInput {
 
   _onCancel(e) {
     if (this.gesture && e.pointerId === this.gesture.id) {
+      const spotAim = this.gesture.kind === 'aim' && this.aimMode === 'spot';
       this.gesture = null;
+      if (spotAim) try { this.onTarget(null, null, true); } catch (err) { console.error(err); }     // (the marker is never left half-placed)
       this.held = null;
       this._livePower = 0;
       this.trail.setAttribute('d', '');
@@ -657,6 +660,8 @@ export class FlickInput {
     if (this.keysBlocked && this.keysBlocked()) return;      // (a panel is open over the hill: the keys are its)
     const tag = e.target && e.target.tagName;
     if (/input|textarea|select/i.test(tag || '')) return;
+    // (the arrow keys turn the aim by hand: aiming at a spot gives way to aiming freely, said and heard)
+    if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && this.aimMode === 'spot') this.setAimMode('free');
     if (e.key === 'ArrowLeft') { this.setAim(this.params.aimYaw + 2 * DEG, true); this._flashArrow(); e.preventDefault(); }
     else if (e.key === 'ArrowRight') { this.setAim(this.params.aimYaw - 2 * DEG, true); this._flashArrow(); e.preventDefault(); }
     else if (e.key === 'ArrowUp') { this.powerSlider.set(this.params.power + 0.05, true); e.preventDefault(); }

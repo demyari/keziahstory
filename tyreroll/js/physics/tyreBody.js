@@ -65,6 +65,7 @@ function bekkerZ(soil, W, b, D) {
 }
 
 const NREC = 16;
+const ASSIST_EVERY = 16;    // substeps (ms of simulated time) between hit-assist decisions
 // what the hit assist never aims at: what holds the tyre up or stops it dead rather than breaks (fence wires and posts
 // are hit by the line of the fence; a tree, rock or the edge wall would only stop the run)
 const ASSIST_SKIP = new Set(['wire', 'post', 'tree', 'bush', 'gorse', 'rock', 'pole', 'edgeWall', 'gate', 'trough', 'flag', 'toadstool', 'roadSign']);
@@ -129,6 +130,7 @@ export class TyreBody {
     // goal: the spot the player aimed at ({ x, z }, or null): the tyre steers back toward it after a knock, and only
     // turns onto things that lie on the way there; GOAL_NEAR m from it (or once past it) it is left alone
     this.goal = null;
+    this._assistClock = 0;
     this._near = [];
     this.groundContact = false;
     this.ground = null;
@@ -452,9 +454,11 @@ export class TyreBody {
       const n = props.queryColliders(this.px, this.pz, rad, this._colliders);
       this._nCol = typeof n === 'number' ? Math.min(n, this._colliders.length) : this._colliders.length;
     }
-    this._aimAssist(props, terrain);
     let steps = 0;
     while (this.acc >= H && steps < 60) {
+      // the hit assist decides every ASSIST_EVERY substeps of simulated time, never per frame (the same throw goes the
+      // same way at 30 and 60 fps)
+      if (--this._assistClock <= 0) { this._assistClock = ASSIST_EVERY; this._aimAssist(props, terrain); }
       if (this._fine) {
         // fast hard contact (step edge, riser, rim strike): integrate this millisecond in finer slices so the
         // penalty spring cannot gain energy from a large depth change within one step (same force law)
@@ -483,7 +487,7 @@ export class TyreBody {
     const A = TUNING.hitAssist;
     if (!this.assist || !A || !(A.rate > 0) || !props || !props.queryColliders || this.submerged > 0) return;
     // on the ground, or in one of the little hops a fast tyre makes (not when it is really flying)
-    if (!this.groundContact) {
+    if (!(this._sinceContact < 0.03)) {
       if (!terrain || !terrain.heightAt) return;
       const ext = this.a * Math.sqrt(Math.max(0, 1 - this.uy * this.uy)) + this.b * Math.abs(this.uy) + this.rs;
       if (this.py - ext - terrain.heightAt(this.px, this.pz) > A.hop) return;
@@ -504,7 +508,10 @@ export class TyreBody {
     let best = null, bestScore = Infinity, bestAng = 0, bestAlong = 0, bestSide = 0;
     for (let i = 0; i < n; i++) {
       const c = near[i];
-      if (c.broken || ASSIST_SKIP.has(c.kind)) continue;
+      if (c.broken || c.air || ASSIST_SKIP.has(c.kind)) continue;
+      // (nothing over the tyre's head: a balloon, a sign on a pole)
+      const bottom = c.y0 !== undefined ? c.y0 : (c.cy ?? -Infinity) - (c.hy !== undefined ? c.hy : c.r || 0);
+      if (bottom > this.py + this.R) continue;
       // only what the tyre goes through: light for it, or soft enough to smash (a caravan or a stack of pallets would end
       // the run where it stands)
       const mass = c.mass == null ? Infinity : c.mass;
@@ -526,7 +533,6 @@ export class TyreBody {
       const score = Math.abs(ang) + along / (4 * A.range);
       if (score < bestScore) { bestScore = score; best = c; bestAng = ang; bestAlong = along; bestSide = side; }
     }
-    near.length = 0;
     if (!best) {
       if (goalAng === goalAng && Math.abs(goalAng) > 0.01) {
         const want = (A.gain * goalAng * sp) / Math.max(goalAlong, 5);

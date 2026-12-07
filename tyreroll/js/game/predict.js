@@ -4,7 +4,8 @@
 // band grows out from your feet and is redrawn whenever the aim, the grip, the loft or the spin changes.
 //
 //   const path = new PathPredictor(scene, terrain);
-//   path.request(spec, params, site)     params as for TyreBody.applyThrow (power included); restarts only on a change
+//   path.request(spec, params, site)     params as for TyreBody.applyThrow (power included; goal: the spot aimed at, steered for
+//                                        as the real throw is); restarts only on a change
 //   path.update(dt)                      each frame while aiming
 //   path.hide()
 //   path.points                          [{ x, y, z, s, air }] so far (s = metres along it), path.done when it is complete
@@ -18,6 +19,7 @@ const MAX_LEN = 430;        // metres of path
 const BUDGET_MS = 5;        // work per frame
 const COLS = 3;             // vertices across the band (edge, middle, edge)
 
+const NOTHING = { queryColliders: () => 0 };   // (the bare hill: nothing to hit; a spot aimed at is still steered for, as the real throw does)
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
 export class PathPredictor {
@@ -65,7 +67,7 @@ export class PathPredictor {
     if (!spec || !params || !site) return;
     const r = (v, k = 100) => Math.round((v || 0) * k);
     const key = [spec.tyreId, spec.rimId, r(spec.mass, 10), r(spec.outerRadius, 1000), r(site.position.x, 10), r(site.position.y, 100), r(site.position.z, 10), r(site.heading, 1000),
-      r(params.power), r(params.aimYaw, 500), r(params.loft, 200), r(params.tilt, 200), r(params.yawOffset, 200), r(params.spin), params.style || ''].join('|');
+      r(params.power), r(params.aimYaw, 500), r(params.loft, 200), r(params.tilt, 200), r(params.yawOffset, 200), r(params.spin), params.style || '', params.goal ? `${r(params.goal.x, 10)},${r(params.goal.z, 10)}` : ''].join('|');
     this.band.visible = this.head.visible = this.pin.visible = true;
     if (key === this.key) return;
     this.key = key;
@@ -73,6 +75,7 @@ export class PathPredictor {
     try {
       body = new TyreBody(spec);
       body.applyThrow({ ...params, held: null, position: site.position, heading: site.heading, terrain: this.terrain });
+      body.goal = params.goal && Number.isFinite(params.goal.x) && Number.isFinite(params.goal.z) ? { x: params.goal.x, z: params.goal.z } : null;
     } catch (e) { console.error(e); body = null; }
     this.points = []; this.done = !body; this.dirty = true; this.asked = this.time;
     this.job = body ? { body, t: 0, len: 0, stopped: false } : null;
@@ -98,7 +101,7 @@ export class PathPredictor {
     let n = 0;
     while (true) {
       const last = this.points[this.points.length - 1];
-      b.step(1 / 60, T);
+      b.step(1 / 60, T, NOTHING);
       J.t += 1 / 60;
       const p = b.position;
       if (![p.x, p.y, p.z].every(Number.isFinite)) { J.stopped = true; }

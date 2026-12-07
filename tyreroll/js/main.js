@@ -459,6 +459,7 @@ let aimPath = null;            // the band on the ground that shows where the ty
 // Aim at a spot (1.23): the marker the player put on the hill, the solver working out the aim for it (a generator run a
 // little each frame) and its answer { aimYaw, power, miss, reached }; spotKey is the grip it was worked out for
 let spotMarker = null, spot = null, spotJob = null, spotAnswer = null, spotKey = '', spotToldFar = false;
+let spotLaunch = null;       // a throw sent before the answer was ready: it goes the moment the answer comes
 // the best bit, again (game/replay.js): my run's poses on tape, and the clip of its best moment the result card can play
 const tape = new Tape();
 const bestBit = { on: false, m: null, t: 0, fired: false, calm: false, cam: { hit: { x: 0, y: 0, z: 0 }, sx: 0, sz: 0, hitT: 0 },
@@ -1009,7 +1010,7 @@ function placeAimWheel() {
   } else heldTarget.set(0, 0, 0);
   wheel.position.copy(basePos).add(heldOff);
   // where it is likely to go from here, held like this (a swipe's strength is not known yet: a good firm one)
-  if (aimPath && state === 'aim' && !mpThrow) aimPath.request(spec, { ...throwParams, power: spotAnswer ? spotAnswer.power : flick.mode === 'manual' ? throwParams.power : 0.85 }, site);
+  if (aimPath && state === 'aim' && !mpThrow) aimPath.request(spec, { ...throwParams, power: spotAnswer ? spotAnswer.power : flick.mode === 'manual' ? throwParams.power : 0.85, goal: spotAnswer && spot ? spot : null }, site);
   // tell the flick layer where the tyre is on screen (its rest pose, not the dragged one) and how big
   camera.updateMatrixWorld();
   tmpV.copy(basePos).project(camera);
@@ -1019,10 +1020,12 @@ function placeAimWheel() {
   flick.setTarget(sx, sy, Math.max(0.03, r));
 }
 
-/** What the spot's answer depends on besides the spot: the grip and the tyre (not the aim or power it sets). */
+/** What the spot's answer depends on besides the spot: the grip, the tyre, the launch ramp's steepness and where it stands (not the aim or power it sets). */
 function gripKey(p) {
   const r = (v, k = 200) => Math.round((v || 0) * k);
-  return [spec && spec.name, spec && r(spec.mass, 10), r(p.loft), r(p.tilt), r(p.yawOffset), r(p.spin, 100), p.style || ''].join('|');
+  const st = stands[0];
+  return [spec && spec.name, spec && r(spec.mass, 10), r(p.loft), r(p.tilt), r(p.yawOffset), r(p.spin, 100), p.style || '',
+    st ? st.level : '', site ? `${r(site.position.x, 10)},${r(site.position.z, 10)},${r(site.heading, 1000)}` : ''].join('|');
 }
 
 /** The point on the hill under a screen point (layer fractions), or null (sky, or too far). */
@@ -1043,11 +1046,14 @@ function groundAt(fx, fy, out) {
 /** The finger is on the hill (spot aiming): put the marker there and start working out the aim for it. */
 function pickSpot(fx, fy, done) {
   if (state !== 'aim' || mpThrow || !site) return;
+  // (a lift that is no use, or a gesture taken away: the marker where it last was gets its answer, never left pulsing)
+  const settle = () => { if (done && spot && !spotJob && !spotAnswer) solveSpot(); };
+  if (fx == null || fy == null) { settle(); return; }
   const p = groundAt(fx, fy, { x: 0, y: 0, z: 0 });
-  if (!p) { if (done) flick.say('Touch the hill, not the sky', 1600); return; }
+  if (!p) { if (done) { flick.say('Touch the hill, not the sky', 1600); settle(); } return; }
   // (not on top of yourself: a spot behind or at your feet is no use)
   const dx = p.x - site.position.x, dz = p.z - site.position.z;
-  if (Math.hypot(dx, dz) < 6) { if (done) flick.say('Further down the hill', 1600); return; }
+  if (Math.hypot(dx, dz) < 6) { if (done) { flick.say('Further down the hill', 1600); settle(); } return; }
   // (worked out once the finger lifts: the camera turns with the aim, and would pull the hill out from under it)
   setSpot(p, done);
   if (done) sfx.ui('pop');
@@ -1066,11 +1072,32 @@ function solveSpot() {
   spotKey = gripKey(throwParams);
   spotAnswer = null;
   spotMarker.setState('solving');
-  spotJob = aimSolver(spec, { ...throwParams, held: null }, site, terrain, spot, { maxAim: flick.maxAim });
+  spotJob = aimSolver(spec, { ...throwParams, held: null }, site, terrain, spot, { maxAim: flick.maxAim, ramp: spotRamp() });
+}
+
+/**
+ * The launch ramp as the solver's copies see it: turned to each try's aim at the steepness it is now (what is drawn does
+ * not move: the shape is swapped in only while a copy rolls, and put back before every pause). One shape per aim tried.
+ */
+function spotRamp() {
+  const st = stands[0];
+  if (!st || !rampSet) return null;
+  const set = rampSet, level = st.level, from = st.site, shapes = new Map();
+  let was = null;
+  return {
+    on(a) {
+      if (set !== rampSet) return;
+      let s = shapes.get(a);
+      if (!s) { s = set.shapeFor(0, launchRampDef(from, a, from.launch, level)); if (shapes.size > 24) shapes.clear(); shapes.set(a, s); }
+      const old = set.putShape(0, s);
+      if (was === null) was = old;
+    },
+    off() { if (was !== null && set === rampSet) set.putShape(0, was); was = null; },
+  };
 }
 
 function clearSpot() {
-  spot = null; spotJob = null; spotAnswer = null; spotKey = '';
+  spot = null; spotJob = null; spotAnswer = null; spotKey = ''; spotLaunch = null;
   if (spotMarker) spotMarker.hide();
 }
 
@@ -1091,6 +1118,7 @@ function spotDone(ans) {
   flick.setAim(ans.aimYaw, true);
   if (good) sfx.ui('pop');
   else if (!spotToldFar) { spotToldFar = true; sfx.thud(0.3); flick.say(ans.edge ? 'Too far round to aim at: as near as it gets' : ans.reached ? 'The hill pulls it away: as near as it gets' : 'Out of reach: aiming as near as it gets', 2600); }
+  if (spotLaunch) { const f = spotLaunch; spotLaunch = null; launch(f); }      // (the throw that was waiting for it)
 }
 
 /** The answer for the spot, finishing the work now if it is not done (the throw cannot wait for it). */
@@ -1102,7 +1130,17 @@ function spotFinish() {
 }
 
 function launch(f) {
-  if (state !== 'aim' || mpThrow) return;
+  if (state !== 'aim' || mpThrow || spotLaunch) return;
+  // aiming at a spot whose answer is still being worked out: the throw is locked in and goes when it comes (a few frames;
+  // working it all out now would freeze the screen)
+  if (spot && flick.aimMode === 'spot' && (spotJob || !spotAnswer || spotKey !== gripKey(throwParams))) {
+    if (!spotJob) solveSpot();
+    spotLaunch = f || {};
+    flick.disable(); rig.windUp(0);
+    sfx.ui('pop'); haptics.play('ui', 0.5);
+    flick.say('Lining it up…', 1500);
+    return;
+  }
   flick.disable();
   rig.windUp(0);
   if (aimPath) aimPath.hide();
@@ -1110,7 +1148,6 @@ function launch(f) {
   // aiming at a spot: the aim and power worked out for it (a flick only sends it)
   const ans = spotFinish();
   if (ans) { params.aimYaw = ans.aimYaw; params.power = ans.power; params.goal = { x: spot.x, z: spot.z }; }
-  if (spotMarker) spotMarker.hide();
   runRampLevel = stands[0] ? stands[0].level : RAMP_NORMAL;
   if (mpOn()) {
     // two players: hold the tyre until the other player has thrown too, then both go together
@@ -1140,6 +1177,7 @@ function release(params) {
   // goes on burning, and I score nothing for it)
   if (props.puppet) { props.puppet = false; props.disownFires(); }
   if (mpOn() && mpTurns) { mpTap.reset(); mpAnimalsAt = 0; body.onPropContact = mpTapFn; }      // (the watcher's hill is told what this tyre touches)
+  if (spotMarker) spotMarker.hide();
   const info = body.applyThrow({ ...params, position: site.position, heading: site.heading, terrain });
   body.goal = params.goal && Number.isFinite(params.goal.x) && Number.isFinite(params.goal.z) ? { x: params.goal.x, z: params.goal.z } : null;
   // hand over from where the finger had it to where the physics starts, without a visible pop
@@ -1166,7 +1204,7 @@ function release(params) {
   timeFx.reset(); bigAirSlow = false; if (speedLines) speedLines.reset();
   rig.hilltopEye = spotterEye(site.heading + (params.aimYaw || 0));
   const kmh = (info.speed * 3.6).toFixed(0), deg = Math.round(info.loft * 180 / Math.PI);
-  const verb = !limits.canLift ? 'Shoved' : deg >= 20 ? 'Lobbed' : Math.abs(params.tilt || 0) > 1 ? 'Spun' : 'Bowled';
+  const verb = deg >= 20 ? 'Lobbed' : Math.abs(params.tilt || 0) > 1 ? 'Spun' : 'Bowled';
   hud.toast(`${verb}: ${kmh} km/h`, 1400);
   if (mpOn()) lobby.status(null);
 }
@@ -2455,7 +2493,7 @@ function demoResult({ records = 2, feat = FEAT_TABLE[0] && FEAT_TABLE[0].id, pb 
     for (const [k, v] of keep) { try { if (v === null) localStorage.removeItem(k); else safeStore.setItem(k, v); } catch (_) {} }
   }
 }
-window.__tyre = { aimAt(x, z) { if (state !== 'aim') return null; if (flick.aimMode !== 'spot') flick.setAimMode('spot', true, false); setSpot({ x, y: terrain.heightAt(x, z), z }); return spotFinish(); }, get spot() { return spot ? { ...spot, answer: spotAnswer, solving: !!spotJob, marker: spotMarker.state } : null; }, pickSpot, setAimMode(m) { flick.setAimMode(m); }, buildings() { return props.wrecks ? props.wrecks.list.map((w) => ({ id: w.id, name: w.name, x: w.x, y: w.y, z: w.z, r: w.r, top: w.top, J: w.J, down: w.down })) : []; }, wreck(id, dx = 0, dz = 1) { return props.wrecks ? props.wrecks.force(id, dx, dz) : null; }, failNextBuild() { failNextBuild = true; }, get area() { return areaId; }, get worldBusy() { return worldBusy; }, hill() { return { colliders: props.colliders.length, puppet: props.puppet, broken: brokenOn(props) }; }, get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, get myLook() { return myLook; }, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, setRamps, swivelRamp, setRampLevel, get rampLevel() { return stands[0] ? stands[0].level : rampChoice; }, get rampChoice() { return rampChoice; }, get stands() { return stands; }, edgeWall() { const W = props.edgeWall; return W ? { ...EDGE_WALL, pieces: W.pieces.length, broken: W.pieces.filter((c) => c.broken).length, gates: W.gates, triangles: W.triangles } : null; }, get rampSet() { return rampSet; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get settings() { return settings; }, setShake, setMusic, changeSetting, get settingsPanel() { return settingsPanel; }, get haptics() { return haptics; }, get timeFx() { return timeFx; }, get speedLines() { return speedLines; }, get throws() { return throwCount(); }, overrideThrows, get music() { return music; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, startDaily, get daily() { return daily; }, launch, finishRun, pause: () => pauser.request('test'), resume: () => pauser.resume(), get paused() { return pauser.paused; }, get pauseSheet() { return pauseSheet; }, get about() { return about; }, playOut, bestBit: () => startBestBit(), stopBestBit, get bestBitInfo() { return { on: bestBit.on, t: bestBit.t, moment: bestBit.m, taped: tape.n, calm: !!bestBit.calm }; }, snapshot, demoResult, shareThrow, hold(on = true) { holdSim = !!on; }, get veil() { return veilEl ? veilEl.className : ''; }, get ambience() { return { sea: seaK, wait: sheepCalls.wait, on: !pauser.paused }; }, snapAmbience, get perf() { return perf; }, get particles() { return particles; }, get sfx() { return sfx; }, get wheel() { return wheel; }, get diag() { return diag; } };
+window.__tyre = { aimAt(x, z) { if (state !== 'aim') return null; if (flick.aimMode !== 'spot') flick.setAimMode('spot', true, false); setSpot({ x, y: terrain.heightAt(x, z), z }); return spotFinish(); }, get spot() { return spot ? { ...spot, answer: spotAnswer, solving: !!spotJob, marker: spotMarker.state } : null; }, pickSpot, setAimMode(m) { flick.setAimMode(m, false, false); }, get spotLaunchWaiting() { return !!spotLaunch; }, loadArea, buildings() { return props.wrecks ? props.wrecks.list.map((w) => ({ id: w.id, name: w.name, x: w.x, y: w.y, z: w.z, r: w.r, top: w.top, J: w.J, down: w.down })) : []; }, wreck(id, dx = 0, dz = 1) { return props.wrecks ? props.wrecks.force(id, dx, dz) : null; }, failNextBuild() { failNextBuild = true; }, get area() { return areaId; }, get worldBusy() { return worldBusy; }, hill() { return { colliders: props.colliders.length, puppet: props.puppet, broken: brokenOn(props) }; }, get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, get myLook() { return myLook; }, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, setRamps, swivelRamp, setRampLevel, get rampLevel() { return stands[0] ? stands[0].level : rampChoice; }, get rampChoice() { return rampChoice; }, get stands() { return stands; }, edgeWall() { const W = props.edgeWall; return W ? { ...EDGE_WALL, pieces: W.pieces.length, broken: W.pieces.filter((c) => c.broken).length, gates: W.gates, triangles: W.triangles } : null; }, get rampSet() { return rampSet; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get settings() { return settings; }, setShake, setMusic, changeSetting, get settingsPanel() { return settingsPanel; }, get haptics() { return haptics; }, get timeFx() { return timeFx; }, get speedLines() { return speedLines; }, get throws() { return throwCount(); }, overrideThrows, get music() { return music; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, startDaily, get daily() { return daily; }, launch, finishRun, pause: () => pauser.request('test'), resume: () => pauser.resume(), get paused() { return pauser.paused; }, get pauseSheet() { return pauseSheet; }, get about() { return about; }, playOut, bestBit: () => startBestBit(), stopBestBit, get bestBitInfo() { return { on: bestBit.on, t: bestBit.t, moment: bestBit.m, taped: tape.n, calm: !!bestBit.calm }; }, snapshot, demoResult, shareThrow, hold(on = true) { holdSim = !!on; }, get veil() { return veilEl ? veilEl.className : ''; }, get ambience() { return { sea: seaK, wait: sheepCalls.wait, on: !pauser.paused }; }, snapAmbience, get perf() { return perf; }, get particles() { return particles; }, get sfx() { return sfx; }, get wheel() { return wheel; }, get diag() { return diag; } };
 
 boot().catch(err => {
   console.error(err);

@@ -104,3 +104,44 @@ test('a spot aimed at: knocked off line, the tyre steers back to it; it turns on
   const off = rollTo({ x: 0, z: -45 }, [thing('hayBale', -5, -12)], [-5, -12]);
   assert.ok(off > 3, `the bale off the way is passed by ${off.toFixed(2)} m`);
 });
+
+test('on the real hill, steering to a spot goes the same way at 30 and 60 fps (review 1.23: up to 53 m apart)', async () => {
+  const { Terrain } = await import('../js/world/terrain.js');
+  const T = new Terrain(), empty = { queryColliders: () => 0 };
+  for (const [id, aim] of [['woolshedRidge', 0.3], ['trig', -0.3], ['harbourView', 0.2]]) {
+    const site = T.launchSites.find((s) => s.id === id);
+    const h = site.heading + aim;
+    const goal = { x: site.position.x - Math.sin(h) * 120, z: site.position.z - Math.cos(h) * 120 };
+    const go = (dt) => {
+      const b = new TyreBody(buildWheelSpec('car', 'steel', 1));
+      b.applyThrow({ power: 0.85, aimYaw: aim - 0.15, loft: 0.04, tilt: 0, yawOffset: 0, spin: 0.8, position: site.position, heading: site.heading, terrain: T });
+      b.goal = goal;
+      for (let t = 0; t < 14 - 1e-9; t += dt) b.step(dt, T, empty);
+      return b.position;
+    };
+    const a = go(1 / 60), c = go(1 / 30);
+    assert.ok(Math.hypot(a.x - c.x, a.z - c.z) < 2, `${id}: ${a.x.toFixed(1)},${a.z.toFixed(1)} at 60 fps vs ${c.x.toFixed(1)},${c.z.toFixed(1)} at 30`);
+  }
+});
+
+test('the assist decides on the same clock whatever the frame rate (review 1.23: a 30 fps and a 60 fps phone went different ways)', () => {
+  const things = [thing('hayBale', 3, -14), thing('hayBale', -4, -30), thing('hayBale', 6, -50)];
+  const go = (dt) => {
+    const b = new TyreBody(buildWheelSpec('car', 'steel', 1));
+    b.applyLaunch({ position: { x: 0, y: 0, z: 0 }, heading: 0, speed: 9, terrain: flat });
+    b.goal = { x: 10, z: -70 };
+    const P = world(things);
+    for (let t = 0; t < 7 - 1e-9; t += dt) b.step(dt, flat, P);
+    return b.position;
+  };
+  const a = go(1 / 60), c = go(1 / 30), d = go(1 / 47);
+  assert.ok(Math.hypot(a.x - c.x, a.z - c.z) < 0.3, `60 vs 30 fps: ${a.x.toFixed(2)},${a.z.toFixed(2)} vs ${c.x.toFixed(2)},${c.z.toFixed(2)}`);
+  assert.ok(Math.hypot(a.x - d.x, a.z - d.z) < 0.3, `60 vs 47 fps: ${a.x.toFixed(2)},${a.z.toFixed(2)} vs ${d.x.toFixed(2)},${d.z.toFixed(2)}`);
+});
+
+test('it never steers at something up in the air (a balloon, a plane) or over the tyre\'s head', () => {
+  for (const more of [{ air: true, mass: 900 }, { cy: 10, mass: Infinity, stiffness: 2e4 }]) {
+    const r = roll([thing('balloon', 3, -14, more)], [3, -14], true);
+    assert.equal(r.maxRate, 0, JSON.stringify(more));
+  }
+});

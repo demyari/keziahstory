@@ -6,6 +6,7 @@ import { Terrain } from '../js/world/terrain.js';
 import { TyreBody } from '../js/physics/tyreBody.js';
 import { buildWheelSpec } from '../js/data/tyres.js';
 import { solveAimNow } from '../js/game/aimSolve.js';
+import { RampSet, launchRampDef } from '../js/world/ramps.js';
 
 const terrain = new Terrain();
 const PARAMS = { power: 0.85, aimYaw: 0, loft: 0.04, tilt: 0, yawOffset: 0, spin: 0.8, style: 'roll' };
@@ -20,12 +21,14 @@ function pointAt(spec, site, aimYaw, power, R) {
   }
   return null;
 }
-/** How near a throw comes to (x, z). */
-function nearest(spec, site, r, target) {
+const NOTHING = { queryColliders: () => 0 };
+/** How near a throw comes to (x, z), thrown as the game throws it: steering for the spot. */
+function nearest(spec, site, r, target, T = terrain) {
   const b = new TyreBody(spec);
-  b.applyThrow({ ...PARAMS, aimYaw: r.aimYaw, power: r.power, position: site.position, heading: site.heading, terrain });
+  b.applyThrow({ ...PARAMS, aimYaw: r.aimYaw, power: r.power, position: site.position, heading: site.heading, terrain: T });
+  b.goal = { x: target.x, z: target.z };
   let best = Infinity;
-  for (let t = 0; t < 30; t += 1 / 60) { b.step(1 / 60, terrain); best = Math.min(best, Math.hypot(b.position.x - target.x, b.position.z - target.z)); }
+  for (let t = 0; t < 30; t += 1 / 60) { b.step(1 / 60, T, NOTHING); best = Math.min(best, Math.hypot(b.position.x - target.x, b.position.z - target.z)); }
   return best;
 }
 
@@ -65,4 +68,49 @@ test('the same marker gives the same answer, and one out of reach says so', () =
   const side = solveAimNow(spec, PARAMS, site, terrain, { x: site.position.x - Math.sin(h) * 80, z: site.position.z - Math.cos(h) * 80 }, { maxAim: 0.61 });
   assert.ok(side.edge && Math.abs(Math.abs(side.aimYaw) - 0.61) < 1e-9, JSON.stringify(side));
   assert.equal(a.edge, false);
+});
+
+test('from a launch ramp at any steepness, the ramp turned with each try: the throw still finds the spot (review 1.23)', () => {
+  const spec = buildWheelSpec('car', 'steel', 1);
+  const T = new Terrain();
+  const site = T.launchSites.find((s) => s.id === 'trig');
+  for (const level of [0, 2, 4]) {
+    const set = new RampSet(T, [launchRampDef(site, 0, site.launch, level)]);
+    T.setRamps(set);
+    site.position.y = T.heightAt(site.position.x, site.position.z);
+    const ramp = { on: (a) => { ramp.was = set.putShape(0, set.shapeFor(0, launchRampDef(site, a, site.launch, level))); }, off: () => { if (ramp.was) set.putShape(0, ramp.was); ramp.was = null; } };
+    for (const [aim, R] of [[0.3, 70], [-0.4, 90]]) {
+      const h = site.heading + aim, target = { x: site.position.x - Math.sin(h) * R, z: site.position.z - Math.cos(h) * R };
+      const before = set.ramps[0];
+      const r = solveAimNow(spec, PARAMS, site, T, target, { maxAim: 0.61, ramp });
+      assert.equal(set.ramps[0], before, 'the ramp is put back as it was');
+      set.update(0, launchRampDef(site, r.aimYaw, site.launch, level));       // (the game turns it to the answer)
+      const real = nearest(spec, site, r, target, T);
+      assert.ok(r.reached && real < 2.5, `level ${level}, aim ${aim} at ${R} m: thrown at ${r.aimYaw.toFixed(3)} it passes ${real.toFixed(2)} m away (solver said ${r.miss.toFixed(2)})`);
+      set.update(0, launchRampDef(site, 0, site.launch, level));
+    }
+  }
+});
+
+test('the yellow path, drawn for a spot, goes through the spot as the throw will (review 1.23)', async () => {
+  const { PathPredictor } = await import('../js/game/predict.js');
+  const spec = buildWheelSpec('car', 'steel', 1);
+  const scene = { add() {}, remove() {} };
+  for (const id of ['woolshedRidge', 'trig']) {
+    const site = terrain.launchSites.find((s) => s.id === id);
+    const target = pointAt(spec, site, -0.3, 0.85, 90);
+    const r = solveAimNow(spec, PARAMS, site, terrain, target, { maxAim: 0.61 });
+    const path = new PathPredictor(scene, terrain);
+    path.request(spec, { ...PARAMS, aimYaw: r.aimYaw, power: r.power, goal: target }, site);
+    for (let i = 0; i < 400 && !path.done; i++) path._work(50);
+    let best = Infinity;
+    for (let i = 1; i < path.points.length; i++) {
+      // (nearest point of each piece of the band, not only its corners)
+      const a = path.points[i - 1], b = path.points[i], dx = b.x - a.x, dz = b.z - a.z, L = dx * dx + dz * dz || 1;
+      const t = Math.max(0, Math.min(1, ((target.x - a.x) * dx + (target.z - a.z) * dz) / L));
+      best = Math.min(best, Math.hypot(a.x + dx * t - target.x, a.z + dz * t - target.z));
+    }
+    const real = nearest(spec, site, r, target);
+    assert.ok(Math.abs(best - real) < 1.5 && best < 2.5, `${id}: the band passes ${best.toFixed(2)} m from the spot, the throw ${real.toFixed(2)} m`);
+  }
 });
