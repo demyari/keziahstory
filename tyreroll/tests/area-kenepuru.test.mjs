@@ -7,6 +7,7 @@ import { heightAtGrid, N, X0, CELL } from '../js/world/terrain/areaKit.js';
 import { Terrain } from '../js/world/terrain.js';
 import { Props } from '../js/world/props.js';
 import { GROUNDS } from '../js/world/grounds.js';
+import { simulateThrows } from '../tools/lib/throws.mjs';
 
 const SEED = 20251;
 const t0 = performance.now();
@@ -71,22 +72,17 @@ test('kenepuru: every spot (but the road) has 300 m of downhill along its headin
   }
 });
 
-test('kenepuru: the road spot starts with open ground ahead and a real drop (it started in the scrub and the pines, and most throws stopped within 70 m)', () => {
-  const s = d.launchSites.find((q) => q.id === 'msRoad');
+test('kenepuru: throws from the road spot get well down the hill (from where it was, in the scrub and the pines, most stopped within 70 m)', () => {
+  // nine real throws, the way the planners throw: three tyres, three aims, a firm throw. (Review 13: a check of the
+  // ground along the aims passed while dead ahead met scrub at 40 m, so this throws the tyres instead.)
   const T = new Terrain(undefined, { area: 'kenepuru' });
-  const stop = new Set(['scrub', 'water', 'rock']);
-  // along each of the five middle aims: how far from 20 m out before the first scrub, water or rock (up to 400 m)
-  let free = 0;
-  for (const a of [-0.28, -0.14, 0, 0.14, 0.28]) {
-    const dx = -Math.sin(s.heading + a), dz = -Math.cos(s.heading + a);
-    let r = 20;
-    while (r < 400 && !stop.has(T.groundAt(s.position.x + dx * r, s.position.z + dz * r).id)) r += 5;
-    free += r / 5;
-  }
-  assert.ok(free >= 100, `only ${free.toFixed(0)} m of open ground ahead of the road spot, on average`);
-  const fx = -Math.sin(s.heading), fz = -Math.cos(s.heading);
-  const drop = s.position.y - H(s.position.x + fx * 300, s.position.z + fz * 300);
-  assert.ok(drop > 20, `the road spot drops only ${drop.toFixed(1)} m over 300 m`);
+  const P = new Props(T);
+  P.shuffle(0);
+  const s = T.launchSites.find((q) => q.id === 'msRoad');
+  const runs = simulateThrows(T, P, s, { wheels: [['car', 'steel', 1], ['truck', 'truckSteel', 1], ['mtb', 'bikeSpoked', 0]], aims: [-0.14, 0, 0.14], powers: [0.8], seconds: 60 });
+  const ds = runs.map((r) => { const e = r.path[r.path.length - 1]; return Math.hypot(e[0] - s.position.x, e[2] - s.position.z); }).sort((u, v) => u - v);
+  assert.ok(ds[4] >= 150, `median throw from the road spot ${ds[4].toFixed(0)} m (${ds.map((d) => d.toFixed(0)).join(', ')})`);
+  assert.ok(ds[2] >= 80, `a third of the throws stop within ${ds[2].toFixed(0)} m`);
 });
 
 test('kenepuru: the sea fills the -Z end; big hills at the +Z end', () => {

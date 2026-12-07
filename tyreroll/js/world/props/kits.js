@@ -89,7 +89,7 @@ function kitTools(P) {
 }
 
 /**
- * Fences across the runs: below every launch spot, from 90 m down its fall line (past where the ski jump stands) to
+ * Fences across the runs: below every launch spot, from where its fall line has dropped 40 m (and at least 90 m down, past the ski jump) to
  * ~560 m, a fence every 120-150 m (as far apart as Awhitu's paddock fences), each following the contour up to ~90 m either side of the fall line, the way field and
  * terrace fences run round a hill. A line stops at what it must not cross (spec.stop grounds, water, roads, buildings,
  * clear zones and lanes, ground too steep to stand a post in, or another fence). Jitter from a hash, not the props'
@@ -130,9 +130,13 @@ function contourFences(P, K, spec) {
   P.fallLines.forEach((fl, si) => {
     if (!fl || fl.length < 2) return;
     const end = Math.min(fl[fl.length - 1].s, spec.reach || 560);
-    let s = 90 + 20 * hash(si, 0);
-    for (let n = 0; s < end; n++) {
+    // the first fence goes where the hill has dropped 40 m (a tyre is going fast enough there to break through or jump
+    // it; these hills start gently, and a fence at 90 m stopped half the throws dead at 30 km/h), and never before 90 m
+    const yTop = T.heightAt(fl[0].x, fl[0].z), deep = fl.find((q) => q.s >= 90 && yTop - T.heightAt(q.x, q.z) >= 40);
+    let s = (deep ? Math.min(deep.s, 220) : 90) + 20 * hash(si, 0);
+    for (let n = 0, miss = 0; s < end; n++) {
       const p = at(fl, s);
+      let placed = false;
       if (p && lineOk(p.x, p.z)) {
         const y0 = T.heightAt(p.x, p.z), half = (spec.half || 90) * (0.75 + 0.5 * hash(si, n + 7));
         const pts = [...trace(p.x, p.z, y0, -1, half, p.fx, p.fz).reverse(), { x: p.x, z: p.z }, ...trace(p.x, p.z, y0, 1, half, p.fx, p.fz)];
@@ -143,8 +147,12 @@ function contourFences(P, K, spec) {
           P.fences.addLine(pts, { type: kind.type, hot: !!kind.hot, name: kind.name, gates: 0, spacing: 5 });
           K.planFence(pts);
           made++;
+          placed = true;
         }
       }
+      // (no room for a fence just there, on a rock or by a paddy: try a little further down before giving up on this one)
+      if (!placed && miss < 4) { s += 10; miss++; continue; }
+      miss = 0;
       s += spec.gap[0] + (spec.gap[1] - spec.gap[0]) * hash(si, n + 3);
     }
   });

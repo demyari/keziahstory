@@ -795,7 +795,8 @@ export class Props {
         }
       }
     }
-    // the Sounds: every bach has a back-yard fence (Bach Run goes over them). Its front looks at the sea (props/sounds.js)
+    // the Sounds: a back-yard fence behind each bach (Bach Run goes over them; where the yard runs up a cut bank too steep
+    // for posts, or over the road, the fence builder leaves that part out, so the western three have none). Its front looks at the sea (props/sounds.js)
     if (this.kit === 'sounds') {
       for (const h of (feats.find((f) => f.type === 'baches') || {}).houses || []) {
         const yaw = Math.cos(h.yaw) > 0 ? h.yaw + Math.PI : h.yaw, hw = (h.w || 8) / 2 + 3, b0 = (h.d || 6) / 2 + 1.5, b1 = b0 + 11;

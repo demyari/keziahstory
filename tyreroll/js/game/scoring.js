@@ -85,7 +85,7 @@ const PER_COLLIDER_LIMIT = 2; // a single object can only score twice per run
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 
-const PLACE_FENCE = /(Boar fence|Deer net|Goat fence|Terrace fence|Bach fence)\s*$/i;
+const PLACE_FENCE = /(Boar fence|Deer net|Deer fence|Goat fence|Terrace fence|Bach fence)\s*$/i;
 
 /** Map any event/collider kind name to a KINDS key (or 'other'). */
 export function classifyKind(raw, data = {}) {

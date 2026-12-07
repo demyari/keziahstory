@@ -12,6 +12,8 @@ import { RAMP_DATA } from '../js/world/rampData.js';
 import { TARGET_DATA } from '../js/game/targetData.js';
 import { END_DATA } from '../js/world/props/endData.js';
 import { SPOT_MEDALS } from '../js/data/spotMedals.js';
+import { segsCross } from '../js/world/props/util.js';
+import { Scoring } from '../js/game/scoring.js';
 
 const built = new Map();
 const world = (id) => {
@@ -122,6 +124,53 @@ test('fences to smash below every spot in every place (the game is about fences:
       const len = Math.min(500, P.fallLines[i][P.fallLines[i].length - 1].s) - 15, need = Math.round(80 * len / 485);
       assert.ok(n >= need, `${s.id}: only ${n} fence spans within 100 m of the ${len + 15} m below it (want ${need})`);
     });
+  }
+});
+
+// where each wire span crosses a spot's fall line: [{ s (m down the line), drop (m below the top), name }]
+const crossings = (T, P, i) => {
+  const fl = P.fallLines[i], y0 = T.heightAt(fl[0].x, fl[0].z), out = [];
+  for (const q of P.fences.spans) {
+    if (q.type !== 'wire') continue;
+    for (let k = 1; k < fl.length; k++) {
+      const a = fl[k - 1], b = fl[k];
+      if (segsCross(a.x, a.z, b.x, b.z, q.a.x, q.a.z, q.b.x, q.b.z)) { out.push({ s: b.s, drop: y0 - T.heightAt(b.x, b.z), name: q.line && q.line.name }); break; }
+    }
+  }
+  return out.sort((u, v) => u.s - v.s);
+};
+
+test('the fences cross the runs (not only run beside them): at least two across every fenced fall line in 15-500 m', () => {
+  for (const id of ['kumano', 'ghandruk']) {
+    const { T, P } = world(id);
+    T.launchSites.forEach((s, i) => {
+      if (s.bigAir) return;
+      const n = crossings(T, P, i).filter((c) => c.s >= 15 && c.s <= 500).length;
+      assert.ok(n >= 2, `${s.id}: ${n} fences across its fall line`);
+    });
+  }
+});
+
+test('no fence across a run before the hill has dropped 35 m (Kumano\'s gentle tops: a fence at 90 m stopped half the throws dead at 30 km/h)', () => {
+  for (const id of ['kumano', 'ghandruk']) {
+    const { T, P } = world(id);
+    T.launchSites.forEach((s, i) => {
+      if (s.bigAir) return;
+      const first = crossings(T, P, i).find((c) => c.s >= 15);
+      if (first) assert.ok(first.drop >= 35, `${s.id}: the ${first.name} crosses at ${first.s} m, only ${first.drop.toFixed(0)} m below the top`);
+    });
+  }
+});
+
+test('every fence in Japan and Nepal is called by its own name when it snaps, never a No.8 wire (review 13: the Deer fence was)', () => {
+  const sc = new Scoring({ tyreSpec: { mass: 22, outerRadius: 0.33 }, site: { id: 'x', name: 'X', difficulty: 1 } });
+  let id = 1;
+  for (const a of ['kumano', 'ghandruk']) {
+    const { P } = world(a);
+    for (const name of new Set(P.fences.spans.filter((q) => q.type === 'wire').map((q) => q.line.name))) {
+      const label = sc.onPropEvent('wireBreak', { id: id++, name: `Wire — ${name}` }).label;
+      assert.doesNotMatch(label, /No\.8/, `${a}: the ${name} snaps as "${label}"`);
+    }
   }
 });
 
