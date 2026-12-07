@@ -3,12 +3,13 @@
 
 /**
  * props: a Props. Returns lists of indices / ids:
- *   { wires, posts, gates, smashed, fell, squashed, jack, dead, trees, burnt, charred, roast, extras }
+ *   { wires, posts, gates, smashed, fell, squashed, jack, dead, trees, burnt, charred, roast, extras, buildings }
  * jack: the id of each part of a jack-knifed rig, negative if it folded the other way. burnt: things that are alight
  * or burnt out. roast: animals alight or roasted. extras: 'plane' (shot down), 'balloon:pop', 'balloon:loose'.
+ * buildings: the ids of the buildings that have fallen down (world/props/wrecks.js).
  */
 export function brokenOn(P) {
-  const F = P.fences, out = { wires: [], posts: [], gates: [], smashed: [], fell: [], squashed: [], jack: [], dead: [], trees: [], burnt: [], charred: [], roast: [], extras: [] };
+  const F = P.fences, out = { wires: [], posts: [], gates: [], smashed: [], fell: [], squashed: [], jack: [], dead: [], trees: [], burnt: [], charred: [], roast: [], extras: [], buildings: [] };
   for (let w = 0; w < F.wBroken.length; w++) if (F.wBroken[w]) out.wires.push(w);
   F.posts.forEach((p, i) => { if (p.snapped) out.posts.push(i); });
   F.gates.forEach((g, i) => { if (!g.latched) out.gates.push(i); });
@@ -27,6 +28,7 @@ export function brokenOn(P) {
   if (E && E.plane && E.plane.state !== 'fly') out.extras.push('plane');
   if (E && E.balloon && E.balloon.state !== 'tied') out.extras.push('balloon:' + E.balloon.state);
   if (P.traffic) for (const v of P.traffic.list) if (v.state !== 'drive') out.extras.push('traffic:' + v.idx);
+  if (P.wrecks) for (const w of P.wrecks.list) if (w.down) out.buildings.push(w.id);
   return out;
 }
 

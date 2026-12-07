@@ -1,12 +1,13 @@
 // The buildings of the other places (world/areas.js): drawn into the same merged mesh as Awhitu's woolshed and
-// farmhouse (scenery.js StaticBuilder), each with a box collider round it. They do not break; the stuff round them does.
+// farmhouse (scenery.js StaticBuilder), each with a box collider round it. Each falls down when hit hard enough
+// (wrecks.js): the bridges, the jetty and the prayer flags do not.
 //
 //   const B = new Buildings(sb)      sb: the props' StaticBuilder
 //   B.tileHouse / thatchHouse / shrine / pagoda / torii / footbridge          (Kumano)
 //   B.stoneHouse / lodge / tinShed / stupa / gompa / chorten / maniWall / suspensionBridge / flagLine   (Ghandruk)
 //   B.bach / boatshed / jetty / mooredBoat / musselLine                     (Kenepuru)
 // Each takes the ground position, a yaw (THREE yaw: the frame's local +X runs along it) and its size.
-import { MATERIALS } from './scenery.js';
+import { MATERIALS, wrapWrecks } from './scenery.js';
 
 const { TIMBER, CONCRETE, IRON, ROCK } = MATERIALS;
 const VERMILION = 0xc8401e;
@@ -17,6 +18,7 @@ export class Buildings {
     this.sb = sb;
     this.props = sb.props;
     this.T = sb.props.terrain;
+    wrapWrecks(this, ['tileHouse', 'thatchHouse', 'shrine', 'pagoda', 'torii', 'stoneHouse', 'tinShed', 'stupa', 'gompa', 'bach', 'boatshed']);
   }
 
   /** A frame on the highest corner of the footprint, and the plinth under it down to the lowest. */
@@ -208,17 +210,19 @@ export class Buildings {
   }
 
   maniWall(points) {
-    // a low wall of carved stones; the tyre bounces off it
+    // a low wall of carved stones; each length of it falls on its own (wrecks.js)
     const sb = this.sb;
     for (let i = 0; i < points.length - 1; i++) {
       const a = points[i], b = points[i + 1], L = Math.hypot(b.x - a.x, b.z - a.z);
       if (L < 0.5) continue;
+      const mine = sb.wrecks.begin(sb.gb);
       const xm = (a.x + b.x) / 2, zm = (a.z + b.z) / 2, yaw = Math.atan2(-(b.z - a.z), b.x - a.x), gy = this.T.heightAt(xm, zm);
       const F = sb.frame(xm, gy, zm, yaw);
       sb.box(F, 0, 0.55, 0, L + 0.1, 1.3, 1.2, 0x8a867c);
       sb.box(F, 0, 1.26, 0, L + 0.2, 0.14, 1.4, 0x6a665e);
       for (let k = 0; k < Math.floor(L / 0.9); k++) sb.box(F, -L / 2 + 0.45 + k * 0.9, 0.7, 0.61, 0.7, 0.5, 0.02, k % 3 ? 0x5a5e66 : 0x3a4a6a);
       sb.collider('wall', 'Mani wall', F, 0, 0.5, 0, L / 2 + 0.05, 0.9, 0.62, ROCK);
+      if (mine) sb.wrecks.end(sb.gb);
     }
   }
 

@@ -236,7 +236,7 @@ export function replayContacts(props, flat, tyre, stats, lateMs = 0) {
 // ---------------------------------------------------------------------------------------------- outcomes
 const STUFF_WHAT = ['smash', 'boom', 'squash', 'topple', 'zone', 'jack'];
 const EXTRA_WHAT = ['plane', 'pop', 'loose', 'wreck'];          // (wreck: traffic.js, 1.17)
-const KINDS = 'wpgtasefbr';       // wire, post, gate, tree, animal burst, stuff, extras (plane, balloon), fire, animal alight (b), animal roasted
+const KINDS = 'wpgtasefbrh';      // wire, post, gate, tree, animal burst, stuff, extras (plane, balloon), fire, animal alight (b), animal roasted, house (a building fell: wrecks.js)
 const unit = (x, z) => { const l = Math.hypot(x, z); return l > 1e-6 ? [r3(x / l), r3(z / l)] : [1, 0]; };
 const r5 = (v) => Math.round(v * 1e5) / 1e5;
 const one = (v) => Math.max(-1, Math.min(1, r3(+v || 0)));
@@ -259,6 +259,7 @@ export function outcomeOf(type, d) {
     const a = d.what === 'topple' && o && o.fall ? unit(o.fall.dx, o.fall.dz) : d.what === 'jack' && o && o.jk ? [o.jk.s < 0 ? -1 : 1] : [];
     return { ty: 's', id: +d.id.slice(2), w: d.what, a };
   }
+  if (type === 'stuff' && d && d.what === 'collapse' && typeof d.id === 'string' && /^bd\d{1,5}$/.test(d.id)) return { ty: 'h', id: +d.id.slice(2), a: [one(d.dx), one(d.dz)] };
   if (type === 'planeDown' && c && c.air) return { ty: 'e', id: c.id, w: 'plane', a: [r5(Math.max(0, Math.min(1, +d.frac || 0))), one(d.nx), one(d.nz)] };
   if (type === 'traffic' && d.what === 'wreck' && c && c._veh) return { ty: 'e', id: c.id, w: 'wreck', a: [one(d.nx), one(d.nz)] };
   if (type === 'balloon' && c && (d.what === 'pop' || d.what === 'loose')) return { ty: 'e', id: c.id, w: d.what, a: d.what === 'loose' ? [one(d.nx), one(d.nz)] : [] };
@@ -279,7 +280,7 @@ export function cleanOutcome(m) {
   if (m.ty === 's') { if (!STUFF_WHAT.includes(m.w)) return null; out.w = m.w; }
   if (m.ty === 'e') { if (!EXTRA_WHAT.includes(m.w)) return null; out.w = m.w; }
   // a direction is made unit length here; none given (or nearly none) stays 0, 0 and the thing picks its own
-  const dirAt = m.ty === 'p' || m.ty === 't' || (m.ty === 's' && m.w === 'topple') ? 0 : -1;
+  const dirAt = m.ty === 'p' || m.ty === 't' || m.ty === 'h' || (m.ty === 's' && m.w === 'topple') ? 0 : -1;
   if (dirAt >= 0) {
     const l = Math.hypot(out.a[dirAt], out.a[dirAt + 1]);
     if (l > 0.5) { out.a[dirAt] /= l; out.a[dirAt + 1] /= l; } else { out.a[dirAt] = 0; out.a[dirAt + 1] = 0; }
@@ -293,7 +294,7 @@ export function cleanOutcome(m) {
  * no such thing). stats: { told, refused }.
  */
 export function applyOutcome(props, ev, stats) {
-  const c = ev.ty === 's' || ev.ty === 'f' ? null : props.colliders[ev.id - 1];
+  const c = ev.ty === 's' || ev.ty === 'f' || ev.ty === 'h' ? null : props.colliders[ev.id - 1];
   let did = null;                   // null = not a thing this phone knows; false = already so; true = forced now
   props._told = true;
   try {
@@ -308,6 +309,7 @@ export function applyOutcome(props, ev, stats) {
     else if (c && props.extras && props.extras.force) did = props.extras.force(c, ev.w, ev.a[0], ev.a[1], ev.a[2]);
   }
   else if (ev.ty === 'f') { if (props.fire && props.fire.forceIgnite) did = props.fire.forceIgnite(ev.id); }
+  else if (ev.ty === 'h') { if (props.wrecks) did = props.wrecks.force(ev.id, ev.a[0], ev.a[1]); }
   else if (ev.ty === 'b') { if (c && c._a && props.animals) did = props.animals.forceLight(c); }
   else if (ev.ty === 'r') { if (c && c._a && props.animals) did = props.animals.forceRoast(c); }
   } finally { props._told = false; }

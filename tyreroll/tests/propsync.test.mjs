@@ -111,7 +111,7 @@ test('the second turn starts on the hill the first turn left: a second roll over
 });
 
 // ------------------------------------------------------------------------------------------------ one kind at a time
-test('each kind of breakage is told and happens: wire, post, gate, tree, smash, explosion, squash, topple, jack-knife, animal', () => {
+test('each kind of breakage is told and happens: wire, post, gate, tree, smash, explosion, squash, topple, jack-knife, building, animal', () => {
   const F = A.fences, S = A.stuff;
   const wire = F.wireColliders.find((c) => !c.broken);
   const post = F.posts.find((p) => !p.strainer && !p.open && p.collider && !p.collider.broken);
@@ -131,6 +131,7 @@ test('each kind of breakage is told and happens: wire, post, gate, tree, smash, 
     ['stuff:squash', squash.collider, { F: 3000, n: 5, ny: -1, nx: 0 }, (b) => b.squashed.includes(squash.id)],
     ['stuff:topple', topple.collider, { F: 200000, n: 60 }, (b) => b.fell.includes(topple.id)],
     ['stuff:jack', jack.collider, { F: 200000, n: 60 }, (b) => b.jack.some((id) => Math.abs(id) === jack.id)],
+    ['stuff:collapse', A.wrecks.list[0].colliders[0], { F: 400000, n: 30 }, (b) => b.buildings.includes(A.wrecks.list[0].id)],
     ['sheepPop', sheep.collider, { F: 60000, n: 40, rs: 30 }, (b) => b.dead.length === 1],
     ['chickenPop', hen.collider, { F: 3000, n: 10, rs: 30 }, (b) => b.dead.length === 1],
   ];

@@ -1,5 +1,6 @@
 // Power poles and lines, concrete troughs, papa rocks, and one merged static mesh for the woolshed + yards,
 // farmhouse, ute, trig beacon, lighthouse, cattle stops and letterbox posts. (Trees and bushes live in flora.js.)
+import { WreckSystem } from './wrecks.js';
 import { THREE, GeoBuilder, materials, instanced, mat, clamp } from './util.js';
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
@@ -72,6 +73,9 @@ export class StaticBuilder {
   constructor(props) {
     this.props = props;
     this.gb = new GeoBuilder();
+    // every building it draws can fall down (wrecks.js); the woolshed, the farmhouse and the lighthouse here, the rest in buildings.js
+    this.wrecks = props.wrecks = new WreckSystem(props);
+    wrapWrecks(this, ['woolshed', 'farmhouse', 'lighthouse']);
   }
   frame(x, y, z, yaw) { return { x, y, z, yaw, m: new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(_up, yaw), new THREE.Vector3(1, 1, 1)) }; }
   toWorld(F, lx, ly, lz) { return new THREE.Vector3(lx, ly, lz).applyMatrix4(F.m); }
@@ -112,6 +116,7 @@ export class StaticBuilder {
   }
   collider(kind, name, F, lx, ly, lz, hx, hy, hz, material) {
     const c = this.toWorld(F, lx, ly, lz);
+    // (props.addCollider files it with the building being drawn, if any: wrecks.js)
     return this.props.addCollider({
       type: 'box', cx: c.x, cy: c.y, cz: c.z, hx, hy, hz, yaw: F.yaw, mass: Infinity,
       material: { ...material }, stiffness: material.stiffness, damping: material.damping, kind, name, broken: false,
@@ -312,7 +317,23 @@ export class StaticBuilder {
     if (!this.gb.triangles) return null;
     const mesh = new THREE.Mesh(this.gb.build(), materials().lambert);
     mesh.name = 'farmBuildings';
+    // (the parts of it that fall down are written to again: wrecks.js)
+    if (this.wrecks.list.length) { mesh.geometry.attributes.position.setUsage(THREE.DynamicDrawUsage); mesh.geometry.attributes.normal.setUsage(THREE.DynamicDrawUsage); }
+    this.wrecks.attach(mesh);
     return mesh;
+  }
+}
+
+/** Make each of obj's builder methods (names) draw one building that can fall down: wrecks.js begin/end round it. */
+export function wrapWrecks(obj, names) {
+  const sb = obj.sb || obj;
+  for (const n of names) {
+    const f = obj[n];
+    if (typeof f !== 'function') throw new Error('no builder ' + n);
+    obj[n] = function (...args) {
+      const mine = sb.wrecks.begin(sb.gb);
+      try { return f.apply(this, args); } finally { if (mine) sb.wrecks.end(sb.gb); }
+    };
   }
 }
 

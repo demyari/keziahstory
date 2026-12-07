@@ -123,6 +123,7 @@ export class Props {
     if (c.stiffness === undefined && c.material) c.stiffness = c.material.stiffness;
     if (c.damping === undefined && c.material) c.damping = c.material.damping;
     if (!c.onContact) c.onContact = noop;
+    if (this._wreckCur && !dynamic) this._wreckCur.colliders.push(c);       // (part of a building being drawn: wrecks.js)
     this.colliders.push(c);
     if (dynamic === 'slow') { this.slowList.push(c); this._bounds(c); this.slowDirty = true; }
     else if (dynamic) { this.dynamic.push(c); this._bounds(c); }
@@ -271,6 +272,7 @@ export class Props {
     this.loose.update(dt);
     this.trees.update(dt);
     this.stuff.update(dt, this.tyre);
+    if (this.wrecks) this.wrecks.update(dt);
     this.extras.update(dt, this.tyre);
     this.traffic.update(dt, this.tyre);
     if (this.eye && (this._cullT = (this._cullT ?? 1) + dt) > 0.3) { this._cullT = 0; this.stuff.cull(this.eye.x, this.eye.z, Number.isFinite(fx) ? fx : this.eye.x, Number.isFinite(fz) ? fz : this.eye.z); }
@@ -350,6 +352,7 @@ export class Props {
     this.loose.reset();
     this.trees.reset();
     this.stuff.reset();
+    if (this.wrecks) this.wrecks.reset();
     this.slowDirty = true;              // (the whole grid again: some of it was put away or dealt out somewhere new)
     this.extras.reset();
     if (this.traffic) this.traffic.reset();

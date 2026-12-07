@@ -26,7 +26,7 @@ export function musicScene(g) {
  * 'fire', or '' (nothing). Whoever's tyre did it: a watcher's music reacts as the thrower's does.
  */
 export function musicBump(type, data) {
-  if (type === 'stuff') return data && data.what === 'boom' ? 'big' : '';
+  if (type === 'stuff') return data && (data.what === 'boom' || data.what === 'collapse') ? 'big' : '';
   if (type === 'planeDown') return 'big';
   if (/Pop$|^animalHit$|^bullHit$|^roast$/.test(type)) return 'animal';
   if (type === 'ignite' || type === 'animalFire') return 'fire';

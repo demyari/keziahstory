@@ -272,6 +272,12 @@ export class Mayhem {
             if (d.camera && this.hud && this.hud.toast) this.hud.toast(`📸 ${Math.round((d.speed || 0) * 3.6)} km/h in a 50 zone`, 1800);
           }
         } else if (w === 'topple') { sfx.play('creak', 1); if (d.snd) sfx.play(d.snd, 0.8); }
+        else if (w === 'collapse') {
+          // a building caves in (world/props/wrecks.js): the creak, the crash of what it was made of, the thump
+          sfx.play('creak', 1); if (d.snd) sfx.play(d.snd, 1); sfx.play('crunch', 1); sfx.thud(1);
+          rig.addShake(1.1);
+          if (this.haptics) this.haptics.play('boom', 0.8);
+        }
         else if (w === 'thud') { sfx.thud(1); sfx.play('crunch', 1); rig.addShake(d.shake || 0.6); }
         else if (w === 'jack') {
           sfx.play('horn', 1); sfx.play('tank', 1); rig.addShake(d.shake || 0.8);

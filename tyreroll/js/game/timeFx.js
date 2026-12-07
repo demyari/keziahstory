@@ -61,7 +61,7 @@ export class TimeFx {
  */
 // (stored and frozen: this runs inside the physics step, which allocates nothing)
 const feel = (stop, buzz) => Object.freeze({ stop, buzz });
-const STUFF_FEEL = { smash: feel(90, 1), knock: feel(50, 0.6), squash: feel(50, 0.6), clang: feel(0, 0.6) };
+const STUFF_FEEL = { smash: feel(90, 1), knock: feel(50, 0.6), squash: feel(50, 0.6), clang: feel(0, 0.6), collapse: feel(120, 1) };      // (collapse: a building, wrecks.js)
 // sheep and cows have hits of their own name (js/world/props/animals.js); every other animal sends animalHit
 const EVENT_FEEL = { bullHit: feel(110, 1), postSnap: feel(45, 0.6), animalHit: feel(50, 0.6), sheepHit: feel(50, 0.6), cowHit: feel(60, 0.6),
   gateBurst: feel(45, 0.6), treeFelled: feel(60, 0.6), wireHit: feel(0, 0.6), wireBreak: feel(0, 0.8) };
