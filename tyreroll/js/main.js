@@ -749,7 +749,7 @@ function setupUi() {
     onAim: (y) => { aimYaw = y; throwParams.aimYaw = y; turnAim(); },
     onPose: (p) => { throwParams = p; aimYaw = p.aimYaw || 0; if (spot && gripKey(p) !== spotKey) solveSpot(); turnAim(); rig.windUp(p.held ? p.held.pull : 0); },
     onTarget: (fx, fy, done) => pickSpot(fx, fy, done),
-    onAimMode: (m) => { sfx.ui('pop'); if (m === 'free') clearSpot(); else hud.toast('Touch the hill where you want it to go', 1800); },
+    onAimMode: (m) => { sfx.ui('pop'); if (m === 'free') clearSpot(); else flick.say('Touch the hill where you want it to go', 2000); },
     onThrow: (f) => launch(f),
     onRamp: (lv) => setRampLevel(lv),
     onUnlock: () => sfx.ui('record'),
@@ -1044,10 +1044,10 @@ function groundAt(fx, fy, out) {
 function pickSpot(fx, fy, done) {
   if (state !== 'aim' || mpThrow || !site) return;
   const p = groundAt(fx, fy, { x: 0, y: 0, z: 0 });
-  if (!p) { if (done) hud.toast('Touch the hill, not the sky', 1400); return; }
+  if (!p) { if (done) flick.say('Touch the hill, not the sky', 1600); return; }
   // (not on top of yourself: a spot behind or at your feet is no use)
   const dx = p.x - site.position.x, dz = p.z - site.position.z;
-  if (Math.hypot(dx, dz) < 6) { if (done) hud.toast('Further down the hill', 1400); return; }
+  if (Math.hypot(dx, dz) < 6) { if (done) flick.say('Further down the hill', 1600); return; }
   // (worked out once the finger lifts: the camera turns with the aim, and would pull the hill out from under it)
   setSpot(p, done);
   if (done) sfx.ui('pop');
@@ -1090,7 +1090,7 @@ function spotDone(ans) {
   spotMarker.setState(good ? 'found' : 'far');
   flick.setAim(ans.aimYaw, true);
   if (good) sfx.ui('pop');
-  else if (!spotToldFar) { spotToldFar = true; sfx.thud(0.3); hud.toast(ans.reached ? 'The hill pulls it away: this is as near as it gets' : 'Too far to reach from here: aiming as near as it gets', 2200); }
+  else if (!spotToldFar) { spotToldFar = true; sfx.thud(0.3); flick.say(ans.edge ? 'Too far round to aim at: as near as it gets' : ans.reached ? 'The hill pulls it away: as near as it gets' : 'Out of reach: aiming as near as it gets', 2600); }
 }
 
 /** The answer for the spot, finishing the work now if it is not done (the throw cannot wait for it). */

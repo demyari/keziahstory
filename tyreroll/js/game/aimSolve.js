@@ -5,8 +5,9 @@
 //
 //   const job = aimSolver(spec, params, site, terrain, target, { maxAim })   a generator: next() does a little work
 //   const r = solveAimNow(spec, params, site, terrain, target, opts)         all at once (tests, tools)
-//   r = { aimYaw, power, miss, reached, tries }   miss: how far (m) the copy's line passed from the marker
+//   r = { aimYaw, power, miss, reached, edge, tries }   miss: how far (m) the copy's line passed from the marker
 //                                                  reached: false when even full power stops short of it
+//                                                  edge: the aim is as far round as it goes (maxAim)
 //
 // aimYaw follows the throw's own convention: + is to the left, and the tyre leaves along heading site.heading + aimYaw,
 // direction (-sin h, -cos h).
@@ -86,6 +87,7 @@ export function* aimSolver(spec, params, site, terrain, target, { maxAim = 0.61 
     if (reached) break;
   }
   best.tries = tries;
+  best.edge = Math.abs(best.aimYaw) >= maxAim - 1e-9;          // (as far round as the aim goes)
   return best;
 }
 

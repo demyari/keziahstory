@@ -60,4 +60,9 @@ test('the same marker gives the same answer, and one out of reach says so', () =
   const r = solveAimNow(spec, PARAMS, site, terrain, back);
   assert.ok(Math.abs(r.aimYaw) <= 0.61 + 1e-9);
   assert.ok(!r.reached || r.miss > 20, JSON.stringify(r));
+  // well off to the side, past where the aim goes: it says so
+  const h = site.heading - Math.PI / 2;
+  const side = solveAimNow(spec, PARAMS, site, terrain, { x: site.position.x - Math.sin(h) * 80, z: site.position.z - Math.cos(h) * 80 }, { maxAim: 0.61 });
+  assert.ok(side.edge && Math.abs(Math.abs(side.aimYaw) - 0.61) < 1e-9, JSON.stringify(side));
+  assert.equal(a.edge, false);
 });

@@ -689,6 +689,8 @@ export class FlickInput {
   }
 
   _nudge(text) { this._note(text, 1800, true); }
+  /** A line in the hint box for a moment (the aim screen's own messages: the HUD is hidden while aiming). */
+  say(text, ms = 2000) { this._note(text, ms, false); }
 
   /** A line in the hint's place for a while: a nudge ("Flick up, harder!") gives a shake. */
   _note(text, ms, shake = false) {

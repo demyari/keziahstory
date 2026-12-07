@@ -553,6 +553,7 @@ html, body { overscroll-behavior: none; }
 }
 .tr-flick-mode { position: absolute; top: var(--tr-sat); right: var(--tr-sar); min-height: 48px; padding: 0 14px; font-size: 14px; }
 .tr-flick-aimmode { position: absolute; top: calc(var(--tr-sat) + 56px); right: var(--tr-sar); min-height: 48px; padding: 0 14px; font-size: 14px; }
+.tr-flick.is-learning .tr-flick-aimmode { top: var(--tr-sat); }       /* (the first throws: the only button up there) */
 /* the first few throws: aim and flick only */
 .tr-flick.is-learning .tr-throw-left, .tr-flick.is-learning .tr-throw-right,
 .tr-flick.is-learning .tr-throw-presets, .tr-flick.is-learning .tr-flick-mode { display: none; }
