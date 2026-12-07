@@ -1828,7 +1828,28 @@ export const RAMP_DATA = {
    "lip": 0.3
   }
  ],
- "msBush": [],
+ "msBush": [
+  {
+   "kind": "ski",
+   "x": 243.2,
+   "z": 416,
+   "dx": 0.697,
+   "dz": -0.717,
+   "L": 15,
+   "W": 9,
+   "lip": 0.33
+  },
+  {
+   "kind": "kicker",
+   "x": 292.6,
+   "z": 363.3,
+   "dx": 0.808,
+   "dz": -0.589,
+   "L": 12,
+   "W": 10,
+   "lip": 0.3
+  }
+ ],
  "msClearfell": [
   {
    "kind": "ski",

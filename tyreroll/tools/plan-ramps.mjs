@@ -31,6 +31,9 @@ const SIM_WHEELS = WHEELS.filter((w) => w[0] !== 'mtb' && w[0] !== 'aircraft');
 const simulate = (site, placed = []) => simulateThrows(terrain, props, site, { wheels: SIM_WHEELS, aims: AIMS, powers: POWERS, stage: placed, seconds: 80 });
 
 /** Is the ground under a ramp of this size clear and sensible? */
+// (a spot whose throws all go down a gully of scrub would get no ramps at all, Bush Edge 1.23: there the planning is
+// done again with the scrub allowed, the deck built over it)
+let scrubOK = false;
 function clear(def, others, allowRoad = false) {
   const dl = Math.hypot(def.dx, def.dz), dx = def.dx / dl, dz = def.dz / dl, hw = def.W / 2;
   const cols = [];
@@ -41,7 +44,7 @@ function clear(def, others, allowRoad = false) {
     const gr = terrain.groundAt(x, z);
     if (gr.isWater) return 'water';
     if (!allowRoad && /Road/.test(gr.id) && Math.abs(u) <= hw + 1) return 'road';
-    if (gr.id === 'scrub' && Math.abs(u) <= hw && s >= 0 && s <= def.L) return 'scrub';
+    if (!scrubOK && gr.id === 'scrub' && Math.abs(u) <= hw && s >= 0 && s <= def.L) return 'scrub';
     // (junk, tents and the like are cleared away for a ramp; fences, trees, buildings and stock are not)
     const nc = props.queryColliders(x, z, 1.6, cols);
     for (let i = 0; i < nc; i++) if (cols[i]._sys !== props.stuff) return 'something in the way: ' + (cols[i].kind || '?');
@@ -147,10 +150,11 @@ for (const site of terrain.launchSites.filter((s) => s.id === onlySite)) {
     console.log(site.id.padEnd(14), 'the giant jump:', stats(simulate(site, data[site.id])));
     continue;
   }
-  let runs = simulate(site);
-  const before = stats(runs);
-  const placed = [];
-  const reach0 = [...runs.map((r) => r.dist)].sort((a, b) => a - b)[Math.floor(runs.length * 0.6)];
+  let runs0 = simulate(site), runs, placed = [];
+  const before = stats(runs0);
+  for (scrubOK of [false, true]) {
+  runs = runs0; placed = [];
+  const reach0 = [...runs0.map((r) => r.dist)].sort((a, b) => a - b)[Math.floor(runs.length * 0.6)];
   // ---- the ski jump: starts 24-40 m down the line, as long as the clear ground allows
   let ski = null;
   // (a spot that starts on a farm track may have nowhere off the road: then the jump is built on the track)
@@ -190,6 +194,9 @@ for (const site of terrain.launchSites.filter((s) => s.id === onlySite)) {
   }
   // a kicker whose lip ends up level with the hill (the ground rises under it) is no ramp at all
   { const built = new RampSet(terrain, placed); for (let i = placed.length - 1; i >= 0; i--) if (!(built.ramps[i].lipHeight > 0.45)) placed.splice(i, 1); }
+  if (placed.length) break;
+  if (!scrubOK) console.log(site.id.padEnd(14), 'no clear ground for a ramp: trying again over the scrub');
+  }
   const after = stats(simulate(site, placed));
   data[site.id] = placed.map((p) => ({ kind: p.kind, x: r1(p.x), z: r1(p.z), dx: r3(p.dx), dz: r3(p.dz), L: p.L, W: p.W, lip: p.lip }));
   console.log(site.id.padEnd(14), `${placed.length} ramps:`, placed.map((p) => `${p.kind} L${p.L} lip ${(Math.atan(p.lip) * 180 / Math.PI).toFixed(0)}° @${Math.hypot(p.x - site.position.x, p.z - site.position.z).toFixed(0)} m (${p.share} of ${runs.length} throws, ${(p.speed * 3.6).toFixed(0)} km/h)`).join(' | '));

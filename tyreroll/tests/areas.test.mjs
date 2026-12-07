@@ -221,7 +221,8 @@ test('every spot in the new places points down the hill at its feet, not across 
 
 test('every launch spot has its ramps, hoops, run ends and medals planned', () => {
   for (const id of ALL_SITE_IDS) {
-    assert.ok(Array.isArray(RAMP_DATA[id]), id + ': no ramps (node tools/plan-ramps.mjs --area=...)');
+    // (at least one: a spot with none shows nothing when Ramps is on, and still takes the medals away, review 1.23)
+    assert.ok(Array.isArray(RAMP_DATA[id]) && RAMP_DATA[id].length > 0, id + ': no ramps (node tools/plan-ramps.mjs --area=...)');
     assert.ok(Array.isArray(TARGET_DATA[id]) && TARGET_DATA[id].length > 0, id + ': no hoops (node tools/plan-targets.mjs --area=...)');
     assert.ok(Array.isArray(END_DATA[id]) && END_DATA[id].length > 0, id + ': no run ends (node tools/plan-ends.mjs --area=...)');
     const m = SPOT_MEDALS[id];
