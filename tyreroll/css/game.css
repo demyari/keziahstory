@@ -896,6 +896,9 @@ html, body { overscroll-behavior: none; }
   .tr-vs-glyph { height: 24px; }
   .tr-vs-glyph svg { height: 24px; }
   .tr-throw-top { gap: 4px; }
+  /* (the ramp's − / + beside the aim readout, not under it: under it, it met the top of the loft slider) */
+  .tr-throw-top { flex-direction: row; flex-wrap: wrap; align-items: center; }
+  .tr-throw-top .tr-flick-hint { flex-basis: 100%; }
 }
 @media (max-width: 380px) {
   .tr-hud-v, .tr-hud-score-v { font-size: 20px; }

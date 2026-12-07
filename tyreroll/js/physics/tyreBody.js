@@ -888,11 +888,20 @@ export class TyreBody {
       // without its part about the axle (that would speed or slow the roll), and only while the tread carries the tyre.
       const kss = T.slopeSteer;
       if (kss > 0 && lyingness < 0.85) {
-        const share = Math.min(1, nTread / (m * G * (ny > 0.3 ? ny : 0.3))) * (1 - lyingness / 0.85);
+        // (share: the load on the tread as a part of the tyre's weight. Not capped at 1: a tyre bouncing down a rough
+        // hill is in the air most of the time and lands in short hard knocks, many times its weight, and over a bounce
+        // the ground still carries its whole weight on average, so it turns down the hill as much as one that rolls.
+        // Capped at the hardest landing worth counting, so one fall from a height does not spin it round)
+        const share = Math.min(T.slopeSteerPeak, nTread / (m * G * (ny > 0.3 ? ny : 0.3))) * (1 - lyingness / 0.85);
         const g0 = kss * share * m * G * this.R;
         const sx = nz * g0, sz = -nx * g0;                       // g0 (y x n): y x n = (n_z, 0, -n_x)
         const su = sx * ux + sz * uz;
-        Tx += sx - su * ux; Ty -= su * uy; Tz += sz - su * uz;
+        let tx = sx - su * ux, ty = -su * uy, tz = sz - su * uz;
+        // and none along the spin either: it only turns the spin, never adds to it or takes from it (a torque square
+        // to the spin does no work; a wobbling tyre's spin is not quite along its axle)
+        const ww = wx * wx + wy * wy + wz * wz;
+        if (ww > 1e-8) { const k = (tx * wx + ty * wy + tz * wz) / ww; tx -= k * wx; ty -= k * wy; tz -= k * wz; }
+        Tx += tx; Ty += ty; Tz += tz;
       }
       Tx -= sc * nx; Ty -= sc * ny; Tz -= sc * nz;
     }

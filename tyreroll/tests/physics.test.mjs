@@ -634,6 +634,26 @@ test('a fast tyre rolled across a steep slope turns down the fall line within se
   }
 });
 
+// The same on a rough steep hill, where a fast tyre spends most of its time in the air between short, hard landings
+// (measured on the real hills, 2026-12-07: a car tyre from the gully 75% airborne, still 45-50 degrees off the fall
+// line of a 33 degree slope after 8 s; it should turn down it the way a tyre on smooth ground does). Over a bounce
+// the ground still carries the tyre's whole weight on average, so the turning must not be lost with the bouncing.
+test('a tyre bouncing across a rough steep slope still turns down the fall line', () => {
+  const t = Math.tan(30 * Math.PI / 180);
+  // rises toward +z (fall line heading 0), with bumps that throw a fast tyre into the air
+  const ter = makeTerrain((x, z) => z * t + 0.35 * Math.sin(x / 1.7) * Math.sin(z / 2.1) + 0.25 * Math.sin((x - z) / 1.3), () => G.pasture);
+  for (const [tyre, rim, V] of [['car', 'steel', 12], ['roadBike', 'bikeSpoked', 10]]) {
+    const b = new TyreBody(buildWheelSpec(tyre, rim, tyre === 'car' ? 1 : 0));
+    b.applyLaunch({ speed: V, position: { x: 0, y: 0, z: 0 }, heading: 60 * Math.PI / 180, terrain: ter });
+    let air = 0, n = 0;
+    run(b, ter, 6, null, (bb) => { n++; if (!bb.contact.active) air++; });
+    const h = Math.atan2(-b.velocity.x, -b.velocity.z) * 180 / Math.PI;
+    assert.ok(finite(b));
+    assert.ok(air / n > 0.3, `${tyre}: the bumps should make it bounce (in the air ${(100 * air / n).toFixed(0)}% of the time)`);
+    assert.ok(Math.abs(h) < 30, `${tyre} at ${V} m/s across a bumpy 30 degree slope, ${(100 * air / n).toFixed(0)}% in the air: still heading ${h.toFixed(0)} degrees off the fall line after 6 s`);
+  }
+});
+
 test('on level ground a straight throw stays straight and a leaning tyre still carves toward its lean', () => {
   const ter = flat(G.pasture);
   const b = new TyreBody(buildWheelSpec('car', 'steel', 1));

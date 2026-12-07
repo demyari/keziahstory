@@ -57,8 +57,19 @@ test('the aim path: a band on the ground from your feet to where the tyre is lik
   assert.notEqual(path.points, before);
   assert.ok(!path.done);
   run(path);
-  const e2 = path.points[path.points.length - 1];
-  assert.ok(Math.hypot(e2.x - end.x, e2.z - end.z) > 15, 'a different aim, a different place');
+  // ...and the new band is where that throw goes (not a copy of the last one). (Not "far from the first": at the trig
+  // the hill is a funnel, and since tyres turn down a side slope, throws aimed either side both end in its gully)
+  const P2 = path.points, e2 = P2[P2.length - 1];
+  let apart = 0;
+  for (const q of P2) { let m = Infinity; for (const o of P) m = Math.min(m, Math.hypot(q.x - o.x, q.z - o.z)); apart = Math.max(apart, m); }
+  assert.ok(apart > 3, `the band moved with the aim (at most ${apart.toFixed(1)} m from the first)`);
+  const b2 = new TyreBody(spec);
+  b2.applyThrow({ ...throwOf({ aimYaw: 0.5 }), held: null, position: s.position, heading: s.heading, terrain });
+  let stopped2 = false; b2.onEvent = (t) => { if (t === 'stopped') stopped2 = true; };
+  for (let i = 0; i < 28 * 60 && !stopped2; i++) b2.step(1 / 60, terrain);
+  // (as for the first: the band ends where it stops, or where the prediction ran out, along the same road)
+  if (stopped2) assert.ok(Math.hypot(b2.position.x - e2.x, b2.position.z - e2.z) < 6, 'the end of the new band is where the turned throw stops');
+  else { let m = Infinity; for (const q of P2) m = Math.min(m, Math.hypot(q.x - b2.position.x, q.z - b2.position.z)); assert.ok(m < 12, `the turned throw goes along the new band (${m.toFixed(1)} m off it)`); }
   path.hide();
   assert.ok(!path.band.visible && !path.head.visible && !path.pin.visible);
   path.dispose();

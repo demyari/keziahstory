@@ -88,6 +88,7 @@ export const TUNING = {
   rrSizeRef: 0.35,           // ground rollRes scaled by sqrt(rrSizeRef / R), clamped:
   rrSizeMin: 0.45, rrSizeMax: 1.6,
   slopeSteer: 1.5,           // share of the torque gravity would have on a tyre held square to a side slope (turns it downhill)
+  slopeSteerPeak: 30,        // the most load (times the tyre's weight) a landing counts for in slope steer
   pivotScrub: 0.12,          // pivot (yaw) scrub torque = mu N W * pivotScrub at low speed
   ringRollRes: 6,            // multiple of rolling resistance for a sidewall ring rolling on its edge (wobble decay)
   spinDampAxial: 0.001,      // air spin damping, * Ia (1/s) (was 0.02: 20x too lossy, tyre-mechanics P1-3)
