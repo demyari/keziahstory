@@ -286,6 +286,8 @@ export class Scoring {
     const fence = (kind === 'wireBreak' || kind === 'wireTwang') && name && PLACE_FENCE.exec(String(name));
     if (fence) label = `${kind === 'wireBreak' ? 'Snapped' : 'Twanged'} the ${fence[1].toLowerCase()}!`;
     if (kind === 'wireBreak' || kind === 'wireTwang') this.lastFence = fence ? fence[1].toLowerCase() : null;
+    // (Japan's and Nepal's walls: stuffAreas.js, awards 'wall' and 'wallBump')
+    if ((kind === 'wall' || kind === 'wallBump') && name) this.lastFence = String(name).toLowerCase();
     const award = { kind, label, base, combo, heft, points, time: this.time };
     if (cost) award.cost = cost;
     if (own) award.own = true;
@@ -561,8 +563,8 @@ export class Scoring {
     if (m.distance >= 500) medal('longhaul', 'Long Hauler', 'Rolled 500 m or more');
     if (m.air >= 2) medal('flyer', 'Frequent Flyer', '2+ seconds airborne');
     if (m.height >= 8) medal('skyhigh', 'Sky High', '8 m above the paddock');
-    const fence = this._count('wireTwang') + this._count('wireBreak') + this._count('postSnap') + this._count('postHit') + this._count('gate');
-    if (fence >= 3 || this._count('wireBreak') + this._count('postSnap') >= 2) medal('fencewrecker', 'Fence Wrecker', 'The farmer will be thrilled');
+    const fence = this._count('wireTwang') + this._count('wireBreak') + this._count('postSnap') + this._count('postHit') + this._count('gate') + this._count('wall') + this._count('wallBump');
+    if (fence >= 3 || this._count('wireBreak') + this._count('postSnap') + this._count('wall') >= 2) medal('fencewrecker', 'Fence Wrecker', 'The farmer will be thrilled');
     if (this._count('sheep') >= 1) medal('shepherd', 'Sheep Botherer', 'Bowled a woolly one');
     if (this._count('cow') >= 1) medal('moo', 'Moo-ver', 'Moved a cow');
     if (this.bestCombo >= 3) medal('combo', 'Chain Reaction', `x${this.bestCombo} hit combo`);
@@ -577,13 +579,13 @@ export class Scoring {
   _headline(total) {
     const m = this.max;
     const seed = Math.round(m.distance * 7 + total);
-    const fenceHits = this._count('wireTwang') + this._count('wireBreak') + this._count('postHit') + this._count('postSnap');
+    const fenceHits = this._count('wireTwang') + this._count('wireBreak') + this._count('postHit') + this._count('postSnap') + this._count('wallBump');
     const destruction = this.hits.filter((h) => DESTRUCTIVE.has(h.kind) || (this._dyn.get(h.kind) || {}).destructive).length;
     const gullyGround = /mud|scrub|gorse|bush|swamp|longgrass|stream|creek|gully/i.test(this.lastGround);
     let headline;
     if (this.splash && this.splash.harbour) headline = pick(this.words.splash, seed);
     else if (this.splash) headline = pick(HEADLINES.pond, seed);
-    else if (fenceHits > 0 && m.distance < 60 && this._count('wireBreak') === 0) headline = pick(this.lastFence ? ['The fence won', `The ${this.lastFence} wins`] : this.words.fenceWon, seed);
+    else if (fenceHits > 0 && m.distance < 60 && this._count('wireBreak') + this._count('wall') === 0) headline = pick(this.lastFence ? [/wall/.test(this.lastFence) ? 'The wall won' : 'The fence won', `The ${this.lastFence} wins`] : this.words.fenceWon, seed);
     else if (this.mass >= 500 && destruction >= 2) headline = pick(HEADLINES.absoluteUnit, seed);
     else if (m.distance < 15) headline = pick(HEADLINES.short, seed);
     else if (gullyGround && m.distance < 600) headline = pick(HEADLINES.gully, seed);

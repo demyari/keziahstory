@@ -992,7 +992,7 @@ export class Props {
   _nearFenceLine(x, z, d) {
     if (!this._postGrid) {
       this._postGrid = new Map();
-      for (const sp of this.fences.spans) {
+      for (const sp of this.wallSpans ? [...this.fences.spans, ...this.wallSpans] : this.fences.spans) {
         const k = Math.floor((sp.a.x + sp.b.x) / 16) * 100003 + Math.floor((sp.a.z + sp.b.z) / 16);
         let a = this._postGrid.get(k); if (!a) this._postGrid.set(k, a = []); a.push(sp);
       }

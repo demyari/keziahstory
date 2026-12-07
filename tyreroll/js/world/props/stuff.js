@@ -16,7 +16,7 @@
 //   topple   too heavy to shift, but hit hard enough it goes over like a tree, flattening what is under it
 //   jack     an articulated truck: it swings round its hitch (the two halves of a rig are one group)
 //
-//   stuff.add(typeId, x, z, yaw, { y, tint, group, to }) -> object      stuff.build()      stuff.update(dt, tyre)
+//   stuff.add(typeId, x, z, yaw, { y, tint, group, to, sx }) -> object   (sx: a box stretched along its length, walls)      stuff.build()      stuff.update(dt, tyre)
 //   stuff.reset()      stuff.count(typeId?)      stuff.types (ids in use)
 //
 // Events (through props, each carrying the award to score): 'stuff' { what: 'knock' | 'smash' | 'squash' | 'bounce' |
@@ -101,6 +101,7 @@ export class StuffSystem {
       tint: opts.tint != null ? opts.tint : (T.tints ? T.tints[this.list.length % T.tints.length] : 0xffffff),
       group: opts.group || null, to: opts.to || null, supported: opts.y != null, stacked: opts.y != null, cool: 0,
       set: opts.set || null, inside: opts.inside || null, zip: opts.zip || null, fell: false, fall: null, jk: null,
+      sx: b && b[0] === 'box' && opts.sx > 0 ? opts.sx : 1,
     };
     if (b) {
       const m = T.soft ? SOFT : (T.mass < 40 ? LIGHT : HARD);
@@ -109,7 +110,7 @@ export class StuffSystem {
         mass: Number.isFinite(T.mass) ? T.mass : Infinity, material, stiffness: material.stiffness, damping: material.damping,
         kind: T.kind || type, name: T.name, broken: false, onContact: stuffOnContact, _sys: this, _o: o, award: false,
       };
-      const c0 = b[0] === 'box' ? { type: 'box', cx: x, cy: o.y0, cz: z, hx: b[1], hy: b[2], hz: b[3], yaw }
+      const c0 = b[0] === 'box' ? { type: 'box', cx: x, cy: o.y0, cz: z, hx: b[1] * o.sx, hy: b[2], hz: b[3], yaw }
         : b[0] === 'cyl' ? { type: 'cylinder', x, z, y0: base + (T.lift || 0), y1: base + (T.lift || 0) + b[2], r: b[1] }
           : { type: 'sphere', cx: x, cy: o.y0, cz: z, r: b[1] };
       o.collider = P.addCollider({ ...c0, ...common }, 'slow');
@@ -178,7 +179,7 @@ export class StuffSystem {
       if (arr[0].roam) { mesh.userData.roam = true; mesh.frustumCulled = false; mesh.userData.items = arr; }
       // how far away it is worth drawing: a gnome 150 m, a tent 300 m, a shipping container from across the farm
       const g = geos.get(type); if (!g.boundingSphere) g.computeBoundingSphere();
-      mesh.userData.reach = Math.max(150, Math.min(520, g.boundingSphere.radius * 150));
+      mesh.userData.reach = T.reach || Math.max(150, Math.min(520, g.boundingSphere.radius * 150));
       this.meshes.set(key, mesh);
       this.group.add(mesh);
     }
@@ -253,9 +254,9 @@ export class StuffSystem {
       if (th > 1e-5) {
         // a pole whipping over: pivot at its foot
         _q2.setFromAxisAngle(_ax.set(o.lz / th, 0, -o.lx / th), th);
-        _m.compose(_v.set(o.x, o.y - o.hy, o.z), _q2.multiply(_q), _s.set(1, 1, 1));
+        _m.compose(_v.set(o.x, o.y - o.hy, o.z), _q2.multiply(_q), _s.set(o.sx, 1, 1));
       } else {
-        _m.compose(_v.set(o.x, o.y, o.z), _q, _s.set(1, 1, 1));
+        _m.compose(_v.set(o.x, o.y, o.z), _q, _s.set(o.sx, 1, 1));
         _m.multiply(_m2.makeTranslation(0, -o.hy - (T.lift || 0), 0));
         if (o.sq > 0) _m.multiply(_m2.makeScale(1 + o.sq * 0.15, 1 - o.sq * (T.flat || 0.88), 1 + o.sq * 0.15));
       }

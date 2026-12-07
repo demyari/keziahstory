@@ -16,12 +16,12 @@ export const PLACE_WORDS = {
   kumano: {
     water: 'the Kitayama River', waterLong: 'the Kitayama River', splash: ['Into the river!', 'Kitayama splashdown!', 'Gone fishing!'],
     splashLabel: 'SPLASH! Into the Kitayama!', waterLine: ['River splashdown', 'Kitayama'], waterMedal: 'River Hero',
-    legend: 'Kumano Legend', fenceWon: ['The fence won', 'The boar fence wins'], waterFeat: false,
+    legend: 'Kumano Legend', fenceWon: ['The wall won', 'The stone wall wins'], waterFeat: false,
   },
   ghandruk: {
     water: 'the Modi Khola', waterLong: 'the Modi Khola', splash: ['Into the Modi Khola!', 'River splashdown!', 'Gone fishing!'],
     splashLabel: 'SPLASH! Into the Modi Khola!', waterLine: ['River splashdown', 'Modi Khola'], waterMedal: 'River Hero',
-    legend: 'Ghandruk Legend', fenceWon: ['The fence won', 'The goat fence wins'], waterFeat: false,
+    legend: 'Ghandruk Legend', fenceWon: ['The wall won', 'The stone wall wins'], waterFeat: false,
   },
   kenepuru: {
     water: 'the Sound', waterLong: 'Kenepuru Sound', splash: ['Into the Sound!', 'Kenepuru splashdown!', 'Gone fishing!'],

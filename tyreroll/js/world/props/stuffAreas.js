@@ -115,6 +115,52 @@ export const AREA_STUFF = {
     parts: [C(0xc8281e, 0, 0.42, 0, 0.16, 0.84), S(0xc8281e, 0, 0.84, 0, 0.16, 0.5), C(STEEL, 0, 0.98, 0, 0.04, 0.1)],
     award: aw('gasCylinder', 300, 'BOOM! Gas cylinder', 'Gas cylinders blown up', true),
   },
+  // ------------------------------------------------------------------ walls (Kumano and Ghandruk, in place of wire fences)
+  // A wall is laid out as a row of these, each 2.4 m long (stretched or shortened to fit: stuff.add's sx), standing a
+  // little into the hill (the stones go 0.5 m down so a piece on a slope never shows daylight under it). A tyre going
+  // hard enough bursts a piece and goes on, a little slower (it has given smash.J of its push to the wall: a car tyre
+  // loses about 3 m/s to a stone wall); one going too slowly bounces off it. Drawn from 450 m, so the walls down the
+  // hill show from the top.
+  stoneWall: {
+    name: 'Stone wall', body: ['box', 1.2, 0.45, 0.31], smash: { J: 60, bits: [12, [STONE, 0x7a766e, 0xa29d94, 0x5f6a48], 0.3, 6] }, snd: 'crunch', reach: 450,
+    tints: [0xffffff, 0xeeebe4, 0xf6f6f0, 0xe4e8dc],
+    parts: [B(0xb0aca2, 0, 0.15, 0, 2.4, 1.3, 0.56),
+      S(0xa8a498, -0.9, 0.8, 0, 0.3, 0.55), S(0x8e9474, -0.3, 0.83, 0.02, 0.32, 0.5), S(0xbcb8ae, 0.3, 0.8, -0.02, 0.3, 0.6), S(0x9a968c, 0.9, 0.82, 0, 0.31, 0.5),
+      ['oct', 0x8a867c, -0.75, 0.22, 0.28, 0.55, 0.36, 0.2], ['oct', 0xc8c4ba, 0.1, 0.5, 0.28, 0.6, 0.34, 0.2], ['oct', 0x7e7a70, 0.8, 0.2, 0.28, 0.5, 0.4, 0.2],
+      ['oct', 0xc8c4ba, -0.5, 0.52, -0.28, 0.6, 0.34, 0.2], ['oct', 0x8a867c, 0.35, 0.2, -0.28, 0.55, 0.38, 0.2], ['oct', 0x9c988e, 0.95, 0.55, -0.28, 0.4, 0.3, 0.2]],
+    award: aw('wall', 160, 'Smashed through a stone wall!', 'Walls smashed', true, 'fence'),
+    awards: { clang: aw('wallBump', 20, 'Bounced off the stone wall', 'Walls bounced off', false, 'fence') },
+  },
+  bambooFence: {
+    name: 'Bamboo fence', body: ['box', 1.2, 0.5, 0.08], smash: { J: 15, bits: [12, [0xc8b878, 0x9a8a58, 0x5a4a30], 0.28, 4] }, snd: 'wood', reach: 450,
+    tints: [0xffffff, 0xf0ece0, 0xe8e8d8],
+    parts: [B(0x5a4a30, -1.15, 0.35, 0, 0.09, 1.5, 0.09), B(0x5a4a30, 1.15, 0.35, 0, 0.09, 1.5, 0.09),
+      B(0xc8b878, 0, 0.3, 0.05, 2.4, 0.05, 0.05), B(0xc8b878, 0, 0.62, 0.05, 2.4, 0.05, 0.05), B(0xc8b878, 0, 0.94, 0.05, 2.4, 0.05, 0.05),
+      B(0xb4a46a, -0.8, 0.45, -0.02, 0.045, 1.3, 0.045), B(0xb4a46a, -0.4, 0.45, -0.02, 0.045, 1.3, 0.045), B(0xb4a46a, 0, 0.45, -0.02, 0.045, 1.3, 0.045),
+      B(0xb4a46a, 0.4, 0.45, -0.02, 0.045, 1.3, 0.045), B(0xb4a46a, 0.8, 0.45, -0.02, 0.045, 1.3, 0.045)],
+    award: aw('wall', 90, 'Flattened a bamboo fence!', 'Walls smashed', true, 'fence'),
+    awards: { clang: aw('wallBump', 20, 'Bounced off the bamboo fence', 'Walls bounced off', false, 'fence') },
+  },
+  dryStoneWall: {
+    name: 'Dry stone wall', body: ['box', 1.2, 0.47, 0.33], smash: { J: 60, bits: [12, [0x8a7f6e, 0x6e665a, 0xa49a88], 0.3, 6] }, snd: 'crunch', reach: 450,
+    tints: [0xffffff, 0xf2ede4, 0xe8e2d6, 0xf8f4ee],
+    parts: [B(0xaa9e88, 0, 0.18, 0, 2.4, 1.36, 0.6),
+      B(0x857a68, -0.8, 0.9, 0, 0.86, 0.1, 0.72, 0, 0.12, 0), B(0x9a8e7a, 0, 0.92, 0, 0.84, 0.1, 0.7, 0, -0.08, 0), B(0x7c7262, 0.8, 0.9, 0, 0.84, 0.1, 0.72, 0, 0.1, 0),
+      ['oct', 0xc2b6a0, -0.7, 0.2, 0.3, 0.7, 0.14, 0.2], ['oct', 0x7c7262, 0.25, 0.42, 0.3, 0.8, 0.12, 0.2], ['oct', 0xc2b6a0, 0.85, 0.64, 0.3, 0.6, 0.13, 0.2],
+      ['oct', 0x7c7262, -0.4, 0.62, -0.3, 0.8, 0.13, 0.2], ['oct', 0xc2b6a0, 0.5, 0.2, -0.3, 0.7, 0.14, 0.2], ['oct', 0x8e8270, -1.0, 0.42, -0.3, 0.5, 0.12, 0.2]],
+    award: aw('wall', 160, 'Smashed through a stone wall!', 'Walls smashed', true, 'fence'),
+    awards: { clang: aw('wallBump', 20, 'Bounced off the stone wall', 'Walls bounced off', false, 'fence') },
+  },
+  fieldWall: {
+    name: 'Field wall', body: ['box', 1.2, 0.34, 0.28], smash: { J: 40, bits: [10, [0x8a7f6e, 0x6e665a, 0x5a6a3a], 0.26, 6] }, snd: 'crunch', reach: 450,
+    tints: [0xffffff, 0xf2ede4, 0xe8e2d6],
+    parts: [B(0xaa9e88, 0, 0.07, 0, 2.4, 1.14, 0.52),
+      B(0x857a68, -0.6, 0.66, 0, 1.15, 0.1, 0.56, 0, 0.1, 0), B(0x7c7262, 0.6, 0.67, 0, 1.15, 0.1, 0.54, 0, -0.08, 0), B(0x6a7a44, 0.1, 0.73, 0, 0.6, 0.06, 0.4, 0, 0.3, 0),
+      ['oct', 0xc2b6a0, -0.6, 0.28, 0.26, 0.7, 0.13, 0.18], ['oct', 0x7c7262, 0.45, 0.42, 0.26, 0.8, 0.12, 0.18],
+      ['oct', 0x7c7262, -0.3, 0.4, -0.26, 0.8, 0.12, 0.18], ['oct', 0xc2b6a0, 0.7, 0.22, -0.26, 0.7, 0.13, 0.18]],
+    award: aw('wall', 120, 'Knocked a hole in a field wall!', 'Walls smashed', true, 'fence'),
+    awards: { clang: aw('wallBump', 20, 'Bounced off the field wall', 'Walls bounced off', false, 'fence') },
+  },
   // ------------------------------------------------------------------ Kenepuru (Marlborough Sounds)
   crayPot: {
     name: 'Cray pot', mass: 12, body: ['cyl', 0.42, 0.55], snd: 'plastic', pop: 5,

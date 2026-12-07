@@ -9,6 +9,7 @@
 // All of it from the props' own seeded generator: the same seed lays out the same hill on both phones.
 import { featurePoints, mat, THREE } from './util.js';
 import { FenceSystem } from './fences.js';
+import { STUFF } from './stuffData.js';
 import { AnimalSystem } from './animals.js';
 import { LooseSystem } from './loose.js';
 import { StaticBuilder } from './scenery.js';
@@ -85,7 +86,60 @@ function kitTools(P) {
     P.trees.add(sp, x, z, label); occ.add(x, z, pad * 0.6);
     return true;
   };
-  return { T, rng, S, occ, slope, groundId, ok, put, local, animalHerd, tree, nearPlanned, planFence };
+  // a wall (stuffAreas.js: stoneWall, bambooFence, dryStoneWall, fieldWall) along pts: planned now, laid at the end (buildWalls)
+  const wall = (pts, type, name) => { (P.wallLines ||= []).push({ pts, type, name }); planFence(pts); };
+  // a fence or a wall, whichever kind says ({ wall: typeId } or { type, hot, name } for wire)
+  const barrier = (pts, kind, opts = {}) => {
+    if (kind.wall) wall(pts, kind.wall, kind.name);
+    else { P.fences.addLine(pts, { type: kind.type, hot: !!kind.hot, name: kind.name, gates: 0, spacing: 5, ...opts }); planFence(pts); }
+  };
+  return { T, rng, S, occ, slope, groundId, ok, put, local, animalHerd, tree, nearPlanned, planFence, wall, barrier };
+}
+
+/**
+ * Lay the planned walls (kitTools' wall()) as rows of pieces: 2.4 m each where the line runs level, shorter where it
+ * climbs (no piece steps more than 0.45 m), none where blocked(x, z) (a road, water, a building, a clear zone) or
+ * where the ground is too steep to stand a wall on. Each piece stands across the slope at the height of its lower
+ * end plus a quarter of the step, so its stones go into the hill at the top and its 0.5 m footing covers the bottom.
+ * P.wallSpans: the pieces' ends, for _nearFenceLine (nothing else is set down on a wall).
+ */
+function buildWalls(P, blocked) {
+  const T = P.terrain, S = P.stuff, out = P.wallSpans = [];
+  for (const ln of P.wallLines || []) {
+    const pts = ln.pts, H = 2 * STUFF[ln.type].body[2];
+    // along the whole line, so the pieces meet at its bends (each piece is the chord between two points on it)
+    const cum = [0];
+    for (let k = 1; k < pts.length; k++) cum.push(cum[k - 1] + Math.hypot(pts[k].x - pts[k - 1].x, pts[k].z - pts[k - 1].z));
+    const total = cum[cum.length - 1];
+    let seg = 1;
+    const at = (d, o) => {
+      while (seg < pts.length - 1 && cum[seg] < d) seg++;
+      while (seg > 1 && cum[seg - 1] > d) seg--;
+      const A = pts[seg - 1], Bp = pts[seg], t = (d - cum[seg - 1]) / ((cum[seg] - cum[seg - 1]) || 1);
+      o.x = A.x + (Bp.x - A.x) * t; o.z = A.z + (Bp.z - A.z) * t;
+      return o;
+    };
+    const p = { x: 0, z: 0 }, q = { x: 0, z: 0 };
+    for (let s = 0; s < total - 0.5;) {
+      // the piece's length: as long as it can be without stepping more than 0.45 m
+      let L = Math.min(2.4, total - s);
+      at(s, p); at(s + L, q);
+      const hA = T.heightAt(p.x, p.z);
+      let hB = T.heightAt(q.x, q.z);
+      if (Math.abs(hB - hA) > 0.45) { L = Math.max(0.8, Math.min(L, L * 0.45 / Math.abs(hB - hA))); at(s + L, q); hB = T.heightAt(q.x, q.z); }
+      const dx = q.x - p.x, dz = q.z - p.z, c = Math.hypot(dx, dz), mx = (p.x + q.x) / 2, mz = (p.z + q.z) / 2;
+      const lo = Math.min(hA, hB), hi = Math.max(hA, hB);
+      // its foot: no more than 0.45 m above the lower end (the footing covers that) and low enough that 0.3 m of
+      // it still shows at the upper end; a quarter of the step up from the lower end when both can be had
+      const y = Math.min(lo + 0.45, Math.max(hi + 0.3 - H, lo + (hi - lo) * 0.25));
+      if (c > 0.5 && y >= hi + 0.3 - H - 1e-6 && !blocked(mx, mz)) {
+        S.add(ln.type, mx, mz, Math.atan2(-dz, dx), { y, sx: c / 2.4 });
+        out.push({ a: { x: p.x, z: p.z }, b: { x: q.x, z: q.z }, type: ln.type, name: ln.name });
+      }
+      s += L;
+    }
+  }
+  return out.length;
 }
 
 /**
@@ -167,8 +221,7 @@ function contourFences(P, K, spec) {
         for (let k = 1; k < pts.length; k++) len += Math.hypot(pts[k].x - pts[k - 1].x, pts[k].z - pts[k - 1].z);
         if (len >= 40) {
           const kind = spec.kinds[(si + made1++) % spec.kinds.length];
-          P.fences.addLine(pts, { type: kind.type, hot: !!kind.hot, name: kind.name, gates: 0, spacing: 5 });
-          K.planFence(pts);
+          K.barrier(pts, kind);
           made++;
           placed = true;
         }
@@ -195,7 +248,7 @@ function contourFences(P, K, spec) {
         const flush = () => {
           let len = 0;
           for (let k = 1; k < run.length; k++) len += Math.hypot(run[k].x - run[k - 1].x, run[k].z - run[k - 1].z);
-          if (len >= 40) { P.fences.addLine(run, { type: spec.sideKind.type, hot: !!spec.sideKind.hot, name: spec.sideKind.name, gates: 0, spacing: 5 }); K.planFence(run); made++; }
+          if (len >= 40) { K.barrier(run, spec.sideKind); made++; }
           run = [];
         };
         for (let s = 90; s <= end; s += 5) {
@@ -225,10 +278,12 @@ export function layoutKit(P, feats, kit) {
   const B = new Buildings(sb);
   const lay = LAYOUTS[kit];
   if (!lay) throw new Error('no layout for kit ' + kit);
+  P.wallLines = [];
   lay(P, feats, K, B);
-  // the fence lines were added along the way; nothing crosses a road, a building or a clear zone
+  // the fence lines and walls were added along the way; nothing crosses a road, a building or a clear zone
   const blocked = (x, z) => P._inWater(x, z, 0.4) || P._inClear(x, z, 0.5) || P._inLaneStart(x, z, 0) || P._inBuilding(x, z, 0) || P._roadClear(x, z) < 0.6;
   P.fences.build(blocked, 2800, []);
+  buildWalls(P, blocked);
   P._postGrid = null;
   P.trees.build();
   P.loose = new LooseSystem(P);
@@ -272,9 +327,9 @@ function layoutKumano(P, feats, K, B) {
     while (b < 60 && T.heightAt(br.x, br.z + b) < 0.8) b += 2;
     B.footbridge(br.x, br.z - a - 1, br.x, br.z + b + 1);
   }
-  // ---------- fences across the runs, before anything else is set down: electric boar fences and deer netting along the
-  // field and terrace edges (rural Japan's war on wild boar and deer: kilometres of it round every village's fields)
-  contourFences(P, K, { kinds: [{ type: 'std7', hot: true, name: 'Boar fence' }], gap: [120, 150], half: 90, side: [35, 55], sideKind: { type: 'netting', name: 'Deer net' },
+  // ---------- walls across the runs, before anything else is set down: dry-laid stone walls (ishigaki) along the field
+  // and terrace edges, and bamboo fences (yotsume-gaki) down the sides of the fields. They smash: stuffAreas.js
+  contourFences(P, K, { kinds: [{ wall: 'stoneWall', name: 'Stone wall' }], gap: [120, 150], half: 90, side: [35, 55], sideKind: { wall: 'bambooFence', name: 'Bamboo fence' },
     stop: new Set(['water', 'paddy', 'scrub', 'sand', 'shell']) });
 
   // ---------- the shrine: lanterns, the sake barrels offered there, a row of Jizo, the drum
@@ -338,10 +393,10 @@ function layoutKumano(P, feats, K, B) {
     for (let k = 0; k < 26; k++) { const a = rng.range(0, TAU), d = Math.sqrt(rng.next()) * r; put('kakiCrate', o.x + Math.cos(a) * d, o.z + Math.sin(a) * d, rng.range(0, TAU), { r: 0.4 }); }
     animalHerd('person', o.x, o.z, r * 0.6, 2, { look: 'farmerJp', name: 'Persimmon picker' });
     animalHerd('magpie', o.x, o.z, r, 5, { look: 'crow', name: 'Crow', award: { key: 'crow', pts: 150, hit: 'Got the crow!', line: 'Crows got', group: 'animal' }, roast: 'Toasted a crow!' });
-    // an electric boar fence round it (the farmers' war on wild pigs)
+    // a bamboo fence round it
     const pts = [];
     for (let k = 0; k <= 28; k++) { const a = k / 28 * TAU; pts.push({ x: o.x + Math.cos(a) * (r + 6), z: o.z + Math.sin(a) * (r + 6) }); }
-    P.fences.addLine(pts, { type: 'std7', hot: true, name: 'Boar fence', gates: 2, spacing: 5 });
+    K.wall(pts, 'bambooFence', 'Bamboo fence');
   }
 
   // ---------- the village: every house with its own clutter (drums and barrels always)
@@ -482,13 +537,13 @@ function layoutKumano(P, feats, K, B) {
     if (groundId(x, z) !== 'longGrass' || tm(x, z) > 0.1 || slope(x, z) > 0.6) continue;
     if (animalHerd('goat', x, z, 16, rng.int(3, 5), DEER, true) >= 2) herds++;
   }
-  // boar fences along the bottom of some terraces
+  // stone walls along the foot of some terraces
   for (let t = 0, nfz = 0; t < 400 && nfz < 6; t++) {
     const x = rng.range(-420, 420), z = rng.range(-440, -250);
     if (tm(x, z) < 0.6) continue;
     const y = contourYaw(x, z), pts = [];
     for (let k = -6; k <= 6; k++) pts.push(local(x, z, y, k * 6, 0));
-    if (pts.every((p) => K.ok(p.x, p.z, 0.5, 0.5))) { P.fences.addLine(pts, { type: 'netting', name: 'Deer fence', spacing: 4 }); nfz++; }
+    if (pts.every((p) => K.ok(p.x, p.z, 0.5, 0.5))) { K.wall(pts, 'stoneWall', 'Stone wall'); nfz++; }
   }
 }
 
@@ -529,9 +584,9 @@ function layoutGhandruk(P, feats, K, B) {
   // prayer flags (no collider: the tyre goes through them; they are drawn with the other fixed extras)
   const fl = f('prayerFlags');
   for (const l of fl ? fl.lines || [] : []) B.flagLine(P.extras.fixed, l.a, l.b, mat, THREE);
-  // ---------- fences across the runs, before anything else is set down: goat netting and wire along the terrace lips
-  // (the village keeps its goats and buffalo out of the millet). Terrace walls are rock: the fences run along them.
-  contourFences(P, K, { kinds: [{ type: 'std7', name: 'Terrace fence' }], gap: [120, 150], half: 90, side: [35, 55], sideKind: { type: 'netting', name: 'Goat fence' },
+  // ---------- walls across the runs, before anything else is set down: dry stone walls along the terrace lips and field
+  // walls down the sides of the fields (the village keeps its goats and buffalo out of the millet). They smash: stuffAreas.js
+  contourFences(P, K, { kinds: [{ wall: 'dryStoneWall', name: 'Dry stone wall' }], gap: [120, 150], half: 90, side: [35, 55], sideKind: { wall: 'fieldWall', name: 'Field wall' },
     stop: new Set(['water', 'scrub', 'sand', 'shell']) });
 
   // ---------- the gompa: a row of prayer wheels along its front, butter-lamp drums, monks' doko

@@ -21,6 +21,10 @@ const world = (id) => {
   return built.get(id);
 };
 const countOf = (P, type) => P.stuff.list.filter((o) => o.type === type).length;
+// what stands across the hills: wire spans (Awhitu, the Sounds) and wall pieces (Japan and Nepal, props/kits.js
+// buildWalls). n: how many 5 m wire spans' worth of fence each is.
+const barriers = (P) => [...P.fences.spans.filter((s) => s.type === 'wire').map((q) => ({ a: q.a, b: q.b, name: q.line && q.line.name, n: 1 })),
+  ...(P.wallSpans || []).map((q) => ({ a: q.a, b: q.b, name: q.name, n: Math.hypot(q.b.x - q.a.x, q.b.z - q.a.z) / 5 }))];
 
 test('every area has its own launch spots, and every spot belongs to one area', () => {
   const ids = AREAS.map((a) => a.id);
@@ -111,15 +115,15 @@ test("Awhitu's farm has none of the other places' things laid out on it", () => 
 test('fences to smash below every spot in every place (the game is about fences: Kumano had 0.7 km off the runs, Ghandruk none)', () => {
   for (const a of AREAS) {
     const { T, P } = world(a.id);
-    const spans = P.fences.spans.filter((s) => s.type === 'wire');
+    const spans = barriers(P);
     T.launchSites.forEach((s, i) => {
       if (s.bigAir || s.id === 'msClearfell' || s.id === 'msRoad' || ['lighthouse', 'hamiltonsGap', 'wreckers'].includes(s.id)) return;   // (the clear-fell, the road and the beach and dune runs are meant to be open)
       // where the tyres go: down the fall line (it bends away from the spot's heading on some hills), 15-500 m out
       const fl = P.fallLines[i].filter((p) => p.s >= 15 && p.s <= 500);
-      const n = spans.filter((q) => {
+      const n = Math.round(spans.filter((q) => {
         const mx = (q.a.x + q.b.x) / 2, mz = (q.a.z + q.b.z) / 2;
         return fl.some((p) => (p.x - mx) ** 2 + (p.z - mz) ** 2 < 100 * 100);
-      }).length;
+      }).reduce((t, q) => t + q.n, 0));
       // (as many as Awhitu's least fenced farm runs have, ~100 over 500 m; fewer for a run that is in the sea sooner)
       const len = Math.min(500, P.fallLines[i][P.fallLines[i].length - 1].s) - 15, need = Math.round(80 * len / 485);
       assert.ok(n >= need, `${s.id}: only ${n} fence spans within 100 m of the ${len + 15} m below it (want ${need})`);
@@ -127,17 +131,18 @@ test('fences to smash below every spot in every place (the game is about fences:
   }
 });
 
-// where each wire span crosses a spot's fall line: [{ s (m down the line), drop (m below the top), name }]
+// where each fence span or wall piece crosses a spot's fall line: [{ s (m down the line), drop (m below the top), name }]
+// (one crossing per line: a wall's pieces either side of where it crosses are the same wall)
 const crossings = (T, P, i) => {
   const fl = P.fallLines[i], y0 = T.heightAt(fl[0].x, fl[0].z), out = [];
-  for (const q of P.fences.spans) {
-    if (q.type !== 'wire') continue;
+  for (const q of barriers(P)) {
     for (let k = 1; k < fl.length; k++) {
       const a = fl[k - 1], b = fl[k];
-      if (segsCross(a.x, a.z, b.x, b.z, q.a.x, q.a.z, q.b.x, q.b.z)) { out.push({ s: b.s, drop: y0 - T.heightAt(b.x, b.z), name: q.line && q.line.name }); break; }
+      if (segsCross(a.x, a.z, b.x, b.z, q.a.x, q.a.z, q.b.x, q.b.z)) { out.push({ s: b.s, drop: y0 - T.heightAt(b.x, b.z), name: q.name }); break; }
     }
   }
-  return out.sort((u, v) => u.s - v.s);
+  out.sort((u, v) => u.s - v.s);
+  return out.filter((c, k) => k === 0 || c.s - out[k - 1].s > 3);
 };
 
 test('the fences cross the runs (not only run beside them): at least two across every fenced fall line in 15-500 m', () => {
@@ -162,14 +167,29 @@ test('no fence across a run before the hill has dropped 35 m (Kumano\'s gentle t
   }
 });
 
-test('every fence in Japan and Nepal is called by its own name when it snaps, never a No.8 wire (review 13: the Deer fence was)', () => {
-  const sc = new Scoring({ tyreSpec: { mass: 22, outerRadius: 0.33 }, site: { id: 'x', name: 'X', difficulty: 1 } });
-  let id = 1;
+test('Japan and Nepal have walls of their own, not NZ wire fences (user: "should be rock walls and what not to fit the country")', () => {
+  const want = { kumano: ['stoneWall', 'bambooFence'], ghandruk: ['dryStoneWall', 'fieldWall'] };
   for (const a of ['kumano', 'ghandruk']) {
     const { P } = world(a);
-    for (const name of new Set(P.fences.spans.filter((q) => q.type === 'wire').map((q) => q.line.name))) {
-      const label = sc.onPropEvent('wireBreak', { id: id++, name: `Wire — ${name}` }).label;
-      assert.doesNotMatch(label, /No\.8/, `${a}: the ${name} snaps as "${label}"`);
+    assert.equal(P.fences.spans.filter((q) => q.type === 'wire').length, 0, `${a} still has wire fences`);
+    for (const k of want[a]) assert.ok(countOf(P, k) > 500, `${a}: only ${countOf(P, k)} pieces of ${k}`);
+    // every piece breaks, and says so with a score and a sound
+    for (const k of want[a]) { const t = STUFF[k]; assert.ok(t.smash && t.smash.J > 0 && t.award && t.award.pts > 0 && t.snd, k); }
+  }
+});
+
+test('a wall piece stands on the ground: its footing reaches below the ground at both ends and its top stays above it', () => {
+  for (const a of ['kumano', 'ghandruk']) {
+    const { T, P } = world(a);
+    let n = 0;
+    for (const o of P.stuff.list) {
+      if (!/Wall|bamboo/.test(o.type) || (n++ % 7)) continue;
+      const half = 1.2 * o.sx, cx = Math.cos(o.yaw), cz = -Math.sin(o.yaw), top = o.base + 2 * o.hy;
+      for (const e of [-1, 1]) {
+        const g = T.heightAt(o.x0 + cx * half * e, o.z0 + cz * half * e);
+        assert.ok(o.base - 0.45 <= g + 1e-6, `${a} ${o.type} at ${o.x0.toFixed(0)},${o.z0.toFixed(0)}: the ground is ${(o.base - g).toFixed(2)} m below its foot (its footing goes 0.4-0.5 m down)`);
+        assert.ok(top - g >= 0.15, `${a} ${o.type} at ${o.x0.toFixed(0)},${o.z0.toFixed(0)}: buried (${(top - g).toFixed(2)} m showing)`);
+      }
     }
   }
 });

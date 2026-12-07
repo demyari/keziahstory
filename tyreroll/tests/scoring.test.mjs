@@ -175,6 +175,22 @@ test('headlines: fence won, short roll', () => {
   assert.match(s2.finish({ distance: 3 }).headline, /lawn|fizzer/i);
 });
 
+test('walls (Japan, Nepal) count as fences: bouncing off one is "the wall won", smashing two is a Fence Wrecker', async () => {
+  const { STUFF } = await import('../js/world/props/stuffData.js');
+  const ev = (type, what, id) => ({ kind: type, id, name: STUFF[type].name, what, award: what === 'smash' ? STUFF[type].award : STUFF[type].awards.clang });
+  const km = { id: 'kmSenmaida', name: 'Senmaida', difficulty: 1 };
+  const s = new Scoring({ tyreSpec: carSpec, site: km });
+  s.onPropEvent('stuff', ev('stoneWall', 'clang', 'st1'));
+  const r = s.finish({ distance: 25 });
+  assert.match(r.headline, /wall/i, r.headline);
+  assert.doesNotMatch(r.headline, /Number 8|boar fence/i);
+  const s2 = new Scoring({ tyreSpec: carSpec, site: km });
+  s2.onPropEvent('stuff', ev('stoneWall', 'smash', 'st2'));
+  s2.onPropEvent('stuff', ev('bambooFence', 'smash', 'st3'));
+  const r2 = s2.finish({ distance: 300 });
+  assert.ok(r2.medals.some((m) => m.id === 'fencewrecker'), JSON.stringify(r2.medals));
+});
+
 test('liveScore increases with progress', () => {
   const s = new Scoring({ tyreSpec: carSpec, site });
   const a = s.liveScore;
