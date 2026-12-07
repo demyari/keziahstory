@@ -88,7 +88,12 @@ export const TUNING = {
   rrSizeRef: 0.35,           // ground rollRes scaled by sqrt(rrSizeRef / R), clamped:
   rrSizeMin: 0.45, rrSizeMax: 1.6,
   slopeSteer: 1.5,           // share of the torque gravity would have on a tyre held square to a side slope (turns it downhill)
-  slopeSteerPeak: 30,        // the most load (times the tyre's weight) a landing counts for in slope steer
+  slopeSteerPeak: 8,         // (30 until 1.23: aims ran together down the fall line) the most load (times the tyre's weight) a landing counts for in slope steer
+  // Hit assist (1.23): a tyre rolling on the ground turns gently toward the nearest thing worth hitting a little ahead,
+  // so a throw roughly at something reaches it. Turning is a yaw of the whole tyre (velocity, spin and pose together),
+  // so it costs no speed. rate: the most it turns (rad/s); near/range: m ahead it looks; cone: half-angle (rad) it looks
+  // in; gain: how hard it closes the angle (1 = just in time); minSpeed: m/s below which it does nothing.
+  hitAssist: { rate: 0.4, near: 3, range: 20, cone: 0.5236, gain: 1.6, minSpeed: 2.5 },
   pivotScrub: 0.12,          // pivot (yaw) scrub torque = mu N W * pivotScrub at low speed
   ringRollRes: 6,            // multiple of rolling resistance for a sidewall ring rolling on its edge (wobble decay)
   spinDampAxial: 0.001,      // air spin damping, * Ia (1/s) (was 0.02: 20x too lossy, tyre-mechanics P1-3)

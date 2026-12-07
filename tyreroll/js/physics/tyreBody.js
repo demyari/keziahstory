@@ -65,6 +65,10 @@ function bekkerZ(soil, W, b, D) {
 }
 
 const NREC = 16;
+// what the hit assist never aims at: what holds the tyre up or stops it dead rather than breaks (fence wires and posts
+// are hit by the line of the fence; a tree, rock or the edge wall would only stop the run)
+const ASSIST_SKIP = new Set(['wire', 'post', 'tree', 'bush', 'gorse', 'rock', 'pole', 'edgeWall', 'gate', 'trough', 'flag', 'toadstool', 'roadSign']);
+
 
 function clamp(x, a, b) { return x < a ? a : x > b ? b : x; }
 function dampingRatio(e) {
@@ -119,6 +123,10 @@ export class TyreBody {
     this.onPropContact = null;      // (c, info): every substep in contact with a prop, after the prop has been told
     this.stats = {};
     // live extras (handy for audio / camera / HUD)
+    // hit assist: on by default (TUNING.hitAssist); assistRate is the yaw rate (rad/s) it is turning at this frame and
+    // assistTarget the collider it is turning toward (null: none)
+    this.assist = true; this.assistRate = 0; this.assistTarget = null;
+    this._near = [];
     this.groundContact = false;
     this.ground = null;
     this.contactForce = 0;
@@ -441,6 +449,7 @@ export class TyreBody {
       const n = props.queryColliders(this.px, this.pz, rad, this._colliders);
       this._nCol = typeof n === 'number' ? Math.min(n, this._colliders.length) : this._colliders.length;
     }
+    this._aimAssist(props);
     let steps = 0;
     while (this.acc >= H && steps < 60) {
       if (this._fine) {
@@ -462,9 +471,58 @@ export class TyreBody {
     this._sync();
   }
 
+  /**
+   * Hit assist, once a frame: rolling on the ground at speed, pick the nearest thing worth hitting in the cone ahead
+   * and set the yaw rate (assistRate) that would bring the tyre's line onto it, capped. Same answer for the same state.
+   */
+  _aimAssist(props) {
+    this.assistRate = 0; this.assistTarget = null;
+    const A = TUNING.hitAssist;
+    if (!this.assist || !A || !(A.rate > 0) || !props || !props.queryColliders || !this.groundContact || this.submerged > 0) return;
+    const vx = this.vx, vz = this.vz, sp = Math.hypot(vx, vz);
+    if (sp < A.minSpeed) return;
+    const fx = vx / sp, fz = vz / sp, tanCone = Math.tan(A.cone);
+    const near = this._near;
+    const n = props.queryColliders(this.px, this.pz, A.range, near);
+    let best = null, bestScore = Infinity, bestAng = 0, bestAlong = 0, bestSide = 0;
+    for (let i = 0; i < n; i++) {
+      const c = near[i];
+      if (c.broken || ASSIST_SKIP.has(c.kind) || !Number.isFinite(c.cx) || !Number.isFinite(c.cz)) continue;
+      const dx = c.cx - this.px, dz = c.cz - this.pz;
+      const along = dx * fx + dz * fz;
+      if (along < A.near || along > A.range) continue;
+      const side = dx * fz - dz * fx;                      // + : on the side a +yaw turn swings the line toward
+      if (Math.abs(side) > along * tanCone) continue;
+      const ang = Math.atan2(side, along);
+      const score = Math.abs(ang) + along / (4 * A.range);
+      if (score < bestScore) { bestScore = score; best = c; bestAng = ang; bestAlong = along; bestSide = side; }
+    }
+    near.length = 0;
+    if (!best) return;
+    this.assistTarget = best;
+    // already on a line that meets it: nothing to do
+    const reach = this.W * 0.5 + (best.r || best.hx || 0.3);
+    if (Math.abs(bestSide) < reach * 0.5) return;
+    const want = (A.gain * bestAng * sp) / bestAlong;     // close the angle in the time it takes to get there
+    this.assistRate = Math.max(-A.rate, Math.min(A.rate, want));
+  }
+
+  /** Turn the whole tyre about the vertical through its centre by angle th (velocity, spin and pose: no speed is lost). */
+  _yaw(th) {
+    const c = Math.cos(th), s = Math.sin(th);
+    // a rotation about +Y by th: x' = c x + s z, z' = -s x + c z
+    let x = this.vx, z = this.vz; this.vx = c * x + s * z; this.vz = -s * x + c * z;
+    x = this.Lx; z = this.Lz; this.Lx = c * x + s * z; this.Lz = -s * x + c * z;
+    const h = th / 2, qs = Math.sin(h), qc = Math.cos(h);
+    const ax = this.qx, ay = this.qy, az = this.qz, aw = this.qw;
+    // q' = r * q with r = (0, qs, 0, qc)
+    this.qx = qc * ax + qs * az; this.qy = qc * ay + qs * aw; this.qz = qc * az - qs * ax; this.qw = qc * aw - qs * ay;
+  }
+
   _substep(terrain) {
     const H = this._h;                                   // 1 ms, or a finer slice during fast hard contacts
     const m = this.m;
+    if (this.assistRate !== 0) this._yaw(this.assistRate * H);
     this._axis();
     this._omega();
     const ux = this.ux, uy = this.uy, uz = this.uz;
