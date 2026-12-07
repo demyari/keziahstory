@@ -357,7 +357,7 @@ test('letterbox gets launched; bale gets shoved', () => {
   props.onEvent = null;
 });
 
-test('penalty-spring sim: a light wheel is caught and flung back, a truck tyre breaks through', () => {
+test('penalty-spring sim, a contact that does not say the tyre\'s mass (the force rule): a light wheel is caught, a truck tyre breaks through', () => {
   // emulate the physics contract: F = k·pen + c·penRate along the wire normal, 1 kHz, report via onContact
   function run(mass, speed) {
     props.reset();
@@ -390,6 +390,48 @@ test('penalty-spring sim: a light wheel is caught and flung back, a truck tyre b
   const truck = run(160, 12);
   assert.equal(truck.broken, true, 'truck tyre snaps the wire');
   assert.ok(truck.v < -8, `keeps most of its speed (${truck.v.toFixed(2)})`);
+});
+
+test('every tyre breaks through a fence, losing a share of its speed, however many wires it meets (1.24, the player\'s call)', () => {
+  // the physics contract as above, with the tyre's mass reported (as TyreBody does); `k` wires of one span at once
+  function run(mass, speed, k = 1) {
+    props.reset();
+    const sys = props.fences;
+    const first = wiresOf(props).find(w => w.name.startsWith('No. 8') && Math.abs(w.by - w.ay) < 0.5);
+    const span = sys.wSpan[first._w];
+    const ws = wiresOf(props).filter(w => sys.wSpan[w._w] === span).slice(0, k);
+    assert.equal(ws.length, k);
+    const c = ws[0], n = normalOf(c), m = midOf(c), R = 0.35;
+    let v = -speed, s = R + 0.3, prevPen = 0;
+    for (let i = 0; i < 3000; i++) {
+      const pen = R - s;
+      if (pen > 0) {
+        const rate = (pen - prevPen) / 0.001;
+        for (const w of ws) {
+          if (w.broken) continue;
+          const F = Math.max(0, w.stiffness * pen + w.damping * rate);
+          w.onContact({ force: F, impulse: F * 0.001, point: m, normal: { x: -n.x, y: 0, z: -n.z }, relSpeed: Math.max(0, rate), dt: 0.001, penetration: pen, tyreMass: mass });
+          v += (F / mass) * 0.001;
+        }
+        prevPen = pen;
+      } else prevPen = 0;
+      s += v * 0.001;
+      if (i % 16 === 0) props.update(0.016);
+      if (s > R + 0.5 || s < -R - 1) break;
+    }
+    return { v, broken: ws.every(w => w.broken), kept: -v / speed };
+  }
+  for (const [what, mass, speed] of [['bike wheel', 1.2, 9], ['bike wheel, slower', 1.2, 4], ['car tyre', 9, 9], ['car wheel', 18, 6], ['truck tyre', 160, 9]]) {
+    for (const k of [1, 3]) {
+      const r = run(mass, speed, k);
+      assert.ok(r.broken, `${what} at ${speed} m/s through ${k} wire(s): breaks through`);
+      assert.ok(r.kept > 0.45 && r.kept < 0.75, `${what} at ${speed} m/s through ${k} wire(s): keeps ${(100 * r.kept).toFixed(0)} % of its speed`);
+    }
+  }
+  // barely moving, a tyre is stopped as before
+  const crawl = run(1.2, 1.5);
+  assert.equal(crawl.broken, false, 'a bike wheel at walking pace does not break it');
+  props.reset();
 });
 
 test('update/query allocate nothing per call in steady state (smoke)', () => {

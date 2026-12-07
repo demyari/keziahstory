@@ -277,7 +277,7 @@ test('throwLimits: every wheel is launched alike, whatever it weighs (1.22, the 
   for (const w of [['roadBike', 'bikeSpoked', 0], ['car', 'none', 1], ['car', 'steel', 1], ['truck', 'truckSteel', 1], ['tractorRear', 'tractorSteel', 1], ['dumpTruck', 'none', 1]]) {
     const sp = buildWheelSpec(...w), l = throwLimits(sp);
     assert.equal(l.maxSpeed, ref.maxSpeed, `${w}: the same top speed`);
-    assert.ok(l.maxSpeed >= 12, `${w}: launched hard (${l.maxSpeed} m/s)`);
+    assert.equal(l.maxSpeed, 9, `${w}: full power is 9 m/s (14 in 1.22-1.23; 1.24, the player's call: every tyre flew off the ramp)`);
     assert.equal(l.maxLoft, ref.maxLoft, `${w}: lofted as high`);
     assert.ok(l.canLift && l.maxTilt >= Math.PI / 2 - 1e-9 && l.maxYawOffset >= Math.PI / 2 - 1e-9, `${w}: every grip`);
     assert.ok(l.releaseHeight >= sp.outerRadius, `${w}: released clear of the ground`);

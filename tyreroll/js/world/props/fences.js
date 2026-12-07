@@ -23,7 +23,12 @@ export const WIRE = {
   T0: 1470,          // N  recommended tension 150 kgf
   TBREAK: 6080,      // N  minimum break load 620 kgf (2.5 mm HT, AS/NZS 4534)
   EA: 9.8e5,         // N  E (≈200 GPa) × A (4.91 mm²)
-  LS: 5,             // m  effective strain length. Physically ~30 m; tuned down for the game (old farm fences, staples pop) so a car tyre at speed can burst through and a 9 kg tyre sometimes does. Bike wheels are still caught.
+  LS: 5,             // m  effective strain length. Physically ~30 m; tuned down for the game (old farm fences, staples pop).
+  // A tyre (its mass reported by the physics) going at the fence faster than THROUGH_V always breaks through, once the
+  // wires it meets have taken THROUGH_LOSS of its speed into the fence, whatever it weighs and however many wires it
+  // meets (1.24, the player's call: every tyre gives way, and slows down more). Slower than that, the force rule above.
+  THROUGH_V: 2.5,    // m/s
+  THROUGH_LOSS: 0.4,
   MU: 0.0385,        // kg/m  steel wire
   SLACK_T: 150,      // N  residual tension once a run has broken
   DAMPING: 80,       // N·s/m contact damping reported to physics (~2√(k·m_eff), m_eff ≈ 1 kg)
@@ -453,7 +458,17 @@ export class FenceSystem {
     this.wHold[w] = info.replay ? 0.09 : 0;
     this._activateWire(w);
     // (watching the other player's tyre, this phone is told what broke: see net/propSync.js)
-    if (!this.props.puppet && (F > c.breakForce || T >= WIRE.TBREAK)) this._breakWire(w, t);
+    if (this.props.puppet) return;
+    const m = info.tyreMass;
+    if (m > 0) {
+      // a tyre: what the wires of this span have taken from it since it met them, against its speed into the fence
+      if (!(sp.hitTick >= this._frame - 1)) { sp.hitJ = 0; sp.hitV = 0; }
+      sp.hitTick = this._frame;
+      if (info.relSpeed > sp.hitV) sp.hitV = info.relSpeed;
+      sp.hitJ += F * (info.dt > 0 ? info.dt : 0.001);
+      if (sp.hitV >= WIRE.THROUGH_V) { if (sp.hitJ >= WIRE.THROUGH_LOSS * m * sp.hitV) this._breakWire(w, t); return; }
+    }
+    if (F > c.breakForce || T >= WIRE.TBREAK) this._breakWire(w, t);
   }
 
   // ---- told by the other phone (two-player, watching): each returns true if it changed something
@@ -547,6 +562,7 @@ export class FenceSystem {
 
   // ------------------------------------------------------------------ update
   update(dt) {
+    this._frame = (this._frame | 0) + 1;
     if (!(dt > 0)) return;
     dt = Math.min(dt, 0.1);
     const nsub = Math.min(12, Math.ceil(dt / (1 / 240)));

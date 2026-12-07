@@ -387,7 +387,7 @@ export class FlickInput {
     this.mode = mode === 'manual' ? 'manual' : 'swipe';
     if (save) storeSet(MODE_KEY, this.mode);
     this.layer.classList.toggle('is-manual', this.mode === 'manual');
-    this.powerSlider.el.hidden = this.mode !== 'manual' || this.aimMode === 'spot';
+    this.powerSlider.el.hidden = this.mode !== 'manual';                  // (1.24: shown in 'Aim: spot' too: the power is the player's)
     this.sendBtn.hidden = this.mode !== 'manual';
     this.modeBtn.textContent = this.mode === 'manual' ? '⇄ Button' : '⇄ Swipe';     // shows how you throw now; tap to swap
     this.modeBtn.setAttribute('aria-label', this.mode === 'manual' ? 'Switch to swipe throwing' : 'Switch to power slider and Send it button');
@@ -396,13 +396,13 @@ export class FlickInput {
     if (!silent && this.onModeChange) try { this.onModeChange(this.mode); } catch (e) { console.error(e); }
   }
 
-  /** 'spot': pick a spot on the hill and the game aims for it (its power too); 'free': drag the path round yourself. */
+  /** 'spot': pick a spot on the hill and the game aims for it (the power is still the player's); 'free': drag the path round yourself. */
   setAimMode(mode, silent = false, save = true) {
     this.aimMode = mode === 'free' ? 'free' : 'spot';
     if (save) storeSet(AIM_KEY, this.aimMode);
     const spot = this.aimMode === 'spot';
     this.layer.classList.toggle('is-spot', spot);
-    this.powerSlider.el.hidden = this.mode !== 'manual' || spot;          // (picking a spot picks the power too)
+    this.powerSlider.el.hidden = this.mode !== 'manual';                  // (1.24: the power is the player's, spot or not)
     this.aimModeBtn.textContent = spot ? '◎ Aim: spot' : '↔ Aim: free';
     this.aimModeBtn.setAttribute('aria-label', spot ? 'Aiming at a spot you pick. Switch to aiming freely' : 'Aiming freely. Switch to picking a spot to aim at');
     const a = this.hint.querySelector('.tr-flick-hint-a');

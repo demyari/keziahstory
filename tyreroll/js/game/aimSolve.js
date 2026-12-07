@@ -3,7 +3,8 @@
 // projected path does: no fences, no junk, no animals; steering for the spot as the real tyre will), sees where that went by the marker, turns the aim by what it
 // missed by, and goes again; a few goes are enough. The same marker, tyre and grip give the same answer every time.
 //
-//   const job = aimSolver(spec, params, site, terrain, target, { maxAim, ramp })   a generator: next() does a little work
+//   const job = aimSolver(spec, params, site, terrain, target, { maxAim, ramp, power })   a generator: next() does a little work
+//     power (optional): the player's power; only the aim is worked out (1.24). Without it, 0.85 then full power
 //     ramp (optional) { on(aimYaw), off() }: the launch ramp turns with the aim, so each try is rolled with it turned that
 //     way: on() is called before the copy rolls and off() before every pause and at the end (what is drawn never moves)
 //   const r = solveAimNow(spec, params, site, terrain, target, opts)         all at once (tests, tools)
@@ -59,13 +60,15 @@ function* rollPast(spec, params, site, terrain, target, aimYaw, power, ramp) {
   }
 }
 
-export function* aimSolver(spec, params, site, terrain, target, { maxAim = 0.61, ramp = null } = {}) {
+export function* aimSolver(spec, params, site, terrain, target, { maxAim = 0.61, ramp = null, power: fixedPower = null } = {}) {
+  // (power given: the player's own, 1.24; only the aim is worked out. Not given: the path's power, then everything)
+  const powers = Number.isFinite(fixedPower) ? [Math.max(0, Math.min(1, fixedPower))] : POWERS;
   const sx = site.position.x, sz = site.position.z;
   const want = bearing(sx, sz, target.x, target.z);
   const clampAim = (a) => Math.max(-maxAim, Math.min(maxAim, a));
-  let best = { aimYaw: clampAim(wrap(want - site.heading)), power: POWERS[0], miss: Infinity, reached: false, tries: 0 };
+  let best = { aimYaw: clampAim(wrap(want - site.heading)), power: powers[0], miss: Infinity, reached: false, tries: 0 };
   let tries = 0;
-  for (const power of POWERS) {
+  for (const power of powers) {
     let aim = best.aimYaw, prevAim = null, prevErr = null;
     let reached = false;
     for (let i = 0; i < TRIES; i++) {

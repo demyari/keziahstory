@@ -147,3 +147,14 @@ test('each try rolls on the launch ramp turned to its aim; at every pause, at th
   assert.throws(() => { for (;;) if (job2.next().done) break; }, /boom/);
   assert.equal(set.ramps[0], real, 'after the crash the real ramp is back');
 });
+
+test('given the player\'s power, only the aim is worked out: a gentle push stays a gentle push (1.24, "pick all options, push off, lob")', () => {
+  const spec = buildWheelSpec('car', 'steel', 1);
+  const site = terrain.launchSites.find((s) => s.id === 'trig');
+  const target = pointAt(spec, site, 0.2, 0.3, 25);
+  assert.ok(target, 'a gentle push gets 25 m');
+  let r; const job = aimSolver(spec, { ...PARAMS, power: 0.3 }, site, terrain, target, { power: 0.3 });
+  for (;;) { const s = job.next(); if (s.done) { r = s.value; break; } }
+  assert.equal(r.power, 0.3, 'the power given is the power used');
+  assert.ok(nearest(spec, site, r, target) < 3, `aimed at that power it gets there (${nearest(spec, site, r, target).toFixed(2)} m)`);
+});

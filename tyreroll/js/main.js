@@ -1012,7 +1012,7 @@ function placeAimWheel() {
   } else heldTarget.set(0, 0, 0);
   wheel.position.copy(basePos).add(heldOff);
   // where it is likely to go from here, held like this (a swipe's strength is not known yet: a good firm one)
-  if (aimPath && state === 'aim' && !mpThrow) aimPath.request(spec, { ...throwParams, power: spotAnswer ? spotAnswer.power : flick.mode === 'manual' ? throwParams.power : 0.85, goal: spotAnswer && spot ? spot : null }, site);
+  if (aimPath && state === 'aim' && !mpThrow) aimPath.request(spec, { ...throwParams, power: flick.mode === 'manual' ? throwParams.power : 0.85, goal: spotAnswer && spot ? spot : null }, site);
   // tell the flick layer where the tyre is on screen (its rest pose, not the dragged one) and how big
   camera.updateMatrixWorld();
   tmpV.copy(basePos).project(camera);
@@ -1023,10 +1023,14 @@ function placeAimWheel() {
 }
 
 /** What the spot's answer depends on besides the spot: the grip, the tyre, the launch ramp's steepness and where it stands (not the aim or power it sets). */
+/** The power a spot is aimed for: the player's own (1.24: picking a spot no longer picks the power). The slider's, or for a
+ *  swipe (its strength is only known when it is let go) the power the yellow path is drawn at. */
+function spotPower() { return flick && flick.mode === 'manual' ? throwParams.power : 0.85; }
+
 function gripKey(p) {
   const r = (v, k = 200) => Math.round((v || 0) * k);
   const st = stands[0];
-  return [spec && spec.name, spec && r(spec.mass, 10), r(p.loft), r(p.tilt), r(p.yawOffset), r(p.spin, 100), p.style || '',
+  return [spec && spec.name, spec && r(spec.mass, 10), r(p.loft), r(p.tilt), r(p.yawOffset), r(p.spin, 100), p.style || '', r(spotPower(), 100),
     st ? st.level : '', site ? `${r(site.position.x, 10)},${r(site.position.z, 10)},${r(site.heading, 1000)}` : ''].join('|');
 }
 
@@ -1074,7 +1078,7 @@ function solveSpot() {
   spotKey = gripKey(throwParams);
   spotAnswer = null;
   spotMarker.setState('solving');
-  spotJob = aimSolver(spec, { ...throwParams, held: null }, site, terrain, spot, { maxAim: flick.maxAim, ramp: spotRamp() });
+  spotJob = aimSolver(spec, { ...throwParams, held: null }, site, terrain, spot, { maxAim: flick.maxAim, ramp: spotRamp(), power: spotPower() });
 }
 
 /**
@@ -1128,7 +1132,7 @@ function spotDone(ans) {
   spotMarker.setState(good ? 'found' : 'far');
   flick.setAim(ans.aimYaw, true);
   if (good) sfx.ui('pop');
-  else if (!spotToldFar) { spotToldFar = true; sfx.thud(0.3); flick.say(ans.edge ? 'Too far round to aim at: as near as it gets' : ans.reached ? 'The hill pulls it away: as near as it gets' : 'Out of reach: aiming as near as it gets', 2600); }
+  else if (!spotToldFar) { spotToldFar = true; sfx.thud(0.3); flick.say(ans.edge ? 'Too far round to aim at: as near as it gets' : ans.reached ? 'The hill pulls it away: as near as it gets' : 'Out of reach at this power: throw harder', 2600); }
   if (spotLaunch) { const f = spotLaunch; spotLaunch = null; launch(f); }      // (the throw that was waiting for it)
 }
 
@@ -1156,9 +1160,9 @@ function launch(f) {
   rig.windUp(0);
   if (aimPath) aimPath.hide();
   const params = { ...throwParams, ...f, held: null };
-  // aiming at a spot: the aim and power worked out for it (a flick only sends it)
+  // aiming at a spot: the aim worked out for it; the power is the player's own (1.24)
   const ans = spotFinish();
-  if (ans) { params.aimYaw = ans.aimYaw; params.power = ans.power; params.goal = { x: spot.x, z: spot.z }; }
+  if (ans) { params.aimYaw = ans.aimYaw; params.goal = { x: spot.x, z: spot.z }; }
   runRampLevel = stands[0] ? stands[0].level : RAMP_NORMAL;
   if (mpOn()) {
     // two players: hold the tyre until the other player has thrown too, then both go together
