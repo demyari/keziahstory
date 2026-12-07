@@ -8,6 +8,8 @@
 //   each frame: const a = s.update(dt, body.stats)   (returns an award once, e.g. "Carry 7.4 m", else null)
 //   end:        const result = s.finish(body.stats)  -> { total, lines, medals, headline, subline, stats }
 
+import { placeWords } from '../data/placeWords.js';
+
 export const POINTS = {
   wireTwang: 25,
   wireBreak: 100,
@@ -146,6 +148,7 @@ export class Scoring {
   constructor({ tyreSpec = {}, site = {}, onAward = null } = {}) {
     this.tyreSpec = tyreSpec || {};
     this.site = site || {};
+    this.words = placeWords(this.site.id);
     this.onAward = onAward;
     this.throwParams = null;
     this.throwInfo = null;
@@ -361,7 +364,7 @@ export class Scoring {
         const harbour = this._isHarbour(data);
         const points = harbour ? POINTS.splash : POINTS.pondSplash;
         this.splash = { harbour, speed: num(data.speed), points };
-        return this._award({ kind: 'splash', label: harbour ? 'SPLASH! Into the Manukau!' : 'Splash! Into the pond', points, time: this.time });
+        return this._award({ kind: 'splash', label: harbour ? this.words.splashLabel : 'Splash! Into the pond', points, time: this.time });
       }
       case 'groundChange': {
         const id = groundId(data.ground);
@@ -508,7 +511,7 @@ export class Scoring {
       else if (this.time - this.landAt >= 2) add('Stuck the landing', 'and kept rolling', POINTS.stuckLanding);
     }
 
-    if (this.splash) add(this.splash.harbour ? 'Harbour splashdown' : 'Pond splash', this.splash.harbour ? 'Manukau' : 'pond', this.splash.points);
+    if (this.splash) add(this.splash.harbour ? this.words.waterLine[0] : 'Pond splash', this.splash.harbour ? this.words.waterLine[1] : 'pond', this.splash.points);
     if (this.roadCrossings) add('Road crossings', `x${this.roadCrossings}`, this.roadCrossings * POINTS.roadCross);
 
     let subtotal = lines.reduce((a, l) => a + l.points, 0);
@@ -540,6 +543,7 @@ export class Scoring {
         style: this.throwParams ? this.throwParams.preset || this.throwParams.style || null : null,
         splash: !!this.splash,
         harbour: !!(this.splash && this.splash.harbour),
+        water: this.words.waterLong,
         time: this.time,
       },
     };
@@ -553,7 +557,7 @@ export class Scoring {
     const m = this.max;
     const out = [];
     const medal = (id, name, desc) => out.push({ id, name, desc });
-    if (this.splash && this.splash.harbour) medal('harbour', 'Harbour Hero', 'Made it all the way to the Manukau');
+    if (this.splash && this.splash.harbour) medal('harbour', this.words.waterMedal, `Made it all the way to ${this.words.water}`);
     if (m.distance >= 500) medal('longhaul', 'Long Hauler', 'Rolled 500 m or more');
     if (m.air >= 2) medal('flyer', 'Frequent Flyer', '2+ seconds airborne');
     if (m.height >= 8) medal('skyhigh', 'Sky High', '8 m above the paddock');
@@ -566,7 +570,7 @@ export class Scoring {
     if (this.mass <= 3 && m.distance >= 200) medal('tiddler', 'Mighty Tiddler', 'Tiny wheel, big trip');
     if (this.roadCrossings >= 1) medal('road', 'Road Warrior', 'Crossed the road');
     if (this.lofted && this.carry >= 10) medal('lobber', 'Lob Legend', 'Carried 10 m+ before touchdown');
-    if (total >= 2000) medal('legend', 'Awhitu Legend', '2000+ points');
+    if (total >= 2000) medal('legend', this.words.legend, '2000+ points');
     return out;
   }
 
@@ -577,9 +581,9 @@ export class Scoring {
     const destruction = this.hits.filter((h) => DESTRUCTIVE.has(h.kind) || (this._dyn.get(h.kind) || {}).destructive).length;
     const gullyGround = /mud|scrub|gorse|bush|swamp|longgrass|stream|creek|gully/i.test(this.lastGround);
     let headline;
-    if (this.splash && this.splash.harbour) headline = pick(HEADLINES.harbour, seed);
+    if (this.splash && this.splash.harbour) headline = pick(this.words.splash, seed);
     else if (this.splash) headline = pick(HEADLINES.pond, seed);
-    else if (fenceHits > 0 && m.distance < 60 && this._count('wireBreak') === 0) headline = pick(HEADLINES.fenceWon, seed);
+    else if (fenceHits > 0 && m.distance < 60 && this._count('wireBreak') === 0) headline = pick(this.words.fenceWon, seed);
     else if (this.mass >= 500 && destruction >= 2) headline = pick(HEADLINES.absoluteUnit, seed);
     else if (m.distance < 15) headline = pick(HEADLINES.short, seed);
     else if (gullyGround && m.distance < 600) headline = pick(HEADLINES.gully, seed);

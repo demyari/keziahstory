@@ -274,3 +274,28 @@ test('big lob headline', () => {
   assert.match(r.headline, /lob|over/i);
   assert.ok(r.medals.some((m) => m.id === 'lobber'));
 });
+
+test("another place's result names its own water and legend, not the Manukau and Awhitu (seen in a Nepal capture)", async () => {
+  const { rareFeats } = await import('../js/game/highlights.js');
+  const cases = [['npTrail', /Modi Khola/, 'Ghandruk Legend'], ['kmCedar', /Kitayama/, 'Kumano Legend'], ['msBach', /Kenepuru Sound|the Sound/, 'Kenepuru Legend']];
+  for (const [id, water, legend] of cases) {
+    const s = new Scoring({ tyreSpec: carSpec, site: { id, name: id, difficulty: 3 } });
+    s.update(0.1, { distance: 900 });
+    for (let k = 0; k < 30; k++) s.onPropEvent('wireBreak', { id: 100 + k, name: 'Wire — Boar fence' });
+    const a = s.onBodyEvent('splash', { speed: 8, position: { x: 0, y: 0, z: -720 } });
+    assert.doesNotMatch(a.label, /Manukau/, id);
+    const r = s.finish({});
+    const text = [r.headline, r.subline, ...r.lines.map((l) => `${l.label} ${l.value || ''}`), ...r.medals.map((m) => `${m.name} ${m.desc}`)].join(' | ');
+    assert.doesNotMatch(text, /Manukau|Awhitu|Harbour/, `${id}: ${text}`);
+    assert.match(text, water, `${id}: ${text}`);
+    assert.ok(r.medals.some((m) => m.id === 'harbour'), id + ': the water medal keeps its id');
+    assert.ok(r.medals.some((m) => m.id === 'legend' && m.name === legend), `${id}: ${r.medals.map((m) => m.name)}`);
+    for (const f of rareFeats(r)) assert.doesNotMatch(`${f.name} ${f.desc}`, /Manukau|Awhitu/, `${id}: feat ${f.name} ${f.desc}`);
+  }
+  // Awhitu keeps its own words
+  const s = new Scoring({ tyreSpec: carSpec, site: { id: 'trig', name: 'Trig', difficulty: 3 } });
+  s.update(0.1, { distance: 1400 });
+  assert.match(s.onBodyEvent('splash', { speed: 8, position: { x: 0, y: 0, z: -720 } }).label, /Manukau/);
+  const r = s.finish({});
+  assert.ok(r.medals.some((m) => m.name === 'Harbour Hero'));
+});

@@ -67,7 +67,9 @@ export function rareFeats(result, table = FEAT_TABLE) {
   for (const f of table) {
     if (!f.needs.every((id) => have.has(id))) continue;
     const tier = tierFor(f.pct);
-    if (tier) hit.push({ id: f.id, name: f.name, desc: f.desc, pct: f.pct, combo: f.needs.length > 1, needs: f.needs, tier: { id: tier.id, name: tier.name } });
+    // (the water at the bottom is the place's own: the Manukau at Awhitu, the Modi Khola at Ghandruk...)
+    const desc = f.id === 'harbourrun' && result && result.stats && result.stats.water ? `Rolled into ${result.stats.water}` : f.desc;
+    if (tier) hit.push({ id: f.id, name: f.name, desc, pct: f.pct, combo: f.needs.length > 1, needs: f.needs, tier: { id: tier.id, name: tier.name } });
   }
   // a feat whose medals are all part of a rarer one that is also here says nothing new
   const kept = hit.filter((f) => !hit.some((g) => g !== f && g.needs.length > f.needs.length && f.needs.every((id) => g.needs.includes(id))));

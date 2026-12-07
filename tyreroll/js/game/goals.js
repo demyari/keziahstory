@@ -23,7 +23,7 @@ export const GOALS = Object.freeze([
   { id: 'bill100k', text: 'A $100,000 damage bill', credits: 50, met: (r) => r.bill >= 100000 },
   { id: 'sheep', text: 'Bowl over a sheep', credits: 10, met: (r) => has(r, 'shepherd') },
   { id: 'cow', text: 'Move a cow', credits: 10, met: (r) => has(r, 'moo') },
-  { id: 'harbour', text: 'Roll all the way to the Manukau', credits: 40, met: (r) => has(r, 'harbour') },
+  { id: 'harbour', text: 'Roll all the way down into the water', credits: 40, met: (r) => has(r, 'harbour') },
   { id: 'spots5', text: 'Throw from 5 different spots', credits: 25, met: (r, g) => g.sites.length >= 5, count: (g) => [g.sites.length, 5] },
   { id: 'tyres5', text: 'Throw 5 kinds of tyre', credits: 25, met: (r, g) => g.tyres.length >= 5, count: (g) => [g.tyres.length, 5] },
   { id: 'throws50', text: 'Throw 50 times', credits: 30, met: (r, g) => g.throws >= 50, count: (g) => [g.throws, 50] },
