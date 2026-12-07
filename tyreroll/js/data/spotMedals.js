@@ -44,6 +44,13 @@ export const SPOT_MEDALS = {
   kmCedar: [2600, 7400, 22000],
   kmPersimmon: [2100, 5400, 13000],
   kmRoad: [3200, 9100, 18000],
+  // Ghandruk (Nepal): `node tools/spot-scores.cjs 300 1 3 npRidge,...`
+  npRidge: [5300, 12000, 26000],
+  npVillage: [2700, 6400, 16000],
+  npTerraces: [1500, 4600, 13000],
+  npStupa: [3100, 6900, 22000],
+  npBridge: [2900, 7100, 19000],
+  npTrail: [2300, 8100, 20000],
 };
 
 const FALLBACK = [1000, 4000, 12000];
