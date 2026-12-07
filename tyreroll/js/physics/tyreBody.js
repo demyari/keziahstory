@@ -452,7 +452,7 @@ export class TyreBody {
       const n = props.queryColliders(this.px, this.pz, rad, this._colliders);
       this._nCol = typeof n === 'number' ? Math.min(n, this._colliders.length) : this._colliders.length;
     }
-    this._aimAssist(props);
+    this._aimAssist(props, terrain);
     let steps = 0;
     while (this.acc >= H && steps < 60) {
       if (this._fine) {
@@ -475,13 +475,19 @@ export class TyreBody {
   }
 
   /**
-   * Hit assist, once a frame: rolling on the ground at speed, pick the nearest thing worth hitting in the cone ahead
+   * Hit assist, once a frame: rolling on the ground (or no more than a hop above it) at speed, pick the nearest thing worth hitting in the cone ahead
    * and set the yaw rate (assistRate) that would bring the tyre's line onto it, capped. Same answer for the same state.
    */
-  _aimAssist(props) {
+  _aimAssist(props, terrain) {
     this.assistRate = 0; this.assistTarget = null;
     const A = TUNING.hitAssist;
-    if (!this.assist || !A || !(A.rate > 0) || !props || !props.queryColliders || !this.groundContact || this.submerged > 0) return;
+    if (!this.assist || !A || !(A.rate > 0) || !props || !props.queryColliders || this.submerged > 0) return;
+    // on the ground, or in one of the little hops a fast tyre makes (not when it is really flying)
+    if (!this.groundContact) {
+      if (!terrain || !terrain.heightAt) return;
+      const ext = this.a * Math.sqrt(Math.max(0, 1 - this.uy * this.uy)) + this.b * Math.abs(this.uy) + this.rs;
+      if (this.py - ext - terrain.heightAt(this.px, this.pz) > A.hop) return;
+    }
     const vx = this.vx, vz = this.vz, sp = Math.hypot(vx, vz);
     if (sp < A.minSpeed) return;
     const fx = vx / sp, fz = vz / sp, tanCone = Math.tan(A.cone);

@@ -97,6 +97,7 @@ export const TUNING = {
   // It only picks what the tyre goes through: a loose thing up to massRatio times the tyre's mass, or a fixed one no
   // stiffer than softStiff (N/m: a pumpkin, a telly, a drum; not a caravan or a stack of pallets).
   hitAssist: { rate: 0.4, near: 3, range: 20, cone: 0.5236, gain: 1.6, minSpeed: 2.5, massRatio: 3, softStiff: 50000,
+    hop: 0.6,                                      // m above the ground it still works at (a fast tyre skips along in little hops)
     goalNear: 12, goalCone: 1.2, onTheWay: 3.5 },  // a spot aimed at: left alone within goalNear m, not chased past goalCone rad, things within onTheWay m of the line to it
   pivotScrub: 0.12,          // pivot (yaw) scrub torque = mu N W * pivotScrub at low speed
   ringRollRes: 6,            // multiple of rolling resistance for a sidewall ring rolling on its edge (wobble decay)

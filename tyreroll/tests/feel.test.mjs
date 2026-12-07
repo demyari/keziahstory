@@ -32,11 +32,11 @@ test('the surface a tyre feels: soft bumps are flattened, hard ground is as draw
   assert.ok(BUMP_FELT.rock === undefined && BUMP_FELT.sealedRoad === undefined && BUMP_FELT.gravelRoad === undefined, 'hard ground is felt in full');
 });
 
-function bowl(tyre, siteId, aimDeg = 0, seconds = 30) {
+function bowl(tyre, siteId, aimDeg = 0, seconds = 30, speed = null) {
   const site = terrain.launchSites.find((s) => s.id === siteId);
   const spec = buildWheelSpec(...tyre), lim = throwLimits(spec);
   const b = new TyreBody(spec);
-  b.applyThrow({ power: 0.9, aimYaw: aimDeg * DEG, loft: lim.canLift ? 0.04 : 0, tilt: 0, yawOffset: 0, spin: 0.8, position: site.position, heading: site.heading, terrain });
+  b.applyThrow({ power: speed == null ? 0.9 : speed / lim.maxSpeed, aimYaw: aimDeg * DEG, loft: lim.canLift ? 0.04 : 0, tilt: 0, yawOffset: 0, spin: 0.8, position: site.position, heading: site.heading, terrain });
   let ground = 0, high = 0, n = 0;
   for (let i = 0; i < 120 * seconds; i++) {
     b.step(1 / 120, terrain, null); n++;
@@ -47,13 +47,30 @@ function bowl(tyre, siteId, aimDeg = 0, seconds = 30) {
   return { ground: ground / n, high: high / n, top: b.stats.maxSpeed * 3.6, dist: b.stats.distance };
 }
 
+// The speeds this was set up with: until 1.23 a tyre was thrown with a person's strength (a car tyre at 0.9 of 4.9 m/s,
+// a truck or tractor tyre shoved at about 2 m/s). This guards the ground itself, so it keeps those starts.
+const HUMAN = { car: 4.4, truck: 2.2, tractorRear: 1.45 };
+
 test('on the real hill a wheel spends a good share of the run on the ground and little of it high in the air', () => {
+  for (const tyre of [['car', 'steel', 1], ['truck', 'truckSteel', 1], ['tractorRear', 'tractorSteel', 0]]) {
+    let ground = 0, high = 0, k = 0;
+    for (const site of ['trig', 'harbourView', 'damPaddock']) { const r = bowl(tyre, site, 0, 30, HUMAN[tyre[0]]); ground += r.ground; high += r.high; k++; }
+    ground /= k; high /= k;
+    assert.ok(ground > 0.4, `${tyre[0]}: on the ground ${(ground * 100).toFixed(0)}% of the first 30 s`);
+    assert.ok(high < 0.25, `${tyre[0]}: more than 1 m up ${(high * 100).toFixed(0)}% of the time`);
+  }
+});
+
+// Since 1.23 every tyre is launched hard (the player's call: weight does not limit it). A fast tyre skips more; this
+// keeps it a run along the ground with hops, not a string of flights. (Measured when set: car 37% on the ground and
+// 24% more than 1 m up, truck 44% / 26%, tractor 53% / 21%.)
+test('launched hard, a wheel still runs along the ground with hops rather than flying', () => {
   for (const tyre of [['car', 'steel', 1], ['truck', 'truckSteel', 1], ['tractorRear', 'tractorSteel', 0]]) {
     let ground = 0, high = 0, k = 0;
     for (const site of ['trig', 'harbourView', 'damPaddock']) { const r = bowl(tyre, site); ground += r.ground; high += r.high; k++; }
     ground /= k; high /= k;
-    assert.ok(ground > 0.4, `${tyre[0]}: on the ground ${(ground * 100).toFixed(0)}% of the first 30 s`);
-    assert.ok(high < 0.25, `${tyre[0]}: more than 1 m up ${(high * 100).toFixed(0)}% of the time`);
+    assert.ok(ground > 0.33, `${tyre[0]}: on the ground ${(ground * 100).toFixed(0)}% of the first 30 s`);
+    assert.ok(high < 0.3, `${tyre[0]}: more than 1 m up ${(high * 100).toFixed(0)}% of the time`);
   }
 });
 
