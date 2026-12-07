@@ -58,7 +58,7 @@ const ROLLS = [
   ['homestead', 'earthmover', 'tractorSteel', 33, 0.25], // crates smashed, gas bottles, fire, the bull
   ['campChaos', 'car', 'alloy', 7, 0],                   // a tent flattened
   ['showDay', 'earthmover', 'tractorSteel', 11, 0],      // an explosion (a rocket box), a magpie
-  ['gully', 'earthmover', 'tractorSteel', 3, 0],         // a tree felled, drums gone up (in place of the lighthouse roll, which since tyres turn down side slopes breaks nothing, 1.22)
+  ['woolshedRidge', 'earthmover', 'tractorSteel', 3, 0], // a tree felled (in place of the gully roll, which since 1.23's launch and hit assist fells none)
 ];
 
 test('after a real roll the watcher\'s hill has exactly the same things broken as the thrower\'s', () => {

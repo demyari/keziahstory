@@ -77,6 +77,16 @@ export function roll(opts) {
     B.tyre = tell ? g : null; B.update(dt);
     if (!live && i > 60 * 6 && frames > delay + 240 && !A.stuff.active.length) break;
   }
+  // the watcher plays `delay` frames behind: let it reach the moment the thrower's
+  // hill stopped at, or something burning down by the clock is caught a few frames short of its charred heap
+  if (tell) for (let j = 0; j < delay; j++) {
+    clock += Math.round(1000 / 60);
+    while (wire.length) q.push(wire.shift().m);
+    hist.push({ ...hist[hist.length - 1], k: clock });
+    while (hist.length > delay + 1) hist.shift();
+    q.play(hist[0].k, 400, play);
+    B.tyre = hist[0]; B.update(dt);
+  }
   B.puppet = false; A.onEvent = B.onEvent = null;
   return { A, B, a: broken(A), b: broken(B), stats, sent, kinds, bEvents, frames, body, queue: q.stats };
 }
