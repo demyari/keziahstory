@@ -13,13 +13,14 @@ import { Terrain } from '../js/world/terrain.js';
 import { Props } from '../js/world/props.js';
 import { simulateThrows, bigAirJump, WHEELS } from './lib/throws.mjs';
 
-const terrain = new Terrain();
+const AREA = (process.argv.find((a) => a.startsWith('--area=')) || '').slice(7);   // another place's spots (world/areas.js); the other places' data is kept
+const terrain = new Terrain(undefined, AREA ? { area: AREA } : undefined);
 const props = new Props(terrain);
 props.shuffle(0);        // (the loose stuff is left out of the planning)
 const AIMS = [-0.42, -0.28, -0.14, 0, 0.14, 0.28, 0.42];
 const POWERS = [0.55, 0.8, 1];
 const KEEP = 40;
-const out = {};
+const out = { ...(await import('../js/world/props/endData.js')).END_DATA };   // (the other places' spots are kept; this place's are planned again)
 const only = (process.argv.find((a) => a.startsWith('--only=')) || '').slice(7);
 const outFile = (process.argv.find((a) => a.startsWith('--out=')) || '').slice(6);
 if (!only) {
@@ -27,7 +28,7 @@ if (!only) {
   const self = fileURLToPath(import.meta.url);
   const sites = [...terrain.launchSites];
   const run = (s) => new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [self, `--only=${s.id}`, `--out=${join(dir, s.id + '.json')}`], { stdio: 'inherit' });
+    const child = spawn(process.execPath, [self, ...(AREA ? [`--area=${AREA}`] : []), `--only=${s.id}`, `--out=${join(dir, s.id + '.json')}`], { stdio: 'inherit' });
     child.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`${s.id} failed`))));
   });
   // four at a time

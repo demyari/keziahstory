@@ -58,6 +58,7 @@ export function buildSky(scene, opts = {}) {
     clouds.add(s);
   }
   scene.add(clouds);
+  let cloudLift = 0;          // (an area's look.sky.cloudLift: higher hills want the clouds higher)
 
   const day = { top: top.clone(), horizon: horizon.clone(), sun: sun.color.clone(), sunI: sun.intensity, hemiSky: hemi.color.clone(), hemiGround: hemi.groundColor.clone(), hemiI: hemi.intensity,
     fog: scene.fog.color.clone(), near: scene.fog.near, far: scene.fog.far };
@@ -90,13 +91,14 @@ export function buildSky(scene, opts = {}) {
       day.sun.set(o.sun ?? base.sun); day.sunI = o.sunI ?? base.sunI;
       day.hemiSky.set(o.hemiSky ?? base.hemiSky); day.hemiGround.set(o.hemiGround ?? base.hemiGround); day.hemiI = o.hemiI ?? base.hemiI;
       day.fog.set(o.fog ?? base.fog); day.near = o.near ?? base.near; day.far = o.far ?? base.far;
+      cloudLift = Number.isFinite(o.cloudLift) ? o.cloudLift : 0;
       sunDir.set(...(o.sunDir ?? base.sunDir)).normalize();
       sun.position.copy(sunDir).multiplyScalar(300);
       this.setNight(this.night);
     },
     update(dt, focus) {
       clouds.rotation.y += dt * 0.002;
-      sky.position.copy(focus); clouds.position.set(focus.x, 0, focus.z);
+      sky.position.copy(focus); clouds.position.set(focus.x, cloudLift, focus.z);
     },
   };
 }

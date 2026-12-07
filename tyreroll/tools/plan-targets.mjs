@@ -12,7 +12,8 @@ import { Props } from '../js/world/props.js';
 import { launchReach } from '../js/world/ramps.js';
 import { simulateThrows, bigAirJump, WHEELS } from './lib/throws.mjs';
 
-const terrain = new Terrain();
+const AREA = (process.argv.find((a) => a.startsWith('--area=')) || '').slice(7);   // another place's spots (world/areas.js); the other places' data is kept
+const terrain = new Terrain(undefined, AREA ? { area: AREA } : undefined);
 const props = new Props(terrain);
 props.shuffle(0);        // (the loose stuff that is somewhere new each roll is left out of the planning)
 const AIMS = [-0.42, -0.28, -0.14, 0, 0.14, 0.28, 0.42];
@@ -22,7 +23,7 @@ const POINTS = [200, 350, 700, 500];
 const NAMES = ['Warm-up hoop', 'Paddock hoop', 'Sky hoop', 'Long shot'];
 const r1 = (v) => Math.round(v * 10) / 10;
 
-const out = {};
+const out = { ...(await import('../js/game/targetData.js')).TARGET_DATA };   // (the other places' spots are kept; this place's are planned again)
 const med = (a) => { const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; };
 
 /**
@@ -78,7 +79,7 @@ if (!only) {
   const dir = mkdtempSync(join(tmpdir(), 'hoops-'));
   const self = fileURLToPath(import.meta.url);
   await Promise.all(terrain.launchSites.map((s) => new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [self, `--only=${s.id}`, `--out=${join(dir, s.id + '.json')}`], { stdio: 'inherit' });
+    const child = spawn(process.execPath, [self, ...(AREA ? [`--area=${AREA}`] : []), `--only=${s.id}`, `--out=${join(dir, s.id + '.json')}`], { stdio: 'inherit' });
     child.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`${s.id} failed`))));
   })));
   for (const s of terrain.launchSites) out[s.id] = JSON.parse(readFileSync(join(dir, s.id + '.json'), 'utf8'));

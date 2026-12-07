@@ -7,6 +7,7 @@
 // come from this: bronze about the median throw, silver about the top quarter, gold about the top one in twenty.
 //
 //   node tools/spot-scores.cjs [throwsPerSpot=300] [seed=1] [pages=3] [spots=all|id,id,...]
+//   (spots in another place: list them, all from the one place; the page opens on the first of them)
 //
 // Prints each spot's spread and a table in tidy numbers to paste. Not in the sample: the stage ramps (a setting),
 // boosts, and players who aim at things, so real players will find the medals somewhat easier than this says.
@@ -31,7 +32,7 @@ const tidy = (v) => { if (!(v > 0)) return 50; const p = Math.pow(10, Math.max(0
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   const { chromium } = require('playwright');
   const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-  const url = `http://127.0.0.1:${srv.address().port}/?go=aim&site=trig&tyre=car&gfx=0&lowres&nodraw`;
+  const url = `http://127.0.0.1:${srv.address().port}/?go=aim&site=${ONLY ? ONLY[0] : 'trig'}&tyre=car&gfx=0&lowres&nodraw`;
   const pages = [];
   for (let i = 0; i < PAGES; i++) {
     const p = await browser.newPage({ viewport: { width: 640, height: 360 } });
