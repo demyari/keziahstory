@@ -90,7 +90,7 @@ function kitTools(P) {
 
 /**
  * Fences across the runs: below every launch spot, from 90 m down its fall line (past where the ski jump stands) to
- * ~560 m, a fence every 55-70 m, each following the contour up to ~90 m either side of the fall line, the way field and
+ * ~560 m, a fence every 120-150 m (as far apart as Awhitu's paddock fences), each following the contour up to ~90 m either side of the fall line, the way field and
  * terrace fences run round a hill. A line stops at what it must not cross (spec.stop grounds, water, roads, buildings,
  * clear zones and lanes, ground too steep to stand a post in, or another fence). Jitter from a hash, not the props'
  * generator, so nothing else on the hill moves. kinds: [{ type, hot, name }] taken in turn.
@@ -148,6 +148,34 @@ function contourFences(P, K, spec) {
       s += spec.gap[0] + (spec.gap[1] - spec.gap[0]) * hash(si, n + 3);
     }
   });
+  // ... and the field edges that run down the hill, either side of each run (the sides of the "paddocks" the cross
+  // fences close off): a tyre that drifts off the line meets them at a slant. They may meet the cross fences (posts
+  // within 1.4 m are shared), so only the other checks apply.
+  if (spec.side) {
+    const sideOk = (x, z) => Math.abs(x) < 990 && Math.abs(z) < 990 && !stop.has(K.groundId(x, z)) && !P._inWater(x, z, 0.4) && !P._inClear(x, z, 2)
+      && !P._inLaneStart(x, z, 2) && !P._inBuilding(x, z, 2.5) && P._roadClear(x, z) > 2.5 && K.slope(x, z) < 0.9;
+    P.fallLines.forEach((fl, si) => {
+      if (!fl || fl.length < 2) return;
+      const end = Math.min(fl[fl.length - 1].s, spec.reach || 560);
+      for (const sg of [-1, 1]) {
+        const off = spec.side[0] + (spec.side[1] - spec.side[0]) * hash(si, sg + 40);
+        let run = [];
+        const flush = () => {
+          let len = 0;
+          for (let k = 1; k < run.length; k++) len += Math.hypot(run[k].x - run[k - 1].x, run[k].z - run[k - 1].z);
+          if (len >= 40) { P.fences.addLine(run, { type: spec.sideKind.type, hot: !!spec.sideKind.hot, name: spec.sideKind.name, gates: 0, spacing: 5 }); K.planFence(run); made++; }
+          run = [];
+        };
+        for (let s = 90; s <= end; s += 5) {
+          const p = at(fl, s);
+          if (!p) break;
+          const x = p.x - p.fz * off * sg, z = p.z + p.fx * off * sg;
+          if (sideOk(x, z) && !(run.length === 0 && K.nearPlanned(x, z, 6))) run.push({ x, z }); else flush();
+        }
+        flush();
+      }
+    });
+  }
   return made;
 }
 
@@ -214,7 +242,7 @@ function layoutKumano(P, feats, K, B) {
   }
   // ---------- fences across the runs, before anything else is set down: electric boar fences and deer netting along the
   // field and terrace edges (rural Japan's war on wild boar and deer: kilometres of it round every village's fields)
-  contourFences(P, K, { kinds: [{ type: 'std7', hot: true, name: 'Boar fence' }, { type: 'netting', name: 'Deer net' }], gap: [55, 70], half: 90,
+  contourFences(P, K, { kinds: [{ type: 'std7', hot: true, name: 'Boar fence' }], gap: [120, 150], half: 90, side: [35, 55], sideKind: { type: 'netting', name: 'Deer net' },
     stop: new Set(['water', 'paddy', 'scrub', 'sand', 'shell']) });
 
   // ---------- the shrine: lanterns, the sake barrels offered there, a row of Jizo, the drum
@@ -471,7 +499,7 @@ function layoutGhandruk(P, feats, K, B) {
   for (const l of fl ? fl.lines || [] : []) B.flagLine(P.extras.fixed, l.a, l.b, mat, THREE);
   // ---------- fences across the runs, before anything else is set down: goat netting and wire along the terrace lips
   // (the village keeps its goats and buffalo out of the millet). Terrace walls are rock: the fences run along them.
-  contourFences(P, K, { kinds: [{ type: 'netting', name: 'Goat fence' }, { type: 'std7', name: 'Terrace fence' }], gap: [55, 70], half: 90,
+  contourFences(P, K, { kinds: [{ type: 'std7', name: 'Terrace fence' }], gap: [120, 150], half: 90, side: [35, 55], sideKind: { type: 'netting', name: 'Goat fence' },
     stop: new Set(['water', 'scrub', 'sand', 'shell']) });
 
   // ---------- the gompa: a row of prayer wheels along its front, butter-lamp drums, monks' doko
