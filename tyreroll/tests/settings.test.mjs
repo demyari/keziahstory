@@ -11,7 +11,7 @@ function store(initial = {}) {
 test('with nothing stored, shake is full; on a phone that asks for reduced motion it starts off', () => {
   assert.equal(loadSettings(store()).shake, 1);
   assert.equal(loadSettings(store(), { reducedMotion: true }).shake, 0);
-  assert.deepEqual(defaultSettings(), { shake: 1, music: 1, effects: 1, flashes: 1, vibration: 1, motion: 1, textSize: 1 });
+  assert.deepEqual(defaultSettings(), { shake: 1, music: 1, effects: 1, ambience: 1, flashes: 1, vibration: 1, motion: 1, textSize: 1 });
   assert.equal(loadSettings(store(), { reducedMotion: true }).music, 1, 'reduced motion says nothing about music');
 });
 
@@ -20,13 +20,13 @@ test('music: full unless the player chose otherwise; stored with the shake, each
   assert.equal(s.music, 1);
   assert.equal(setSetting(st, s, 'music', 0), 0);
   assert.equal(setSetting(st, s, 'shake', 0.5), 0.5);
-  assert.deepEqual(loadSettings(st), { shake: 0.5, music: 0, effects: 1, flashes: 1, vibration: 1, motion: 1, textSize: 1 });
+  assert.deepEqual(loadSettings(st), { shake: 0.5, music: 0, effects: 1, ambience: 1, flashes: 1, vibration: 1, motion: 1, textSize: 1 });
   assert.equal(setSetting(st, s, 'music', 0.5), 0.5);
-  assert.deepEqual(loadSettings(st), { shake: 0.5, music: 0.5, effects: 1, flashes: 1, vibration: 1, motion: 1, textSize: 1 });
+  assert.deepEqual(loadSettings(st), { shake: 0.5, music: 0.5, effects: 1, ambience: 1, flashes: 1, vibration: 1, motion: 1, textSize: 1 });
   assert.equal(settingFromText('music', '0'), 0);
   assert.equal(settingFromText('music', ''), undefined);
   // a record from before there was music: music takes its default
-  assert.deepEqual(loadSettings(store({ [SETTINGS_KEY]: '{"v":1,"shake":0.25}' })), { shake: 0.25, music: 1, effects: 1, flashes: 1, vibration: 1, motion: 1, textSize: 1 });
+  assert.deepEqual(loadSettings(store({ [SETTINGS_KEY]: '{"v":1,"shake":0.25}' })), { shake: 0.25, music: 1, effects: 1, ambience: 1, flashes: 1, vibration: 1, motion: 1, textSize: 1 });
 });
 
 test('what the player chose is kept, and wins over the reduced-motion default', () => {
@@ -71,7 +71,7 @@ test('a name that is not a setting is refused, including names every object has'
     assert.equal(setSetting(st, s, name, 0.5), undefined, name);
     assert.ok(!Object.hasOwn(s, name), name + ' was written into the settings');
   }
-  assert.deepEqual(Object.keys(s), ['shake', 'music', 'effects', 'flashes', 'vibration', 'motion', 'textSize']);
+  assert.deepEqual(Object.keys(s), ['shake', 'music', 'effects', 'ambience', 'flashes', 'vibration', 'motion', 'textSize']);
   assert.equal(st.m.size, 0, 'and nothing is stored for it');
   setSetting(st, s, 'shake', NaN); setSetting(st, s, 'shake', '0.5'); setSetting(st, s, 'shake', null);
   assert.equal(st.m.size, 0, 'a value that is not a number stores nothing either (it would freeze the default in)');
@@ -80,7 +80,7 @@ test('a name that is not a setting is refused, including names every object has'
 
 test('loading with no options at all (null) gives the ordinary defaults', () => {
   assert.equal(loadSettings(store(), null).shake, 1);
-  assert.deepEqual(defaultSettings(null), { shake: 1, music: 1, effects: 1, flashes: 1, vibration: 1, motion: 1, textSize: 1 });
+  assert.deepEqual(defaultSettings(null), { shake: 1, music: 1, effects: 1, ambience: 1, flashes: 1, vibration: 1, motion: 1, textSize: 1 });
 });
 
 test('only what the player chose is stored: a default they never touched is not frozen in', () => {

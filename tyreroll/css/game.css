@@ -1113,3 +1113,14 @@ html, body { overscroll-behavior: none; }
 .tr-goal-pay { font-size: 14px; font-weight: 800; color: var(--tr-accent); white-space: nowrap; }
 .tr-goal.is-done .tr-goal-text { color: var(--tr-text-dim); }
 .tr-goal.is-done .tr-goal-pay { color: var(--tr-text-dim); }
+
+/* A camera cut comes up out of a dark veil (main.js veil()); panels open with a short fade. Only opacity and
+   transform move (rule 21). */
+.tr-veil { position: fixed; inset: 0; z-index: 5; background: #0f1418; opacity: 0; pointer-events: none; }
+.tr-veil.is-on { opacity: 1; transition: none; }
+.tr-veil.is-going { opacity: 0; transition: opacity 0.32s ease-out; }
+.tr-diag:not([hidden]) .tr-diag-card { animation: tr-panel-in 0.18s ease-out; }
+@keyframes tr-panel-in { from { opacity: 0; transform: scale(0.97); } }
+@keyframes tr-op-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .tr-diag:not([hidden]) .tr-diag-card { animation: tr-op-in 0.18s ease-out; } }
+.tr-calm .tr-diag:not([hidden]) .tr-diag-card { animation: tr-op-in 0.18s ease-out; }

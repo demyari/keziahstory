@@ -13,6 +13,7 @@ export const FIELDS = {
   shake: { def: 1, min: 0, max: 1, calm: 0 },       // camera shake strength
   music: { def: 1, min: 0, max: 1 },                // music volume (0: off, and then none is made)
   effects: { def: 1, min: 0, max: 1 },              // sound effects volume (the mute button on the title is apart from it)
+  ambience: { def: 1, min: 0, max: 1 },             // the breeze, the sea and the sheep
   flashes: { def: 1, min: 0, max: 1, calm: 0.5 },   // how strong a screen flash is (0: none)
   vibration: { def: 1, min: 0, max: 1 },            // how strong the phone's vibration is (0: none)
   motion: { def: 1, min: 0, max: 1, calm: 0 },      // 0: reduced (things appear rather than fly in), 1: full
@@ -26,6 +27,7 @@ export const FIELDS = {
 export const SETTING_ROWS = [
   { field: 'effects', label: 'Sound effects', choices: [['Off', 0], ['Low', 0.5], ['Full', 1]] },
   { field: 'music', label: 'Music', choices: [['Off', 0], ['Low', 0.5], ['Full', 1]] },
+  { field: 'ambience', label: 'Wind, sea, sheep', choices: [['Off', 0], ['Low', 0.5], ['Full', 1]] },
   { field: 'shake', label: 'Camera shake', choices: [['Off', 0], ['Half', 0.5], ['Full', 1]] },
   { field: 'flashes', label: 'Screen flashes', choices: [['Off', 0], ['Soft', 0.5], ['Full', 1]] },
   { field: 'vibration', label: 'Vibration', choices: [['Off', 0], ['Light', 0.6], ['Full', 1]] },

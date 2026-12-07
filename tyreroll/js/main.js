@@ -22,6 +22,7 @@ import { Scoring, COMBO_WINDOW } from './game/scoring.js';
 import { Wallet, creditsFor } from './game/wallet.js';
 import { applyLook, lookItems, trailOf, trailColour, puffColours, cosmeticById } from './data/cosmetics.js';
 import { Sfx } from './audio/sfx.js';
+import { seaNear, SheepCalls } from './audio/ambience.js';
 import { Targets } from './game/targets.js';
 import { RampSet, launchRampDef } from './world/ramps.js';
 import { RAMP_DATA } from './world/rampData.js';
@@ -231,6 +232,7 @@ function applySetting(name) {
   if (name === 'shake') rig.shakeScale = v;
   else if (name === 'music') music.setVolume(v);
   else if (name === 'effects') sfx.setVolume(SFX_FULL * v);
+  else if (name === 'ambience') sfx.setAmbience(v);
   else if (name === 'flashes') mayhem.flashSetting = v;
   else if (name === 'vibration') haptics.strength = v;
   else if (name === 'motion') {
@@ -759,6 +761,8 @@ function dailyButton() {
 
 function startAim(sel, keep = false) {
   prepareRound(sel, keep);
+  snapAmbience();
+  veil();
   wheel = buildWheelMesh(spec);
   scene.add(wheel);
   aimYaw = 0;
@@ -1022,6 +1026,34 @@ function placeEar() {
   sfx.listener(focus.x + dx * k, focus.y + dy * k, focus.z + dz * k, rx, rz);
 }
 
+// The sound of the place (audio/ambience.js): the breeze always, the sea as loud as the coast is near the camera
+// (looked for twice a second), and a sheep nearby calling out now and then. Quiet while paused.
+const sheepCalls = new SheepCalls();
+let seaK = 0, seaWant = 0, seaProbe = 0, seaSnap = true;
+function ambienceFrame(dt) {
+  const on = !pauser.paused && !document.hidden;
+  const c = camera.position;
+  if ((seaProbe -= dt) <= 0 && terrain) { seaProbe = 0.5; seaWant = seaNear(heightAtFn, c.x, c.z, terrain.waterLevel); }
+  if (seaSnap) { seaK = seaWant; seaSnap = false; } else seaK += (seaWant - seaK) * (1 - Math.exp(-1.5 * dt));
+  sfx.ambience(dt, seaK, on);
+  const a = props && props.animals ? sheepCalls.update(on ? dt : 0, props.animals.list, c.x, c.z) : null;
+  if (a) { sfx.at(a.x, (a.cy || terrain.heightAt(a.x, a.z)) + 0.5, a.z); try { sfx.baa(); } finally { sfx.here(); } }
+}
+/** A new place (another spot, or the camera jumped): the sea is heard as it is there at once, not faded across. */
+function snapAmbience() { seaProbe = 0; seaSnap = true; }
+
+// A camera cut (a new spot, Again, the replay starting or ending) comes up out of a dark veil instead of jumping
+// (rule 21: only its opacity moves). It goes on at once and starts to lift two frames later, so a slow first frame
+// at a new place is hidden behind it rather than half-faded.
+let veilEl = null, veilFrames = 0;
+function veil() {
+  if (!veilEl) { veilEl = document.createElement('div'); veilEl.className = 'tr-veil'; document.body.appendChild(veilEl); }
+  veilEl.classList.remove('is-going'); veilEl.classList.add('is-on'); veilFrames = 2;
+}
+function veilFrame() {
+  if (veilFrames > 0 && --veilFrames === 0 && veilEl) { veilEl.classList.remove('is-on'); veilEl.classList.add('is-going'); }
+}
+
 function onPropEvent(type, data) {
   sfx.at(data.x, data.y, data.z);            // (heard from where it happened; no place given: heard in the middle)
   try { propEvent(type, data); } finally { sfx.here(); }
@@ -1048,13 +1080,28 @@ function propEvent(type, data) {
   else if (/post|snap/i.test(type)) sfx.crack(0.8);
 }
 
+// dust and grass kicked up behind the tyre while it rolls fast on the ground (also in fastForward, so a check sees it)
+function rollDust(dt) {
+  const st = body.stats;
+  if (st.airborne || st.speed <= 4 || body.submerged) return;
+  dustAcc += dt * st.speed * 0.9;
+  if (dustAcc > 1) { dustBurst(Math.floor(dustAcc), body.ground); dustAcc %= 1; }
+}
+
 function dustBurst(n, ground) {
   if (!body) return;
-  const g = ground || body.ground || {};
-  const p = body.position;
-  const y = terrain.heightAt(p.x, p.z) + 0.05;
-  const col = g.id === 'mud' ? 0x5a4630 : g.id === 'sand' ? 0x2e2b2a : g.id === 'gravelRoad' ? 0xb8ab90 : g.id === 'sealedRoad' ? 0x9a9a9a : g.id === 'water' ? 0xe6f4ff : 0x6f9a3c;
-  particles.emit(Math.round(n), p.x, y, p.z, body.velocity.x * 0.25, 1.2, body.velocity.z * 0.25, 1.6 + spec.outerRadius, col, 1.0, 0.6, 2);
+  // kicked up behind the tyre: from just behind the contact patch, thrown back and up by the tread, more the faster
+  // it goes; on grass, torn grass with the dirt (the particles are a picture only: nothing here touches the run)
+  const g = ground || body.ground || {}, p = body.position, v = body.velocity, R = spec.outerRadius;
+  const sp = Math.hypot(v.x, v.z) || 1, bx = -v.x / sp, bz = -v.z / sp;
+  const x = p.x + bx * R * 0.85, z = p.z + bz * R * 0.85, y = terrain.heightAt(x, z) + 0.05;
+  const kick = Math.min(sp, 25), up = 1.0 + kick * 0.07, back = kick * 0.12;
+  const id = g.id || '';
+  const grassy = !id || /pasture|grass|long|scrub/.test(id);
+  const col = id === 'mud' ? 0x5a4630 : id === 'sand' ? 0x2e2b2a : id === 'gravelRoad' ? 0xb8ab90 : id === 'sealedRoad' ? 0x9a9a9a : id === 'water' ? 0xe6f4ff : grassy ? 0xb89a6a : 0x6f9a3c;
+  const k = Math.max(1, Math.round(n));
+  particles.emit(k, x, y, z, v.x * 0.1 + bx * back, up, v.z * 0.1 + bz * back, 0.8 + R, col, 0.9, 0.8, 2);
+  if (grassy) particles.emit(k + 1, x, y + 0.05, z, bx * back * 0.7, up * 1.15, bz * back * 0.7, 1 + R, 0xb4e05a, 1.2, 0.45, 1.6);
 }
 
 // ---------- the look's effects (data/cosmetics.js): a trail behind a fast tyre, a burst of colour on a big landing ----------
@@ -1110,6 +1157,7 @@ function startBestBit() {
   } else cameraAt(bestBit.cam, bestBit.pos, bestBit.t, heightAtFn, bestBit.want);
   bestBit.eye.set(bestBit.want.x, bestBit.want.y, bestBit.want.z);
   hud.replayMode(true, m.label);
+  veil();
   sfx.whoosh(0.5);                                                      // (rule 15: the tap is answered at once)
   return true;
 }
@@ -1120,6 +1168,7 @@ function stopBestBit() {
   bestBit.on = false;
   if (body && wheel) { wheel.position.copy(body.position); wheel.quaternion.copy(body.quaternion); }
   hud.replayMode(false);
+  veil();
 }
 
 const heightAtFn = (x, z) => terrain.heightAt(x, z);      // (made once: no closure per frame, rule 10)
@@ -1850,10 +1899,7 @@ function frame(now) {
       sfx.wind(st.airborne ? st.speed : 0);
     }
     // a little dust/grass while rolling fast on the ground
-    if (!st.airborne && st.speed > 4 && !body.submerged) {
-      dustAcc += dt * st.speed * 0.6;
-      if (dustAcc > 1) { dustBurst(Math.floor(dustAcc), body.ground); dustAcc %= 1; }
-    }
+    rollDust(dt);
     if (!body.submerged) lookTrail(myLook, body.position, body.velocity, st.speed, spec.outerRadius, dt, 'mine');
     // very big air: a moment of slow motion at the top
     if (!bigAirSlow && st.airborne && st.heightAboveGround > 14 && body.velocity.y < 0) { bigAirSlow = true; timeFx.slowMo(0.45, 800); }
@@ -1957,7 +2003,8 @@ function frame(now) {
     props.tyre = tyreState;
   } else props.tyre = null;
   props.eye = camera.position;
-  if (sfx) placeEar();
+  if (sfx) { placeEar(); ambienceFrame(realDt); }
+  veilFrame();
   puppetOn = props.tyre === tyreState && !tb;      // (what their tyre sets off here is seen and heard, not scored)
   props.update(dt);
   puppetOn = false;
@@ -2066,6 +2113,7 @@ function fastForward(seconds) {
     award(scoring.update(1 / 60, body.stats));
     tape.push(scoring.time, body.position, body.quaternion);
     trackAndDeform(1 / 60); tracks.update(1 / 60); hitTargets(1 / 60);
+    rollDust(1 / 60); particles.update(1 / 60);
     wheel.position.copy(body.position); wheel.quaternion.copy(body.quaternion);
     rig.follow(1 / 60, body, spec.outerRadius, 1 / 60);      // (stepped time: a scripted run's shake is repeatable)
   }
@@ -2096,7 +2144,7 @@ function demoResult({ records = 2, feat = FEAT_TABLE[0] && FEAT_TABLE[0].id, pb 
     for (const [k, v] of keep) { try { if (v === null) localStorage.removeItem(k); else safeStore.setItem(k, v); } catch (_) {} }
   }
 }
-window.__tyre = { hill() { return { colliders: props.colliders.length, puppet: props.puppet, broken: brokenOn(props) }; }, get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, get myLook() { return myLook; }, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, setRamps, swivelRamp, get stands() { return stands; }, get rampSet() { return rampSet; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get settings() { return settings; }, setShake, setMusic, changeSetting, get settingsPanel() { return settingsPanel; }, get haptics() { return haptics; }, get timeFx() { return timeFx; }, get speedLines() { return speedLines; }, get throws() { return throwCount(); }, overrideThrows, get music() { return music; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, startDaily, get daily() { return daily; }, launch, finishRun, pause: () => pauser.request('test'), resume: () => pauser.resume(), get paused() { return pauser.paused; }, get pauseSheet() { return pauseSheet; }, get about() { return about; }, playOut, bestBit: () => startBestBit(), stopBestBit, get bestBitInfo() { return { on: bestBit.on, t: bestBit.t, moment: bestBit.m, taped: tape.n, calm: !!bestBit.calm }; }, snapshot, demoResult, shareThrow, hold(on = true) { holdSim = !!on; }, get perf() { return perf; }, get sfx() { return sfx; }, get wheel() { return wheel; }, get diag() { return diag; } };
+window.__tyre = { hill() { return { colliders: props.colliders.length, puppet: props.puppet, broken: brokenOn(props) }; }, get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, get myLook() { return myLook; }, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, setRamps, swivelRamp, get stands() { return stands; }, get rampSet() { return rampSet; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get settings() { return settings; }, setShake, setMusic, changeSetting, get settingsPanel() { return settingsPanel; }, get haptics() { return haptics; }, get timeFx() { return timeFx; }, get speedLines() { return speedLines; }, get throws() { return throwCount(); }, overrideThrows, get music() { return music; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, startDaily, get daily() { return daily; }, launch, finishRun, pause: () => pauser.request('test'), resume: () => pauser.resume(), get paused() { return pauser.paused; }, get pauseSheet() { return pauseSheet; }, get about() { return about; }, playOut, bestBit: () => startBestBit(), stopBestBit, get bestBitInfo() { return { on: bestBit.on, t: bestBit.t, moment: bestBit.m, taped: tape.n, calm: !!bestBit.calm }; }, snapshot, demoResult, shareThrow, hold(on = true) { holdSim = !!on; }, get veil() { return veilEl ? veilEl.className : ''; }, get ambience() { return { sea: seaK, wait: sheepCalls.wait, on: !pauser.paused }; }, snapAmbience, get perf() { return perf; }, get particles() { return particles; }, get sfx() { return sfx; }, get wheel() { return wheel; }, get diag() { return diag; } };
 
 boot().catch(err => {
   console.error(err);

@@ -6,6 +6,8 @@
 //   one-shots: thud(i) twang(i) crack(i) baa() moo() clang(i) splash(i) whoosh(i) ding() cheer()
 // No public method throws. A sound that cannot play is counted in sfx.stats, never silently lost.
 
+import { gust, swell } from './ambience.js';
+
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 // A number the audio engine can take: physics can hand over NaN or Infinity, and an AudioParam throws on those.
 const num = (v, fallback) => (Number.isFinite(v) ? v : fallback);
@@ -305,6 +307,8 @@ export class Sfx {
    * @param {object} [o.bank]                 rendered sounds from another Sfx (to measure them through this one)
    */
   constructor({ volume = 0.9, AudioContextClass = null, OfflineAudioContextClass = null, context = null, bank = null } = {}) {
+    this.ambVol = 1;             // the ambience setting (breeze, sea): 0..1
+    this._ambT = 0;
     this.timePitch = 1;          // slow motion (game/timeFx.js pitch): world sounds started now play this much lower
     this.ctx = null;
     this.muted = false;
@@ -493,6 +497,29 @@ export class Sfx {
     this.windGain = ctx.createGain();
     this.windGain.gain.value = 0;
     n3.connect(this.windFilter).connect(this.windGain).connect(this.loopOut);
+
+    // The place itself (audio/ambience.js): a breeze that comes and goes, and the sea on the coast. Its own level
+    // (the ambience setting), under the mute and the effects volume like everything else. Kept where a phone
+    // speaker can play it: a low breeze would be heard as nothing.
+    this.ambBus = ctx.createGain();
+    this.ambBus.gain.value = this.ambVol;
+    this.ambBus.connect(this.master);
+    const n4 = this._loopSource(this.white);
+    this.breezeFilter = ctx.createBiquadFilter();
+    this.breezeFilter.type = 'bandpass';
+    this.breezeFilter.frequency.value = 500;
+    this.breezeFilter.Q.value = 0.7;
+    this.breezeGain = ctx.createGain();
+    this.breezeGain.gain.value = 0;
+    n4.connect(this.breezeFilter).connect(this.breezeGain).connect(this.ambBus);
+    const n5 = this._loopSource(this.white);
+    this.seaFilter = ctx.createBiquadFilter();
+    this.seaFilter.type = 'lowpass';
+    this.seaFilter.frequency.value = 900;
+    this.seaFilter.Q.value = 0.5;
+    this.seaGain = ctx.createGain();
+    this.seaGain.gain.value = 0;
+    n5.connect(this.seaFilter).connect(this.seaGain).connect(this.ambBus);
   }
 
   _loopSource(buf) {
@@ -632,6 +659,30 @@ export class Sfx {
   silence() {
     this.rolling(0, '', true);
     this.wind(0);
+    this.ambience(0, 0, false);
+  }
+
+  /** The ambience setting, 0..1. */
+  setAmbience(v) {
+    this.ambVol = unit(v, 1, 0, 1);
+    if (!this.ok) return;
+    try { this.ambBus.gain.setTargetAtTime(this.ambVol, this.ctx.currentTime, 0.05); } catch (e) { this._err(e, 'ambience'); }
+  }
+
+  /**
+   * The breeze and the sea; call each frame. sea: 0..1, how near the coast is (ambience.js seaNear). on: false in
+   * a pause, or anywhere the place should be quiet.
+   */
+  ambience(dt, sea = 0, on = true) {
+    if (!this.ok) return;
+    try {
+      this._ambT += clamp(num(dt, 0), 0, 0.1);
+      const t = this.ctx.currentTime, g = gust(this._ambT), w = swell(this._ambT), k = on ? 1 : 0, s = Math.sqrt(clamp(num(sea, 0), 0, 1));   // (a far-off coast still just heard)
+      this.breezeGain.gain.setTargetAtTime(k * (0.02 + 0.06 * g), t, on ? 0.4 : 0.05);
+      this.breezeFilter.frequency.setTargetAtTime(350 + 450 * g, t, 0.4);
+      this.seaGain.gain.setTargetAtTime(k * s * (0.035 + 0.11 * w), t, on ? 0.3 : 0.05);
+      this.seaFilter.frequency.setTargetAtTime(500 + 1300 * w, t, 0.3);
+    } catch (e) { this._err(e, 'ambience'); }
   }
 
   get _live() {
