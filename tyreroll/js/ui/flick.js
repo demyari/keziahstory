@@ -16,7 +16,7 @@
 //       a box around the target so the tyre can't leave its spot, and pull 0..1 is how far it has been dragged back (wind-up).
 //
 // Aim, two ways (aimMode): 'spot' (the default): touch or drag the hill above to put a marker where you want the tyre
-// to go; onTarget(fx, fy, done) is told where the finger is (layer fractions) and the game works out the aim and power.
+// to go; onTarget(fx, fy, done) is told where the finger is (layer fractions) and the game works out the aim (the power stays the player's, 1.24).
 // 'free': drag the upper background sideways = aim, as before.
 // Gesture (free aim): drag the upper background sideways = aim. Touch the tyre (or the lower part of the screen), optionally pull back,
 // and fling upward = throw. Release speed over the last ~120 ms -> power, release direction -> small aim nudge.
