@@ -14,6 +14,8 @@
 //   --hitch  MS: freeze the thrower's page for that long every other second (a slow phone)
 //   --boost  the thrower uses a boost at 2 s; reports how far ahead of the watcher's picture the news came, and when it was acted on
 //   --tyre ID --rim ID --size N --site ID --yaw RAD --power 0..1   what is thrown, from where (default a car tyre from the trig)
+//   --ramp N the thrower makes the launch ramp steeper or shallower (0..4) before throwing: the watcher's copy of the
+//            shared ramp must be built the same (res.ramp: both phones' level and platform height, and the verdict)
 //   --turn2  after the first throw the watcher throws too (over what the first left broken) and the hills are compared again
 //   --again  (with --turn2) then two more rounds, to check the round changing hands: in round 2 the host throws
 //            second over a link that goes quiet for 3 s, so the other phone is still watching its recording when the
@@ -200,7 +202,13 @@ const p95 = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s
   await A.evaluate(`(${record.toString()})('truth')`);
   await B.evaluate(`(${record.toString()})('seen')`);
   const sounds0 = await B.evaluate(() => { const s = window.__tyre.sfx; return s && s.stats ? s.stats.played : null; });
+  let rampRes = null;
+  if (opt.ramp != null) await A.evaluate((n) => window.__tyre.setRampLevel(+n, false), opt.ramp);
   await B.waitForTimeout(1200);          // let the watcher's clock settle on the aim updates
+  if (opt.ramp != null) {
+    const rampOf = (p) => p.evaluate(() => { const T = window.__tyre, r = T.rampSet && T.rampSet.ramps[0]; return { level: T.stands[0] ? T.stands[0].level : null, top: r ? Math.round(r.yTop * 100) / 100 : null }; });
+    rampRes = { asked: +opt.ramp, thrower: await rampOf(A), watcher: await rampOf(B) };
+  }
   await A.evaluate((o) => window.__tyre.launch({ power: +o.power, aimYaw: +o.yaw, loft: 0.2 }), opt);
   const secs = +opt.secs;
   const mayhemLog = {}, stallLog = {};
@@ -393,6 +401,8 @@ const p95 = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s
   const failed = [];
   if (errs.length) failed.push(`${errs.length} page errors`);
   if (r.frames < 20) failed.push('too few frames measured');
+  if (rampRes) res.ramp = rampRes;
+  if (res.ramp && (res.ramp.thrower.level !== res.ramp.asked || res.ramp.watcher.level !== res.ramp.asked || res.ramp.thrower.top !== res.ramp.watcher.top)) failed.push(`the watcher's launch ramp is not the thrower's (${JSON.stringify(res.ramp)})`);
   const po = res.playout;
   if (po && po.recording) {
     const ev = handover ? handover.events : res.events, pf = handover ? handover.playout : po;

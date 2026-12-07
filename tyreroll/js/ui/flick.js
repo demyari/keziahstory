@@ -21,6 +21,7 @@
 import { el, storeGet, storeSet, clamp } from './dom.js';
 import { VSlider, OrientationPad, loftGlyph, spinGlyph, powerGlyph } from './controls.js';
 import { LEARN_THROWS, aimStage, unlocksNow } from '../game/learning.js';
+import { RAMP_LEVELS, RAMP_NORMAL } from '../world/ramps.js';
 
 const DEG = Math.PI / 180;
 const WINDOW_MS = 120;
@@ -84,7 +85,7 @@ function storageSetSession(key, v) {
 
 export class FlickInput {
   constructor(element, {
-    onAim = () => {}, onPose = () => {}, onThrow = null, onFlick = null, onModeChange = null, onUnlock = null,
+    onAim = () => {}, onPose = () => {}, onThrow = null, onFlick = null, onModeChange = null, onUnlock = null, onRamp = null,
     target = null, maxAim = 35 * DEG, limits = null, spec = null,
   } = {}) {
     this.host = element || document.body;
@@ -93,6 +94,8 @@ export class FlickInput {
     this.onThrow = onThrow || onFlick || (() => {});
     this.onFlick = onFlick;
     this.onModeChange = onModeChange;
+    this.onRamp = onRamp;                // onRamp(level): the − / + buttons by the aim readout (the launch ramp's steepness)
+    this.rampLevel = RAMP_NORMAL; this.rampLocked = false;
     this.onUnlock = onUnlock;            // the full controls have just appeared (after the first few throws)
     this._unlockDue = false;
     this.maxAim = maxAim;
@@ -138,7 +141,17 @@ export class FlickInput {
     this.hint = el('div.tr-flick-hint', {},
       el('span.tr-flick-hint-a', { text: 'Drag sideways: aim the yellow path' }),
       el('span.tr-flick-hint-b', { text: 'Flick up: throw' }));
-    this.top = el('div.tr-throw-top', {}, this.aimLabel, this.hint);
+    // how steep the launch ramp is: lower / higher, with its name and a little wedge that grows (not colour alone)
+    this.rampDown = el('button.tr-btn.tr-btn-ghost.tr-ramp-btn.tr-ctl', { type: 'button', 'aria-label': 'Lower, gentler launch ramp', onclick: () => this._ramp(-1) }, '−');
+    this.rampUp = el('button.tr-btn.tr-btn-ghost.tr-ramp-btn.tr-ctl', { type: 'button', 'aria-label': 'Higher, steeper launch ramp', onclick: () => this._ramp(1) }, '+');
+    this.rampGlyph = document.createElementNS(NS, 'svg');
+    this.rampGlyph.setAttribute('class', 'tr-ramp-glyph'); this.rampGlyph.setAttribute('viewBox', '0 0 28 18'); this.rampGlyph.setAttribute('aria-hidden', 'true');
+    this.rampGlyph.innerHTML = '<path d=""/>';
+    this.rampName = el('span.tr-ramp-v');
+    this.rampNote = el('small.tr-ramp-note');
+    this.rampRow = el('div.tr-ramp.tr-ctl', { role: 'group', 'aria-label': 'Launch ramp steepness' },
+      this.rampDown, el('div.tr-ramp-text', {}, el('span.tr-ramp-k', {}, this.rampGlyph, 'Ramp'), this.rampName, this.rampNote), this.rampUp);
+    this.top = el('div.tr-throw-top', {}, this.aimLabel, this.rampRow, this.hint);
     this.powerLabel = el('div.tr-flick-power');
 
     this.modeBtn = el('button.tr-btn.tr-btn-ghost.tr-btn-sm.tr-flick-mode.tr-ctl', { type: 'button', onclick: () => this.setMode(this.mode === 'swipe' ? 'manual' : 'swipe') });
@@ -315,6 +328,29 @@ export class FlickInput {
     this._draw();
     this._schedulePose();
     if (emit) try { this.onAim(this.params.aimYaw); } catch (e) { console.error(e); }
+  }
+
+  /** Show the launch ramp's steepness (0..4, world/ramps.js RAMP_LEVELS); locked: the daily, where it stays normal. */
+  setRamp(level, locked = false) {
+    const n = RAMP_LEVELS.length;
+    this.rampLevel = Math.max(0, Math.min(n - 1, level | 0));
+    this.rampLocked = !!locked;
+    const L = RAMP_LEVELS[this.rampLevel];
+    this.rampName.textContent = L.name;
+    this.rampNote.textContent = locked ? 'daily: same for all' : this.rampLevel > RAMP_NORMAL ? 'for fun: no medals' : '';
+    this.rampNote.hidden = !this.rampNote.textContent;
+    this.rampDown.disabled = locked || this.rampLevel <= 0;
+    this.rampUp.disabled = locked || this.rampLevel >= n - 1;
+    this.rampRow.classList.toggle('is-steep', this.rampLevel > RAMP_NORMAL);
+    const h = 3 + this.rampLevel * 3.2;      // the wedge: higher for steeper
+    this.rampGlyph.firstChild.setAttribute('d', `M2 16 L26 16 L26 ${16 - h} Z`);
+  }
+
+  _ramp(d) {
+    if (!this.enabled || this._thrown || this.rampLocked) return;
+    const want = this.rampLevel + d;
+    if (want < 0 || want >= RAMP_LEVELS.length) return;
+    if (this.onRamp) try { this.onRamp(want); } catch (e) { console.error(e); }
   }
 
   getAim() {
@@ -594,6 +630,8 @@ export class FlickInput {
     else if (e.key === 'ArrowRight') { this.setAim(this.params.aimYaw - 2 * DEG, true); this._flashArrow(); e.preventDefault(); }
     else if (e.key === 'ArrowUp') { this.powerSlider.set(this.params.power + 0.05, true); e.preventDefault(); }
     else if (e.key === 'ArrowDown') { this.powerSlider.set(this.params.power - 0.05, true); e.preventDefault(); }
+    else if (e.key === '+' || e.key === '=' || e.key === ']') { this._ramp(1); e.preventDefault(); }
+    else if (e.key === '-' || e.key === '_' || e.key === '[') { this._ramp(-1); e.preventDefault(); }
     else if ((e.key === 'Enter' || e.key === ' ') && !/button/i.test(tag || '')) { e.preventDefault(); this._manualSend(); }
   }
 

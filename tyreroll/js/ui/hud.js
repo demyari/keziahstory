@@ -348,7 +348,7 @@ export class Hud {
     this.resSub.replaceChildren(...(vs && medal ? [el('span.tr-res-medal', {}, el('span.tr-coin-medal.is-won', { class: `is-${medal.id}`, 'aria-hidden': 'true', text: medal.letter }), `${medal.name} medal here`)]
       : dl ? [el('span.tr-res-daily', { text: `Daily · ${dl.label}` }), ' ', el('span', { text: dl.newBest && dl.tries > 1 ? `New best today: ${dl.best}` : `Best today: ${dl.best}` }),
         dl.streak > 1 ? el('span', { text: ` · ${dl.streak} days in a row` }) : null, !counts ? el('span', { text: ' · Ramps on: no medals' }) : null].filter(Boolean)
-      : !counts ? [el('span.tr-res-ramps', { text: 'Ramps on: just for fun, no medals or records' })] : []));
+      : !counts ? [el('span.tr-res-ramps', { text: `${ctx.steepRamp ? 'Steep launch ramp' : 'Ramps on'}: just for fun, no medals or records` })] : []));
     // a new medal at this spot goes on the stamp too (a medal is always a personal best: it beats the spot's best)
     this.resPB.replaceChildren(...[
       el('span', { text: overallBest && prevOverall > 0 ? 'New all-time record!' : 'Personal best!' }),       // (the share picture says the same)

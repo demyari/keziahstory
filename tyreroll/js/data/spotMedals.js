@@ -91,12 +91,13 @@ export function medalWon(best, total, thresholds) {
 }
 
 /** Ramps switched on make a throw just for fun: no medals and no records. The ski-jump stage is nothing but ramps, so it keeps them. */
-export function rampsTakeMedals(ramps, site) { return !!ramps && !(site && site.alwaysRamps); }
+export function rampsTakeMedals(ramps, site, level = 2) { return (!!ramps && !(site && site.alwaysRamps)) || (Number.isFinite(level) && level > 2); }
+// (level: the launch ramp's steepness, world/ramps.js RAMP_LEVELS; steeper than Normal (2) is just for fun too)
 
 // What a throw still counts: ramps the player switched on take the medals, records and goals; ramps the daily
 // challenge set leave the daily (and its goals) counting.
-export function runCounts({ ramps, site, daily } = {}) {
-  const off = rampsTakeMedals(ramps, site);
+export function runCounts({ ramps, site, daily, level } = {}) {
+  const off = rampsTakeMedals(ramps, site, level);
   return { medals: !off, goals: !off || !!daily };
 }
 

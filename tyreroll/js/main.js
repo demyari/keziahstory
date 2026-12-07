@@ -27,7 +27,7 @@ import { applyLook, lookItems, trailOf, trailColour, puffColours, cosmeticById }
 import { Sfx } from './audio/sfx.js';
 import { seaNear, SheepCalls } from './audio/ambience.js';
 import { Targets } from './game/targets.js';
-import { RampSet, launchRampDef } from './world/ramps.js';
+import { RampSet, launchRampDef, rampLevel, RAMP_LEVELS, RAMP_NORMAL } from './world/ramps.js';
 import { RAMP_DATA } from './world/rampData.js';
 import { Lobby } from './ui/lobby.js';
 import { Chat } from './ui/chat.js';
@@ -471,7 +471,13 @@ let wasOnGround = false;
 // Every launch spot also has a second version with a giant ski jump and kickers (the "Ramps" switch on the spot picker).
 // In the ramp set the launch ramps come first: mine, then the other player's in a two-player game.
 let rampSet = null, rampKey = '', lastRampIndex = -1, grassStale = 0;
-const stands = [];             // [{ site, aim }] for each launch ramp in the set
+const stands = [];             // [{ site, aim, level }] for each launch ramp in the set
+// how steep I like my launch ramp (RAMP_LEVELS, chosen on the aim screen and kept); ?ramp=0..4 or a level's id sets it
+const RAMP_KEY = 'tyreroll.rampLevel';
+let rampChoice = rampLevel(params.has('ramp') ? params.get('ramp') : (() => { try { return safeStore.getItem(RAMP_KEY); } catch (_) { return null; } })());
+let runRampLevel = RAMP_NORMAL;     // the steepness this throw left from (medals and records go by it)
+/** The steepness of my launch ramp this round: the daily challenge is the same for everyone, on the normal ramp. */
+const myRampLevel = () => (daily ? RAMP_NORMAL : rampChoice);
 
 /**
  * Build the ramps for a launch spot: the launch ramp(s), plus the stage's own ramps when they are switched on.
@@ -483,12 +489,12 @@ function setRamps(siteId, on, who) {
   who = who || [{ site: base, aim: 0 }];
   const stage = (on || base.alwaysRamps) && RAMP_DATA[siteId] ? RAMP_DATA[siteId] : [];
   const key = `${siteId}/${stage.length}/` + who.map((w) => `${w.site.position.x.toFixed(2)},${w.site.position.z.toFixed(2)}`).join('/');
-  if (key === rampKey) { who.forEach((w, i) => swivelRamp(i, w.aim)); return; }
+  if (key === rampKey) { who.forEach((w, i) => { if (stands[i]) stands[i].site = w.site; swivelRamp(i, w.aim, w.level); }); return; }
   rampKey = key;
   if (rampSet) { scene.remove(rampSet.mesh); rampSet.dispose(); rampSet = null; }
   stands.length = 0;
-  for (const w of who) stands.push({ site: w.site, aim: w.aim || 0 });
-  rampSet = new RampSet(terrain, [...stands.map((w) => launchRampDef(w.site, w.aim, w.site.launch)), ...stage]);
+  for (const w of who) stands.push({ site: w.site, aim: w.aim || 0, level: rampLevel(w.level) });
+  rampSet = new RampSet(terrain, [...stands.map((w) => launchRampDef(w.site, w.aim, w.site.launch, w.level)), ...stage]);
   scene.add(rampSet.mesh);
   terrain.setRamps(rampSet);
   props.keepOff(stage);                                  // whatever stood where a ramp now stands is put away
@@ -498,13 +504,45 @@ function setRamps(siteId, on, who) {
   tracks.clear();
 }
 
-/** Turn launch ramp i (0 = mine) to a new aim. */
-function swivelRamp(i, aim) {
+/**
+ * Turn launch ramp i (0 = mine) to a new aim, and (level given) make it steeper or shallower.
+ * Returns true when its height changed: whoever stands on it must be put back on its platform (standOnRamp).
+ */
+function swivelRamp(i, aim, level) {
   const w = stands[i];
-  if (!w || !rampSet || Math.abs(w.aim - aim) < 1e-4) return;
-  w.aim = aim;
-  rampSet.update(i, launchRampDef(w.site, aim, w.site.launch));
+  if (!w || !rampSet) return false;
+  level = level === undefined ? w.level : rampLevel(level);
+  if (Math.abs(w.aim - aim) < 1e-4 && level === w.level) return false;
+  const lift = level !== w.level;
+  w.aim = aim; w.level = level;
+  rampSet.update(i, launchRampDef(w.site, aim, w.site.launch, level));
   grassStale = 0.25;           // replant the grass around it once it has stopped turning
+  return lift;
+}
+
+/** The thrower stands on the platform of the launch ramp, however high it is now. */
+function standOnRamp() {
+  if (site) site.position.y = terrain.heightAt(site.position.x, site.position.z);
+}
+
+/** Make my launch ramp steeper or shallower (the aim screen's buttons, __tyre.setRampLevel). Returns the level it is at. */
+function setRampLevel(v, save = true) {
+  if (daily) { flick.setRamp(RAMP_NORMAL, true); return RAMP_NORMAL; }     // (the daily is on the normal ramp for everyone)
+  const lv = rampLevel(v);
+  const was = rampChoice;
+  rampChoice = lv;
+  if (save) { try { safeStore.setItem(RAMP_KEY, String(lv)); } catch (_) {} }
+  flick.setRamp(lv, false);
+  if (state === 'aim' && !mpThrow && site && swivelRamp(0, aimYaw, lv)) {
+    standOnRamp();
+    rig.turnAim(site, site.heading + aimYaw, spec.outerRadius, limits.releaseHeight, sideBySide() ? 4 : 0);
+    placeAimWheel();
+    // seen and heard at once: the ramp rises or sinks under the tyre, with a clunk up or down
+    sfx.ui('pop'); sfx.thud(lv > was ? 0.45 : 0.25);
+    haptics.play('ui', 0.6);
+    if (mpOn()) { mpSendAcc = 1e9; mpStream(0); }      // (the other phone's copy of my ramp changes with it)
+  }
+  return lv;
 }
 
 // ---------- two players ----------
@@ -526,7 +564,7 @@ let mpMode = '';               // 'lan' (same Wi-Fi) | 'direct' (internet, phone
 const MODE_LABEL = { lan: 'same Wi-Fi', direct: 'direct link', relay: 'relayed' };
 const mpTag = () => (mpMode && MODE_LABEL[mpMode] ? `2P ${MODE_LABEL[mpMode]}` : '2P');
 const ghost = {
-  wheel: null, spec: null, po: new Playout(LINK.lan), events: new EventQueue(), has: false, moving: false, air: false, distance: 0, score: 0, marker: null,
+  wheel: null, spec: null, po: new Playout(LINK.lan), events: new EventQueue(), has: false, moving: false, air: false, distance: 0, score: 0, marker: null, aim: 0, rl: RAMP_NORMAL,
   position: new THREE.Vector3(), velocity: new THREE.Vector3(), quaternion: new THREE.Quaternion(),
 };
 const ghostDeform = { active: true, px: 0, py: 0, pz: 0, nx: 0, ny: 1, nz: 0, bulge: 1, oval: 0, ovalAxis: null };
@@ -696,6 +734,7 @@ function setupUi() {
     onAim: (y) => { aimYaw = y; throwParams.aimYaw = y; turnAim(); },
     onPose: (p) => { throwParams = p; aimYaw = p.aimYaw || 0; turnAim(); rig.windUp(p.held ? p.held.pull : 0); },
     onThrow: (f) => launch(f),
+    onRamp: (lv) => setRampLevel(lv),
     onUnlock: () => sfx.ui('record'),
   });
   flick.disable();
@@ -826,8 +865,8 @@ function prepareRound(sel, keep = false) {
   // two players throwing together stand side by side, each on their own launch ramp: host on the left, joiner on the right
   // (taking turns, they share the one ramp)
   const mine = sideBySide() ? sideStep(baseSite, mp.isHost ? -1 : 1) : { ...baseSite, position: { ...baseSite.position } };
-  const who = [{ site: mine, aim: 0 }];
-  if (sideBySide()) who.push({ site: sideStep(baseSite, mp.isHost ? 1 : -1), aim: 0 });
+  const who = [{ site: mine, aim: 0, level: myRampLevel() }];
+  if (sideBySide()) who.push({ site: sideStep(baseSite, mp.isHost ? 1 : -1), aim: 0, level: ghost.rl });
   setRamps(baseSite.id, !!sel.ramps, who);
   lastRampIndex = -1;
   if (!keep) {
@@ -899,6 +938,7 @@ function startAim(sel, keep = false) {
   hud.hide();
   flick.setLimits(limits, spec);
   flick.setAim(0);
+  flick.setRamp(stands[0] ? stands[0].level : RAMP_NORMAL, !!daily);
   flick.enable();          // fires onPose once, which places the held wheel
   placeAimWheel();
 }
@@ -966,6 +1006,7 @@ function launch(f) {
   rig.windUp(0);
   if (aimPath) aimPath.hide();
   const params = { ...throwParams, ...f, held: null };
+  runRampLevel = stands[0] ? stands[0].level : RAMP_NORMAL;
   if (mpOn()) {
     // two players: hold the tyre until the other player has thrown too, then both go together
     mpThrow = params;
@@ -1358,7 +1399,7 @@ function finishRun() {
   hud.settle();
   sfx.rolling(0, '', true); sfx.wind(0);
   const result = scoring.finish(body.stats);
-  if (rampsTakeMedals(selection && selection.ramps, site)) result.medals = [];      // (ramps on: points and credits, no medals)
+  if (rampsTakeMedals(selection && selection.ramps, site, runRampLevel)) result.medals = [];      // (ramps on: points and credits, no medals)
   lastResult = result;
   const tyre = TYRES.find(t => t.id === selection.tyreId);
   if (mpOn()) {
@@ -1388,7 +1429,7 @@ function finishRun() {
   bestBit.m = bestMoment(scoring.hits, tape);
   hud.setBestBit(bestBit.m ? bestBit.m.label : '');
   // goals met by this throw: each pays once, on top of the throw's own credits, and is named on the way
-  const goals = !runCounts({ ramps: selection.ramps, site, daily: !!dayRec }).goals ? { done: [], credits: 0 } : checkGoals(safeStore, { total: result.total, distance: body.stats.distance, air: body.stats.longestAir,
+  const goals = !runCounts({ ramps: selection.ramps, site, daily: !!dayRec, level: runRampLevel }).goals ? { done: [], credits: 0 } : checkGoals(safeStore, { total: result.total, distance: body.stats.distance, air: body.stats.longestAir,
     height: body.stats.maxHeightAboveGround, kmh: body.stats.maxSpeed * 3.6, bill: result.bill || 0, combo: scoring.bestCombo || 0,
     medals: (result.medals || []).map((m) => m.id), siteId: selection.siteId, tyreId: selection.tyreId, daily: !!dayRec, dailyStreak: dayRec ? dayRec.streak : 0 });
   payout(result.total, { personalBest: !!(res && res.personalBest) }, goals.credits);
@@ -1578,7 +1619,7 @@ async function shareThrow(data) {
   return sharePicture(shareCanvas, data, window);      // (the card's button says how it went)
 }
 
-function cardFx() { return { calm: settings.motion < 0.5 || !(settings.flashes > 0), sound: (name) => sfx.ui(name), noMedals: rampsTakeMedals(selection && selection.ramps, site) }; }
+function cardFx() { return { calm: settings.motion < 0.5 || !(settings.flashes > 0), sound: (name) => sfx.ui(name), noMedals: rampsTakeMedals(selection && selection.ramps, site, runRampLevel), steepRamp: !rampsTakeMedals(selection && selection.ramps, site) && runRampLevel > RAMP_NORMAL }; }
 
 function mpShowResults(mine, theirs) {
   stopWatch();
@@ -1718,7 +1759,7 @@ function watchUpdate(dt) {
   if (watch === 'aim' || !ghost.has) {
     // the launch ramp and the camera turn with their aim
     const a = ghost.aim || 0;
-    swivelRamp(0, a);
+    if (swivelRamp(0, a, ghost.rl)) standOnRamp();      // (taking turns we share the one ramp: as steep as they made it)
     rig.turnAim(site, site.heading + a, R, watchLimits.releaseHeight, 0);
     rig.aim(dt, realDt);
     if (grassStale > 0 && (grassStale -= dt) <= 0) grass.rebuild(focus);
@@ -1754,7 +1795,7 @@ function setGhost(sel, siteId) {
   const theirSite = mpTurns ? site : sideStep(siteById(siteId), mp.isHost ? 1 : -1);
   throwPose(ghost.spec, { power: 0.7, aimYaw: 0, loft: 0, tilt: 0, yawOffset: 0, spin: 0 }, theirSite, terrain, ghost.wheel);
   ghost.position.copy(ghost.wheel.position); ghost.quaternion.copy(ghost.wheel.quaternion); ghost.velocity.set(0, 0, 0);
-  ghost.distance = 0; ghost.score = 0; ghost.speed = 0; ghost.aim = 0;
+  ghost.distance = 0; ghost.score = 0; ghost.speed = 0; ghost.aim = 0; ghost.rl = RAMP_NORMAL;
 }
 
 /** An update from their phone. clock: it says how late the link is (false for the older ones of a bundle). */
@@ -1796,10 +1837,12 @@ function ghostUpdate(dt) {
     ghost.wet = (o.fl & FL.WET) !== 0;
     ghost.thrown = (o.fl & FL.AIM) === 0;
     ghost.distance = o.d; ghost.score = o.sc; ghost.groundId = o.g;
-    if (o.a === o.a && o.a !== ghost.aim) {
-      ghost.aim = o.a;
-      // their launch ramp turns with their aim (until my own tyre is on its way: after that the hill must not change under it)
-      if (state === 'aim' && stands.length > 1) swivelRamp(1, ghost.aim);
+    if ((o.a === o.a && o.a !== ghost.aim) || (o.rl >= 0 && o.rl !== ghost.rl)) {
+      if (o.a === o.a) ghost.aim = o.a;
+      if (o.rl >= 0) ghost.rl = o.rl;
+      // their launch ramp turns with their aim, and is as steep as they made it (until my own tyre is on its way:
+      // after that the hill must not change under it)
+      if (state === 'aim' && stands.length > 1) swivelRamp(1, ghost.aim, ghost.rl);
     }
     // a recording that has run out of link waits where it is: say so (silence and a frozen tyre would read as broken)
     ghost.heldFor = o.held ? (ghost.heldFor || 0) + dt : 0;
@@ -1844,7 +1887,7 @@ function mpStream(dt, now = false) {
   const r3 = (v) => Math.round(v * 1000) / 1000, r2 = (v) => Math.round(v * 100) / 100, r4 = (v) => Math.round(v * 10000) / 10000;
   let fl = mpFlag; mpFlag = 0;
   const m = { k: (mpLastK = nextStamp(mpClock, mpLastK)), sk: Math.round(mpGame), p: [r3(p.x), r3(p.y), r3(p.z)], q: [r4(q.x), r4(q.y), r4(q.z), r4(q.w)], v: [0, 0, 0], w: [0, 0, 0], fl: 0,
-    d: body ? Math.round(body.stats.distance) : 0, sc: scoring ? Math.round(scoring.liveScore) : 0, a: r3(aimYaw) };
+    d: body ? Math.round(body.stats.distance) : 0, sc: scoring ? Math.round(scoring.liveScore) : 0, a: r3(aimYaw), rl: stands[0] ? stands[0].level : RAMP_NORMAL };
   if (moving) {
     const v = body.velocity, w = body.angularVelocity;
     m.v = [r2(v.x), r2(v.y), r2(v.z)]; m.w = [r2(w.x), r2(w.y), r2(w.z)];
@@ -2297,7 +2340,7 @@ function demoResult({ records = 2, feat = FEAT_TABLE[0] && FEAT_TABLE[0].id, pb 
     for (const [k, v] of keep) { try { if (v === null) localStorage.removeItem(k); else safeStore.setItem(k, v); } catch (_) {} }
   }
 }
-window.__tyre = { loadArea, buildings() { return props.wrecks ? props.wrecks.list.map((w) => ({ id: w.id, name: w.name, x: w.x, y: w.y, z: w.z, r: w.r, top: w.top, J: w.J, down: w.down })) : []; }, wreck(id, dx = 0, dz = 1) { return props.wrecks ? props.wrecks.force(id, dx, dz) : null; }, failNextBuild() { failNextBuild = true; }, get area() { return areaId; }, get worldBusy() { return worldBusy; }, hill() { return { colliders: props.colliders.length, puppet: props.puppet, broken: brokenOn(props) }; }, get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, get myLook() { return myLook; }, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, setRamps, swivelRamp, get stands() { return stands; }, get rampSet() { return rampSet; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get settings() { return settings; }, setShake, setMusic, changeSetting, get settingsPanel() { return settingsPanel; }, get haptics() { return haptics; }, get timeFx() { return timeFx; }, get speedLines() { return speedLines; }, get throws() { return throwCount(); }, overrideThrows, get music() { return music; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, startDaily, get daily() { return daily; }, launch, finishRun, pause: () => pauser.request('test'), resume: () => pauser.resume(), get paused() { return pauser.paused; }, get pauseSheet() { return pauseSheet; }, get about() { return about; }, playOut, bestBit: () => startBestBit(), stopBestBit, get bestBitInfo() { return { on: bestBit.on, t: bestBit.t, moment: bestBit.m, taped: tape.n, calm: !!bestBit.calm }; }, snapshot, demoResult, shareThrow, hold(on = true) { holdSim = !!on; }, get veil() { return veilEl ? veilEl.className : ''; }, get ambience() { return { sea: seaK, wait: sheepCalls.wait, on: !pauser.paused }; }, snapAmbience, get perf() { return perf; }, get particles() { return particles; }, get sfx() { return sfx; }, get wheel() { return wheel; }, get diag() { return diag; } };
+window.__tyre = { loadArea, buildings() { return props.wrecks ? props.wrecks.list.map((w) => ({ id: w.id, name: w.name, x: w.x, y: w.y, z: w.z, r: w.r, top: w.top, J: w.J, down: w.down })) : []; }, wreck(id, dx = 0, dz = 1) { return props.wrecks ? props.wrecks.force(id, dx, dz) : null; }, failNextBuild() { failNextBuild = true; }, get area() { return areaId; }, get worldBusy() { return worldBusy; }, hill() { return { colliders: props.colliders.length, puppet: props.puppet, broken: brokenOn(props) }; }, get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, get myLook() { return myLook; }, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, setRamps, swivelRamp, setRampLevel, get rampLevel() { return stands[0] ? stands[0].level : rampChoice; }, get rampChoice() { return rampChoice; }, get stands() { return stands; }, get rampSet() { return rampSet; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get settings() { return settings; }, setShake, setMusic, changeSetting, get settingsPanel() { return settingsPanel; }, get haptics() { return haptics; }, get timeFx() { return timeFx; }, get speedLines() { return speedLines; }, get throws() { return throwCount(); }, overrideThrows, get music() { return music; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, startDaily, get daily() { return daily; }, launch, finishRun, pause: () => pauser.request('test'), resume: () => pauser.resume(), get paused() { return pauser.paused; }, get pauseSheet() { return pauseSheet; }, get about() { return about; }, playOut, bestBit: () => startBestBit(), stopBestBit, get bestBitInfo() { return { on: bestBit.on, t: bestBit.t, moment: bestBit.m, taped: tape.n, calm: !!bestBit.calm }; }, snapshot, demoResult, shareThrow, hold(on = true) { holdSim = !!on; }, get veil() { return veilEl ? veilEl.className : ''; }, get ambience() { return { sea: seaK, wait: sheepCalls.wait, on: !pauser.paused }; }, snapAmbience, get perf() { return perf; }, get particles() { return particles; }, get sfx() { return sfx; }, get wheel() { return wheel; }, get diag() { return diag; } };
 
 boot().catch(err => {
   console.error(err);

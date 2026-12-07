@@ -33,10 +33,32 @@ function rampGround(index, kind) {
 }
 
 /** Where the launch ramp stands for a spot and an aim: the thrower stands on its platform, at site.position. */
-export function launchRampDef(site, aimYaw = 0, opts = site.launch || {}) {
-  const h = site.heading + aimYaw;
+export function launchRampDef(site, aimYaw = 0, opts = site.launch || {}, level = RAMP_NORMAL) {
+  const h = site.heading + aimYaw, k = RAMP_LEVELS[rampLevel(level)];
   return { kind: 'launch', x: site.position.x, z: site.position.z, dx: -Math.sin(h), dz: -Math.cos(h),
-    H: opts.H ?? LAUNCH.H, L: opts.L ?? LAUNCH.L, W: opts.W ?? LAUNCH.W, B: opts.B ?? LAUNCH.B, P: opts.P ?? LAUNCH.P };
+    H: (opts.H ?? LAUNCH.H) * k.h, L: (opts.L ?? LAUNCH.L) * k.l, W: opts.W ?? LAUNCH.W, B: opts.B ?? LAUNCH.B, P: opts.P ?? LAUNCH.P };
+}
+/**
+ * How steep the launch ramp is, chosen on the aim screen: its platform stands higher (h times the spot's own height:
+ * 1.8 m to 13.8 m) and its slope is shorter (l times), so a steeper ramp sends the tyre off faster. The hill below is
+ * hundreds of metres long and does most of the work: from Low to Very steep a car tyre let go is going about a fifth
+ * faster 30 m down (tests/rampLevel.test.mjs). Normal is the ramp as it always was.
+ * Steeper than normal is just for fun, like the Ramps switch: no medals or records (data/spotMedals.js).
+ */
+export const RAMP_LEVELS = [
+  { id: 'low', name: 'Low', h: 0.3, l: 1 },
+  { id: 'gentle', name: 'Gentle', h: 0.65, l: 1 },
+  { id: 'normal', name: 'Normal', h: 1, l: 1 },
+  { id: 'steep', name: 'Steep', h: 1.6, l: 0.9 },
+  { id: 'vsteep', name: 'Very steep', h: 2.3, l: 0.8 },
+];
+export const RAMP_NORMAL = 2;
+/** A ramp level from anything (a saved setting, a URL, the other phone): a whole number 0..4, Normal if it is not one. */
+export function rampLevel(v) {
+  const byId = typeof v === 'string' ? RAMP_LEVELS.findIndex((l) => l.id === v.trim().toLowerCase()) : -1;
+  if (byId >= 0) return byId;
+  const n = typeof v === 'number' || (typeof v === 'string' && v.trim() !== '') ? Math.round(Number(v)) : NaN;
+  return Number.isFinite(n) ? Math.max(0, Math.min(RAMP_LEVELS.length - 1, n)) : RAMP_NORMAL;
 }
 /** The usual start ramp: platform H above the hill, B behind the thrower and P in front, then a slope L long. */
 export const LAUNCH = { H: 6, L: 20, W: 6.5, B: 2.5, P: 2 };

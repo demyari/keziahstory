@@ -107,7 +107,7 @@ export function cleanSample(m, into = null) {
   for (let i = 0; i < 3; i++) if (Math.abs(m.p[i]) > 5000 || Math.abs(m.v[i]) > 400 || Math.abs(m.w[i]) > 2000) return null;
   const ql = Math.sqrt(m.q[0] * m.q[0] + m.q[1] * m.q[1] + m.q[2] * m.q[2] + m.q[3] * m.q[3]);
   if (!(ql > 0.5 && ql < 1.5)) return null;
-  const s = into || { k: 0, sk: 0, p: [0, 0, 0], v: [0, 0, 0], q: [0, 0, 0, 1], w: [0, 0, 0], fl: 0, d: 0, sc: 0, a: NaN, g: '' };
+  const s = into || { k: 0, sk: 0, p: [0, 0, 0], v: [0, 0, 0], q: [0, 0, 0, 1], w: [0, 0, 0], fl: 0, d: 0, sc: 0, a: NaN, rl: -1, g: '' };
   s.k = m.k;
   // game time: optional (without it the game is taken to have kept up with the clock)
   s.sk = typeof m.sk === 'number' && Number.isFinite(m.sk) && m.sk >= 0 && m.sk <= 4e9 ? m.sk : m.k;
@@ -118,13 +118,15 @@ export function cleanSample(m, into = null) {
   s.d = Number.isFinite(m.d) ? Math.max(0, Math.min(1e5, m.d)) : 0;
   s.sc = Number.isFinite(m.sc) ? Math.max(-1e6, Math.min(1e7, m.sc)) : 0;
   s.a = Number.isFinite(m.a) ? Math.max(-0.7, Math.min(0.7, m.a)) : NaN;
+  // how steep their launch ramp is (world/ramps.js RAMP_LEVELS): a whole number 0..4, or -1 for not said
+  s.rl = Number.isInteger(m.rl) && m.rl >= 0 && m.rl <= 4 ? m.rl : -1;
   s.g = typeof m.g === 'string' ? m.g.slice(0, 20).replace(/[^\w]/g, '') : '';
   return s;
 }
 
 export class Playout {
   constructor(link = LINK.direct) {
-    this.out = { ok: false, starved: false, held: false, k: 0, fl: 0, p: [0, 0, 0], v: [0, 0, 0], q: [0, 0, 0, 1], d: 0, sc: 0, a: NaN, g: '' };
+    this.out = { ok: false, starved: false, held: false, k: 0, fl: 0, p: [0, 0, 0], v: [0, 0, 0], q: [0, 0, 0, 1], d: 0, sc: 0, a: NaN, rl: -1, g: '' };
     this._pool = [];
     this._qa = [0, 0, 0, 1]; this._qb = [0, 0, 0, 1]; this._qc = [0, 0, 0, 1]; this._qd = [0, 0, 0, 1];
     this._fix = [0, 0, 0];
@@ -160,7 +162,7 @@ export class Playout {
     this._wasStarved = false; this._early = 0; this._earlyOffset = NaN;
     this._still = false; this._held = false;
     const o = this.out;
-    o.ok = false; o.starved = false; o.held = false; o.k = 0; o.fl = 0; o.d = 0; o.sc = 0; o.a = NaN; o.g = '';      // (nothing of the last round's)
+    o.ok = false; o.starved = false; o.held = false; o.k = 0; o.fl = 0; o.d = 0; o.sc = 0; o.a = NaN; o.rl = -1; o.g = '';      // (nothing of the last round's)
     // a new round counts from nothing (the diagnostics panel shows these)
     const st = this.stats;
     st.received = 0; st.refused = 0; st.late = 0; st.duplicate = 0; st.starvedFrames = 0; st.frames = 0; st.snaps = 0; st.aheadMs = 0; st.rate = 1;
@@ -308,7 +310,7 @@ export class Playout {
     if (rec) while (i > 0 && b.length > 2) { this._pool.push(b.shift()); i--; }      // (played: let go)
     let starved = false;
     this._still = (s0.fl & (FL.REST | FL.AIM)) !== 0 && (!s1 || (s1.fl & (FL.REST | FL.AIM)) !== 0);
-    o.d = s0.d; o.sc = s0.sc; o.g = s0.g; if (s0.a === s0.a) o.a = s0.a;
+    o.d = s0.d; o.sc = s0.sc; o.g = s0.g; if (s0.a === s0.a) o.a = s0.a; if (s0.rl >= 0) o.rl = s0.rl;
 
     if (k <= s0.k || !s1) {
       // before the first sample, or past the last one: coast briefly on its velocity, then hold

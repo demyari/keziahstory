@@ -64,7 +64,7 @@ export class PathPredictor {
   request(spec, params, site) {
     if (!spec || !params || !site) return;
     const r = (v, k = 100) => Math.round((v || 0) * k);
-    const key = [spec.tyreId, spec.rimId, r(spec.mass, 10), r(spec.outerRadius, 1000), r(site.position.x, 10), r(site.position.z, 10), r(site.heading, 1000),
+    const key = [spec.tyreId, spec.rimId, r(spec.mass, 10), r(spec.outerRadius, 1000), r(site.position.x, 10), r(site.position.y, 100), r(site.position.z, 10), r(site.heading, 1000),
       r(params.power), r(params.aimYaw, 500), r(params.loft, 200), r(params.tilt, 200), r(params.yawOffset, 200), r(params.spin), params.style || ''].join('|');
     this.band.visible = this.head.visible = this.pin.visible = true;
     if (key === this.key) return;
