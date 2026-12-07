@@ -1058,10 +1058,14 @@ function ghostPlayEvent(ev, lateMs = 0) {
     if (ev.h > 0.5) rig.addShake(Math.min(0.5, ev.h * 0.04));
     if (ev.h > 0.8) rig.land(Math.min(1, ev.h / 8));       // (the view dips with a hard landing; turning only, so fine to watch)
     const p = ghost.position, g = ev.g;
-    const col = g === 'mud' ? 0x5a4630 : g === 'sand' ? 0x2e2b2a : g === 'gravelRoad' ? 0xb8ab90 : g === 'sealedRoad' ? 0x9a9a9a : g === 'water' ? 0xe6f4ff : 0x6f9a3c;
+    const col = g === 'mud' ? 0x5a4630 : g === 'paddy' ? 0xb8c4b0 : g === 'sand' ? 0x2e2b2a : g === 'gravelRoad' ? 0xb8ab90 : g === 'sealedRoad' ? 0x9a9a9a : g === 'water' ? 0xe6f4ff : 0x6f9a3c;
     particles.emit(Math.round(Math.min(40, 6 + ev.h * 8)), p.x, terrain.heightAt(p.x, p.z) + 0.05, p.z, ghost.velocity.x * 0.25, 1.2, ghost.velocity.z * 0.25, 1.6 + ghost.spec.outerRadius, col, 1.0, 0.6, 2);
     lookPuff(ghost.look, p.x, terrain.heightAt(p.x, p.z), p.z, ghost.velocity.x, ghost.velocity.z, ev.h);
-  } else if (ev.e === 's') { sfx.splash(ev.i); hud.toast('Splash!', 1200); }
+  } else if (ev.e === 's') {
+    sfx.splash(Math.min(1, Math.max(0, +ev.i || 0)));
+    if (!ev.q) hud.toast('Splash!', 1200);
+    else { const p = ghost.position; particles.emit(30, p.x, terrain.heightAt(p.x, p.z) + 0.1, p.z, ghost.velocity.x * 0.25, 2.5, ghost.velocity.z * 0.25, 2.5, 0xc8d4c0, 1.1, 1, 0.9); }
+  }
   else if (ev.e === 'r') { sfx.clang(ev.i); rig.addShake(0.4); }
   else if (ev.e === 'a') { hud.hit(ev.label, ev.pts, { combo: ev.combo }); if (!ev.own) sfx.forAward(ev.kind); if (ev.cc > 1) sfx.comboNote(ev.cc); music.bump(ev.pts >= 500 ? 'big' : 'small'); }
   } finally { sfx.here(); }
@@ -1189,6 +1193,11 @@ function rollDust(dt) {
 }
 
 const NO_GROUND = {}, GRASSY = /pasture|grass|long|scrub/;
+/** The ground as this place calls it (Kumano's pasture is rice stubble): the area's look.groundNames, else its own. */
+function placeGround(g) {
+  const names = terrain && terrain.look && terrain.look.groundNames, n = g && names && names[g.id];
+  return n || g;
+}
 function dustBurst(n, ground) {
   if (!body) return;
   // kicked up behind the tyre: from just behind the contact patch, thrown back and up by the tread, more the faster
@@ -1199,7 +1208,7 @@ function dustBurst(n, ground) {
   const kick = Math.min(sp, 25), up = 1.0 + kick * 0.07, back = kick * 0.12;
   const id = g.id || '';
   const grassy = !id || GRASSY.test(id);
-  const col = id === 'mud' ? 0x5a4630 : id === 'sand' ? 0x2e2b2a : id === 'gravelRoad' ? 0xb8ab90 : id === 'sealedRoad' ? 0x9a9a9a : id === 'water' ? 0xe6f4ff : grassy ? 0xb89a6a : 0x6f9a3c;
+  const col = id === 'mud' ? 0x5a4630 : id === 'paddy' ? 0xb8c4b0 : id === 'sand' ? 0x2e2b2a : id === 'gravelRoad' ? 0xb8ab90 : id === 'sealedRoad' ? 0x9a9a9a : id === 'water' ? 0xe6f4ff : grassy ? 0xb89a6a : 0x6f9a3c;
   const k = Math.max(1, Math.round(n));
   particles.emit(k, x, y, z, v.x * 0.1 + bx * back, up, v.z * 0.1 + bz * back, 0.8 + R, col, 0.9, 0.8, 2);
   if (grassy) particles.emit(k + 1, x, y + 0.05, z, bx * back * 0.7, up * 1.15, bz * back * 0.7, 1 + R, 0xb4e05a, 1.2, 0.45, 1.6);
@@ -1987,13 +1996,22 @@ function frame(now) {
     wheel.position.copy(body.position).add(releaseOff);
     wheel.quaternion.copy(body.quaternion);
     const st = body.stats;
-    hud.update({ speed: st.speed, distance: st.distance, height: st.heightAboveGround, airTime: st.airborne ? st.airTime : 0, airborne: st.airborne, ground: body.ground, score: scoring.liveScore }, false, dt);
+    hud.update({ speed: st.speed, distance: st.distance, height: st.heightAboveGround, airTime: st.airborne ? st.airTime : 0, airborne: st.airborne, ground: placeGround(body.ground), score: scoring.liveScore }, false, dt);
     award(scoring.update(dt, st));
     tape.push(scoring.time, body.position, body.quaternion);
     trackAndDeform(dt);
     hitTargets(dt);
     const gid = body.ground && body.ground.id || '';
-    if (gid !== lastGroundId) { lastGroundId = gid; }
+    if (gid !== lastGroundId) {
+      // into a flooded paddy (Kumano): a splash of muddy water, heard and seen at once (the paddy is not deep: no float)
+      if (gid === 'paddy' && lastGroundId !== 'paddy' && st.speed > 2 && !st.airborne) {
+        const k = Math.min(1, st.speed / 16), p = body.position;
+        sfx.splash(0.35 + 0.5 * k);
+        mpEvent({ e: 's', i: +(0.35 + 0.5 * k).toFixed(2), q: 1 });
+        particles.emit(Math.round(20 + 40 * k), p.x, terrain.heightAt(p.x, p.z) + 0.1, p.z, body.velocity.x * 0.25, 2 + st.speed * 0.2, body.velocity.z * 0.25, 2.5, 0xc8d4c0, 1.1, 1, 0.9);
+      }
+      lastGroundId = gid;
+    }
     sfx.tyreAt(body.position.x, body.position.y, body.position.z);
     if (pauser.paused) sfx.silence();     // (the tyre stands still mid-roll: its last speed must not start the loops again)
     else {

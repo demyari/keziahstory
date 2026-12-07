@@ -16,6 +16,7 @@
 //   hills { near, haze, far, snow }  their colours
 //   sky { top, horizon, fog, near, far, sunDir, sun, sunI, hemiSky, hemiGround, hemiI }
 //   tint { high: [from, to] }    heights over which the grass pales toward the tops
+//   groundNames { groundId: label }   what the HUD calls a ground here
 import { buildKumano, SITES as KM_SITES } from './terrain/kumano.js';
 import { SITE_DEFS, EXTRA_SITES } from './terrain/build.js';
 import { buildGhandruk, SITES as NP_SITES, LOOK as NP_LOOK } from './terrain/ghandruk.js';
@@ -63,17 +64,20 @@ export const AREAS = [
       sky: { top: 0x4a86c0, horizon: 0xdbe4e2, fog: 0xc8d4d2, near: 320, far: 2500, sunDir: [-0.55, 0.42, -0.72],
         sun: 0xffe2b8, sunI: 2.4, hemiSky: 0xd8e4f0, hemiGround: 0x6a5a3a, hemiI: 1.0 },
       tint: { high: [210, 320] },
+      groundNames: { pasture: 'Rice stubble', longGrass: 'Grass bank', rock: 'Stone wall', sand: 'River shingle' },
     },
   },
   {
     id: 'ghandruk', name: 'Ghandruk', place: 'Annapurna foothills, Nepal',
     blurb: 'A stone village on a ridge under the Himalaya. Millet terraces, prayer flags and a long drop to the river.',
-    build: buildGhandruk, kit: 'ghandruk', siteIds: NP_SITES.map((s) => s.id), look: NP_LOOK,
+    build: buildGhandruk, kit: 'ghandruk', siteIds: NP_SITES.map((s) => s.id),
+    look: { ...NP_LOOK, groundNames: { pasture: 'Millet terrace', longGrass: 'Hill grass', rock: 'Stone wall', sand: 'River shingle', mud: 'Trail mud' } },
   },
   {
     id: 'kenepuru', name: 'Kenepuru', place: 'Marlborough Sounds, Aotearoa',
     blurb: 'A sheep station on a steep spur between bush gullies and the sea. Pines, a woolshed, baches and the jetty.',
-    build: buildKenepuru, kit: 'sounds', siteIds: MS_SITES.map((s) => s.id), look: MS_LOOK,
+    build: buildKenepuru, kit: 'sounds', siteIds: MS_SITES.map((s) => s.id),
+    look: { ...MS_LOOK, groundNames: { scrub: 'Slash and scrub' } },
   },
 ];
 

@@ -7,7 +7,7 @@
 //   ROAM_KITS[kit]               the loose stuff dealt out each roll in that place (roam.js)
 //
 // All of it from the props' own seeded generator: the same seed lays out the same hill on both phones.
-import { featurePoints } from './util.js';
+import { featurePoints, mat, THREE } from './util.js';
 import { FenceSystem } from './fences.js';
 import { AnimalSystem } from './animals.js';
 import { LooseSystem } from './loose.js';
@@ -345,7 +345,147 @@ function layoutKumano(P, feats, K, B) {
   }
 }
 
-const LAYOUTS = { kumano: layoutKumano };
+// ====================================================================================================== Ghandruk
+function layoutGhandruk(P, feats, K, B) {
+  const { T, rng, put, local, animalHerd, tree, groundId, slope } = K;
+  const tmask = (T.areaData || {}).tmask;
+  const tm = (x, z) => {
+    if (!tmask) return 0;
+    const i = Math.round((x - X0) / CELL), j = Math.round((z - X0) / CELL);
+    return i < 0 || j < 0 || i >= N || j >= N ? 0 : tmask[j * N + i];
+  };
+  const f = (t) => feats.find((q) => has(q, t));
+  const all = (t) => feats.filter((q) => has(q, t));
+  const PEOPLE = {
+    villager: { look: 'villager', name: 'Villager' },
+    trekker: { look: 'trekker', name: 'Trekker', award: { key: 'trekker', pts: 140, hit: 'Bowled a trekker! Namaste', line: 'Trekkers bowled', group: 'animal' } },
+    porter: { look: 'porter', name: 'Porter', award: { key: 'porter', pts: 160, hit: 'Sorry, porter-ji!', line: 'Porters bumped', group: 'animal' } },
+  };
+  const BUFFALO = { look: 'buffalo', name: 'Water buffalo', award: { key: 'buffalo', pts: 260, hit: 'Bumped a buffalo!', line: 'Buffalo bumped', group: 'animal' },
+    pop: { key: 'buffaloPop', pts: 600, hit: 'Buffalo exploded!!', line: 'Buffalo exploded', group: 'animal' }, roast: 'Buffalo momo!' };
+  const YAK = { look: 'yak', name: 'Yak', award: { key: 'yak', pts: 280, hit: 'Bowled a yak!', line: 'Yaks bowled', group: 'animal' },
+    pop: { key: 'yakPop', pts: 620, hit: 'Yak exploded!!', line: 'Yaks exploded', group: 'animal' }, roast: 'Yak steak!' };
+  const MULE = { look: 'mule', name: 'Pack mule', award: { key: 'mule', pts: 200, hit: 'Bumped a mule!', line: 'Mules bumped', group: 'animal' },
+    pop: { key: 'mulePop', pts: 380, hit: 'Mule sent flying!', line: 'Mules sent flying', group: 'animal' }, roast: 'Singed a mule!' };
+
+  // ---------- buildings
+  const gompa = f('gompa'), stupa = f('stupa'), bridge = f('suspensionBridge'), village = f('village');
+  if (gompa) B.gompa(gompa.x, gompa.z, gompa.yaw || 0, gompa.w || 16, gompa.d || 12);
+  if (stupa) B.stupa(stupa.x, stupa.z, 0, 1);
+  if (bridge) B.suspensionBridge(bridge.x0, bridge.z0, bridge.y0, bridge.x1, bridge.z1, bridge.y1);
+  const houses = village ? village.houses || [] : [];
+  for (const h of houses) {
+    if (h.kind === 'tin') B.tinShed(h.x, h.z, h.yaw, h.w, h.d);
+    else B.stoneHouse(h.x, h.z, h.yaw, h.w, h.d, h.kind === 'lodge');
+  }
+  for (const w of all('maniWall')) { const pts = featurePoints(w); if (pts && pts.length > 1) B.maniWall(pts); }
+  // prayer flags (no collider: the tyre goes through them; they are drawn with the other fixed extras)
+  const fl = f('prayerFlags');
+  for (const l of fl ? fl.lines || [] : []) B.flagLine(P.extras.fixed, l.a, l.b, mat, THREE);
+
+  // ---------- the gompa: a row of prayer wheels along its front, butter-lamp drums, monks' doko
+  if (gompa) {
+    const y = gompa.yaw || 0, hz = (gompa.d || 12) / 2;
+    for (let k = 0; k < 12; k++) { const p = local(gompa.x, gompa.z, y, -5.5 + k, hz + 2.2); put('prayerWheel', p.x, p.z, 0, { r: 0.3, force: true }); }
+    for (const [lx, lz, t] of [[9.5, 2, 'waterDrum'], [9.5, 3, 'waterDrum'], [-9.5, 2, 'doko'], [-9.5, -2, 'gasCylinder'], [10, -3, 'redDrum'], [10.8, -3.4, 'redDrum']]) {
+      const p = local(gompa.x, gompa.z, y, lx, lz); put(t, p.x, p.z, 0, { r: 0.4 });
+    }
+    animalHerd('person', gompa.x, gompa.z + hz + 8, 6, 2, { look: 'porter', name: 'Monk' });
+  }
+  // the stupa: prayer wheels round its base, butter-lamp drums, trekkers taking photos
+  if (stupa) {
+    for (let k = 0; k < 16; k++) { const a = k / 16 * TAU; put('prayerWheel', stupa.x + Math.cos(a) * 6.6, stupa.z + Math.sin(a) * 6.6, 0, { r: 0.3, force: true }); }
+    animalHerd('person', stupa.x, stupa.z, 14, 3, PEOPLE.trekker);
+  }
+
+  // ---------- the village: blue water drums (the barrels of the hills), doko, gas, millet stacks, packs at the lodges
+  for (const h of houses) {
+    const y = h.yaw, hx = h.w / 2, hz = h.d / 2;
+    const spots = [[hx + 1.6, hz - 0.5], [hx + 1.6, -hz + 0.8], [-hx - 1.6, hz - 0.5], [-hx - 1.6, -hz + 0.8], [0, -hz - 2], [hx - 1, hz + 2.6], [-hx + 1, hz + 2.6], [hx + 3.2, 0], [-hx - 3.2, 0]];
+    for (let i = spots.length - 1; i > 0; i--) { const j = rng.int(0, i); const t = spots[i]; spots[i] = spots[j]; spots[j] = t; }
+    const kinds = h.kind === 'lodge'
+      ? ['trekkerPack', 'trekkerPack', 'waterDrum', 'gasCylinder', 'redDrum', 'doko', 'oilDrum']
+      : h.kind === 'tin' ? ['waterDrum', 'oilDrum', 'gasCylinder', 'redDrum'] : ['waterDrum', 'doko', 'milletStack', 'redDrum', 'gasCylinder', 'pumpkin'];
+    let n = 0;
+    for (const [lx, lz] of spots) {
+      if (n >= kinds.length) break;
+      const type = kinds[n], p = local(h.x, h.z, y, lx, lz);
+      if (put(type, p.x, p.z, y, { r: type === 'milletStack' ? 1.0 : 0.35 })) {
+        n++;
+        if (type === 'waterDrum' || type === 'redDrum') for (let k = 0; k < rng.int(1, 3); k++) { const q = local(h.x, h.z, y, lx + rng.range(-1, 1), lz + rng.range(-1, 1)); put(type, q.x, q.z, 0, { r: 0.3 }); }
+      }
+    }
+    if (h.kind === 'lodge') animalHerd('person', h.x, h.z, h.w, rng.int(1, 3), PEOPLE.trekker);
+    else if (rng.chance(0.5)) animalHerd('person', h.x, h.z, h.w, 1, PEOPLE.villager);
+    if (rng.chance(0.4)) animalHerd('chicken', h.x, h.z, h.w, rng.int(3, 6));
+    if (rng.chance(0.25)) animalHerd('goat', h.x, h.z, h.w + 4, rng.int(2, 3));
+    if (rng.chance(0.2)) animalHerd('dog', h.x, h.z, h.w, 1, { name: 'Village dog' });
+    if (rng.chance(0.3)) animalHerd('cow', h.x, h.z, h.w + 6, 1, BUFFALO);
+  }
+  // the trails: porters and mules on them, trekkers resting beside them with their packs
+  for (const r of P.roads) {
+    for (let k = 0; k < Math.min(10, r.pts.length / 20); k++) {
+      const p = r.pts[rng.int(0, r.pts.length - 1)];
+      const who = rng.pick(['porter', 'porter', 'trekker', 'mule']);
+      if (who === 'mule') animalHerd('alpaca', p.x, p.z, 6, rng.int(2, 4), MULE);
+      else animalHerd('person', p.x, p.z, 6, 1, PEOPLE[who]);
+      if (rng.chance(0.4)) put(rng.pick(['trekkerPack', 'doko', 'waterDrum']), p.x + rng.range(-8, 8), p.z + rng.range(-8, 8), rng.range(0, TAU), { r: 0.4 });
+    }
+  }
+
+  // ---------- the terraces: millet stacks on the treads, doko left at the end of a row, buffalo grazing the stubble
+  let stacks = 0, dk = 0, people = 0;
+  for (let t = 0; t < 7000 && stacks < 110; t++) {
+    const x = rng.range(-900, 900), z = rng.range(-700, 600);
+    if (tm(x, z) < 0.8 || groundId(x, z) !== 'pasture') continue;
+    if (Math.abs(T.heightAt(x + 1.2, z) - T.heightAt(x - 1.2, z)) > 0.5 || Math.abs(T.heightAt(x, z + 1.2) - T.heightAt(x, z - 1.2)) > 0.5) continue;
+    if (put('milletStack', x, z, rng.range(0, TAU), { r: 1.0, maxSlope: 0.3 })) {
+      stacks++;
+      if (dk < 60 && rng.chance(0.5) && put('doko', x + rng.range(-3, 3), z + rng.range(-3, 3), 0, { r: 0.4, maxSlope: 0.35 })) dk++;
+      if (people < 12 && rng.chance(0.1)) people += animalHerd('person', x, z, 6, 1, PEOPLE.villager);
+      if (rng.chance(0.05)) animalHerd('cow', x, z, 20, rng.int(2, 3), BUFFALO, false);
+    }
+  }
+  // yaks up on the ridge, goats on the steep grass
+  for (let t = 0, herds = 0; t < 500 && herds < 4; t++) {
+    const x = rng.range(-900, 900), z = rng.range(650, 980);
+    if (T.heightAt(x, z) < 380 || slope(x, z) > 0.6) continue;
+    if (animalHerd('cow', x, z, 22, rng.int(3, 6), YAK, true) >= 2) herds++;
+  }
+  for (let t = 0, herds = 0; t < 500 && herds < 6; t++) {
+    const x = rng.range(-950, 950), z = rng.range(-650, 900), s = slope(x, z);
+    if (s < 0.35 || s > 0.8 || groundId(x, z) !== 'longGrass') continue;
+    if (animalHerd('goat', x, z, 14, rng.int(3, 5), {}, true) >= 2) herds++;
+  }
+  animalHerd('magpie', 0, 200, 300, 10, { look: 'crow', name: 'House crow', award: { key: 'crow', pts: 150, hit: 'Got the crow!', line: 'Crows got', group: 'animal' }, roast: 'Toasted a crow!' });
+
+  // ---------- trees: the forest patches the hill reports, then a sprinkle over the open grass
+  const SP = { rhododendron: 'rhododendron', pine: 'deodar', alder: 'alder', bamboo: 'bamboo' };
+  const patches = all('forest');
+  let area = 0;
+  for (const p of patches) area += p.r * p.r;
+  const BUDGET = 2100;
+  for (const p of patches) {
+    const sp = SP[p.species] || 'alder', n = Math.round(BUDGET * (p.r * p.r) / Math.max(1, area));
+    const gap = sp === 'bamboo' ? 1.6 : 2.8;
+    for (let t = 0, made = 0; t < n * 4 && made < n; t++) {
+      const a = rng.range(0, TAU), d = Math.sqrt(rng.next()) * p.r;
+      const x = p.x + Math.cos(a) * d, z = p.z + Math.sin(a) * d;
+      // (a few of another kind among them)
+      const kind = sp === 'rhododendron' && rng.chance(0.2) ? 'deodar' : sp === 'deodar' && rng.chance(0.15) ? 'rhododendron' : sp;
+      if (tree(kind, x, z, p.name ? p.name.toLowerCase() : 'forest', gap, 1.3)) made++;
+    }
+  }
+  for (let t = 0, n = 0; t < 3000 && n < 260; t++) {
+    const x = rng.range(-950, 950), z = rng.range(-950, 950);
+    if (groundId(x, z) !== 'longGrass' || tm(x, z) > 0.2) continue;
+    const hh = T.heightAt(x, z);
+    if (tree(hh > 300 ? 'rhododendron' : hh > 120 ? (rng.chance(0.5) ? 'alder' : 'deodar') : 'bamboo', x, z, 'hillside', 3, 1.2)) n++;
+  }
+  for (const h of houses) if (rng.chance(0.4)) { const a = rng.range(0, TAU), d = rng.range(h.w, h.w * 1.6); tree(rng.chance(0.5) ? 'bamboo' : 'alder', h.x + Math.cos(a) * d, h.z + Math.sin(a) * d, 'garden', 2.5); }
+}
+
+const LAYOUTS = { kumano: layoutKumano, ghandruk: layoutGhandruk };
 
 // ====================================================================================================== roaming stuff
 /**
@@ -382,12 +522,32 @@ const KUMANO_SCENES = [
   [1, ['taiko', 1, 1]],
 ];
 
+const GHANDRUK_SCENES = [
+  [6, ['waterDrum', 2, 4], ['redDrum', 0, 1]],
+  [5, ['redDrum', 2, 4], ['gasCylinder', 0, 1]],
+  [3, ['oilDrum', 2, 3], ['waterDrum', 0, 1]],
+  [4, ['milletStack', 1, 2], ['doko', 0, 2]],
+  [3, ['doko', 2, 3], ['pumpkin', 0, 2]],
+  [2, ['trekkerPack', 1, 3], ['waterDrum', 0, 1]],
+  [2, ['gasCylinder', 1, 2], ['gasBottle', 0, 1]],
+  [2, ['pumpkin', 2, 4]],
+  [2, ['oldTyre', 2, 4], ['oilDrum', 0, 1]],
+  [2, ['fireworks', 1, 2], ['redDrum', 1, 2]],
+  [1, ['prayerWheel', 1, 2]],
+];
+
 export const ROAM_KITS = {
   kumano: {
     pool: { redDrum: 80, sakeBarrel: 44, oilDrum: 26, gasBottle: 18, fireworks: 14, burningDrum: 12, riceStook: 30, kakiCrate: 24, paperLantern: 14, roadCone: 24, jizo: 8, taiko: 4, stoneLantern: 6, scarecrow: 6, pumpkin: 16 },
     scenes: KUMANO_SCENES,
     fill: fillStock(KUMANO_SCENES),
     cluster: { redDrum: 0.62, sakeBarrel: 0.6, oilDrum: 0.5, riceStook: 0.75, kakiCrate: 0.6, roadCone: 0.78, gasBottle: 0.3, jizo: 0.6, paperLantern: 0.5, pumpkin: 0.7 },
+  },
+  ghandruk: {
+    pool: { redDrum: 80, waterDrum: 50, oilDrum: 26, gasCylinder: 20, gasBottle: 10, fireworks: 12, burningDrum: 12, doko: 30, milletStack: 16, trekkerPack: 20, pumpkin: 24, roadCone: 10 },
+    scenes: GHANDRUK_SCENES,
+    fill: fillStock(GHANDRUK_SCENES),
+    cluster: { redDrum: 0.62, waterDrum: 0.65, oilDrum: 0.5, doko: 0.6, pumpkin: 0.7, trekkerPack: 0.6, gasCylinder: 0.3, roadCone: 0.78 },
   },
 };
 

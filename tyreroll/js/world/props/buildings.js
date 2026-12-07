@@ -253,7 +253,7 @@ export class Buildings {
     for (let k = 0; k < n; k++) {
       const t = (k + 0.5) / n, x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t;
       const y = ya + h + (yb - ya) * t - Math.sin(t * Math.PI) * Math.min(1.6, L * 0.04) - 0.22;
-      fixed.add(new THREE.PlaneGeometry(0.42, 0.42), mat(x, y, z, 0, yaw, 0.12 * Math.sin(k * 2.1)), PRAYER[k % 5]);
+      fixed.add(new THREE.BoxGeometry(0.42, 0.42, 0.02), mat(x, y, z, 0, yaw, 0.12 * Math.sin(k * 2.1)), PRAYER[k % 5]);     // (a box: seen from both sides)
     }
   }
 

@@ -36,6 +36,7 @@ import { ExtrasSystem } from './props/extras.js';
 import { TrafficSystem } from './props/traffic.js';
 import { addBeachgoers } from './props/beach.js';
 import { layoutKit } from './props/kits.js';
+import { soundsBuildings, soundsTrees } from './props/sounds.js';
 
 export { WIRE };
 
@@ -870,6 +871,7 @@ export class Props {
     }
     if (this.lighthouse) sb.lighthouse(this.lighthouse.x, this.lighthouse.z);
     for (const s of this.fences.stops) sb.cattleStop(s.x, s.z, s.dx, s.dz, s.L + 0.4);
+    if (this.kit === 'sounds') soundsBuildings(this, feats, sb);     // (the baches, the jetty, the boats: props/sounds.js)
     this.staticMesh = null; // built after letterbox posts in _loose()
   }
 
@@ -973,6 +975,7 @@ export class Props {
       const s = Math.hypot(T.heightAt(x + 4, z) - T.heightAt(x - 4, z), T.heightAt(x, z + 4) - T.heightAt(x, z - 4)) / 8;
       if (s > 0.45) gorseAt(x, z);
     }
+    if (this.kit === 'sounds') this.soundsFlora = soundsTrees(this, feats, (x, z, pad) => ok(x, z, pad));
     this.flora = moreFlora(this, feats, { trees: BUDGET.moreTrees, bushes: BUDGET.bushes });
     ts.build();
   }

@@ -702,7 +702,7 @@ export class Sfx {
       else if (/gravel|road|metal|rock/.test(g)) { bright = 2.8; tex = 0.55; rumble = 0.9; }
       else if (/mud|swamp|sand/.test(g)) { bright = 0.45; tex = 0.35; rumble = 1.2; }
       else if (/long|scrub|gorse|bush/.test(g)) { bright = 1.4; tex = 0.45; rumble = 0.8; }
-      else if (/water/.test(g)) { bright = 0.6; tex = 0.6; rumble = 0.3; }
+      else if (/water|paddy/.test(g)) { bright = 0.6; tex = 0.6; rumble = 0.3; }
       const vol = airborne ? 0 : clamp(s / 14, 0, 1) * 0.55;
       this._loopPlace(t);
       this.rollGain.gain.setTargetAtTime(vol, t, airborne ? 0.02 : 0.08);

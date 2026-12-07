@@ -3,6 +3,7 @@
 import { featurePoints, featurePos, featureRadius, pointInPoly, distToPolyline, Rng } from './util.js';
 import { layoutMore } from './layout2.js';
 import { STUFF } from './stuffData.js';
+import { soundsStuff } from './sounds.js';
 
 const TAU = Math.PI * 2;
 // yaw that points a thing's length (local z) along (dx, dz), and one that sets it square across that line
@@ -262,23 +263,25 @@ export function moreAnimals(P) {
     return made;
   };
   const V = VENUES;
-  // the homestead: chooks by the chook house, the dog, alpacas in the house paddock
-  herd('chicken', V.home.x - 28, V.home.z - 18, 9, 9, true);
-  herd('dog', V.home.x + 38, V.home.z + 12, 4, 1, true);
-  herd('alpaca', 345, -150, 22, 5);
-  herd('pig', 325, -190, 7, 3);
-  // show day: the pens
-  herd('pig', V.show.x + 28, V.show.z + 62, 6, 4);
-  herd('goat', V.show.x + 44, V.show.z + 56, 6, 4);
-  herd('alpaca', V.show.x + 60, V.show.z + 48, 6, 3);
-  herd('chicken', V.show.x + 14, V.show.z + 66, 5, 5);
-  // the camp, the beach and the shore: gulls (and a camp dog)
-  herd('seagull', V.camp.x, V.camp.z, 60, 8, true);
-  herd('pukeko', V.camp.x + 60, V.camp.z + 20, 30, 4, true);
-  herd('seagull', V.beach.x, V.beach.z, 70, 12, true);
-  herd('seagull', V.beach.x + 5, V.beach.z - 130, 40, 5, true);
-  herd('seagull', V.wreck.x, V.wreck.z, 45, 6, true);
-  herd('dog', V.wreck.x + 30, V.wreck.z + 10, 5, 1, true);
+  if (P.kit !== 'sounds') {      // (Awhitu's themed stages; the Sounds' birds are in sounds.js)
+    // the homestead: chooks by the chook house, the dog, alpacas in the house paddock
+    herd('chicken', V.home.x - 28, V.home.z - 18, 9, 9, true);
+    herd('dog', V.home.x + 38, V.home.z + 12, 4, 1, true);
+    herd('alpaca', 345, -150, 22, 5);
+    herd('pig', 325, -190, 7, 3);
+    // show day: the pens
+    herd('pig', V.show.x + 28, V.show.z + 62, 6, 4);
+    herd('goat', V.show.x + 44, V.show.z + 56, 6, 4);
+    herd('alpaca', V.show.x + 60, V.show.z + 48, 6, 3);
+    herd('chicken', V.show.x + 14, V.show.z + 66, 5, 5);
+    // the camp, the beach and the shore: gulls (and a camp dog)
+    herd('seagull', V.camp.x, V.camp.z, 60, 8, true);
+    herd('pukeko', V.camp.x + 60, V.camp.z + 20, 30, 4, true);
+    herd('seagull', V.beach.x, V.beach.z, 70, 12, true);
+    herd('seagull', V.beach.x + 5, V.beach.z - 130, 40, 5, true);
+    herd('seagull', V.wreck.x, V.wreck.z, 45, 6, true);
+    herd('dog', V.wreck.x + 30, V.wreck.z + 10, 5, 1, true);
+  }
   if (P.woolshed) herd('dog', P.woolshed.x + 14, P.woolshed.z + 14, 5, 1, true);
   // ducks and pūkeko on the dam; goats on the steep faces; pigs in the gully
   for (const p of P.ponds) { herd('duck', p.x, p.z, p.r + 8, 7, true); herd('pukeko', p.x + p.r + 14, p.z, 12, 4, true); }
@@ -449,7 +452,7 @@ export function layoutStuff(P, feats) {
   }
   for (const b of P.loose.list) if (b.kind === 'letterbox') near('wheelieBin', b.x0 + 1.6, b.z0 + 0.4, { road: true }, 1.2);
   // rugby posts on the flats: line up a conversion from the trig
-  for (const [x, z] of [[40, -95], [40, -190], [-160, -120]]) near('rugbyPosts', x, z, { yaw: 0, pad: 3.5, steep: 0.2 }, 8);
+  if (P.kit !== 'sounds') for (const [x, z] of [[40, -95], [40, -190], [-160, -120]]) near('rugbyPosts', x, z, { yaw: 0, pad: 3.5, steep: 0.2 }, 8);
   // blowholes on the harbour shore
   for (const f of feats) {
     if (!/shellbank/i.test(f.type || '')) continue;
@@ -458,6 +461,8 @@ export function layoutStuff(P, feats) {
   }
 
   P.caves = [];                // (1.19: the caves are gone; kept empty for anything that asks)
+  // (the Sounds have no themed stages: the bay, the clear-fell and the station are dressed instead)
+  if (P.kit === 'sounds') { soundsStuff({ P, T, S, rng, occ, feats, can, put, near, scatter, stack, pyramid, frame, wallXZ, ring, lineAt, slopeAt, yawAlong, yawAcross }); return; }
 
   // ------------------------------------------------------------------ Homestead Run: the farmhouse garden
   {

@@ -441,6 +441,7 @@ export function cleanEvent(m) {
   }
   ev.i = range(m.i, 0, 1.5, 0.5);
   if (m.e === 'b') { ev.h = range(m.h, 0, 50, 0); ev.g = word(m.g, 20); }
+  if (m.e === 's' && m.q === 1) ev.q = 1;                                    // (quiet: a paddy, no toast)
   return ev;
 }
 

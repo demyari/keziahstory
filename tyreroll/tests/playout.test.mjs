@@ -164,6 +164,10 @@ test('events from the network are checked before use: bad ones are dropped, odd 
   assert.equal(a.kind, 'fence'); assert.equal(a.label.length, 60); assert.equal(a.pts, 100000); assert.equal(a.combo, ''); assert.equal(a.own, true);
   assert.equal(cleanEvent({ e: 'a', k: 7, label: 5 }).label, '');
   assert.deepEqual(cleanEvent({ e: 's', k: 3, i: -4 }), { e: 's', k: 3, i: 0 });
+  // a paddy's splash is quiet (no toast); the flag is kept only when it is exactly 1, and only on a splash
+  assert.deepEqual(cleanEvent({ e: 's', k: 3, i: 0.5, q: 1 }), { e: 's', k: 3, i: 0.5, q: 1 });
+  assert.deepEqual(cleanEvent({ e: 's', k: 3, i: 0.5, q: 'yes' }), { e: 's', k: 3, i: 0.5 });
+  assert.equal(cleanEvent({ e: 'r', k: 3, i: 0.5, q: 1 }).q, undefined);
 });
 
 test('the event queue plays each event once, when the picture reaches its moment, and drops what is far too late', async () => {
