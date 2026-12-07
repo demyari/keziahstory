@@ -119,8 +119,8 @@ test('where they are is a sum of the roll and the clock: the same on two phones,
   assert.ok(same <= 1, 'another roll puts them somewhere else');
   // a watcher a second behind catches up smoothly (no jump) and agrees within a couple of seconds
   B.shuffle(12345); B.traffic.reset(); props.traffic.reset();
-  drive(props, 5); drive(B, 4);
-  assert.ok(T.t - B.traffic.t > 0.9);
+  drive(props, 5); drive(B, 4.4);
+  assert.ok(T.t - B.traffic.t > 0.5 && T.t - B.traffic.t < 1, 'a little behind (less than the jump)');
   const v = B.traffic.list[0];
   let px = v.x, pz = v.z, jump = 0;
   for (let f = 0; f < 120; f++) {
@@ -167,8 +167,11 @@ test('a nudge gets a honk and a shove off the road; a hard hit blows it up and t
   assert.equal(honks.length, 4);
   assert.equal(honks.filter((e) => e.d.award).length, 2, 'only the first two honks score');
 
+  // hitting the back of a car going away from the tyre at nearly the same speed is a nudge
+  touch(v, v.speed + 3, v.dx, v.dz); props.update(0.02);
+  assert.equal(v.state, 'drive', 'caught up from behind: a nudge');
   ev.length = 0;
-  touch(v, TRAFFIC_HARD + 3, 1, 0);
+  touch(v, TRAFFIC_HARD + 3, -v.dz, v.dx);          // (into its side: the car is not drawing away from the tyre)
   props.update(0.02);
   const what = ev.map((e) => e.type + ':' + e.d.what);
   assert.deepEqual(what.sort(), ['stuff:boom', 'traffic:fly', 'traffic:wreck'].sort());
@@ -185,7 +188,7 @@ test('a nudge gets a honk and a shove off the road; a hard hit blows it up and t
   // it flies, comes down once or twice and lies there on its roof; the driver lands and lies down
   drive(props, 8);
   assert.equal(v.state, 'dead');
-  assert.ok(Math.abs(v.y - terrain.heightAt(v.x, v.z)) < 1e-6);
+  assert.ok(Math.abs(v.y - terrain.heightAt(v.x, v.z) - (v.S.y + v.S.hy)) < 1e-6, "upside down, its roof on the ground");
   assert.equal(v.dState, 'down');
   assert.ok(v.dy >= terrain.heightAt(v.dx0, v.dz0) - 1e-6);
   // hit again it does nothing more
@@ -282,5 +285,97 @@ test('a real tyre: rolled gently into a car it is honked at; thrown hard into on
   const hard = hit(14);
   assert.ok(hard.ev.some((e) => e.d.what === 'wreck'), hard.ev.map((e) => e.type + ':' + e.d.what).join() || 'nothing happened');
   assert.equal(hard.v.state, 'wreck');
+  fresh();
+});
+
+// ---------------------------------------------------------------------------------------------- review findings (1.17b)
+import * as THREE from '../vendor/three.module.min.js';
+
+test('a car that runs into a tyre lying in its road honks and shoves it: the tyre did not hit it (any frame rate)', () => {
+  const spec = buildWheelSpec('car', 'steel', 1);
+  for (const fps of [60, 30, 20]) {
+    fresh();
+    const ev = record(props);
+    props.update(0.02);
+    const v = T.list.find((w) => w.kind === 'car' && !w.away && Math.hypot(w.vx, w.vz) > 1 && Math.abs(w.x) < 900);
+    const x = v.x + v.dx * 12, z = v.z + v.dz * 12;
+    const body = new TyreBody(spec);
+    body.warp(x, terrain.heightAt(x, z) + body.R + 0.02, z, v.dz, -v.dx, 0.01);
+    let touched = false;
+    for (let f = 0; f < fps * 3 && v.state === 'drive'; f++) {
+      body.step(1 / fps, terrain, props);
+      props.tyre = { x: body.position.x, y: body.position.y, z: body.position.z, r: body.R, vx: body.velocity.x, vz: body.velocity.z };
+      props.update(1 / fps);
+      if (ev.some((e) => e.type === 'traffic')) touched = true;
+    }
+    assert.ok(touched, `${fps} fps: the car reached the tyre`);
+    assert.equal(v.state, 'drive', `${fps} fps: ${ev.map((e) => e.type + ':' + e.d.what).join(' ')}`);
+    assert.ok(ev.some((e) => e.d.what === 'honk'), `${fps} fps: honked`);
+  }
+  fresh();
+});
+
+test('two-player: a wreck the watcher is told of lights nothing there (the thrower says what caught fire)', () => {
+  fresh();
+  const B = new Props(terrain);
+  B.puppet = true;
+  B.update(0.02);
+  const w = B.traffic.list.find((v) => v.kind === 'car');
+  const it = B.fire.items.find((i) => !i.lit && !i.burnt && !i.gone);
+  w.x = it.x + 3; w.z = it.z;
+  const before = B.fire.items.filter((i) => i.lit).length;
+  assert.equal(applyOutcome(B, cleanOutcome({ ty: 'e', id: w.collider.id, w: 'wreck', a: [1, 0] }), { told: 0, refused: 0 }), true);
+  B.update(0.02);
+  assert.equal(B.fire.items.filter((i) => i.lit).length, before);
+});
+
+test('a wreck lies on its roof on top of the ground, and the driver lies on it, not in it', () => {
+  const box = new THREE.Box3();
+  for (const kind of ['car', 'ute', 'quad']) {
+    fresh();
+    const v = T.list.find((w) => w.kind === kind && !w.away);
+    props.update(0.02);
+    touch(v, 15, -v.dz, v.dx);
+    drive(props, 10);
+    assert.equal(v.state, 'dead', kind);
+    v.mesh.updateMatrixWorld(true);
+    box.setFromObject(v.mesh);
+    const g = terrain.heightAt(v.x, v.z);
+    assert.ok(box.min.y > g - 0.35 && box.max.y > g + 0.8, `${kind}: from ${(box.min.y - g).toFixed(2)} to ${(box.max.y - g).toFixed(2)} m above the ground`);
+    v.driver.updateMatrixWorld(true);
+    box.setFromObject(v.driver);
+    const gd = terrain.heightAt(v.dx0, v.dz0);
+    assert.ok(box.min.y > gd - 0.15, `${kind} driver: ${(box.min.y - gd).toFixed(2)} m`);
+  }
+  fresh();
+});
+
+test('vehicles never drive through each other, going the same way or meeting round the tanker', () => {
+  const B = new Props(terrain);
+  const TR = B.traffic;
+  let worst = Infinity, at = '';
+  for (let seed = 1; seed <= 60; seed++) {
+    B.shuffle(seed * 7919);
+    TR.reset();
+    for (let f = 0; f < 60 * 10; f++) {
+      B.update(0.1);
+      const L = TR.list;
+      for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) {
+        const a = L[i], b = L[j];
+        if (a.away || b.away || a.state !== 'drive' || b.state !== 'drive') continue;
+        const d = Math.hypot(a.x - b.x, a.z - b.z);
+        if (d < worst) { worst = d; at = `seed ${seed}: ${a.kind} and ${b.kind} at ${a.x.toFixed(0)},${a.z.toFixed(0)}`; }
+      }
+    }
+  }
+  assert.ok(worst > 3, `closest ${worst.toFixed(2)} m (${at})`);
+});
+
+test('every player gets the honk points: a turn passing starts them again', () => {
+  fresh();
+  const v = T.list.find((w) => w.kind === 'car');
+  v.honks = 2;
+  props.disownFires();
+  assert.equal(v.honks, 0);
   fresh();
 });

@@ -21,6 +21,7 @@ import { THREE, GeoBuilder, materials, mat, clamp, Rng } from './util.js';
 export const TRAFFIC_HARD = 7;
 const HONK_COOL = 1.6;
 const TURN = 3;              // s: turning round at the end of a road or a stretch of farm track
+const SNAP = 1;              // s: a watcher's traffic clock further out than this jumps to the thrower's (16 m at car speed)
 const EDGE = 1000;           // m: past this (the map is 2048 m across) a vehicle is off the map
 const SOFT = { mu: 0.5, restitution: 0.25, stiffness: 6.0e4, damping: 3.0e3 };
 const G = 9.81;
@@ -179,11 +180,16 @@ function routeSmooth(r, s, out) {
 function trafficContact(info) {
   const v = this._veh;
   if (!v) return;
-  const rs = Number.isFinite(info.relSpeed) ? Math.abs(info.relSpeed) : 0;
+  // How hard the tyre hit it: the tyre's own speed into it (relSpeed is negative going away, and a vehicle running
+  // into a tyre in its road does not count: its box jumps forward each frame, which the contact cannot tell from a
+  // hit), less however fast the vehicle is drawing away from the tyre along the same line.
+  const n = info.normal;
+  const ok = n && Number.isFinite(n.x) && Number.isFinite(n.z);
+  let rs = Number.isFinite(info.relSpeed) && info.relSpeed > 0 ? info.relSpeed : 0;
+  if (ok) rs = Math.max(0, rs - Math.max(0, v.vx * n.x + v.vz * n.z));
   if (rs > v.hitSpeed) v.hitSpeed = rs;
   v.hit = true;
-  const n = info.normal;
-  if (n && Number.isFinite(n.x) && Number.isFinite(n.z)) { v.hnx = n.x; v.hnz = n.z; }
+  if (ok) { v.hnx = n.x; v.hnz = n.z; }
 }
 
 export class TrafficSystem {
@@ -242,7 +248,8 @@ export class TrafficSystem {
         this.routes.push(r);
         const lane = Math.min(road.hw - 1.4, 1.9);
         this._swerves(r, lane);
-        for (let k = 0; k < 4; k++) add(k === 2 ? 'ute' : 'car', r, { lane, paint: CAR_PAINT[(k * 3 + 1) % CAR_PAINT.length], speed: VEHICLE.car.speed * (0.9 + 0.07 * k), driver: 'car', dOff: [0.3, 0.55, 0.4] });
+        this._noMeet(r);
+        for (let k = 0; k < 4; k++) add(k === 2 ? 'ute' : 'car', r, { lane, paint: CAR_PAINT[(k * 3 + 1) % CAR_PAINT.length], speed: VEHICLE.car.speed, driver: 'car', dOff: [0.3, 0.55, 0.4] });
       } else {
         // the farm track has gates across it: the farmer works the two longest stretches between them
         const parts = this._between(r, road.pts).sort((a, b) => b.len - a.len);
@@ -251,7 +258,7 @@ export class TrafficSystem {
       }
     }
     // boats: two out on the Tasman beyond the beach, two on the harbour
-    const loops = [['launch', -960, 150, 40, 260, 0.05], ['tinny', -945, 650, 25, 140, -0.08], ['yacht', -300, -910, 200, 45, 0.05], ['yacht', 450, -945, 160, 35, -0.04], ['tinny', 300, -860, 120, 50, -0.2], ['launch', 820, -930, 120, 50, 0.3]];
+    const loops = [['launch', -960, 150, 40, 260, 0.05], ['tinny', -945, 650, 25, 140, -0.08], ['yacht', -300, -910, 200, 45, 0.05], ['yacht', 450, -945, 160, 35, -0.04], ['tinny', 100, -880, 90, 40, 0], ['launch', 820, -930, 120, 50, 0.3]];
     for (const [kind, cx, cz, rx, rz, rot] of loops) {
       const pts = seaLoop(T, cx, cz, rx, rz, rot);
       if (!pts) continue;
@@ -319,18 +326,60 @@ export class TrafficSystem {
     }
   }
 
-  /** Where each vehicle is along its route when the clock reads 0 (from the roll's seed). */
+  /**
+   * Where traffic going opposite ways must not meet on a two-lane road: round anything one lane pulls out to pass
+   * (r.side) and near the ends, where they turn round across the road. r.noMeet: 1 every 2 m where they must not.
+   */
+  _noMeet(r) {
+    const n = Math.ceil(r.len / 2) + 1, a = new Uint8Array(n);
+    for (let i = 0; i < n; i++) {
+      if (i * 2 < 40 || i * 2 > r.len - 40) a[i] = 1;
+      if (r.side && (r.side[0][i] < 0.999 || r.side[1][i] < 0.999)) for (let j = Math.max(0, i - 13); j <= Math.min(n - 1, i + 13); j++) a[j] = 1;
+    }
+    r.noMeet = a;
+  }
+
+  /**
+   * Where each vehicle is along its route when the clock reads 0 (from the roll's seed). Vehicles sharing a road go
+   * the same speed, so the gap between two going the same way never closes, and two going opposite ways always pass
+   * at the same two places (a sum of the gap between them): the gaps are drawn again until those places are clear.
+   */
   setSeed(seed) {
     this.seed = seed >>> 0;
     const rng = new Rng((this.seed * 2654435761) ^ 0x7a11);
-    for (const v of this.list) v.s0 = rng.next() * (v.route.loop ? v.route.len : v.route.len * 2 + 2 * v.speed * TURN);
+    for (let k = 0; k < this.list.length; k++) {
+      const v = this.list[k], r = v.route;
+      const C = r.loop ? r.len : r.len * 2 + 2 * v.speed * TURN;
+      v.s0 = rng.next() * C;
+      if (r.loop || !r.noMeet) continue;
+      for (let tries = 0; tries < 400 && !this._clear(v, k); tries++) v.s0 = rng.next() * C;
+    }
+  }
+
+  /** Whether vehicle k (on a there-and-back road) keeps clear of those before it on the same road. */
+  _clear(v, k) {
+    const r = v.route, L = r.len, P = v.speed * TURN, C = 2 * L + 2 * P, H = C / 2, nm = r.noMeet;
+    for (let j = 0; j < k; j++) {
+      const w = this.list[j];
+      if (w.route !== r || w.speed !== v.speed) continue;
+      const d = ((v.s0 - w.s0) % C + C) % C;
+      if (Math.min(d, C - d) < P + 40) return false;                 // (catching it up at a turn, or too close behind)
+      // they pass where 2u = 2L + P + d (u: how far round its cycle v is)
+      const u0 = (((2 * L + P + d) / 2) % H + H) % H;
+      for (const u of [u0, u0 + H]) {
+        let s;
+        if (u < L) s = u; else if (u >= L + P && u < 2 * L + P) s = 2 * L + P - u; else return false;
+        if (nm[Math.min(nm.length - 1, Math.round(s / 2))]) return false;
+      }
+    }
+    return true;
   }
 
   /** Two-player, watching: the thrower's traffic clock. */
   setClock(t) {
     if (!Number.isFinite(t) || t < 0 || t > 36000) return false;
     this._err = t - this.t;
-    if (Math.abs(this._err) > 3) { this.t = t; this._err = 0; }
+    if (Math.abs(this._err) > SNAP) { this.t = t; this._err = 0; }
     return true;
   }
 
@@ -432,7 +481,7 @@ export class TrafficSystem {
     P.fx('boom', v.x, y, v.z, 40, 0xffa020, 6);
     P.fx('sparks', v.x, y, v.z, 24, 0xffffff, 1.4);
     if (P.debris) P.debris.spawn(18, v.x, y, v.z, v.tvx * 0.4, 6, v.tvz * 0.4, 9, S.boat ? [0xf4f4f0, 0x2a4a8a, 0x8a929a] : [0x2a2a2e, 0x9aa0a6, 0xc8281e, 0x1c1c1e], 0.3, 4);
-    if (P.fire && !S.boat) P.fire._near(v.x, v.z, S.boom, (it) => { if (Math.hypot(it.x - v.x, it.z - v.z) < S.boom) P.fire.ignite(it, false, v); });
+    if (P.fire && !S.boat && !P._told) P.fire._near(v.x, v.z, S.boom, (it) => { if (Math.hypot(it.x - v.x, it.z - v.z) < S.boom) P.fire.ignite(it, false, v); });
     // the bang: a boom like any other (it shoves and lights the tyre if it is close); the wreck scores and is told
     P._event('stuff', { what: 'boom', kind: 'traffic', id: 'tr' + v.collider.id, name: S.name, snd: 'boom', x: v.x, y, z: v.z, boom: S.boom, vy: 7, fire: !S.boat, ns: v.ns || undefined });
     P._event('traffic', { what: 'wreck', collider: v.collider, nx, nz, kind: 'traffic', id: 'wreck' + v.collider.id, name: S.name, x: v.x, y, z: v.z, boat: !!S.boat,
@@ -460,7 +509,7 @@ export class TrafficSystem {
         else {
           // one bounce, then it lies there on its roof, smoking
           if (v.wt < 2.5 && v.tvy < -4) { v.tvy *= -0.3; v.tvx *= 0.5; v.tvz *= 0.5; v.wx *= 0.5; v.wz *= 0.5; }
-          else { v.state = 'dead'; v.wt = 0; v.mesh.rotation.x = Math.PI; v.mesh.rotation.z = 0; }
+          else { v.state = 'dead'; v.wt = 0; v.mesh.rotation.x = Math.PI; v.mesh.rotation.z = 0; v.y = gy + S.y + S.hy; }      // (upside down: its origin, at the wheels, is now on top)
         }
       }
     } else if (v.state === 'sink') {
@@ -479,7 +528,9 @@ export class TrafficSystem {
       v.driver.rotation.x += v.dspin * dt; v.driver.rotation.z += v.dspin * 0.6 * dt;
       const gy = Math.max(this.terrain.heightAt(v.dx0, v.dz0), this.props.waterLevel || 0);
       if (v.dy <= gy && v.dvy < 0) {
-        v.dy = gy; v.dState = 'down'; v.dt = 0;
+        // (lying on its side: the figure's x reach becomes its height above the ground)
+        const bb = v.driver.geometry.boundingBox || (v.driver.geometry.computeBoundingBox(), v.driver.geometry.boundingBox);
+        v.dy = gy + Math.max(0, -bb.min.x); v.dState = 'down'; v.dt = 0;
         v.driver.rotation.set(0, v.driver.rotation.y, Math.PI / 2);
         this.props.fx('dust', v.dx0, gy + 0.2, v.dz0, 10, 0xb8ab90, 1);
       }
@@ -516,7 +567,7 @@ export class TrafficSystem {
   }
 
   /** Two-player: the turn has passed to this phone. A wreck still burning was the other player's. */
-  disown() { for (const v of this.list) if (v.state !== 'drive') v.ns = true; }
+  disown() { for (const v of this.list) { if (v.state !== 'drive') v.ns = true; v.honks = 0; } }
 
   reset() {
     const M = materials();

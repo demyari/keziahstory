@@ -148,6 +148,7 @@ export class Hud {
     this._airHold.reset(); this._comboHold.reset();
     this.setCombo(null);
     this.airPill.classList.add('is-gone'); this.airPill.classList.remove('is-on'); this.airPill.setAttribute('aria-hidden', 'true');
+    this.groundPill.classList.remove('is-dim');            // (it dims while the air badge is up)
     this._shown.airCls = '0';
   }
 
