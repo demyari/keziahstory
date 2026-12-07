@@ -152,7 +152,7 @@ function placeBlob(b, p, R) {
 function setupShadows() {
   if (!props) return;
   const world = SHADOW.world;
-  const cast = new Set(['trees', 'power', 'troughs', 'rocks', 'farmBuildings', 'looseProps', 'animals', 'stuff', 'extras']);
+  const cast = new Set(['trees', 'power', 'troughs', 'rocks', 'farmBuildings', 'looseProps', 'animals', 'stuff', 'extras', 'traffic']);
   for (const g of props.mesh.children) {
     const on = cast.has(g.name);
     g.traverse((o) => {

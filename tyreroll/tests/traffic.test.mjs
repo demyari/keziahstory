@@ -87,7 +87,7 @@ test('two minutes of driving: on the road, in a lane, clear of anything solid, a
       const roads = v.lane ? sealed : track;
       const d = Math.min(...roads.map((r) => roadDist(v.x, v.z, r)));
       assert.ok(d < (v.lane ? 2.6 : 1.5), `${v.kind} ${d.toFixed(2)} m off its road`);
-      assert.ok(Math.abs(v.y - terrain.heightAt(v.x, v.z)) < 1e-6, 'on the ground');
+      assert.ok(Math.abs(v.y - terrain.heightAt(v.x, v.z)) < 0.35, 'on the ground (standing on its wheels: see the four-wheels test)');
       // nothing solid in its way (fences, the tanker, buildings): its middle is never inside another box
       if (f % 5) continue;
       const k = props.queryColliders(v.x, v.z, 2, out);
@@ -397,4 +397,30 @@ test('every player gets the honk points: a turn passing starts them again', () =
   props.disownFires();
   assert.equal(v.honks, 0);
   fresh();
+});
+
+test('road vehicles stand on all four wheels on a hill: tipped and leaned with the road, nothing buried', () => {
+  fresh();
+  let worst = 0, worstWhat = '', steep = 0;
+  for (let t = 0; t < 240; t += 0.7) {
+    T.t = t;
+    for (const v of T.list) {
+      if (!land(v)) continue;
+      T._place(v, t); T._write(v);
+      if (v.away) continue;
+      v.mesh.updateMatrixWorld(true);
+      const S = v.S, a = S.hx * 0.66, b = S.hz * 0.9;
+      const ground = (lx, ly, lz) => { const p = v.mesh.localToWorld(Object.assign(v.mesh.position.clone(), { x: lx, y: ly, z: lz })); return p.y - terrain.heightAt(p.x, p.z); };
+      // the bottoms of the four wheels: on the road (within a few cm), not under it and not in the air
+      for (const [lx, lz] of [[a, b], [a, -b], [-a, b], [-a, -b]]) {
+        const d = ground(lx, 0, lz);
+        if (Math.abs(d - 0.03) > Math.abs(worst)) { worst = d - 0.03; worstWhat = `${v.kind} wheel (${lx.toFixed(1)}, ${lz.toFixed(1)}) ${d.toFixed(2)} m off the road at t ${t.toFixed(1)}`; }
+      }
+      // and the nose and tail stay above the road
+      for (const lx of [S.hx, -S.hx]) { const d = ground(lx, 0.25, 0); if (d < 0) { worst = Math.min(worst, d); worstWhat = `${v.kind} end buried ${d.toFixed(2)} m`; } }
+      steep = Math.max(steep, Math.abs(v.pitch || 0));
+    }
+  }
+  assert.ok(Math.abs(worst) < 0.12, worstWhat);
+  assert.ok(steep > 0.05, `the roads do go up and down (steepest pitch ${steep.toFixed(3)} rad)`);
 });

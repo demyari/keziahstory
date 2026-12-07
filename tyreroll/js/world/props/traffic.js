@@ -26,6 +26,10 @@ const SNAP = 1;              // s: a watcher's traffic clock further out than th
 const EDGE = 1000;           // m: past this (the map is 2048 m across) a vehicle is off the map
 const SOFT = { mu: 0.5, restitution: 0.25, stiffness: 6.0e4, damping: 3.0e3 };
 const G = 9.81;
+const RIDE = 0.03;           // m: wheels sit this far above the ground's own height (the drawn hill is a coarser cut of it)
+const _off = new THREE.Vector3();
+// where the driver sits (forward, up, right of the vehicle's origin): head under the roof, on the right (NZ)
+const CAR_SEAT = [0.0, -0.05, 0.4], UTE_SEAT = [0.75, 0.32, 0.42];
 const TAU = Math.PI * 2;
 
 // size of the solid box (half extents), how fast it goes, what it is called and what blowing it up scores
@@ -48,27 +52,74 @@ const HONK = { key: 'honked', pts: 60, hit: 'Honked at and shoved', line: 'Honke
 const CAR_PAINT = [0xc8281e, 0x2a5ab8, 0xf2f2ee, 0x2a2a2e, 0x9aa0a6, 0x2e7a3a, 0xf2c21a];
 
 // ------------------------------------------------------------------------------------------------ the models (face +X)
-const wheel = (g, x, z, r, w) => g.add(new THREE.CylinderGeometry(r, r, w, 10), mat(x, r, z, Math.PI / 2, 0, 0), 0x1c1c1e);
+const DARK = 0x1c1c1e, GLASS = 0x26323c, CHROME = 0xb8bcc0, HEAD = 0xf4f0d8, TAIL = 0xb81818, PLATE = 0xf2f2ea;
+/** A side profile [[x, y], ...] (in the XY plane, anticlockwise) extruded `w` across, centred on z. */
+function prism(g, profile, w, color, z = 0) {
+  const sh = new THREE.Shape(profile.map(([x, y]) => new THREE.Vector2(x, y)));
+  const e = new THREE.ExtrudeGeometry(sh, { depth: w, bevelEnabled: false, curveSegments: 1 });
+  g.add(e, mat(0, 0, z - w / 2), color);
+  e.dispose();
+}
+/** A thin pane lying along the line (x0, y0) -> (x1, y1) of a profile, standing `off` proud of it on the outside. */
+function pane(g, x0, y0, x1, y1, w, color, off = 0.012) {
+  const dx = x1 - x0, dy = y1 - y0, l = Math.hypot(dx, dy), nx = dy / l, ny = -dx / l;     // (outward for an anticlockwise profile)
+  g.add(new THREE.BoxGeometry(l * 0.9, 0.02, w), mat((x0 + x1) / 2 + nx * off, (y0 + y1) / 2 + ny * off, 0, 0, 0, Math.atan2(dy, dx)), color);
+}
+/** A wheel: tyre, hubcap and the hub. */
+function wheel(g, x, z, r, w) {
+  g.add(new THREE.CylinderGeometry(r, r, w, 14), mat(x, r, z, Math.PI / 2, 0, 0), DARK);
+  const side = z > 0 ? 1 : -1;
+  g.add(new THREE.CylinderGeometry(r * 0.6, r * 0.6, 0.02, 10), mat(x, r, z + side * (w / 2 + 0.005), Math.PI / 2, 0, 0), CHROME);
+  g.add(new THREE.CylinderGeometry(r * 0.18, r * 0.18, 0.03, 6), mat(x, r, z + side * (w / 2 + 0.02), Math.PI / 2, 0, 0), 0x6a6e72);
+}
+/** Front and back of a road vehicle: lamps, number plates, bumpers. f/b: x of the front and back faces. */
+function ends(g, f, b, y, hw, lampY = y + 0.1) {
+  for (const z of [hw - 0.22, -(hw - 0.22)]) {
+    g.add(new THREE.BoxGeometry(0.06, 0.14, 0.32), mat(f + 0.02, lampY, z), HEAD);
+    g.add(new THREE.BoxGeometry(0.06, 0.16, 0.28), mat(b - 0.02, lampY + 0.04, z), TAIL);
+  }
+  g.add(new THREE.BoxGeometry(0.12, 0.18, hw * 2 + 0.04), mat(f + 0.03, y - 0.14, 0), DARK);          // bumpers
+  g.add(new THREE.BoxGeometry(0.12, 0.18, hw * 2 + 0.04), mat(b - 0.03, y - 0.14, 0), DARK);
+  g.add(new THREE.BoxGeometry(0.03, 0.12, 0.42), mat(f + 0.1, y - 0.12, 0), PLATE);                  // plates
+  g.add(new THREE.BoxGeometry(0.03, 0.12, 0.42), mat(b - 0.1, y - 0.02, 0), PLATE);
+  g.add(new THREE.BoxGeometry(0.04, 0.16, 0.7), mat(f + 0.01, y + 0.06, 0), 0x2a2a2e);               // grille
+}
 function carGeo(paint) {
   const g = new GeoBuilder();
-  g.add(new THREE.BoxGeometry(4.1, 0.7, 1.74), mat(0, 0.62, 0), paint);
-  g.add(new THREE.BoxGeometry(2.1, 0.62, 1.6), mat(-0.25, 1.28, 0), paint);
-  g.add(new THREE.BoxGeometry(1.9, 0.48, 1.64), mat(-0.25, 1.3, 0), 0x26323c);               // windows
-  g.add(new THREE.BoxGeometry(0.1, 0.18, 1.5), mat(2.06, 0.66, 0), 0xf4f0d8);                 // lights
-  g.add(new THREE.BoxGeometry(0.1, 0.16, 1.5), mat(-2.06, 0.7, 0), 0xb81818);
-  for (const x of [1.35, -1.35]) for (const z of [0.8, -0.8]) wheel(g, x, z, 0.36, 0.24);
+  // a hatchback seen side on: bumper to bumper, bonnet, windscreen, roof, back window, tailgate
+  const body = [[-2.08, 0.3], [2.08, 0.3], [2.1, 0.72], [1.95, 0.86], [1.15, 0.94], [0.5, 1.44], [-0.95, 1.47], [-1.85, 1.08], [-2.1, 0.92]];
+  prism(g, body, 1.72, paint);
+  // side glass, set in from the outline so it shows only on the sides; then the windscreen and back window
+  prism(g, [[-1.68, 1.02], [1.0, 1.0], [0.52, 1.37], [-0.92, 1.4]], 1.76, GLASS);
+  g.add(new THREE.BoxGeometry(0.08, 0.42, 1.78), mat(-0.22, 1.2, 0), paint);                         // the pillar between the doors
+  pane(g, 1.15, 0.94, 0.5, 1.44, 1.5, GLASS);
+  pane(g, -0.95, 1.47, -1.85, 1.08, 1.44, GLASS);
+  ends(g, 2.08, -2.08, 0.62, 0.86);
+  g.add(new THREE.BoxGeometry(3.1, 0.12, 1.8), mat(0, 0.36, 0), DARK);                                // sills
+  for (const z of [0.93, -0.93]) g.add(new THREE.BoxGeometry(0.16, 0.1, 0.12), mat(0.95, 1.08, z), paint);   // mirrors
+  for (const z of [0.86, -0.86]) g.add(new THREE.BoxGeometry(0.22, 0.03, 0.03), mat(-0.6, 0.98, z * 1.02), CHROME);   // door handles
+  for (const x of [1.32, -1.32]) for (const z of [0.78, -0.78]) wheel(g, x, z, 0.34, 0.24);
   return g.build();
 }
 function uteGeo(paint) {
   const g = new GeoBuilder();
-  g.add(new THREE.BoxGeometry(5.0, 0.8, 1.86), mat(0, 0.78, 0), paint);
-  g.add(new THREE.BoxGeometry(1.7, 0.8, 1.76), mat(1.15, 1.55, 0), paint);
-  g.add(new THREE.BoxGeometry(1.5, 0.55, 1.8), mat(1.2, 1.62, 0), 0x26323c);
-  g.add(new THREE.BoxGeometry(2.4, 0.5, 1.86), mat(-1.25, 1.38, 0), 0x6a6a6e);               // the tray sides
-  g.add(new THREE.BoxGeometry(0.9, 0.6, 0.6), mat(-1.6, 1.45, 0.3), 0xc8a060);                // a bale on the tray
-  g.add(new THREE.BoxGeometry(0.62, 0.3, 0.24), mat(-0.5, 1.72, -0.45), 0x1c1a19);            // and the dog
-  g.add(new THREE.BoxGeometry(0.22, 0.22, 0.2), mat(-0.14, 1.86, -0.45), 0x1c1a19);
-  g.add(new THREE.BoxGeometry(0.1, 0.5, 1.9), mat(2.5, 0.9, 0), 0x2a2a2e);                    // bull bar
+  // the cab (facing +X), the tray behind it
+  prism(g, [[-0.1, 0.42], [2.5, 0.42], [2.52, 0.95], [2.35, 1.08], [1.75, 1.14], [1.25, 1.86], [0.05, 1.88], [-0.1, 1.8]], 1.86, paint);
+  prism(g, [[0.02, 1.2], [1.68, 1.2], [1.22, 1.8], [0.1, 1.82]], 1.9, GLASS);
+  pane(g, 1.75, 1.14, 1.25, 1.86, 1.66, GLASS);
+  g.add(new THREE.BoxGeometry(0.03, 0.46, 1.5), mat(-0.115, 1.5, 0), GLASS);                         // back window
+  // the tray: deck, sides and the headboard
+  g.add(new THREE.BoxGeometry(2.5, 0.16, 1.9), mat(-1.4, 0.98, 0), 0x6a6a6e);
+  for (const z of [0.92, -0.92]) g.add(new THREE.BoxGeometry(2.5, 0.42, 0.06), mat(-1.4, 1.27, z), 0x8a8a8e);
+  g.add(new THREE.BoxGeometry(0.06, 0.42, 1.9), mat(-2.62, 1.27, 0), 0x8a8a8e);
+  g.add(new THREE.BoxGeometry(0.08, 0.9, 1.9), mat(-0.18, 1.5, 0), 0x2a2a2e);                        // headboard
+  g.add(new THREE.BoxGeometry(2.6, 0.36, 1.7), mat(-1.4, 0.72, 0), 0x2a2a2e);                        // chassis
+  g.add(new THREE.BoxGeometry(0.9, 0.6, 0.6), mat(-1.6, 1.36, 0.3), 0xc8a060);                       // a bale on the tray
+  g.add(new THREE.BoxGeometry(0.62, 0.3, 0.24), mat(-0.8, 1.21, -0.45), 0x1c1a19);                   // and the dog
+  g.add(new THREE.BoxGeometry(0.22, 0.22, 0.2), mat(-0.44, 1.35, -0.45), 0x1c1a19);
+  ends(g, 2.52, -2.66, 0.8, 0.9);
+  g.add(new THREE.BoxGeometry(0.1, 0.55, 1.9), mat(2.62, 0.9, 0), 0x2a2a2e);                         // bull bar
+  for (const z of [1.0, -1.0]) g.add(new THREE.BoxGeometry(0.16, 0.12, 0.12), mat(1.6, 1.3, z), 0x2a2a2e);   // mirrors
   for (const x of [1.7, -1.6]) for (const z of [0.86, -0.86]) wheel(g, x, z, 0.42, 0.3);
   return g.build();
 }
@@ -222,7 +273,7 @@ export class TrafficSystem {
       const paint = opts.paint ?? 0xf2f2ee;
       const v = {
         kind, S, route, lane: opts.lane || 0, speed: opts.speed || S.speed, state: 'drive', idx: this.list.length,
-        x: 0, y: 0, z: 0, yaw: 0, dx: 1, dz: 0, vx: 0, vz: 0, hit: false, hitSpeed: 0, tyreIn: 0, hnx: 0, hnz: 0, cool: 0, honks: 0,
+        x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, dx: 1, dz: 0, vx: 0, vz: 0, hit: false, hitSpeed: 0, tyreIn: 0, hnx: 0, hnz: 0, cool: 0, honks: 0,
         wx: 0, wy: 0, wz: 0, wt: 0, ns: false, bob: opts.bob || 0,
         driver: null, dState: 'in', dx0: 0, dy: 0, dz0: 0, dvx: 0, dvy: 0, dvz: 0, dspin: 0, dt: 0,
       };
@@ -234,6 +285,7 @@ export class TrafficSystem {
         v.driver = new THREE.Mesh(geo('driver' + opts.driver, () => driverGeo(true, opts.driver === 'quad' ? 0x3a2a1c : null)), M.lambert);
         v.driver.rotation.order = 'YXZ';
         v.dOff = opts.dOff || [0, 0, 0];
+        v.inCab = opts.driver === 'car';        // (shut in a cab behind dark glass: drawn only once thrown out)
         this.group.add(v.driver);
       }
       v.collider = P.addCollider({
@@ -253,12 +305,12 @@ export class TrafficSystem {
         const lane = Math.min(road.hw - 1.4, 1.9);
         this._swerves(r, lane);
         this._noMeet(r);
-        for (let k = 0; k < 4; k++) add(k === 2 ? 'ute' : 'car', r, { lane, paint: CAR_PAINT[(k * 3 + 1) % CAR_PAINT.length], speed: VEHICLE.car.speed, driver: 'car', dOff: [0.3, 0.55, 0.4] });
+        for (let k = 0; k < 4; k++) add(k === 2 ? 'ute' : 'car', r, { lane, paint: CAR_PAINT[(k * 3 + 1) % CAR_PAINT.length], speed: VEHICLE.car.speed, driver: 'car', dOff: k === 2 ? UTE_SEAT : CAR_SEAT });
       } else {
         // the farm track has gates across it: the farmer works the two longest stretches between them
         const parts = this._between(r, road.pts).sort((a, b) => b.len - a.len);
         if (parts[0]) { this.routes.push(parts[0]); add('quad', parts[0], { lane: 0, paint: 0xc8281e, driver: 'quad', dOff: [-0.15, 0.62, 0] }); }
-        if (parts[1]) { this.routes.push(parts[1]); add('ute', parts[1], { lane: 0, paint: 0xf2f2ee, speed: 9, driver: 'car', dOff: [1.1, 0.75, 0.42] }); }
+        if (parts[1]) { this.routes.push(parts[1]); add('ute', parts[1], { lane: 0, paint: 0xf2f2ee, speed: 9, driver: 'car', dOff: UTE_SEAT }); }
       }
     }
     // boats: two out on the Tasman beyond the beach, two on the harbour
@@ -444,8 +496,20 @@ export class TrafficSystem {
     v.dx = dx; v.dz = dz;
     v.yaw = Math.atan2(-dz, dx);
     const T = this.terrain;
-    if (S.boat) v.y = (this.props.waterLevel || 0) + 0.12 * Math.sin(this.t * 1.3 + v.idx * 2.1);
-    else v.y = T.heightAt(v.x, v.z);
+    if (S.boat) { v.y = (this.props.waterLevel || 0) + 0.12 * Math.sin(this.t * 1.3 + v.idx * 2.1); v.pitch = 0; v.roll = 0; }
+    else {
+      // standing on its wheels: the road under the front and back axles tips it nose up or down, the road under the
+      // two sides leans it, and it sits on the plane through them (not on the one point under its middle, which on
+      // a hill buries the bonnet or the boot)
+      const a = S.hx * 0.66, b = S.hz * 0.9, lx = dz * b, lz = -dx * b, fx = dx * a, fz = dz * a;
+      const hFL = T.heightAt(v.x + fx + lx, v.z + fz + lz), hFR = T.heightAt(v.x + fx - lx, v.z + fz - lz);
+      const hBL = T.heightAt(v.x - fx + lx, v.z - fz + lz), hBR = T.heightAt(v.x - fx - lx, v.z - fz - lz);
+      v.pitch = Math.atan2((hFL + hFR - hBL - hBR) / 2, 2 * a);
+      v.roll = Math.atan2((hFL + hBL - hFR - hBR) / 2, 2 * b);
+      // (high enough that no wheel is in the road where it twists: each wheel's height on the tipped plane, y = 0 there)
+      const sp = a * Math.sin(v.pitch) * Math.cos(v.roll), sr = b * Math.sin(v.roll);
+      v.y = Math.max(hFL - sp - sr, hFR - sp + sr, hBL + sp - sr, hBR + sp + sr) + RIDE;
+    }
     // past the edge of the map (where the sealed road runs on out of the district) it is out of sight and out of reach
     v.away = Math.abs(v.x) > EDGE || Math.abs(v.z) > EDGE;
     const c = v.collider;
@@ -491,7 +555,7 @@ export class TrafficSystem {
     P._event('traffic', { what: 'wreck', collider: v.collider, nx, nz, kind: 'traffic', id: 'wreck' + v.collider.id, name: S.name, x: v.x, y, z: v.z, boat: !!S.boat,
       ns: v.ns || undefined, award: v.ns ? undefined : S.award });
     if (v.driver) {
-      v.dState = 'fly'; v.dt = 0;
+      v.dState = 'fly'; v.dt = 0; v.driver.visible = true;
       v.dx0 = v.x + v.dOff[0] * v.dx; v.dz0 = v.z + v.dOff[0] * v.dz; v.dy = v.y + v.dOff[1];
       v.dvx = nx * 4 + v.vx * 0.3; v.dvz = nz * 4 + v.vz * 0.3; v.dvy = 17; v.dspin = 6;
       P._event('traffic', { what: 'fly', collider: v.collider, kind: 'traffic', id: 'fly' + v.collider.id, name: 'Driver', x: v.dx0, y: v.dy, z: v.dz0,
@@ -544,16 +608,18 @@ export class TrafficSystem {
   _write(v) {
     const m = v.mesh;
     m.position.set(v.x, v.y, v.z);
-    if (v.state === 'drive') { m.visible = !v.away; if (v.driver) v.driver.visible = !v.away; }
-    if (v.state === 'drive') m.rotation.set(0, v.yaw, 0);
+    if (v.state === 'drive') { m.visible = !v.away; if (v.driver) v.driver.visible = !v.away && !(v.inCab && v.dState === 'in'); }
+    // (order YXZ: turned to its heading, then leaned over (about its own length) and tipped nose up (about its width))
+    if (v.state === 'drive') m.rotation.set(v.roll || 0, v.yaw, v.pitch || 0);
     const d = v.driver;
     if (!d) return;
     if (v.dState === 'in') {
       if (v.state === 'drive') {
+        // (the seat is in the vehicle's own frame, so the driver tips and leans with it)
         const o = v.dOff;
-        // (the offset is in the vehicle's own frame: forward (dx, dz), and its right is (-dz, dx))
-        d.position.set(v.x + v.dx * o[0] - v.dz * o[2], v.y + o[1], v.z + v.dz * o[0] + v.dx * o[2]);
-        d.rotation.set(0, v.yaw, 0);
+        _off.set(o[0], o[1], o[2]).applyQuaternion(m.quaternion);
+        d.position.set(v.x + _off.x, v.y + _off.y, v.z + _off.z);
+        d.quaternion.copy(m.quaternion);
       }
     } else d.position.set(v.dx0, v.dy, v.dz0);
   }
