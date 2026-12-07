@@ -107,6 +107,7 @@ export const TUNING = {
 
 // Human throwing model (throw.js). One ordinary adult.
 export const THROW = {
+  launchSpeed: 14,           // m/s at full power, for every wheel alike (1.22: launched, not thrown by a person)
   // Free throw speed of a liftable object: v = vThrow0 / (1 + (m* / mThrowRef)^throwExp), m* = size-penalised mass.
   // (~13 m/s for a 1 kg wheel, ~7 m/s for a 9 kg bare car tyre, ~5 m/s for an 18 kg car wheel, ~3 m/s at 40 kg.)
   vThrow0: 15, mThrowRef: 8.2, throwExp: 0.88,

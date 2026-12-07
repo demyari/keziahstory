@@ -270,33 +270,19 @@ test('performance: 60 s of a car wheel on bumpy terrain under 1.5 s wall time', 
 // Pass 2: throwing, contact outputs, ovalisation
 // ---------------------------------------------------------------------------------------------------
 import { throwLimits, throwPose } from '../js/physics/throw.js';
+import { THROW } from '../js/physics/tuning.js';
 
-test('throwLimits: continuous and monotonic in mass; heavy wheels can only be shoved', () => {
-  const base = carSpec();
-  let prev = null;
-  for (let m = 0.5; m <= 1200; m *= 1.15) {
-    const k = m / base.mass;
-    const sp = { ...base, mass: m, inertia: { axial: base.inertia.axial * k, diametral: base.inertia.diametral * k } };
-    const l = throwLimits(sp);
-    for (const key of ['maxSpeed', 'maxLoft', 'releaseHeight', 'maxTilt', 'maxSpin']) {
-      assert.ok(Number.isFinite(l[key]) && l[key] >= 0, key);
-      if (prev) assert.ok(l[key] <= prev[key] + 1e-9, `${key} not monotonic at ${m.toFixed(1)} kg: ${prev[key]} -> ${l[key]}`);
-      if (prev && key !== 'maxSpin') assert.ok(prev[key] - l[key] < 0.25 * Math.max(prev[key], 0.2) + 0.15, `${key} jumps at ${m.toFixed(1)} kg`);
-    }
-    prev = l;
+test('throwLimits: every wheel is launched alike, whatever it weighs (1.22, the player\'s call)', () => {
+  const ref = throwLimits(buildWheelSpec('roadBike', 'bikeSpoked', 0));
+  for (const w of [['roadBike', 'bikeSpoked', 0], ['car', 'none', 1], ['car', 'steel', 1], ['truck', 'truckSteel', 1], ['tractorRear', 'tractorSteel', 1], ['dumpTruck', 'none', 1]]) {
+    const sp = buildWheelSpec(...w), l = throwLimits(sp);
+    assert.equal(l.maxSpeed, ref.maxSpeed, `${w}: the same top speed`);
+    assert.ok(l.maxSpeed >= 12, `${w}: launched hard (${l.maxSpeed} m/s)`);
+    assert.equal(l.maxLoft, ref.maxLoft, `${w}: lofted as high`);
+    assert.ok(l.canLift && l.maxTilt >= Math.PI / 2 - 1e-9 && l.maxYawOffset >= Math.PI / 2 - 1e-9, `${w}: every grip`);
+    assert.ok(l.releaseHeight >= sp.outerRadius, `${w}: released clear of the ground`);
+    assert.ok(Number.isFinite(l.maxSpin) && l.maxSpin > 0 && l.maxSpin <= 60, `${w}: spin ${l.maxSpin}`);
   }
-  // bigger wheel of the same mass is more awkward
-  const big = { ...base, outerRadius: 0.9 };
-  assert.ok(throwLimits(big).maxSpeed < throwLimits(base).maxSpeed);
-  const bike = throwLimits(buildWheelSpec('roadBike', 'bikeSpoked', 0));
-  assert.ok(bike.maxSpeed > 10 && bike.canLift && bike.maxLoft > 0.7);
-  const car = throwLimits(carSpec());
-  assert.ok(car.maxSpeed > 4 && car.maxSpeed < 6.5 && car.canLift && car.releaseHeight > 0.9, JSON.stringify(car));
-  const tr = buildWheelSpec('tractorRear', 'tractorSteel', 0);
-  const tl = throwLimits(tr);
-  assert.ok(tl.maxSpeed <= 2.0 && tl.maxLoft < 0.01 && !tl.canLift, JSON.stringify(tl));
-  assert.ok(Math.abs(tl.releaseHeight - tr.outerRadius) < 0.02);
-  assert.ok(tl.maxTilt < 0.3 && /shove/.test(tl.note));
 });
 
 const flatRigid = () => flat(G.rigid);
@@ -306,13 +292,14 @@ test('throw: bare car tyre lobbed at 40 deg lands where projectile theory says',
   const terr = flatRigid();
   const b = new TyreBody(spec);
   const site = { position: { x: 0, y: 0, z: 0 }, heading: 0 };
-  const params = { power: 1, aimYaw: 0, loft: 40 * Math.PI / 180, tilt: 0, yawOffset: 0, spin: 0.3, style: 'lob' };
+  // (at 7.7 m/s, the speed this was first checked at: air drag, which the theory leaves out, grows with speed)
+  const params = { power: 0.55, aimYaw: 0, loft: 40 * Math.PI / 180, tilt: 0, yawOffset: 0, spin: 0.3, style: 'lob' };
   const pose = throwPose(spec, params, site, terr, { position: { x: 0, y: 0, z: 0 }, quaternion: { x: 0, y: 0, z: 0, w: 1 } });
   const r = b.applyThrow({ ...params, ...site, terrain: terr });
   // throwPose is exactly the start state
   assert.ok(Math.abs(b.position.x - pose.position.x) + Math.abs(b.position.y - pose.position.y) + Math.abs(b.position.z - pose.position.z) < 1e-9);
   assert.ok(Math.abs(b.quaternion.w - pose.quaternion.w) + Math.abs(b.quaternion.z - pose.quaternion.z) < 1e-9);
-  assert.ok(r.speed > 6 && r.speed < 8.5 && r.releaseHeight > 0.9, JSON.stringify(r));
+  assert.ok(Math.abs(r.speed - 0.55 * THROW.launchSpeed) < 1e-9 && r.releaseHeight > 0.9, JSON.stringify(r));
   const x0 = b.position.z, y0 = b.position.y, ext = spec.outerRadius;
   const v = r.speed, th = r.loft;
   const t = (v * Math.sin(th) + Math.sqrt((v * Math.sin(th)) ** 2 + 2 * 9.81 * (y0 - ext))) / 9.81;
@@ -354,17 +341,17 @@ test('throw: upright bowl with topspin rolls away cleanly', () => {
   assert.ok(b.position.z < -4 && Math.abs(b.position.x) < 0.5, `z=${b.position.z.toFixed(2)} x=${b.position.x.toFixed(2)}`);
 });
 
-test('throw: a 250 kg tractor wheel can only be shoved (<= ~2 m/s, no loft, on the ground)', () => {
+test('throw: a 250 kg tractor wheel is launched like any other: full speed, lofted, in the air', () => {
   const spec = buildWheelSpec('tractorRear', 'tractorSteel', 0);
   const terr = flat(G.pasture);
   const b = new TyreBody(spec);
   const r = b.applyThrow({ power: 1, loft: 0.8, tilt: 1.4, yawOffset: 0, spin: 1, position: { x: 0, y: 0, z: 0 }, heading: 0, terrain: terr });
-  assert.ok(r.speed <= 2.0 && r.loft < 0.01, JSON.stringify(r));
-  assert.ok(Math.abs(b.velocity.y) < 0.05);
-  assert.ok(Math.abs(b.position.y - spec.outerRadius) < 0.03, 'standing on the ground');
-  assert.ok(b.lean < 0.3, 'tilt limited to what a person can hold');
-  run(b, terr, 1);
-  assert.ok(!b.stats.airborne && b.state !== 'flying');
+  assert.ok(Math.abs(r.speed - THROW.launchSpeed) < 1e-9 && Math.abs(r.loft - 0.8) < 1e-9, JSON.stringify(r));
+  assert.ok(b.velocity.y > 5, `going up at ${b.velocity.y.toFixed(2)} m/s`);
+  assert.ok(Math.abs(b.axis.y) > 0.95, `held at the tilt asked for (axis.y ${b.axis.y.toFixed(2)})`);
+  let flew = 0;
+  run(b, terr, 1, null, (bb) => { if (!bb.contact.active) flew++; });
+  assert.ok(flew > 0 && b.stats.airborne !== undefined);
 });
 
 test('contact outputs: deflection/sink at rest and on landing; bare tyre ovalises, rimmed wheel does not', () => {
@@ -593,14 +580,11 @@ test('T16: rolling across ground-type boundaries: no force spike, no energy jump
   }
 });
 
-test('T19: throw limits in the expected bands', () => {
-  const cases = [[['roadBike', 'bikeSpoked', 0], 12, 1.5], [['car', 'none', 1], 7.2, 1], [['car', 'steel', 1], 5.2, 0.8]];
-  for (const [w, v, tol] of cases) {
-    const l = throwLimits(buildWheelSpec(...w));
-    assert.ok(Math.abs(l.maxSpeed - v) <= tol, `${w} ${l.maxSpeed.toFixed(2)} m/s`);
-  }
-  assert.ok(throwLimits(buildWheelSpec('truck', 'truckSteel', 1)).maxSpeed <= 2.6);
-  assert.ok(throwLimits(buildWheelSpec('tractorRear', 'tractorSteel', 1)).maxSpeed <= 1.4);
+test('T19: a heavy wheel at full power leaves as fast as a light one', () => {
+  const v = (w) => { const b = new TyreBody(buildWheelSpec(...w)); return b.applyThrow({ power: 1, aimYaw: 0, loft: 0.3, tilt: 0, yawOffset: 0, spin: 0.5, position: { x: 0, y: 0, z: 0 }, heading: 0, terrain: null }); };
+  const bike = v(['roadBike', 'bikeSpoked', 0]), tractor = v(['tractorRear', 'tractorSteel', 1]);
+  assert.ok(Math.abs(bike.speed - tractor.speed) < 0.01, `bike ${bike.speed.toFixed(2)} m/s, tractor ${tractor.speed.toFixed(2)} m/s`);
+  assert.ok(tractor.loft > 0.25, `the tractor tyre is lofted too (${tractor.loft.toFixed(2)} rad)`);
 });
 
 // A tyre rolled across a slope leans downhill and so turns downhill (gravity steers it through the gyroscope), the

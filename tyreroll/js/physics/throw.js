@@ -1,4 +1,4 @@
-// Throwing a wheel: what one ordinary adult can do with it, and the pose/velocity it leaves the hands with.
+// Launching a wheel: the limits (the same for every wheel), and the pose/velocity it leaves the launcher with.
 // Owned by the physics agent. Pure maths, no allocation in throwPose (called live while the player adjusts).
 //
 // Conventions (same as ARCHITECTURE.md "Pass 2 contract"; THREE yaw, Y up, downhill = -Z):
@@ -15,11 +15,9 @@
 //                   (a wrist/discus spin is less than a rolling spin).
 //   Wheel body frame: axle = local +Y (TyreBody / wheelMesh).
 //
-// Human model (constants in tuning.js THROW): speed falls smoothly with a size-penalised mass m*
-// (m* = m (1 + 0.6 (D - 0.6 m)) for wheels wider than 0.6 m): a 1 kg bike wheel ~13 m/s, a 9 kg bare car tyre
-// ~7 m/s, an 18 kg car wheel ~5 m/s two-handed lob from ~1 m. Liftability L = 1/(1 + (m*/35 kg)^4) blends the
-// carried throw into a shove of a wheel stood on the ground (energy-limited ~600 J: v = sqrt(2E/(m + Ia/R^2)),
-// release on the ground, no loft, tilt only what you can hold). Everything is continuous in mass and size.
+// Launch model (constants in tuning.js THROW): since 1.22 every wheel is launched alike, whatever it weighs (the
+// player's call: the game launches the tyre, it is not a person throwing it), up to THROW.launchSpeed, lofted up to
+// maxLoftLight, tilted or turned any way. Before 1.22 a human model limited heavy wheels to a slow shove.
 
 import { THROW } from './tuning.js';
 
@@ -27,36 +25,21 @@ const cache = new WeakMap();
 function clamp(x, a, b) { return x < a ? a : x > b ? b : x; }
 
 /**
- * Human limits for throwing this wheel.
+ * Limits for launching this wheel. Every wheel is launched alike, whatever it weighs (1.22, the player's call: it is a
+ * launcher, not a person, so a tractor tyre goes as fast and as high as a bike wheel); only its spin is limited by its
+ * size (it can spin no faster than it rolls at full speed, times spinOverRoll).
  * @returns {{maxSpeed:number, maxLoft:number, releaseHeight:number, canLift:boolean, maxSpin:number,
- *   maxTilt:number, maxYawOffset:number, liftFactor:number, mode:'fling'|'lob'|'heave'|'shove', note:string}}
+ *   maxTilt:number, maxYawOffset:number, liftFactor:number, mode:'launch', note:string}}
  */
 export function throwLimits(spec) {
   if (spec && typeof spec === 'object' && cache.has(spec)) return cache.get(spec);
   const T = THROW;
-  const m = spec.mass, R = spec.outerRadius, D = 2 * R;
-  const Ia = spec.inertia ? spec.inertia.axial : 0.6 * m * R * R;
-  const mStar = m * (1 + T.sizePenalty * Math.max(0, D - T.sizeRefDiameter));
-  const L = 1 / (1 + Math.pow(mStar / T.mLift, T.liftExp));
-  const vThrow = T.vThrow0 / (1 + Math.pow(mStar / T.mThrowRef, T.throwExp));
-  const mEff = m + Ia / (R * R);
-  const vShove = Math.min(T.shoveMaxSpeed, Math.sqrt((2 * T.shoveEnergy) / mEff));
-  const maxSpeed = L * vThrow + (1 - L) * vShove;
-  const maxLoft = T.maxLoftLight * L * L;
-  const releaseHeight = R + L * Math.max(0, T.releaseHeightHands - R);
-  const maxTilt = L * (Math.PI / 2) + (1 - L) * T.heldTiltHeavy;
-  const maxYawOffset = (Math.PI / 2) * (0.3 + 0.7 * L);
-  const wRoll = (T.spinOverRoll * maxSpeed) / R;
-  const eRot = T.spinEnergyFrac * 0.5 * m * maxSpeed * maxSpeed + T.spinEnergyBase * L;
-  const wEnergy = Math.sqrt((2 * eRot) / Ia);
-  const maxSpin = Math.min(T.maxSpinAbs, wRoll, wEnergy + (1 - L) * wRoll);
-  const mode = mStar < 12 ? 'fling' : L > 0.5 ? 'lob' : L > 0.15 ? 'heave' : 'shove';
+  const m = spec.mass, R = spec.outerRadius;
+  const maxSpeed = T.launchSpeed;
+  const maxSpin = Math.min(T.maxSpinAbs, (T.spinOverRoll * maxSpeed) / R);
   const kg = m < 10 ? m.toFixed(1) : m.toFixed(0);
-  const note = mode === 'fling' ? `${kg} kg: light enough to fling, spin or frisbee it`
-    : mode === 'lob' ? `${kg} kg: a two-handed lob, not far`
-    : mode === 'heave' ? `${kg} kg: too heavy to lob, you can only heave it off low`
-    : `${kg} kg: too heavy to lift, stand it up and shove it`;
-  const out = { maxSpeed, maxLoft, releaseHeight, canLift: L >= 0.5, maxSpin, maxTilt, maxYawOffset, liftFactor: L, mode, note };
+  const out = { maxSpeed, maxLoft: T.maxLoftLight, releaseHeight: Math.max(R + 0.05, T.releaseHeightHands), canLift: true, maxSpin,
+    maxTilt: Math.PI / 2, maxYawOffset: Math.PI / 2, liftFactor: 1, mode: 'launch', note: `${kg} kg: launched like any other` };
   if (spec && typeof spec === 'object') cache.set(spec, out);
   return out;
 }

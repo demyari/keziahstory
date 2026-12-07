@@ -88,10 +88,10 @@ test('swivelling the launch ramp rebuilds just that ramp, and matches one built 
   assert.ok(set.triangles < 6000, 'cheap to draw');
 });
 
-test('the launch ramp gets every wheel going: one too heavy to lift rolls off by itself, and a shove sends it where it is aimed', () => {
+test('the launch ramp gets every wheel going: the heaviest rolls off by itself, and a launch sends it where it is aimed', () => {
   const site = terrain.launchSites.find((s) => s.id === 'damPaddock');
   const dump = buildWheelSpec('dumpTruck', 'none', 1);
-  assert.ok(!throwLimits(dump).canLift && dump.mass > 800);
+  assert.ok(throwLimits(dump).canLift && dump.mass > 800, 'launched like any other (1.22)');
   const b = throwFrom(site, dump, { power: 0, seconds: 9 });
   assert.ok(b.stats.maxSpeed * 3.6 > 30, `a ${Math.round(dump.mass)} kg tyre left alone reaches ${(b.stats.maxSpeed * 3.6).toFixed(0)} km/h`);
   // aim: where the wheel is 2.5 s after the throw follows the ramp
