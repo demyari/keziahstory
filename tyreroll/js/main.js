@@ -50,6 +50,9 @@ import { canPause, PauseControl } from './game/pause.js';
 import { PauseSheet } from './ui/pause.js';
 import { OverlayStack } from './ui/overlays.js';
 import { PadReader, keyAction, nearestInDirection } from './ui/pad.js';
+import { dayKey, dayLabel, dailyPlan, loadDaily, recordDaily } from './game/daily.js';
+import { checkGoals, goalList } from './game/goals.js';
+import { GoalsPanel } from './ui/goals.js';
 import { AboutPanel } from './ui/about.js';
 import { GFX_ROW, firstGfx, MENU_FPS, drawDue } from './game/graphics.js';
 import { VERSION, BUILD } from './version.js';
@@ -206,7 +209,7 @@ let settings = null;
 let reducedMotion = false;      // the phone asks for less motion (the result card's bursts, and the shake's default)
 // (reading localStorage can itself throw in a locked-down WebView: the settings code expects that)
 const safeStore = { getItem(k) { return localStorage.getItem(k); }, setItem(k, v) { localStorage.setItem(k, v); }, removeItem(k) { localStorage.removeItem(k); } };
-let haptics = null, settingsPanel = null, pauseSheet = null, about = null;
+let haptics = null, settingsPanel = null, pauseSheet = null, about = null, goalsPanel = null;
 const overlays = new OverlayStack();     // the pause sheet, Settings and About: only the top one shows (rule 6)
 let audioFocus = true;          // false while another Android app has the sound (window.tyreAudioFocus)
 // a run stopped in its tracks (the pause sheet, Back, or the app going to the background); single-player only
@@ -537,7 +540,11 @@ function setupUi() {
     },
     onSitePreview: (s) => { previewSite = s; setNight(!!s.night); setRamps(s.id, menu.selection.ramps); if (targets.site !== s) targets.setSite(s); },
     onRamps: (on, s) => { if (s) setRamps(s.id, on); },
-    onStart: (sel) => startAim(sel),
+    onStart: (sel) => { daily = null; startAim(sel); },
+    onDaily: () => startDaily(),
+    onGoals: () => { overlays.open(goalsPanel); sfx.ui('pop'); },
+    goalsLabel: () => { const l = goalList(safeStore); return `Goals ${l.filter((g) => g.done).length}/${l.length}`; },
+    daily: () => dailyButton(),
     spotBest: (id) => bestAtSpot(Hud.loadBest().byCombo, id),
     // a brand-new player's Play goes straight to the car tyre on the easiest hill (the garage comes later)
     onPlay: () => {
@@ -566,9 +573,9 @@ function setupUi() {
   const cameras = ['hilltop', 'chase', 'drone'].map(id => ({ id, label: CAMERA_LABELS[id] }));
   hud = new Hud({
     root, cameras, camera: 'hilltop',
-    onReplay: () => startAim(mp ? selection : { ...selection, seed: 0 }),
-    onChangeTyre: () => { cleanupRun(); hud.hide(); hud.hideResult(); menu.show('garage'); },
-    onChangeSite: () => { cleanupRun(); hud.hide(); hud.hideResult(); menu.show('sites'); },
+    onReplay: () => (daily && !mp ? startDaily(daily.day) : startAim(mp ? selection : { ...selection, seed: 0 })),
+    onChangeTyre: () => { daily = null; cleanupRun(); hud.hide(); hud.hideResult(); menu.show('garage'); },
+    onChangeSite: () => { daily = null; cleanupRun(); hud.hide(); hud.hideResult(); menu.show('sites'); },
     onCameraToggle: (id) => { rig.mode = id; },
     onSkip: () => finishRun(),
     onPause: () => pauser.request('button'),
@@ -595,18 +602,21 @@ function setupUi() {
     onAbout: () => { overlays.open(about); sfx.ui('pop'); } });
   about = new AboutPanel({ root, version: VERSION, build: BUILD, credits: CREDITS, ownWork: OWN_WORK, store: safeStore,
     onReload: () => setTimeout(() => location.reload(), 600), onSound: () => sfx.ui('pop'), onClose: () => overlays.closed(about) });
-  if (params.has('about')) overlays.open(about);          // (for checks: open on the About screen)
+  goalsPanel = new GoalsPanel({ root, list: () => goalList(safeStore), onClose: () => { overlays.closed(goalsPanel); if (menu.screen === 'title') menu._renderDaily(); } });
+  if (params.has('about')) overlays.open(about);
+  if (params.has('goals')) overlays.open(goalsPanel);       // (for checks: open on the Goals screen)          // (for checks: open on the About screen)
   pauseSheet = new PauseSheet({ root,
     onResume: () => pauser.resume(),
-    onRestart: () => { unpause(); flick.disable(); hud.hide(); cleanupRun(); startAim({ ...selection, seed: 0 }); sfx.ui('pop'); },
+    onRestart: () => { unpause(); flick.disable(); hud.hide(); cleanupRun(); if (!(daily && startDaily(daily.day))) startAim({ ...selection, seed: 0 }); sfx.ui('pop'); },
     onSettings: () => { overlays.open(settingsPanel); sfx.ui('pop'); },
-    onQuit: () => { unpause(); flick.disable(); hud.hide(); cleanupRun(); menu.show('sites'); sfx.ui('pop'); },
+    onQuit: () => { daily = null; unpause(); flick.disable(); hud.hide(); cleanupRun(); menu.show('sites'); sfx.ui('pop'); },
     onClose: () => overlays.closed(pauseSheet) });
   diag = new Diag({ root, getSnapshot: snapshot, onTestSound: () => { sfx.unlock(); sfx.ding(1); setTimeout(() => sfx.thud(0.9), 350); } });
   if (params.has('diag')) { if (params.get('diag') === 'live') diag.setLive(true); else diag.show(); }
 
   window.tyreBack = () => {
     if (about.handleBack()) return true;
+    if (goalsPanel.handleBack()) return true;
     if (settingsPanel.handleBack()) return true;
     if (pauseSheet.handleBack()) return true;
     if (diag.handleBack()) return true;
@@ -634,6 +644,8 @@ let previewSite = null;
 function goShortcut() {
   // ?go=aim (or run) &site=trig &tyre=car &size=0 &rim=alloy &seed=7 &ramps &look=fire.rainbow,trail.comet
   // ?go=garage, ?go=shop: the garage, on its Shop tab
+  // (?daily opens today's daily challenge; ?daily=2026-12-08 that day's)
+  if (params.has('daily')) { const k = params.get('daily'); if (startDaily(/^\d{4}-\d{2}-\d{2}$/.test(k) ? k : dayKey())) return; }
   const go = params.get('go');
   if (go === 'garage' || go === 'shop') { menu.show('garage'); if (go === 'shop') menu.showTab('shop'); return; }
   if (go === 'aim' || go === 'run') {
@@ -721,6 +733,29 @@ function prepareRound(sel, keep = false) {
 }
 
 const newSeed = () => 1 + Math.floor(Math.random() * 0x7ffffffe);
+
+// ---------- the daily challenge ----------
+// one throw a day, the same for everyone: the spot, tyre, size, ramps and the hill's deal all come from the date
+let daily = null;           // today's plan while playing it (Again plays it again; changing tyre or spot leaves it)
+function startDaily(key = dayKey()) {
+  const plan = dailyPlan(key, terrain.launchSites, TYRES);
+  const t = plan && TYRES.find((x) => x.id === plan.tyreId);
+  if (!plan || !t || mpOn()) return false;
+  daily = plan;
+  startAim({ tyreId: plan.tyreId, sizeIndex: plan.sizeIndex, rimId: t.preferredRim, siteId: plan.siteId, seed: plan.seed, ramps: plan.ramps,
+    look: wallet ? { ...wallet.look } : undefined });
+  hud.toast(`Daily challenge · ${dayLabel(key)}`, 2200);
+  sfx.ui('pop');
+  return true;
+}
+function dailyButton() {
+  if (mpOn() || throwCount() < LEARN_THROWS) return null;      // (after the first few throws, like the full controls)
+  const key = dayKey(), plan = dailyPlan(key, terrain.launchSites, TYRES);
+  if (!plan) return null;
+  const d = loadDaily(safeStore, key), siteName = siteById(plan.siteId).name, t = TYRES.find((x) => x.id === plan.tyreId);
+  const sub = d.tries ? `Best today ${d.best}${d.streak > 1 ? ` · ${d.streak} days in a row` : ''}` : `${t ? t.name : ''} at ${siteName}`;
+  return { label: `Daily challenge · ${dayLabel(key)}`, sub };
+}
 
 function startAim(sel, keep = false) {
   prepareRound(sel, keep);
@@ -1045,10 +1080,10 @@ function lookPuff(items, x, y, z, vx, vz, h) {
 }
 
 /** Credits for the run that just finished (once), shown on the result card. */
-function payout(total, opts) {
+function payout(total, opts, extra = 0) {
   if (paid) return;
   paid = true;
-  const n = creditsFor(total, opts);
+  const n = creditsFor(total, opts) + Math.max(0, Math.round(extra) || 0);
   wallet.earn(n);
   hud.setCredits(n, wallet.credits);
 }
@@ -1150,10 +1185,21 @@ function finishRun() {
     }
     return;
   }
-  const res = hud.showResult(result, { tyreId: selection.tyreId, siteId: selection.siteId, tyreName: spec.name || tyre?.name, siteName: site.name, ...cardFx() });
+  let dayRec = null;
+  if (daily) { const r = recordDaily(safeStore, daily.day, result.total); dayRec = { label: dayLabel(daily.day), ...r }; }
+  const res = hud.showResult(result, { tyreId: selection.tyreId, siteId: selection.siteId, tyreName: spec.name || tyre?.name, siteName: site.name, ...cardFx(), ...(dayRec ? { daily: dayRec } : {}) });
   bestBit.m = bestMoment(scoring.hits, tape);
   hud.setBestBit(bestBit.m ? bestBit.m.label : '');
-  payout(result.total, { personalBest: !!(res && res.personalBest) });
+  // goals met by this throw: each pays once, on top of the throw's own credits, and is named on the way
+  const goals = checkGoals(safeStore, { total: result.total, distance: body.stats.distance, air: body.stats.longestAir,
+    height: body.stats.maxHeightAboveGround, kmh: body.stats.maxSpeed * 3.6, bill: result.bill || 0, combo: scoring.bestCombo || 0,
+    medals: (result.medals || []).map((m) => m.id), siteId: selection.siteId, tyreId: selection.tyreId, daily: !!dayRec, dailyStreak: dayRec ? dayRec.streak : 0 });
+  payout(result.total, { personalBest: !!(res && res.personalBest) }, goals.credits);
+  if (goals.done.length) {
+    // (said once the score has counted up, so it does not cover the stamp; the credits line already shows the sum)
+    const say = goals.done.length === 1 ? `Goal done: ${goals.done[0].text} · +${goals.credits} credits` : `${goals.done.length} goals done · +${goals.credits} credits`;
+    setTimeout(() => { if (state === 'result') { hud.toast(say, 3000); sfx.ui('record'); } }, 1700);
+  }
   if (res && (res.personalBest || res.overallBest)) { sfx.cheer(); haptics.play('best', 1); } else sfx.ding();
   music.finish(res && (res.personalBest || res.overallBest) ? 'fanfare' : result.total > 0 ? 'button' : 'sad');
 }
@@ -1195,6 +1241,7 @@ async function mpSession() {
     onSite: () => { if (lobby.screen === 'wait') lobby.showWait('Host is picking a tyre…'); },
     onPeerReady: (sel) => { if (sel && lobby.screen === 'wait' && mp.isHost) lobby.showWait('Starting…', { leave: false }); },
     onStartAim: gated(({ siteId, ramps, mine, theirs, turns, myTurn, seed }) => {
+      daily = null;
       lobby.hide(); hud.hideToast && hud.hideToast();
       menu.hide();
       mpTurns = !!turns;
@@ -2049,7 +2096,7 @@ function demoResult({ records = 2, feat = FEAT_TABLE[0] && FEAT_TABLE[0].id, pb 
     for (const [k, v] of keep) { try { if (v === null) localStorage.removeItem(k); else safeStore.setItem(k, v); } catch (_) {} }
   }
 }
-window.__tyre = { hill() { return { colliders: props.colliders.length, puppet: props.puppet, broken: brokenOn(props) }; }, get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, get myLook() { return myLook; }, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, setRamps, swivelRamp, get stands() { return stands; }, get rampSet() { return rampSet; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get settings() { return settings; }, setShake, setMusic, changeSetting, get settingsPanel() { return settingsPanel; }, get haptics() { return haptics; }, get timeFx() { return timeFx; }, get speedLines() { return speedLines; }, get throws() { return throwCount(); }, overrideThrows, get music() { return music; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, launch, finishRun, pause: () => pauser.request('test'), resume: () => pauser.resume(), get paused() { return pauser.paused; }, get pauseSheet() { return pauseSheet; }, get about() { return about; }, playOut, bestBit: () => startBestBit(), stopBestBit, get bestBitInfo() { return { on: bestBit.on, t: bestBit.t, moment: bestBit.m, taped: tape.n, calm: !!bestBit.calm }; }, snapshot, demoResult, shareThrow, hold(on = true) { holdSim = !!on; }, get perf() { return perf; }, get sfx() { return sfx; }, get wheel() { return wheel; }, get diag() { return diag; } };
+window.__tyre = { hill() { return { colliders: props.colliders.length, puppet: props.puppet, broken: brokenOn(props) }; }, get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, get myLook() { return myLook; }, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, setRamps, swivelRamp, get stands() { return stands; }, get rampSet() { return rampSet; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get settings() { return settings; }, setShake, setMusic, changeSetting, get settingsPanel() { return settingsPanel; }, get haptics() { return haptics; }, get timeFx() { return timeFx; }, get speedLines() { return speedLines; }, get throws() { return throwCount(); }, overrideThrows, get music() { return music; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, startDaily, get daily() { return daily; }, launch, finishRun, pause: () => pauser.request('test'), resume: () => pauser.resume(), get paused() { return pauser.paused; }, get pauseSheet() { return pauseSheet; }, get about() { return about; }, playOut, bestBit: () => startBestBit(), stopBestBit, get bestBitInfo() { return { on: bestBit.on, t: bestBit.t, moment: bestBit.m, taped: tape.n, calm: !!bestBit.calm }; }, snapshot, demoResult, shareThrow, hold(on = true) { holdSim = !!on; }, get perf() { return perf; }, get sfx() { return sfx; }, get wheel() { return wheel; }, get diag() { return diag; } };
 
 boot().catch(err => {
   console.error(err);

@@ -342,7 +342,10 @@ export class Hud {
 
     this.resHeadline.textContent = r.headline || 'Good as gold';
     // (two-player hides the score column and its stamp, so a medal won here goes under the headline instead)
-    this.resSub.replaceChildren(...(vs && medal ? [el('span.tr-res-medal', {}, el('span.tr-coin-medal.is-won', { class: `is-${medal.id}`, 'aria-hidden': 'true', text: medal.letter }), `${medal.name} medal here`)] : []));
+    const dl = !vs && ctx.daily ? ctx.daily : null;      // (the daily challenge: today's best and the streak, under the headline)
+    this.resSub.replaceChildren(...(vs && medal ? [el('span.tr-res-medal', {}, el('span.tr-coin-medal.is-won', { class: `is-${medal.id}`, 'aria-hidden': 'true', text: medal.letter }), `${medal.name} medal here`)]
+      : dl ? [el('span.tr-res-daily', { text: `Daily · ${dl.label}` }), ' ', el('span', { text: dl.newBest && dl.tries > 1 ? `New best today: ${dl.best}` : `Best today: ${dl.best}` }),
+        dl.streak > 1 ? el('span', { text: ` · ${dl.streak} days in a row` }) : null].filter(Boolean) : []));
     // a new medal at this spot goes on the stamp too (a medal is always a personal best: it beats the spot's best)
     this.resPB.replaceChildren(...[
       el('span', { text: overallBest && prevOverall > 0 ? 'New all-time record!' : 'Personal best!' }),       // (the share picture says the same)

@@ -79,7 +79,7 @@ export class Menu {
     root = null, tyres = [], rims = [], rimsFor = null, sites = [], buildWheelSpec = null,
     onStart = () => {}, onPreview = () => {}, initial = null,
     onScreenChange = null, onSitePreview = null, onSound = null, muted = false, onShake = null, shake = 1, onMusic = null, music = 1, onDiag = null, onSettings = null, onMultiplayer = null, onRamps = null, onPlay = null, spotBest = null,
-    wallet = null, onShop = null,
+    wallet = null, onShop = null, onDaily = null, daily = null, onGoals = null, goalsLabel = null,
   } = {}) {
     this.root = root || ensureUiRoot();
     this.tyres = tyres || [];
@@ -96,6 +96,9 @@ export class Menu {
     this.onMusic = onMusic; this.music = music;
     this.onMultiplayer = onMultiplayer;
     this.onRamps = onRamps;
+    this.onGoals = onGoals; this.goalsLabel = goalsLabel;   // optional: the Goals button on the title, and its words ('Goals 3/20')
+    this.onDaily = onDaily;    // optional: the daily challenge button on the title; daily() -> { label, sub } or null (not offered)
+    this.daily = daily;
     this.onPlay = onPlay;      // optional: Play on the title; returns true if it took the player somewhere itself (the first run)
     this.spotBest = spotBest;  // optional: (siteId) -> the best score at that spot with any tyre (for the spot medals)
     this.wallet = wallet;      // credits, and the looks bought with them (js/game/wallet.js); the Shop tab spends them
@@ -193,6 +196,7 @@ export class Menu {
       node.classList.toggle('tr-in', on);
     }
     if (screen === 'garage') this._renderGarage();
+    if (screen === 'title') this._renderDaily();
     if (screen === 'sites') this._renderSites();
     this._restoreScroll();
     this._applyFlowLabels();
@@ -312,6 +316,15 @@ export class Menu {
   }
 
   // ---------------- title ----------------
+  _renderDaily() {
+    if (this.goalsBtn && this.goalsLabel) { try { this.goalsBtn.textContent = this.goalsLabel(); } catch (e) { console.error(e); } }
+    if (!this.dailyBtn) return;
+    let d = null;
+    try { d = this.daily ? this.daily() : null; } catch (e) { console.error(e); }
+    this.dailyBtn.hidden = !d;
+    if (d) { this.dailyName.textContent = d.label; this.dailySub.textContent = d.sub || ''; this.dailySub.hidden = !d.sub; }
+  }
+
   _buildTitle() {
     this.soundBtn = this.onSound
       ? el('button.tr-btn.tr-btn-ghost.tr-btn-sm', {
@@ -336,8 +349,11 @@ export class Menu {
       el('div.tr-title-card', {},
         el('h1.tr-title', {}, el('span.tr-title-a', { text: 'Tyre Roll' }), el('span.tr-title-b', { text: 'Awhitu' })),
         el('button.tr-btn.tr-btn-primary.tr-btn-xl', { type: 'button', onclick: () => this._play() }, 'Play'),
+        this.dailyBtn = this.onDaily ? el('button.tr-btn.tr-btn-ghost.tr-btn-daily', { type: 'button', hidden: true, onclick: () => { try { this.onDaily(); } catch (e) { console.error(e); } } },
+          this.dailyName = el('span.tr-daily-name', { text: 'Daily challenge' }), this.dailySub = el('span.tr-daily-sub', { text: '' })) : null,
         this.onMultiplayer ? el('button.tr-btn.tr-btn-ghost.tr-btn-2p', { type: 'button', onclick: () => { try { this.onMultiplayer(); } catch (e) { console.error(e); } } }, 'Two players') : null,
         el('div.tr-title-row', {}, this.soundBtn, this.musicBtn, this.shakeBtn,
+          this.onGoals ? (this.goalsBtn = el('button.tr-btn.tr-btn-ghost.tr-btn-sm.tr-goals-btn', { type: 'button', onclick: () => { try { this.onGoals(); } catch (e) { console.error(e); } } }, 'Goals')) : null,
           this.onSettings ? el('button.tr-btn.tr-btn-ghost.tr-btn-sm.tr-settings-btn', { type: 'button', onclick: () => { try { this.onSettings(); } catch (e) { console.error(e); } } }, 'Settings') : null,
           this.onDiag ? el('button.tr-btn.tr-btn-ghost.tr-btn-sm', { type: 'button', onclick: () => { try { this.onDiag(); } catch (e) { console.error(e); } } }, 'Diagnostics') : null),
       ));

@@ -35,7 +35,8 @@ export function shareData(result, ctx, top, records, extra) {
   return {
     total: Math.max(0, num(r.total)),
     headline: clean(r.headline),
-    where: [clean(c.siteName), clean(c.tyreName)].filter(Boolean).join(' · '),
+    where: [c.daily && c.daily.label ? clean('Daily ' + c.daily.label) : '', clean(c.siteName), clean(c.tyreName)].filter(Boolean).join(' · '),
+    daily: c.daily && c.daily.label ? clean(c.daily.label) : '',
     site: clean(c.siteName), tyre: clean(c.tyreName),
     moments,
     stamp: clean(x.stamp),
@@ -46,7 +47,8 @@ export function shareData(result, ctx, top, records, extra) {
 export function shareCaption(d) {
   const site = d && d.site ? ` at ${d.site}` : '';
   const tyre = d && d.tyre ? ` with a ${d.tyre[0].toLowerCase()}${d.tyre.slice(1)}` : '';      // ("Car tyre 175/65R14": only the first letter)
-  return `${d ? d.total : 0} points${site}${tyre} in Tyre Roll: Awhitu`.slice(0, 300);
+  const day = d && d.daily ? `Daily challenge ${d.daily}: ` : '';
+  return `${day}${d ? d.total : 0} points${site}${tyre} in Tyre Roll: Awhitu`.slice(0, 300);
 }
 
 export function shareRoute(win) {
