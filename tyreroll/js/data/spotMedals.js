@@ -51,6 +51,13 @@ export const SPOT_MEDALS = {
   npStupa: [3100, 6900, 22000],
   npBridge: [2900, 7100, 19000],
   npTrail: [2300, 8100, 20000],
+  // Kenepuru (Marlborough Sounds): `node tools/spot-scores.cjs 300 1 3 msSaddle,...`
+  msSaddle: [2800, 16000, 42000],
+  msBush: [800, 3300, 18000],
+  msClearfell: [850, 2300, 10000],
+  msBach: [2600, 7300, 21000],
+  msRidge: [2500, 6400, 20000],
+  msRoad: [800, 1400, 7500],
 };
 
 const FALLBACK = [1000, 4000, 12000];
