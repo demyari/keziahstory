@@ -447,11 +447,13 @@ export function cleanEvent(m) {
 
 export class EventQueue {
   /** max: how many wait before the ones that only decorate start making way; cap: the most it will ever hold. */
-  constructor(max = 192, cap = max * 8) { this.max = max; this.cap = Math.max(max, cap); this.q = []; this.stats = { received: 0, played: 0, dropped: 0, refused: 0, lost: 0 }; }
+  // (cap: never under 512 unless asked for: a heavy tyre through a fence line breaks fifty wires in a fifth of a
+  // second, so must-happen events can come far faster than "a few a second" in a burst)
+  constructor(max = 192, cap = Math.max(max * 8, 512)) { this.max = max; this.cap = Math.max(max, cap); this.q = []; this.stats = { received: 0, played: 0, dropped: 0, refused: 0, lost: 0 }; }
   get length() { return this.q.length; }
   reset() { this.q.length = 0; const st = this.stats; st.received = 0; st.played = 0; st.dropped = 0; st.refused = 0; st.lost = 0; }
   /** Change how many may wait (a recording played well behind has more waiting for it than a live picture). */
-  limit(max, cap = max * 8) { this.max = max; this.cap = Math.max(max, cap); }
+  limit(max, cap = Math.max(max * 8, 512)) { this.max = max; this.cap = Math.max(max, cap); }
   /** From the network. Returns false if it was not kept. */
   push(m) {
     const ev = cleanEvent(m);

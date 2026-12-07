@@ -54,11 +54,11 @@ function tellOne(c, how, frames = 20, { outcomes = true, puppet = true } = {}) {
 
 // ------------------------------------------------------------------------------------------------ whole rolls
 const ROLLS = [
-  ['trig', 'earthmover', 'tractorSteel', 7, 0],          // wires, a post, a tree
+  ['trig', 'earthmover', 'tractorSteel', 3, -0.2],       // wires, a post, a tree (aimed left since tyres turn down side slopes, 1.22)
   ['homestead', 'earthmover', 'tractorSteel', 33, 0.25], // crates smashed, gas bottles, fire, the bull
   ['campChaos', 'car', 'alloy', 7, 0],                   // a tent flattened
   ['showDay', 'earthmover', 'tractorSteel', 11, 0],      // an explosion (a rocket box), a magpie
-  ['lighthouse', 'earthmover', 'tractorSteel', 21, 0],   // crates smashed, and something you roll onto (a zone: the tomo was this, until the caves went in 1.19)
+  ['lighthouse', 'earthmover', 'tractorSteel', 9, 0.2],  // a crate smashed, and something you roll onto (a zone; the throw changed when tyres began turning down side slopes, 1.22)
 ];
 
 test('after a real roll the watcher\'s hill has exactly the same things broken as the thrower\'s', () => {

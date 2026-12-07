@@ -617,3 +617,31 @@ test('a tyre rolled across a side slope curves downhill', () => {
     assert.ok(course > minTurn, `${tyre} on ${deg} deg at ${speed} m/s turned ${course.toFixed(1)} deg downhill (want > ${minTurn})`);
   }
 });
+
+// ---------------------------------------------------------------------------------------------------
+// A tyre crossing a steep slope turns down it (the user watched a fast tyre run across a hill "and just drift down
+// without following the curve": the rigid shape balanced plumb on its uphill shoulder and its spin held it straight)
+// ---------------------------------------------------------------------------------------------------
+test('a fast tyre rolled across a steep slope turns down the fall line within seconds, without falling over', () => {
+  const ter = incline(27, G.pasture);                   // rises toward +z: the fall line is heading 0
+  for (const V of [8, 18]) {
+    const b = new TyreBody(buildWheelSpec('car', 'steel', 1));
+    b.applyLaunch({ speed: V, position: { x: 0, y: 0, z: 0 }, heading: 70 * Math.PI / 180, terrain: ter });
+    run(b, ter, 7);
+    const h = Math.atan2(-b.velocity.x, -b.velocity.z) * 180 / Math.PI;
+    assert.ok(Math.abs(h) < 25, `${V} m/s across a 27 degree slope: still heading ${h.toFixed(0)} degrees off the fall line after 7 s`);
+    assert.ok(Math.abs(b.uy) < 0.5, `${V} m/s: it fell over (axle ${b.uy.toFixed(2)} up)`);
+  }
+});
+
+test('on level ground a straight throw stays straight and a leaning tyre still carves toward its lean', () => {
+  const ter = flat(G.pasture);
+  const b = new TyreBody(buildWheelSpec('car', 'steel', 1));
+  b.applyLaunch({ speed: 12, position: { x: 0, y: 0, z: 0 }, heading: 0, terrain: ter });
+  run(b, ter, 5);
+  assert.ok(Math.abs(b.position.x) < 0.5, `upright: drifted ${b.position.x.toFixed(2)} m sideways`);
+  const l = new TyreBody(buildWheelSpec('car', 'steel', 1));
+  l.applyLaunch({ speed: 12, position: { x: 0, y: 0, z: 0 }, heading: 0, lean: 0.4, terrain: ter });   // top toward the right (+x)
+  run(l, ter, 5);
+  assert.ok(l.position.x > 3, `leaning right: went ${l.position.x.toFixed(1)} m toward +x (want a carve to the right)`);
+});

@@ -879,6 +879,21 @@ export class TyreBody {
       // pivot scrub about the normal (contact patch twisting), mostly at low speed
       const wn = wx * nx + wy * ny + wz * nz;
       const sc = mu * nTread * this.W * T.pivotScrub * clamp(wn / 0.5, -1, 1) / (1 + spd / 0.5);
+      // slope steer: on a side slope a tyre turns down the hill. A rigid shape cannot do that at speed: it balances
+      // plumb on its uphill shoulder and its spin holds it on a line straight across (a fast tyre crossing a 27 degree
+      // slope took over 150 m to turn half way down). A real tyre's wide tread and sidewalls keep it nearer square to
+      // the ground, so gravity pulls its top downhill and, the tyre being a spinning gyroscope, that turns it down the
+      // fall line. Modelled as the torque gravity would have about the contact if the tyre sat square to the ground,
+      // m g R (y x n), times slopeSteer: zero on level ground (a leaning tyre still carves toward its lean, unchanged),
+      // without its part about the axle (that would speed or slow the roll), and only while the tread carries the tyre.
+      const kss = T.slopeSteer;
+      if (kss > 0 && lyingness < 0.85) {
+        const share = Math.min(1, nTread / (m * G * (ny > 0.3 ? ny : 0.3))) * (1 - lyingness / 0.85);
+        const g0 = kss * share * m * G * this.R;
+        const sx = nz * g0, sz = -nx * g0;                       // g0 (y x n): y x n = (n_z, 0, -n_x)
+        const su = sx * ux + sz * uz;
+        Tx += sx - su * ux; Ty -= su * uy; Tz += sz - su * uz;
+      }
       Tx -= sc * nx; Ty -= sc * ny; Tz -= sc * nz;
     }
     if (nTot > 0) {
