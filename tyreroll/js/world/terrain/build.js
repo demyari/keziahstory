@@ -40,7 +40,7 @@ const PROFILE = [
   [790, 189], [860, 180], [940, 166], [1100, 150], [1500, 140],
 ];
 
-function monotoneTable(pts, from, to, step) {
+export function monotoneTable(pts, from, to, step) {
   const n = pts.length, xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
   const d = [], m = new Array(n);
   for (let k = 0; k < n - 1; k++) d.push((ys[k + 1] - ys[k]) / (xs[k + 1] - xs[k]));
@@ -627,7 +627,7 @@ function classifyRow(j, h, flags, ground, coastX, zShore, duneC, phaseC, pm, pn,
 }
 
 /** bilinear sample of a coarse (4 m) field at world x, z */
-function sampleCoarse(c, x, z) {
+export function sampleCoarse(c, x, z) {
   let fx = (x - X0) / CC, fz = (z - X0) / CC;
   fx = fx < 0 ? 0 : fx > NC - 1.0001 ? NC - 1.0001 : fx;
   fz = fz < 0 ? 0 : fz > NC - 1.0001 ? NC - 1.0001 : fz;
@@ -687,7 +687,7 @@ function macroRow(j, h, prof, warpC, hillC, duneC, tile, coastX, spineX, zShore)
   }
 }
 
-function applyRoad(h, grid, pl, hw, shoulder, crown, smoothWin, minH, mask, maskVal) {
+export function applyRoad(h, grid, pl, hw, shoulder, crown, smoothWin, minH, mask, maskVal) {
   const n = pl.n;
   let rh = new Float32Array(n);
   for (let k = 0; k < n; k++) rh[k] = Math.max(minH, heightAtGrid(h, pl.x[k], pl.z[k]));
@@ -715,7 +715,7 @@ function applyRoad(h, grid, pl, hw, shoulder, crown, smoothWin, minH, mask, mask
 }
 
 /** Paddock index map at `res` metres. get(x, z) -> paddock index or -1. */
-function rasterPaddocks(paddocks, res) {
+export function rasterPaddocks(paddocks, res) {
   const n = Math.round(SIZE / res);
   const map = new Int16Array(n * n).fill(-1);
   // scanline fill at cell centres
@@ -786,7 +786,7 @@ const SITE_DEFS = [
 ];
 
 /** Fraction of the next 500 m along (fx,fz) visible from 1.8 m above a point 4 m behind (x,z). */
-function viewScore(h, x, z, fx, fz) {
+export function viewScore(h, x, z, fx, fz) {
   const ex = x - fx * 4, ez = z - fz * 4, ey = heightAtGrid(h, ex, ez) + 1.8;
   let vis = 0, tot = 0, maxAng = -Infinity;
   for (let d = 10; d <= 504; d += 6) {

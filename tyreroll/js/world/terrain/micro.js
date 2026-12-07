@@ -28,6 +28,7 @@ export const MICRO_PARAMS = {
   scrub:      { A: 0.100, T: 0.5, pb: 0.45, ab: 0.15, rb: 0.45, ph: 0.05, ah: -0.10, rh: 0.25 },
   shell:      { A: 0.025, T: 0.0, pb: 0.05, ab: 0.05, rb: 0.50, ph: 0.00, ah: 0.00, rh: 0.30 },
   water:      { A: 0.025, T: 0.0, pb: 0.00, ab: 0.00, rb: 0.30, ph: 0.00, ah: 0.00, rh: 0.30 },
+  paddy:      { A: 0.010, T: 0.0, pb: 0.00, ab: 0.00, rb: 0.30, ph: 0.00, ah: 0.00, rh: 0.30 },
 };
 export const TERRACE_MAX = 0.085; // m (< TERRACE_DY / 2π keeps the profile monotonic: flat treads, steep risers)
 

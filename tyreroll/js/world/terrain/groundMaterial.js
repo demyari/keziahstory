@@ -301,12 +301,14 @@ const FRAG_SHEEN = /* glsl */ `
 `;
 
 /** Shared textures + uniforms, and the two materials. */
-export function createGroundMaterials() {
+export function createGroundMaterials(palette = null) {
+  // (an area can recolour any slot: world/areas.js look.palette)
+  const cols = PALETTE.map((c, k) => (palette && Number.isFinite(palette[k]) ? palette[k] : c));
   const uniforms = {
     uDetA: { value: makeTexA() },
     uDetB: { value: makeTexB() },
     uDetC: { value: makeTexC() },
-    uCol: { value: PALETTE.map((c) => new THREE.Vector3(...linRGB(c))) },
+    uCol: { value: cols.map((c) => new THREE.Vector3(...linRGB(c))) },
     uSunDir: { value: new THREE.Vector3(-0.7, 0.45, -0.5).normalize() },
     uFocusRect: { value: new THREE.Vector4(1e9, 1e9, -1e9, -1e9) },
     uAnchorRect: { value: new THREE.Vector4(1e9, 1e9, -1e9, -1e9) },

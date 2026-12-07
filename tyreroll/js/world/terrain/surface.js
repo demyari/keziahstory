@@ -38,10 +38,11 @@ const R_LUSH = ratio(0x4a8434, PALETTE[0]);
 const R_DEEP = ratio(0x1f4a50, PALETTE[7]);
 
 const G = GROUNDS;
+const HIGH = [120, 190];
 // ground index -> layer (mud/water need the height to decide, see layerOf)
 const BASE_LAYER = GROUND_LIST.map((g) => (
   g === G.pasture || g === G.gravelRoad || g === G.sealedRoad ? 0 : g === G.longGrass ? 1 : g === G.mud ? 2 : g === G.sand ? 3
-    : g === G.rock ? 4 : g === G.scrub ? 5 : g === G.shell ? 6 : 7));
+    : g === G.rock ? 4 : g === G.scrub ? 5 : g === G.shell ? 6 : g === G.paddy ? 2 : 7));
 const MUD = G.mud.index, WATER = G.water.index;
 
 /** Layer of grid cell k (ground index gi, height hk). */
@@ -93,7 +94,8 @@ export function vertexTint(terrain, n2, x, z, y, ny, e, out, o) {
     }
     const steep = 1 - ny;
     if (steep > 0.05) { const f = smoothstep(0.05, 0.25, steep) * 0.35; r *= 1 + (R_DRY[0] - 1) * f; g *= 1 + (R_DRY[1] - 1) * f; b *= 1 + (R_DRY[2] - 1) * f; }
-    if (y > 120) { const f = smoothstep(120, 190, y) * 0.3; r *= 1 + (R_HIGH[0] - 1) * f; g *= 1 + (R_HIGH[1] - 1) * f; b *= 1 + (R_HIGH[2] - 1) * f; }
+    const hi = terrain.look && terrain.look.tint ? terrain.look.tint.high : HIGH;
+    if (y > hi[0]) { const f = smoothstep(hi[0], hi[1], y) * 0.3; r *= 1 + (R_HIGH[0] - 1) * f; g *= 1 + (R_HIGH[1] - 1) * f; b *= 1 + (R_HIGH[2] - 1) * f; }
     if (y < 6) { const f = 0.3 * smoothstep(6, 2, y); r *= 1 + (R_LUSH[0] - 1) * f; g *= 1 + (R_LUSH[1] - 1) * f; b *= 1 + (R_LUSH[2] - 1) * f; }
   } else if (ground === G.water && y < 0) {
     const f = smoothstep(0, 6, -y);

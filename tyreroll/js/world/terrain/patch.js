@@ -88,7 +88,7 @@ export class DetailPatch {
     geo.setAttribute('aPatch', new THREE.BufferAttribute(pid, 1));
     geo.setIndex(new THREE.BufferAttribute(index, 1));
     geo.setDrawRange(0, 0);
-    geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 80, 0), 1500);
+    geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 120, 0), 1650);
     const mat = mats.patch;
     mat.side = THREE.DoubleSide; // skirts
     this.mesh = new THREE.Mesh(geo, mat);

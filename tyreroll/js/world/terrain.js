@@ -51,6 +51,7 @@
 //   { type:'clearZone', siteId, x, z, r }                            // keep ALL props out (launch area)
 //   { type:'launchLane', siteId, x0, z0, x1, z1, width }             // keep fences/trees out of the first 45 m
 import { GROUNDS, GROUND_LIST } from './grounds.js';
+import { areaById } from './areas.js';
 import { buildTerrainData, N, CELL, X0 } from './terrain/build.js';
 import { buildTerrainMesh } from './terrain/mesh.js';
 import { microEval } from './terrain/micro.js';
@@ -68,7 +69,11 @@ export class Terrain {
   constructor(seed = DEFAULT_SEED, opts = {}) {
     this.seed = seed >>> 0;
     this.opts = opts;
-    const d = buildTerrainData(this.seed);
+    // (which place: Awhitu unless asked; every area is the same square on the same grid, see world/areas.js)
+    this.area = areaById(opts.area);
+    this.look = this.area.look || null;
+    const d = this.area.build ? this.area.build(this.seed) : buildTerrainData(this.seed);
+    this.areaData = d.areaData || null;
     this._h = d.h;
     this._g = d.ground;
     this._n = N;
@@ -83,12 +88,8 @@ export class Terrain {
     this.features = d.features;
     this.paddocks = d.features.filter((f) => f.type === 'paddock');
     this.launchSites = d.launchSites.slice();
-    // The ski-jump stage: the steepest clear face on the eastern escarpment (77 m of drop in the first 150 m). It has a
-    // taller start ramp than the other spots, and its giant jump and mid-air hoops are always there.
-    this.launchSites.push({ id: 'bigAir', name: 'Big Air', difficulty: 5,
-      description: 'Nothing but a giant ski jump and hoops hung in the sky. Pump it up, point it straight and send it.',
-      position: { x: 260, y: 0, z: 780 }, heading: -1.832, bigAir: true, alwaysRamps: true,
-      launch: { H: 11, L: 30, W: 8 } });
+    for (const st of this.launchSites) st.area = this.area.id;
+    if (this.area.id === 'awhitu') this._bigAir();
     this.buildMs = d.buildMs;
     this.buildTimings = d.timings;
     this.waterLevel = 0;
@@ -100,6 +101,15 @@ export class Terrain {
     this.meshBuildMs = 0;
     this.triangles = 0;
     for (const st of this.launchSites) if (!st.position.y) st.position.y = Math.round(this.heightAt(st.position.x, st.position.z) * 1000) / 1000;
+  }
+
+  _bigAir() {
+    // The ski-jump stage: the steepest clear face on the eastern escarpment (77 m of drop in the first 150 m). It has a
+    // taller start ramp than the other spots, and its giant jump and mid-air hoops are always there.
+    this.launchSites.push({ id: 'bigAir', name: 'Big Air', difficulty: 5,
+      description: 'Nothing but a giant ski jump and hoops hung in the sky. Pump it up, point it straight and send it.',
+      position: { x: 260, y: 0, z: 780 }, heading: -1.832, bigAir: true, alwaysRamps: true,
+      launch: { H: 11, L: 30, W: 8 }, area: 'awhitu' });
     for (const st of this.launchSites) if (st.bigAir) {
       // keep fences, stock and trees off its start (the same promises the built-in spots get from the terrain build)
       const fx = -Math.sin(st.heading), fz = -Math.cos(st.heading);

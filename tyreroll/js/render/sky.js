@@ -61,6 +61,8 @@ export function buildSky(scene, opts = {}) {
 
   const day = { top: top.clone(), horizon: horizon.clone(), sun: sun.color.clone(), sunI: sun.intensity, hemiSky: hemi.color.clone(), hemiGround: hemi.groundColor.clone(), hemiI: hemi.intensity,
     fog: scene.fog.color.clone(), near: scene.fog.near, far: scene.fog.far };
+  const base = { top: day.top.getHex(), horizon: day.horizon.getHex(), sun: day.sun.getHex(), sunI: day.sunI, hemiSky: day.hemiSky.getHex(),
+    hemiGround: day.hemiGround.getHex(), hemiI: day.hemiI, fog: day.fog.getHex(), near: day.near, far: day.far, sunDir: sunDir.toArray() };
   return {
     sun, hemi, sky, clouds, sunDir, night: false,
     /** Night: a dark sky with a moon and stars, a little moonlight, and the dark closing in at a few hundred metres. */
@@ -80,6 +82,17 @@ export function buildSky(scene, opts = {}) {
         scene.fog.color.copy(day.fog); scene.fog.near = day.near; scene.fog.far = day.far;
       }
       clouds.visible = !on;
+    },
+    /** An area's own sky and light (world/areas.js look.sky); null = Awhitu's. Keeps the night on if it is on. */
+    setLook(l) {
+      const o = l || {};
+      day.top.set(o.top ?? base.top); day.horizon.set(o.horizon ?? base.horizon);
+      day.sun.set(o.sun ?? base.sun); day.sunI = o.sunI ?? base.sunI;
+      day.hemiSky.set(o.hemiSky ?? base.hemiSky); day.hemiGround.set(o.hemiGround ?? base.hemiGround); day.hemiI = o.hemiI ?? base.hemiI;
+      day.fog.set(o.fog ?? base.fog); day.near = o.near ?? base.near; day.far = o.far ?? base.far;
+      sunDir.set(...(o.sunDir ?? base.sunDir)).normalize();
+      sun.position.copy(sunDir).multiplyScalar(300);
+      this.setNight(this.night);
     },
     update(dt, focus) {
       clouds.rotation.y += dt * 0.002;

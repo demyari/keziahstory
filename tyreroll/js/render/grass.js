@@ -68,7 +68,7 @@ const TRAIL_TICK = 2;             // seconds between recovery passes
 
 // ground kinds (switch keys)
 const K_PASTURE = 0, K_LONG = 1, K_MUD = 2, K_GRAVEL = 3, K_SEALED = 4, K_SAND = 5, K_ROCK = 6, K_SCRUB = 7, K_SHELL = 8, K_WATER = 9;
-const KIND_OF = { pasture: K_PASTURE, longGrass: K_LONG, mud: K_MUD, gravelRoad: K_GRAVEL, sealedRoad: K_SEALED, sand: K_SAND, rock: K_ROCK, scrub: K_SCRUB, shell: K_SHELL, water: K_WATER };
+const KIND_OF = { pasture: K_PASTURE, longGrass: K_LONG, mud: K_MUD, gravelRoad: K_GRAVEL, sealedRoad: K_SEALED, sand: K_SAND, rock: K_ROCK, scrub: K_SCRUB, shell: K_SHELL, water: K_WATER, paddy: K_WATER };
 
 const hex = (h) => [((h >> 16) & 255) / 255, ((h >> 8) & 255) / 255, (h & 255) / 255];
 // the terrain mesh's palette (js/world/terrain/mesh.js) so tufts sit on its colours

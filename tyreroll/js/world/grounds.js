@@ -40,6 +40,9 @@ export const GROUNDS = {
   // Sea, harbour and farm dam. Contact values describe the soft silty bed in case the tyre reaches the bottom;
   // drag here is extra water drag on top of whatever buoyancy/drag model physics applies.
   water: { id: 'water', name: 'Water', mu: 0.3, rollRes: 0.25, restitution: 0.02, stiffness: 5e4, damping: 1.5e4, sinkage: 0.15, drag: 1.5, isWater: true, color: 0x2f6f78, density: 1025 },
+  // A flooded rice paddy (Kumano, 1.21): a hand of water over soft, sticky mud. Not deep enough to float a tyre (it
+  // rolls on the mud underneath) but it grabs and splashes. Added last so every older ground keeps its index.
+  paddy: { id: 'paddy', name: 'Rice paddy', mu: 0.3, rollRes: 0.22, restitution: 0.03, stiffness: 5e4, damping: 1.3e4, sinkage: 0.1, drag: 0.9, isWater: false, color: 0x5a6a50 },
 };
 
 // Display-only extras (do not affect physics): HUD label, a short player hint, the colour a tyre track leaves,
@@ -55,6 +58,7 @@ const DISPLAY = {
   scrub: { label: 'Gorse', hint: 'prickly scrub, stops you dead', trackColor: 0x3a4424, rough: 'roots and hummocks' },
   shell: { label: 'Shell bank', hint: 'crunchy cockle shell', trackColor: 0xbdb6a5, rough: 'gentle' },
   water: { label: 'Water', hint: 'splash!', trackColor: 0x2f5c60, rough: 'flat' },
+  paddy: { label: 'Rice paddy', hint: 'water over mud: it grabs', trackColor: 0x3a4436, rough: 'flat' },
 };
 for (const [k, d] of Object.entries(DISPLAY)) Object.assign(GROUNDS[k], d);
 

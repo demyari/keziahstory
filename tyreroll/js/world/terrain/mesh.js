@@ -34,7 +34,8 @@ export function buildTerrainMesh(terrain, opts = {}) {
   const timings = {};
   let tm = now();
   const mark = (k) => { const t = now(); timings[k] = Math.round((t - tm) * 10) / 10; tm = t; };
-  const mats = createGroundMaterials();
+  const look = terrain.look || null;
+  const mats = createGroundMaterials(look && look.palette);
   mark('materials');
   const { mesh: land, triangles, levels, coarse } = buildLandMesh(terrain, n2, opts.triangleBudget ?? TERRAIN_TRI_BUDGET, mark, mats.land);
   group.add(land);
@@ -44,7 +45,7 @@ export function buildTerrainMesh(terrain, opts = {}) {
   const { sea, seaTex } = buildSea(terrain, n2);
   group.add(sea);
   group.add(buildOuterRing(terrain, n2, levels));
-  group.add(buildDistantSkyline(seed));
+  group.add(buildDistantSkyline(seed, look));
   mark('seaOuterSky');
 
   group.userData = { triangles, levels, seaTex, timings, coarse, patch, materials: mats };
@@ -181,8 +182,11 @@ function buildLandMesh(terrain, n2, budget, mark, material) {
   geo.setAttribute('aW1', new THREE.BufferAttribute(w1, 4, true));
   geo.setAttribute('aRoad', new THREE.BufferAttribute(road, 4));
   geo.setIndex(new THREE.BufferAttribute(idx, 1));
-  geo.boundingBox = new THREE.Box3(new THREE.Vector3(-1024, -15, -1024), new THREE.Vector3(1024, 260, 1024));
-  geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 80, 0), 1460);
+  // (bounds to the highest ground there is: an area's hills can be taller than Awhitu's)
+  let top = 260;
+  for (let b = 0; b < NB * NB; b++) if (maxH[b] + 5 > top) top = maxH[b] + 5;
+  geo.boundingBox = new THREE.Box3(new THREE.Vector3(-1024, -15, -1024), new THREE.Vector3(1024, top, 1024));
+  geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 80, 0), 1460 + Math.max(0, top - 260));
   const mesh = new THREE.Mesh(geo, material);
   mesh.name = 'terrainLand';
   mesh.receiveShadow = true;
@@ -289,7 +293,8 @@ function buildSea(terrain, n2) {
     const x = co[i], z = co[j];
     depth[j * n + i] = -(Math.abs(x) <= 1024 && Math.abs(z) <= 1024 ? terrain.baseHeightAt(x, z) : outerHeight(terrain, n2, x, z));
   }
-  const shallow = linRGBA(0x86bcb0), mid = linRGBA(0x3f8f8c), deep = linRGBA(0x276a77);
+  const sc = terrain.look && terrain.look.sea || [0x86bcb0, 0x3f8f8c, 0x276a77];
+  const shallow = linRGBA(sc[0]), mid = linRGBA(sc[1]), deep = linRGBA(sc[2]);
   const P = [], Cc = [], U = [], I = [], vmap = new Int32Array(n * n).fill(-1);
   const vert = (i, j) => {
     const k = j * n + i;
@@ -328,6 +333,7 @@ function outerHeight(terrain, n2, x, z) {
   const edge = terrain.baseHeightAt(qx, qz);
   const dist = Math.hypot(x - qx, z - qz);
   if (dist === 0) return edge;
+  if (terrain.look && terrain.look.outer) return lerp(edge, terrain.look.outer(x, z, n2), smoothstep(0, 520, dist));
   const nz = n2.fbm(x / 600, z / 600, 3);
   let far;
   if (x < -1000) far = -14; // Tasman
@@ -362,7 +368,8 @@ function buildOuterRing(terrain, n2, levels) {
   for (let v = 2048; v <= 3584; v += 256) co.push(v);
   const n = co.length;
   const P = new Float32Array(n * n * 3), Cc = new Float32Array(n * n * 3), I = [];
-  const grass = hex(0x5c8a3c), sand = hex(0x3a3633), shallow = hex(0x5e6a5c), c = [0, 0, 0];
+  const rc = terrain.look && terrain.look.ring || {};
+  const grass = hex(rc.grass ?? 0x5c8a3c), sand = hex(rc.sand ?? 0x3a3633), shallow = hex(rc.shallow ?? 0x5e6a5c), high = rc.high !== undefined ? hex(rc.high) : C.highGrass, c = [0, 0, 0];
   for (let j = 0; j < n; j++) {
     for (let i = 0; i < n; i++) {
       const x = co[i], z = co[j], k = (j * n + i) * 3;
@@ -375,7 +382,7 @@ function buildOuterRing(terrain, n2, levels) {
       P[k] = x; P[k + 1] = y; P[k + 2] = z;
       if (y < 0) { c[0] = shallow[0]; c[1] = shallow[1]; c[2] = shallow[2]; }
       else if (y < 3) { c[0] = sand[0]; c[1] = sand[1]; c[2] = sand[2]; }
-      else { c[0] = grass[0]; c[1] = grass[1]; c[2] = grass[2]; mixIn(c, C.highGrass, 0.3 + 0.3 * n2.noise(x / 400, z / 400)); }
+      else { c[0] = grass[0]; c[1] = grass[1]; c[2] = grass[2]; mixIn(c, high, 0.3 + 0.3 * n2.noise(x / 400, z / 400)); }
       Cc[k] = toLin(c[0]); Cc[k + 1] = toLin(c[1]); Cc[k + 2] = toLin(c[2]);
     }
   }
@@ -398,8 +405,9 @@ function buildOuterRing(terrain, n2, levels) {
 
 // ---------------------------------------------------------------- distant skyline (fog-free, pre-hazed)
 
-function buildDistantSkyline(seed) {
+function buildDistantSkyline(seed, look = null) {
   const n2 = new Noise2(hashSeed(seed, 909));
+  if (look && look.skyline) return buildAreaSkyline(n2, look);
   const segs = 220, P = [], Cc = [], I = [];
   const rIn = 3350, rOut = 3700;
   for (let k = 0; k <= segs; k++) {
@@ -421,6 +429,39 @@ function buildDistantSkyline(seed) {
     if (k > 0) {
       const p = base - 3;
       I.push(p, base, p + 1, p + 1, base, base + 1, p + 1, base + 1, p + 2, p + 2, base + 1, base + 2);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(Cc, 3));
+  geo.setIndex(I);
+  const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, fog: false, side: THREE.DoubleSide }));
+  mesh.name = 'distantSkyline';
+  mesh.renderOrder = -0.5;
+  return mesh;
+}
+
+// An area's own horizon (world/areas.js look.skyline): a ring of far hills, or mountains with snow on their tops.
+function buildAreaSkyline(n2, look) {
+  const segs = 360, P = [], Cc = [], I = [];
+  const rIn = 3350, rOut = 3700, hc = look.hills || {};
+  const near = hex(hc.near ?? 0x4f6e4c), far = hex(hc.far ?? 0x6d8a5c), hz = hex(hc.haze ?? 0xb9d2de), snowC = hex(hc.snow ?? 0xf4f6fa);
+  for (let k = 0; k <= segs; k++) {
+    const a = (k / segs) * Math.PI * 2, dx = Math.sin(a), dz = -Math.cos(a);
+    let sd = (a * 180) / Math.PI; if (sd > 180) sd -= 360;
+    const r = look.skyline(sd, n2, a);
+    const hgt = Math.max(0, r.h), haze = r.haze ?? 0.5;
+    const top = mix(near, hz, haze), bottom = mix(far, hz, haze + 0.15);
+    // (snow: the top of a high peak is white, down to a snowline below it)
+    const snow = r.snow > 0 ? mix(snowC, hz, haze * 0.45) : null;
+    const base = P.length / 3;
+    const mid = r.snow > 0 ? Math.max(0, hgt - r.snow) : hgt * 0.7;
+    P.push(dx * rIn, -5, dz * rIn, dx * (rIn + 100), mid, dz * (rIn + 100), dx * (rIn + 150), hgt, dz * (rIn + 150), dx * rOut, -5, dz * rOut);
+    const cm = snow ? mix(top, snow, 0.15) : mix(top, bottom, 0.3), ct = snow || top;
+    for (const c of [bottom, cm, ct, bottom]) Cc.push(toLin(c[0]), toLin(c[1]), toLin(c[2]));
+    if (k > 0) {
+      const p = base - 4;
+      I.push(p, base, p + 1, p + 1, base, base + 1, p + 1, base + 1, p + 2, p + 2, base + 1, base + 2, p + 2, base + 2, p + 3, p + 3, base + 2, base + 3);
     }
   }
   const geo = new THREE.BufferGeometry();
