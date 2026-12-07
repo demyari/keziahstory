@@ -56,7 +56,7 @@ export function layoutMore(L) {
       const F = frame({ x: a.x, z: a.z, fx: a.dx, fz: a.dz }), at = F.at;
       const face = look(F.fx, F.fz), back = look(-F.fx, -F.fz);
       // the guests in their rows, the arch, the happy couple
-      for (let r = 0; r < 3; r++) for (const b of [-3.2, -2.3, -1.4, 1.4, 2.3, 3.2]) {
+      for (let r = 0; r < 3; r++) for (const b of [-2.3, -1.4, 1.4, 2.3]) {        // (four a row: the whole map's triangle budget, tests/props)
         const [x, z] = at(-6 + r * 1.5, b);
         put('weddingChair', x, z, { yaw: F.along, pad: 0.3, steep: 0.5 });
         if (rng.chance(0.55)) person(x + F.fx * 0.5, z + F.fz * 0.5, face, { tint: rng.pick(PASTEL), name: 'Wedding guest', award: A('guest', 120, 'Bowled a wedding guest', 'Wedding guests bowled') });

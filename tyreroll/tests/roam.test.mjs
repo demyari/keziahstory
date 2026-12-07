@@ -235,9 +235,10 @@ test('the same seed deals the same hill whatever the animals did, and whatever r
   const a = new Props(new Terrain()), b = new Props(new Terrain()), c = new Props(new Terrain());
   const dT = new Terrain(), d = new Props(dT);
   const deal = (p) => { p.shuffle(777, 'bigAir'); return p.stuff.roamers.map((o) => (o.out ? '-' : `${o.x0.toFixed(2)},${o.z0.toFixed(2)}`)).join(';'); };
-  // phone b: the animals have wandered; phone c: the last round had Te Hihi's ramps up (they put a gate or two away)
+  // phone b: the animals have wandered; phone c: the last round had the homestead's ramps up (they put loose stuff away;
+  // Te Hihi's did until its ramps were planned again for the 1.23 launch)
   b.animals.list.forEach((m, i) => { m.x += 25 * Math.cos(i); m.z += 25 * Math.sin(i); });
-  c.keepOff(RAMP_DATA.teHihi);
+  c.keepOff(RAMP_DATA.homestead);
   assert.ok(c.stuff.list.some((o) => !o.roam && o.off), 'the ramps put something away (the test needs them to)');
   const A = deal(a).split(';');
   // phone d: the last round's ramps are still on its ground (the host's menu puts up the ramps of the spot it shows)
