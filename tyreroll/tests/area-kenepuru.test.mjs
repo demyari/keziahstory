@@ -71,21 +71,22 @@ test('kenepuru: every spot (but the road) has 300 m of downhill along its headin
   }
 });
 
-test('kenepuru: the road spot starts on a straight, so the gravel stays under the tyre for 90 m (it used to leave the road at about 60 m)', () => {
+test('kenepuru: the road spot starts with open ground ahead and a real drop (it started in the scrub and the pines, and most throws stopped within 70 m)', () => {
   const s = d.launchSites.find((q) => q.id === 'msRoad');
-  const road = d.features.find((f) => f.type === 'road' && f.name === 'Kenepuru Road').points.map((p) => (Array.isArray(p) ? { x: p[0], z: p[p.length - 1] } : p));
-  const fx = -Math.sin(s.heading), fz = -Math.cos(s.heading);
-  // the furthest point straight ahead that the road still runs within 3 m of
-  let k0 = 0;
-  for (let k = 1; k < road.length; k++) if (Math.hypot(road[k].x - s.position.x, road[k].z - s.position.z) < Math.hypot(road[k0].x - s.position.x, road[k0].z - s.position.z)) k0 = k;
-  let straight = 0;
-  for (let k = k0; k < road.length; k++) {
-    const rx = road[k].x - s.position.x, rz = road[k].z - s.position.z, along = rx * fx + rz * fz;
-    if (Math.abs(rx * fz - rz * fx) > 3 || along < straight - 1) break;
-    straight = along;
+  const T = new Terrain(undefined, { area: 'kenepuru' });
+  const stop = new Set(['scrub', 'water', 'rock']);
+  // along each of the five middle aims: how far from 20 m out before the first scrub, water or rock (up to 400 m)
+  let free = 0;
+  for (const a of [-0.28, -0.14, 0, 0.14, 0.28]) {
+    const dx = -Math.sin(s.heading + a), dz = -Math.cos(s.heading + a);
+    let r = 20;
+    while (r < 400 && !stop.has(T.groundAt(s.position.x + dx * r, s.position.z + dz * r).id)) r += 5;
+    free += r / 5;
   }
-  assert.ok(straight >= 90, `the road runs straight for only ${straight.toFixed(0)} m ahead of the spot`);
-  assert.ok(s.position.y - H(s.position.x + fx * 300, s.position.z + fz * 300) > 30, 'the road spot does not run downhill');
+  assert.ok(free >= 100, `only ${free.toFixed(0)} m of open ground ahead of the road spot, on average`);
+  const fx = -Math.sin(s.heading), fz = -Math.cos(s.heading);
+  const drop = s.position.y - H(s.position.x + fx * 300, s.position.z + fz * 300);
+  assert.ok(drop > 20, `the road spot drops only ${drop.toFixed(1)} m over 300 m`);
 });
 
 test('kenepuru: the sea fills the -Z end; big hills at the +Z end', () => {

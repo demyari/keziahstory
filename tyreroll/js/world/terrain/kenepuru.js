@@ -32,7 +32,7 @@ export const SITES = [
     description: 'Over the baches’ back fences, across the road and off the end of the jetty. Mind the barbecue.' },
   { id: 'msRidge', name: 'Trig Ridge', difficulty: 5, theme: 'ridge', x: 420, z: 610, aim: { x: 560, z: -400 },
     description: 'The top of the station, by the trig. The steepest face in the Sounds and nothing but sheep and sea below it.' },
-  { id: 'msRoad', name: 'Kenepuru Road', difficulty: 3, theme: 'road', road: true, x: 0, z: 0,
+  { id: 'msRoad', name: 'Kenepuru Road', difficulty: 3, theme: 'road', road: true, x: -334, z: 422,
     description: 'Gravel, hairpins and a long way down. Every rental campervan in Marlborough has met this road. Now you.' },
 ];
 
@@ -433,26 +433,12 @@ export function buildKenepuru(seed) {
   const sites = [];
   for (const d of SITES) {
     if (d.road) {
-      // the point on the road's upper switchbacks, well up, already heading down, with the longest straight ahead: how far
-      // the road really runs within 3 m of the line the tyre leaves on (a chord across a bend is not a straight: the
-      // first pick here left the gravel after ~60 m and stopped in the scrub)
-      let best = -Infinity, pick = null;
-      for (let q = 40; q < mainRoad.n - 12; q++) {
-        const y = heightAtGrid(h, mainRoad.x[q], mainRoad.z[q]);
-        if (y < 180 || y > 290) continue;
-        if (heightAtGrid(h, mainRoad.x[q + 12], mainRoad.z[q + 12]) > y - 4) continue;
-        if (SITES.some((o) => !o.road && Math.hypot(o.x - mainRoad.x[q], o.z - mainRoad.z[q]) < 90)) continue;
-        const hx = mainRoad.x[q + 3] - mainRoad.x[q], hz = mainRoad.z[q + 3] - mainRoad.z[q], hl = Math.hypot(hx, hz) || 1;
-        let straight = 0;
-        for (let k = q + 1; k < mainRoad.n; k++) {
-          const rx = mainRoad.x[k] - mainRoad.x[q], rz = mainRoad.z[k] - mainRoad.z[q], along = (rx * hx + rz * hz) / hl;
-          if (Math.abs(rx * hz - rz * hx) / hl > 3 || along < straight - 1) break;
-          straight = along;
-        }
-        const sc = y * 0.005 + straight * 0.03;
-        if (sc > best) { best = sc; pick = q; }
-      }
-      const q = pick || 60;
+      // the point on the road nearest (x, z): high on the road where it leaves the tops, with open grazing below. (Picked
+      // by throwing every planning tyre from each part of the road: lower down the road runs through the pine block and
+      // the clear-fell, and most throws stopped in the scrub within 70 m.)
+      let pick = 0;
+      for (let q = 0; q < mainRoad.n - 4; q++) if (Math.hypot(mainRoad.x[q] - d.x, mainRoad.z[q] - d.z) < Math.hypot(mainRoad.x[pick] - d.x, mainRoad.z[pick] - d.z)) pick = q;
+      const q = pick;
       const hd = Math.atan2(-(mainRoad.x[q + 3] - mainRoad.x[q]), -(mainRoad.z[q + 3] - mainRoad.z[q]));
       sites.push(site(h, { ...d, x: mainRoad.x[q], z: mainRoad.z[q], heading: hd }));
       continue;
