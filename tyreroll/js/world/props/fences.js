@@ -27,8 +27,8 @@ export const WIRE = {
   // A tyre (its mass and body reported by the physics) going at the fence faster than THROUGH_V always breaks through,
   // once the wires it meets have taken THROUGH_LOSS of its speed into the fence, whatever it weighs and however many
   // wires or spans it meets (1.24, the player's call: every tyre gives way, and slows down more). Slower than that, the
-  // force rule above. One pass = the tyre's contacts with any wire, ending PASS_GAP of physics time after the last one
-  // (on the tyre's own clock: the same at any frame rate and through hit-stop, review 1.24).
+  // force rule above. One pass = the tyre's contacts with the wires of one fence line, ending PASS_GAP of physics time
+  // after the last one (on the tyre's own clock: the same at any frame rate and through hit-stop, review 1.24).
   THROUGH_V: 2.5,    // m/s
   THROUGH_LOSS: 0.4,
   PASS_GAP: 0.25,    // s
@@ -465,9 +465,14 @@ export class FenceSystem {
     const m = info.tyreMass, body = info.body;
     if (m > 0 && body && Number.isFinite(body.simTime)) {
       // a tyre: what the wires have taken from it in this pass, against its speed into the fence
+      // (a pass ends: another tyre, its clock gone back, PASS_GAP without a touch, or another fence line; review 1.24)
       const now = body.simTime;
-      if (body !== this.passBody || !(now >= this.passT && now - this.passT <= WIRE.PASS_GAP)) { this.passBody = body; this.passJ = 0; this.passV = 0; }
+      if (body !== this.passBody || !(now >= this.passT && now - this.passT <= WIRE.PASS_GAP) || sp.line !== this.passLine) {
+        this.passBody = body; this.passLine = sp.line; this.passJ = 0; this.passV = 0;
+      }
       this.passT = now;
+      // what a slow graze took does not pay for a bump that comes at the fence fast enough to go through
+      if (info.relSpeed >= WIRE.THROUGH_V && this.passV < WIRE.THROUGH_V) this.passJ = 0;
       if (info.relSpeed > this.passV) this.passV = info.relSpeed;
       this.passJ += F * (info.dt > 0 ? info.dt : 0.001);
       if (this.passV >= WIRE.THROUGH_V) { if (this.passJ >= WIRE.THROUGH_LOSS * m * this.passV) this._breakWire(w, t); return; }
@@ -971,7 +976,7 @@ export class FenceSystem {
   }
 
   reset() {
-    this.passBody = null; this.passT = 0; this.passJ = 0; this.passV = 0;     // (the tyre's pass through a fence)
+    this.passBody = null; this.passLine = null; this.passT = 0; this.passJ = 0; this.passV = 0;     // (the tyre's pass through a fence)
     for (const w of this.activeWires) this.wActive[w] = 0;
     this.activeWires.length = 0;
     for (const p of this.activePosts) p.active = false;

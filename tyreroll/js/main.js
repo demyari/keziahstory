@@ -1073,6 +1073,7 @@ function setSpot(p, solve = true) {
   spot = { x: p.x, y: p.y, z: p.z };
   spotMarker.place(p.x, p.y, p.z);
   spotToldFar = false;
+  spotPending = 0;
   if (solve) solveSpot();
   else { spotJob = null; spotAnswer = null; spotKey = ''; spotMarker.setState('solving'); }
 }
@@ -1081,7 +1082,8 @@ function setSpot(p, solve = true) {
  *  dragged would start it over every frame, review 1.24). A throw sent before then waits for it as usual. */
 function spotChanged() {
   spotPending = performance.now() || 1;
-  if (spotMarker && !spotJob) spotMarker.setState('solving');
+  spotJob = null;                          // (its answer would be for the old grip: no pop, turn or message for it)
+  if (spotMarker) spotMarker.setState('solving');
 }
 
 function solveSpot() {
@@ -1122,7 +1124,9 @@ function clearSpot() {
 
 /** A few milliseconds of the solver each frame; when it has an answer, aim there. */
 function spotWork(dt) {
+  if (state !== 'aim' || mpThrow) return;  // (thrown, or locked in waiting for the other player: nothing to work out)
   if (spotPending && performance.now() - spotPending > 150) solveSpot();
+  if (spotLaunch && !spotJob) solveSpot();  // (a throw is waiting: never leave it without a job)
   if (!spotJob) return;
   const t0 = performance.now(), budget = Math.max(5, Math.min(12, dt * 250));
   while (performance.now() - t0 < budget) {
@@ -1166,7 +1170,7 @@ function launch(f) {
   // aiming at a spot whose answer is still being worked out: the throw is locked in and goes when it comes (a few frames;
   // working it all out now would freeze the screen)
   if (spot && flick.aimMode === 'spot' && (spotJob || !spotAnswer || spotKey !== gripKey(throwParams))) {
-    if (!spotJob) solveSpot();
+    if (!spotJob || spotKey !== gripKey(throwParams)) solveSpot();     // (a job still working for an old grip is started over)
     spotLaunch = f || {};
     flick.wait(); rig.windUp(0);
     sfx.ui('pop'); haptics.play('ui', 0.5);
@@ -1175,6 +1179,7 @@ function launch(f) {
   }
   flick.disable();
   rig.windUp(0);
+  spotPending = 0;
   if (aimPath) aimPath.hide();
   const params = { ...throwParams, ...f, held: null };
   // aiming at a spot: the aim worked out for it; the power is the player's own (1.24)
@@ -2525,7 +2530,7 @@ function demoResult({ records = 2, feat = FEAT_TABLE[0] && FEAT_TABLE[0].id, pb 
     for (const [k, v] of keep) { try { if (v === null) localStorage.removeItem(k); else safeStore.setItem(k, v); } catch (_) {} }
   }
 }
-window.__tyre = { aimAt(x, z) { if (state !== 'aim') return null; if (flick.aimMode !== 'spot') flick.setAimMode('spot', true, false); setSpot({ x, y: terrain.heightAt(x, z), z }); return spotFinish(); }, get spot() { return spot ? { ...spot, answer: spotAnswer, solving: !!spotJob, marker: spotMarker.state } : null; }, pickSpot, setAimMode(m) { flick.setAimMode(m, false, false); }, get spotLaunchWaiting() { return !!spotLaunch; }, loadArea, buildings() { return props.wrecks ? props.wrecks.list.map((w) => ({ id: w.id, name: w.name, x: w.x, y: w.y, z: w.z, r: w.r, top: w.top, J: w.J, down: w.down })) : []; }, wreck(id, dx = 0, dz = 1) { return props.wrecks ? props.wrecks.force(id, dx, dz) : null; }, failNextBuild() { failNextBuild = true; }, get area() { return areaId; }, get worldBusy() { return worldBusy; }, hill() { return { colliders: props.colliders.length, puppet: props.puppet, broken: brokenOn(props) }; }, get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, get myLook() { return myLook; }, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, setRamps, swivelRamp, setRampLevel, get rampLevel() { return stands[0] ? stands[0].level : rampChoice; }, get rampChoice() { return rampChoice; }, get stands() { return stands; }, edgeWall() { const W = props.edgeWall; return W ? { ...EDGE_WALL, pieces: W.pieces.length, broken: W.pieces.filter((c) => c.broken).length, gates: W.gates, triangles: W.triangles } : null; }, get rampSet() { return rampSet; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get settings() { return settings; }, setShake, setMusic, changeSetting, get settingsPanel() { return settingsPanel; }, get haptics() { return haptics; }, get timeFx() { return timeFx; }, get speedLines() { return speedLines; }, get throws() { return throwCount(); }, overrideThrows, get music() { return music; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, startDaily, get daily() { return daily; }, launch, finishRun, pause: () => pauser.request('test'), resume: () => pauser.resume(), get paused() { return pauser.paused; }, get pauseSheet() { return pauseSheet; }, get about() { return about; }, playOut, bestBit: () => startBestBit(), stopBestBit, get bestBitInfo() { return { on: bestBit.on, t: bestBit.t, moment: bestBit.m, taped: tape.n, calm: !!bestBit.calm }; }, snapshot, demoResult, shareThrow, hold(on = true) { holdSim = !!on; }, get veil() { return veilEl ? veilEl.className : ''; }, get ambience() { return { sea: seaK, wait: sheepCalls.wait, on: !pauser.paused }; }, snapAmbience, get perf() { return perf; }, get particles() { return particles; }, get sfx() { return sfx; }, get wheel() { return wheel; }, get diag() { return diag; } };
+window.__tyre = { aimAt(x, z) { if (state !== 'aim') return null; if (flick.aimMode !== 'spot') flick.setAimMode('spot', true, false); setSpot({ x, y: terrain.heightAt(x, z), z }); return spotFinish(); }, get spot() { return spot ? { ...spot, answer: spotAnswer, solving: !!spotJob, marker: spotMarker.state, pending: !!spotPending, swipePower: spotSwipe } : null; }, pickSpot, setAimMode(m) { flick.setAimMode(m, false, false); }, get spotLaunchWaiting() { return !!spotLaunch; }, loadArea, buildings() { return props.wrecks ? props.wrecks.list.map((w) => ({ id: w.id, name: w.name, x: w.x, y: w.y, z: w.z, r: w.r, top: w.top, J: w.J, down: w.down })) : []; }, wreck(id, dx = 0, dz = 1) { return props.wrecks ? props.wrecks.force(id, dx, dz) : null; }, failNextBuild() { failNextBuild = true; }, get area() { return areaId; }, get worldBusy() { return worldBusy; }, hill() { return { colliders: props.colliders.length, puppet: props.puppet, broken: brokenOn(props) }; }, get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, get myLook() { return myLook; }, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, setRamps, swivelRamp, setRampLevel, get rampLevel() { return stands[0] ? stands[0].level : rampChoice; }, get rampChoice() { return rampChoice; }, get stands() { return stands; }, edgeWall() { const W = props.edgeWall; return W ? { ...EDGE_WALL, pieces: W.pieces.length, broken: W.pieces.filter((c) => c.broken).length, gates: W.gates, triangles: W.triangles } : null; }, get rampSet() { return rampSet; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get settings() { return settings; }, setShake, setMusic, changeSetting, get settingsPanel() { return settingsPanel; }, get haptics() { return haptics; }, get timeFx() { return timeFx; }, get speedLines() { return speedLines; }, get throws() { return throwCount(); }, overrideThrows, get music() { return music; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, startDaily, get daily() { return daily; }, launch, finishRun, pause: () => pauser.request('test'), resume: () => pauser.resume(), get paused() { return pauser.paused; }, get pauseSheet() { return pauseSheet; }, get about() { return about; }, playOut, bestBit: () => startBestBit(), stopBestBit, get bestBitInfo() { return { on: bestBit.on, t: bestBit.t, moment: bestBit.m, taped: tape.n, calm: !!bestBit.calm }; }, snapshot, demoResult, shareThrow, hold(on = true) { holdSim = !!on; }, get veil() { return veilEl ? veilEl.className : ''; }, get ambience() { return { sea: seaK, wait: sheepCalls.wait, on: !pauser.paused }; }, snapAmbience, get perf() { return perf; }, get particles() { return particles; }, get sfx() { return sfx; }, get wheel() { return wheel; }, get diag() { return diag; } };
 
 boot().catch(err => {
   console.error(err);

@@ -393,19 +393,26 @@ test('penalty-spring sim, a contact that does not say the tyre\'s mass (the forc
 });
 
 test('every tyre breaks through a fence, losing a share of its speed, however many wires or spans it meets, at any frame rate (1.24, the player\'s call)', () => {
+  // `k` wires each of `spans` neighbouring spans of one fence line (two spans: either side of a post)
+  function pickWires(k, spans) {
+    const sys = props.fences;
+    for (const first of wiresOf(props).filter(w => w.name.startsWith('No. 8') && Math.abs(w.by - w.ay) < 0.5)) {
+      const sp = sys.spans[sys.wSpan[first._w]];
+      const next = sp.b.spans.find(o => o !== sp && o.line === sp.line && o.type === 'wire');
+      if (spans > 1 && !next) continue;
+      const pick = (span) => wiresOf(props).filter(w => sys.spans[sys.wSpan[w._w]] === span).slice(0, k);
+      const ws = spans > 1 ? [...pick(sp), ...pick(next)] : pick(sp);
+      if (ws.length === k * spans) return ws;
+    }
+    assert.fail('no such fence');
+  }
   // the physics contract as above, with the tyre's mass and the body (its physics clock) reported, as TyreBody does.
   // `ws`: the wires met; wire i is first touched `gap`·i seconds after the first (as a tyre meets one after another);
   // the fences are updated every `frame` seconds (60 Hz, 120 Hz, or hit-stop: a frame with no physics in it)
   function run(mass, speed, { k = 1, spans = 1, gap = 0, frame = 1 / 60, stall = 0 } = {}) {
     props.reset();
     const sys = props.fences;
-    const ws = [];
-    for (const first of wiresOf(props).filter(w => w.name.startsWith('No. 8') && Math.abs(w.by - w.ay) < 0.5)) {
-      if (ws.some(w => sys.wSpan[w._w] === sys.wSpan[first._w])) continue;
-      ws.push(...wiresOf(props).filter(w => sys.wSpan[w._w] === sys.wSpan[first._w]).slice(0, k));
-      if (ws.length >= k * spans) break;
-    }
-    assert.equal(ws.length, k * spans);
+    const ws = pickWires(k, spans);
     const c = ws[0], n = normalOf(c), m = midOf(c), R = 0.35;
     const body = { simTime: 0 };
     let v = -speed, s = R + 0.3, prevPen = 0, nextFrame = frame, t0 = null;
@@ -448,6 +455,63 @@ test('every tyre breaks through a fence, losing a share of its speed, however ma
   }
   // barely moving, a tyre is stopped as before
   assert.equal(run(1.2, 1.5).broken, false, 'a bike wheel at walking pace does not break it');
+  props.reset();
+});
+
+test('the tally of what a fence takes: a second fence line straight after pays again; a slow graze does not pay for a bump (review 1.24)', () => {
+  const sys = props.fences;
+  /** One push of `mass` kg at `speed` m/s into wires `ws` (all of them from the first touch), on `body`'s clock. */
+  function push(ws, mass, speed, body) {
+    const c = ws[0], n = normalOf(c), m = midOf(c), R = 0.35;
+    let v = -speed, s = R + 0.01, prevPen = 0;
+    for (let i = 0; i < 3000; i++) {
+      const pen = R - s;
+      if (pen > 0) {
+        const rate = (pen - prevPen) / 0.001;
+        for (const w of ws) {
+          if (w.broken) continue;
+          const F = Math.max(0, w.stiffness * pen + w.damping * rate);
+          w.onContact({ force: F, impulse: F * 0.001, point: midOf(w), normal: { x: -n.x, y: 0, z: -n.z }, relSpeed: Math.max(0, rate), dt: 0.001, penetration: pen, tyreMass: mass, body });
+          v += (F / mass) * 0.001;
+        }
+        prevPen = pen;
+      } else prevPen = 0;
+      s += v * 0.001; body.simTime += 0.001;
+      if (i % 16 === 0) props.update(0.016);
+      if (s > R + 0.5 || s < -R - 1 || ws.every(w => w.broken)) break;     // (through: the next fence can follow at once)
+    }
+    return { v, kept: -v / speed, broken: ws.every(w => w.broken) };
+  }
+  const lines = [];
+  for (const w of wiresOf(props).filter(w => w.name.startsWith('No. 8') && Math.abs(w.by - w.ay) < 0.5)) {
+    const sp = sys.spans[sys.wSpan[w._w]];
+    if (!lines.some(l => l.line === sp.line)) lines.push({ line: sp.line, ws: wiresOf(props).filter(o => sys.spans[sys.wSpan[o._w]] === sp).slice(0, 2) });
+    if (lines.length >= 2) break;
+  }
+  // one tyre through two fence lines, the second 0.05 s after the first (its body's clock runs on between them)
+  props.reset();
+  const body = { simTime: 0 };
+  const a = push(lines[0].ws, 9, 9, body);
+  body.simTime += 0.05;
+  const b = push(lines[1].ws, 9, a.kept * 9, body);
+  assert.ok(a.broken && b.broken, 'both give way');
+  assert.ok(b.kept > 0.4 && b.kept < 0.75, `the second fence takes its share too: keeps ${(100 * b.kept).toFixed(0)} %`);
+  // a slow graze along a fence (1 m/s into it for 0.2 s), then a 6 m/s bump into the same wires: the bump pays its share
+  props.reset();
+  const g = { simTime: 0 };
+  const ws = lines[0].ws;
+  for (let i = 0; i < 200; i++) {
+    for (const w of ws) w.onContact({ force: 300, impulse: 0.3, point: midOf(w), normal: { x: 1, y: 0, z: 0 }, relSpeed: 0.2, dt: 0.001, penetration: 0.02, tyreMass: 9, body: g });
+    g.simTime += 0.001;
+    if (i % 16 === 0) props.update(0.016);
+  }
+  assert.ok(!ws.some(w => w.broken), 'the graze breaks nothing');
+  const bump = push(ws, 9, 6, g);
+  assert.ok(bump.broken && bump.kept < 0.75, `the bump goes through and pays: keeps ${(100 * bump.kept).toFixed(0)} %`);
+  // a contact that says the tyre's mass but not its body (no clock): the force rule, as for any other contact
+  props.reset();
+  const light = push(lines[0].ws.slice(0, 1), 2, 6, { simTime: NaN });
+  assert.equal(light.broken, false, 'no clock: a light wheel is caught as before');
   props.reset();
 });
 
