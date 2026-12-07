@@ -99,7 +99,28 @@ function kitTools(P) {
 function contourFences(P, K, spec) {
   const T = K.T, stop = spec.stop;
   const hash = (a, b) => { const v = Math.sin(a * 127.1 + b * 311.7 + 17.3) * 43758.5453; return v - Math.floor(v); };
-  const lineOk = (x, z) => Math.abs(x) < 990 && Math.abs(z) < 990 && !stop.has(K.groundId(x, z)) && !P._inWater(x, z, 0.4) && !P._inClear(x, z, 2)
+  // the top of every run, until it has dropped 40 m: no fence of any run may reach into it (a long contour fence from
+  // one run once crossed the next run 23 m below its top, where a tyre is still too slow to get through)
+  const early = new Map(), EC = 8;
+  for (const fl of P.fallLines) {
+    if (!fl || fl.length < 2) continue;
+    const yTop = T.heightAt(fl[0].x, fl[0].z);
+    for (const q of fl) {
+      if (yTop - T.heightAt(q.x, q.z) >= 40) break;
+      const k = Math.floor(q.x / EC) + ',' + Math.floor(q.z / EC);
+      if (!early.has(k)) early.set(k, []);
+      early.get(k).push(q);
+    }
+  }
+  const nearEarly = (x, z) => {
+    const cx = Math.floor(x / EC), cz = Math.floor(z / EC);
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+      const c = early.get((cx + i) + ',' + (cz + j));
+      if (c) for (const q of c) if ((q.x - x) ** 2 + (q.z - z) ** 2 < 36) return true;
+    }
+    return false;
+  };
+  const lineOk = (x, z) => !nearEarly(x, z) && Math.abs(x) < 990 && Math.abs(z) < 990 && !stop.has(K.groundId(x, z)) && !P._inWater(x, z, 0.4) && !P._inClear(x, z, 2)
     && !P._inLaneStart(x, z, 2) && !P._inBuilding(x, z, 2.5) && P._roadClear(x, z) > 2.5 && K.slope(x, z) < 0.9 && !K.nearPlanned(x, z, 10);
   const at = (fl, s) => {
     for (let k = 1; k < fl.length; k++) if (fl[k].s >= s) { const a = fl[k - 1], b = fl[k], t = (s - a.s) / ((b.s - a.s) || 1), l = Math.hypot(b.x - a.x, b.z - a.z) || 1; return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, fx: (b.x - a.x) / l, fz: (b.z - a.z) / l }; }
@@ -163,7 +184,7 @@ function contourFences(P, K, spec) {
   // within 1.4 m are shared; where no post happens to be near, the wires cross between posts), so only the other checks
   // apply. One spot's side fence can run near a neighbouring spot's run (at npBridge and npStupa, within 6 m for 35-50 m).
   if (spec.side) {
-    const sideOk = (x, z) => Math.abs(x) < 990 && Math.abs(z) < 990 && !stop.has(K.groundId(x, z)) && !P._inWater(x, z, 0.4) && !P._inClear(x, z, 2)
+    const sideOk = (x, z) => !nearEarly(x, z) && Math.abs(x) < 990 && Math.abs(z) < 990 && !stop.has(K.groundId(x, z)) && !P._inWater(x, z, 0.4) && !P._inClear(x, z, 2)
       && !P._inLaneStart(x, z, 2) && !P._inBuilding(x, z, 2.5) && P._roadClear(x, z) > 2.5 && K.slope(x, z) < 0.9;
     P.fallLines.forEach((fl, si) => {
       if (!fl || fl.length < 2) return;

@@ -102,11 +102,55 @@ export function flattenRect(h, grid, p, hw, hd, yaw, blend, y) {
 
 /** A launch site at a hand-picked place: { id, name, description, difficulty, x, z, heading | aim:{x,z}, ...extra }. */
 export function site(h, d) {
-  const heading = Number.isFinite(d.heading) ? d.heading : Math.atan2(-(d.aim.x - d.x), -(d.aim.z - d.z));
+  const heading = Number.isFinite(d.heading) ? d.heading : fallHeading(h, d.x, d.z, Math.atan2(-(d.aim.x - d.x), -(d.aim.z - d.z)));
   const out = { id: d.id, name: d.name, description: d.description, difficulty: d.difficulty, theme: d.theme,
     position: { x: round1(d.x), y: Math.round(heightAtGrid(h, round1(d.x), round1(d.z)) * 1000) / 1000, z: round1(d.z) }, heading: round3(heading) };
   if (d.road) out.road = true;
   return out;
+}
+
+/**
+ * The way the ground falls in front of a spot: follow the steepest way down (the slope read over 20 m, so one terrace
+ * bank or bump does not decide it) for 150 m and face the point reached, then of the headings near that, the one along
+ * which (15-150 m) the slope falls to neither side on average. A spot aimed at a point far down the valley
+ * faced up to 40-60 degrees across the slope at its feet, and the tyre then turned hard toward the real fall: on
+ * terraces, whose treads look level, that looked like the physics pulling to one side. `hint` (the far aim) only
+ * settles which way to go where the ground is too flat to say.
+ */
+export function fallHeading(h, x0, z0, hint) {
+  const e = 10;
+  let x = x0, z = z0, dx = -Math.sin(hint), dz = -Math.cos(hint);
+  for (let k = 0; k < 30; k++) {
+    const gx = (heightAtGrid(h, x + e, z) - heightAtGrid(h, x - e, z)) / (2 * e), gz = (heightAtGrid(h, x, z + e) - heightAtGrid(h, x, z - e)) / (2 * e);
+    const g = Math.hypot(gx, gz);
+    if (g > 0.03) { dx = -gx / g; dz = -gz / g; }
+    x += dx * 5; z += dz * 5;
+  }
+  const chord = Math.hypot(x - x0, z - z0) > 20 ? Math.atan2(-(x - x0), -(z - z0)) : hint;
+  // then, of the headings within 50 degrees of that, the one along whose straight line (15-150 m) the ground falls to
+  // neither side on average, among those that still drop at least 60% as far as the best (a fall line that curves away
+  // leaves its far end off to one side of where the slope near the spot points; on a saddle the side slope changes
+  // sign, so this is a search, not a correction that can run away)
+  const line = (hd) => {
+    const fx = -Math.sin(hd), fz = -Math.cos(hd);
+    let sum = 0, n = 0, sum1 = 0, n1 = 0;
+    for (let d = 15; d <= 150; d += 5) {
+      const px = x0 + fx * d, pz = z0 + fz * d, q = 8;
+      const gx = (heightAtGrid(h, px + q, pz) - heightAtGrid(h, px - q, pz)) / (2 * q), gz = (heightAtGrid(h, px, pz + q) - heightAtGrid(h, px, pz - q)) / (2 * q);
+      if (Math.hypot(gx, gz) < 0.05) continue;
+      let a = Math.atan2(gx, gz) - hd;
+      a -= 2 * Math.PI * Math.round(a / (2 * Math.PI));
+      const w = (170 - d) / 155;
+      sum += a * w; n += w; sum1 += a; n1++;
+    }
+    return { skew: n ? Math.max(Math.abs(sum / n), Math.abs(sum1 / n1)) : 0, drop: heightAtGrid(h, x0, z0) - heightAtGrid(h, x0 + fx * 150, z0 + fz * 150) };
+  };
+  const cands = [];
+  for (let k = -25; k <= 25; k++) { const hd = chord + k * Math.PI / 90; cands.push({ hd, k: Math.abs(k), ...line(hd) }); }
+  const top = Math.max(...cands.map((c) => c.drop));
+  let best = null;
+  for (const c of cands) if (c.drop >= 0.6 * top && (!best || c.skew < best.skew - 1e-9 || (Math.abs(c.skew - best.skew) <= 1e-9 && c.k < best.k))) best = c;
+  return best ? best.hd : chord;
 }
 
 /** Make the ground under a launch spot a small level pad, so a throw starts on even ground. */

@@ -56,12 +56,18 @@ export function buildKumano(seed) {
     for (let i = 0; i < N; i++) {
       const x = X0 + i * CELL, k = j * N + i;
       const ax = Math.abs(x);
-      const warp = 24 * n2.fbm(x / 260, z / 260, 2);
+      // where the terraces are cut, the hill's small bumps are mostly smoothed away: terraces follow the contours, and
+      // bumpy contours made every bank meet a run at its own slant (20-40 degrees, all one way for a stretch), so the
+      // tyre kept turning while the treads looked level. Real terraced bowls run in long, smooth arcs.
+      const inBowl = 1 - smoothstep(420, 520, ax + 40 * n2.noise(x / 120, z / 120 + 2));
+      const flank = smoothstep(-470, -400, z) * (1 - smoothstep(-160, -60, z)) * (1 - smoothstep(820, 900, ax));
+      const calm = 1 - 0.8 * Math.max(inBowl, flank);
+      const warp = 24 * calm * n2.fbm(x / 260, z / 260, 2);
       const s = z + bowl(x) + warp;
       // spurs either side of the bowl, rising toward the ridge
       const spur = 70 * smoothstep(360, 640, ax) * smoothstep(-470, 60, z) * (1 - 0.35 * smoothstep(700, 1000, ax));
       let north = P(s) + spur;
-      north += (4 + 10 * smoothstep(40, 200, north)) * n2.fbm(x / 140 + 3.1, z / 140, 3);
+      north += calm * (4 + 10 * smoothstep(40, 200, north)) * n2.fbm(x / 140 + 3.1, z / 140, 3);
       // the valley floor and the river, and the hills beyond it
       const rz = riverZ(x);
       const plain = 3.2 + 0.8 * n2.noise(x / 90, z / 90);
@@ -74,9 +80,7 @@ export function buildKumano(seed) {
       }
       H0[k] = hh;
       // terraces: in the bowl and on the lower flanks, between the floor and the forest
-      const inBowl = 1 - smoothstep(420, 520, ax + 40 * n2.noise(x / 120, z / 120 + 2));
       const low = smoothstep(5, 9, hh), high = 1 - smoothstep(200, 214, hh + 8 * n2.noise(x / 70, z / 70));
-      const flank = smoothstep(-470, -400, z) * (1 - smoothstep(-160, -60, z)) * (1 - smoothstep(820, 900, ax));
       tmask[k] = Math.max(inBowl * low * high, flank * low * (1 - smoothstep(60, 80, hh)) * 0.999);
     }
   }

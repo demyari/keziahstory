@@ -174,6 +174,31 @@ test('every fence in Japan and Nepal is called by its own name when it snaps, ne
   }
 });
 
+test('every spot in the new places points down the hill at its feet, not across it (Japan: the tyre kept turning left down the terraces)', () => {
+  // the ground over the first 150 m in front of each spot (the road and trail spots follow their road) must fall within
+  // 12 degrees, on average, of the way the spot faces. (Spots were aimed at a point far down the valley, up to 40-60
+  // degrees off the ground's own fall; on terraces the treads look level, so the turn toward the real fall looked wrong.)
+  for (const id of ['kumano', 'ghandruk', 'kenepuru']) {
+    const { T } = world(id);
+    for (const s of T.launchSites) {
+      if (s.road || s.bigAir) continue;
+      const fx = -Math.sin(s.heading), fz = -Math.cos(s.heading);
+      let sum = 0, n = 0;
+      for (let d = 15; d <= 150; d += 5) {
+        const x = s.position.x + fx * d, z = s.position.z + fz * d, e = 8;
+        const gx = (T.heightAt(x + e, z) - T.heightAt(x - e, z)) / (2 * e), gz = (T.heightAt(x, z + e) - T.heightAt(x, z - e)) / (2 * e);
+        if (Math.hypot(gx, gz) < 0.05) continue;
+        let a = Math.atan2(gx, gz) - s.heading;
+        while (a > Math.PI) a -= 2 * Math.PI;
+        while (a < -Math.PI) a += 2 * Math.PI;
+        sum += a; n++;
+      }
+      const skew = (sum / n) * 180 / Math.PI;
+      assert.ok(Math.abs(skew) <= 12, `${s.id}: the ground falls ${skew.toFixed(0)} degrees to the ${skew > 0 ? 'left' : 'right'} of where it points`);
+    }
+  }
+});
+
 test('every launch spot has its ramps, hoops, run ends and medals planned', () => {
   for (const id of ALL_SITE_IDS) {
     assert.ok(Array.isArray(RAMP_DATA[id]), id + ': no ramps (node tools/plan-ramps.mjs --area=...)');
