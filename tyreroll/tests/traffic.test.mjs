@@ -311,6 +311,7 @@ test('a car that runs into a tyre lying in its road honks and shoves it: the tyr
     assert.ok(touched, `${fps} fps: the car reached the tyre`);
     assert.equal(v.state, 'drive', `${fps} fps: ${ev.map((e) => e.type + ':' + e.d.what).join(' ')}`);
     assert.ok(ev.some((e) => e.d.what === 'honk'), `${fps} fps: honked`);
+    assert.ok(!ev.some((e) => e.d.what === 'honk' && e.d.award), `${fps} fps: the player did nothing, so it scores nothing`);
   }
   fresh();
 });
@@ -351,24 +352,42 @@ test('a wreck lies on its roof on top of the ground, and the driver lies on it, 
 });
 
 test('vehicles never drive through each other, going the same way or meeting round the tanker', () => {
+  // (where they are is a sum of the seed and the clock: every place over a whole cycle of the road, for many seeds)
   const B = new Props(terrain);
-  const TR = B.traffic;
+  const TR = B.traffic, L = TR.list;
+  const road = L.find((v) => v.lane).route, V = L.find((v) => v.lane).speed;
+  const cycle = (2 * road.len + 2 * V * 3) / V;
   let worst = Infinity, at = '';
   for (let seed = 1; seed <= 60; seed++) {
-    B.shuffle(seed * 7919);
-    TR.reset();
-    for (let f = 0; f < 60 * 10; f++) {
-      B.update(0.1);
-      const L = TR.list;
+    TR.setSeed(seed * 7919);
+    for (let t = 0; t < cycle; t += 0.1) {
+      for (const v of L) TR._place(v, t);
       for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) {
         const a = L[i], b = L[j];
-        if (a.away || b.away || a.state !== 'drive' || b.state !== 'drive') continue;
+        if (a.away || b.away) continue;
         const d = Math.hypot(a.x - b.x, a.z - b.z);
-        if (d < worst) { worst = d; at = `seed ${seed}: ${a.kind} and ${b.kind} at ${a.x.toFixed(0)},${a.z.toFixed(0)}`; }
+        if (d < worst) { worst = d; at = `seed ${seed}, ${t.toFixed(1)} s: ${a.kind} and ${b.kind} at ${a.x.toFixed(0)},${a.z.toFixed(0)}`; }
       }
     }
   }
   assert.ok(worst > 3, `closest ${worst.toFixed(2)} m (${at})`);
+});
+
+test('rolling into an oncoming car: the two speeds add up (a slow tyre and a fast car is a hard hit)', () => {
+  fresh();
+  props.update(0.02);
+  const v = T.list.find((w) => w.kind === 'car' && !w.away && Math.hypot(w.vx, w.vz) > 1);
+  // the tyre at 6 m/s head-on: the normal (tyre into car) points against the car's way
+  touch(v, 6, -v.dx, -v.dz);
+  props.update(0.02);
+  assert.equal(v.state, 'wreck', 'closing at 22 m/s');
+  fresh();
+  props.update(0.02);
+  // but a tyre barely moving (1 m/s) that the car runs into is still the car's doing
+  touch(v, 1, -v.dx, -v.dz);
+  props.update(0.02);
+  assert.equal(v.state, 'drive');
+  fresh();
 });
 
 test('every player gets the honk points: a turn passing starts them again', () => {

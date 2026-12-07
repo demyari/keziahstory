@@ -9,7 +9,7 @@
 //   traffic.force(c, 'wreck', nx, nz) -> true | false | null   two-player, watching: the other phone says it blew up
 //
 // A gentle bump: the driver leans on the horn and the vehicle shoves the tyre out of its way ('traffic' honk, with the
-// kick for the tyre). A hard hit (closing speed TRAFFIC_HARD m/s or more): it blows up (a 'stuff' boom, with fire),
+// kick for the tyre). A hard hit (TRAFFIC_HARD m/s or more, counted as in trafficContact): it blows up (a 'stuff' boom, with fire),
 // tumbles, and the driver is thrown high into the air ('traffic' wreck and fly). Watching the other player
 // (props.puppet), this phone never decides by itself that something blew up: it is told (force()).
 //
@@ -17,9 +17,10 @@
 // positions; only the clock rides along with the thrower's updates.
 import { THREE, GeoBuilder, materials, mat, clamp, Rng } from './util.js';
 
-/** Closing speed (m/s) at which a vehicle blows up instead of honking. */
+/** How hard a hit (m/s, see trafficContact) blows a vehicle up instead of getting a honk. */
 export const TRAFFIC_HARD = 7;
 const HONK_COOL = 1.6;
+const MOVING_IN = 2;         // m/s: a tyre going into a vehicle at least this fast did the hitting (and scores the honk)
 const TURN = 3;              // s: turning round at the end of a road or a stretch of farm track
 const SNAP = 1;              // s: a watcher's traffic clock further out than this jumps to the thrower's (16 m at car speed)
 const EDGE = 1000;           // m: past this (the map is 2048 m across) a vehicle is off the map
@@ -183,11 +184,14 @@ function trafficContact(info) {
   // How hard the tyre hit it: the tyre's own speed into it (relSpeed is negative going away, and a vehicle running
   // into a tyre in its road does not count: its box jumps forward each frame, which the contact cannot tell from a
   // hit), less however fast the vehicle is drawing away from the tyre along the same line.
+  // A tyre that is itself rolling in (MOVING_IN or more) meets an oncoming vehicle at the two speeds added together.
   const n = info.normal;
   const ok = n && Number.isFinite(n.x) && Number.isFinite(n.z);
-  let rs = Number.isFinite(info.relSpeed) && info.relSpeed > 0 ? info.relSpeed : 0;
-  if (ok) rs = Math.max(0, rs - Math.max(0, v.vx * n.x + v.vz * n.z));
+  const own = Number.isFinite(info.relSpeed) && info.relSpeed > 0 ? info.relSpeed : 0;
+  let rs = own;
+  if (ok) { const along = v.vx * n.x + v.vz * n.z; rs = along > 0 ? Math.max(0, own - along) : own >= MOVING_IN ? own - along : own; }
   if (rs > v.hitSpeed) v.hitSpeed = rs;
+  if (own > v.tyreIn) v.tyreIn = own;
   v.hit = true;
   if (ok) { v.hnx = n.x; v.hnz = n.z; }
 }
@@ -218,7 +222,7 @@ export class TrafficSystem {
       const paint = opts.paint ?? 0xf2f2ee;
       const v = {
         kind, S, route, lane: opts.lane || 0, speed: opts.speed || S.speed, state: 'drive', idx: this.list.length,
-        x: 0, y: 0, z: 0, yaw: 0, dx: 1, dz: 0, vx: 0, vz: 0, hit: false, hitSpeed: 0, hnx: 0, hnz: 0, cool: 0, honks: 0,
+        x: 0, y: 0, z: 0, yaw: 0, dx: 1, dz: 0, vx: 0, vz: 0, hit: false, hitSpeed: 0, tyreIn: 0, hnx: 0, hnz: 0, cool: 0, honks: 0,
         wx: 0, wy: 0, wz: 0, wt: 0, ns: false, bob: opts.bob || 0,
         driver: null, dState: 'in', dx0: 0, dy: 0, dz0: 0, dvx: 0, dvy: 0, dvz: 0, dspin: 0, dt: 0,
       };
@@ -400,7 +404,7 @@ export class TrafficSystem {
           else if (v.cool <= 0) this._honk(v, tyre);
         }
       } else this._tumble(v, dt);
-      v.hit = false; v.hitSpeed = 0;
+      v.hit = false; v.hitSpeed = 0; v.tyreIn = 0;
       if (v.driver && v.dState !== 'in') this._fly(v, dt);
       this._write(v);
     }
@@ -464,7 +468,7 @@ export class TrafficSystem {
     const push = Math.max(0, want - along);
     P._event('traffic', { what: 'honk', collider: v.collider, kind: 'traffic', id: 'honk' + v.collider.id + '_' + v.honks, name: v.S.name,
       x: v.x, y: v.y + 1, z: v.z, kx: nx * push + v.vx * 0.3, ky: 3.2, kz: nz * push + v.vz * 0.3, boat: !!v.S.boat,
-      award: v.honks <= 2 ? HONK : undefined });
+      award: v.honks <= 2 && v.tyreIn >= MOVING_IN ? HONK : undefined });
   }
 
   /** Hit hard: it blows up, goes tumbling, and the driver is thrown clear. (nx, nz): the way the hit pushed it. */
@@ -517,7 +521,7 @@ export class TrafficSystem {
       if (v.wt > 6) v.mesh.visible = false;
     }
     const P = this.props;
-    if (v.state !== 'sink' && v.wt < 10 && (v._fxT = (v._fxT || 0) + dt) > 0.12) { v._fxT = 0; P.fx('smoke', v.x, v.y + 1.2, v.z, 1, 0, 1.6); }
+    if (v.state !== 'sink' && v.wt < 10 && (v._fxT = (v._fxT || 0) + dt) > 0.12) { v._fxT = 0; P.fx('smoke', v.x, v.state === 'dead' ? v.y + 0.3 : v.y + 1.2, v.z, 1, 0, 1.6); }      // (dead: v.y is its upturned wheels)
   }
 
   _fly(v, dt) {
