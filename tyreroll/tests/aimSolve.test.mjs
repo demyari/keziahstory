@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { Terrain } from '../js/world/terrain.js';
 import { TyreBody } from '../js/physics/tyreBody.js';
 import { buildWheelSpec } from '../js/data/tyres.js';
-import { solveAimNow } from '../js/game/aimSolve.js';
+import { solveAimNow, aimSolver } from '../js/game/aimSolve.js';
 import { RampSet, launchRampDef } from '../js/world/ramps.js';
 
 const terrain = new Terrain();
@@ -70,7 +70,7 @@ test('the same marker gives the same answer, and one out of reach says so', () =
   assert.equal(a.edge, false);
 });
 
-test('from a launch ramp at any steepness, the ramp turned with each try: the throw still finds the spot (review 1.23)', () => {
+test('from a launch ramp at any steepness, turned to the answer: the throw finds the spot (review 1.23)', () => {
   const spec = buildWheelSpec('car', 'steel', 1);
   const T = new Terrain();
   const site = T.launchSites.find((s) => s.id === 'trig');
@@ -113,4 +113,37 @@ test('the yellow path, drawn for a spot, goes through the spot as the throw will
     const real = nearest(spec, site, r, target);
     assert.ok(Math.abs(best - real) < 1.5 && best < 2.5, `${id}: the band passes ${best.toFixed(2)} m from the spot, the throw ${real.toFixed(2)} m`);
   }
+});
+
+test('each try rolls on the launch ramp turned to its aim; at every pause, at the end and after a crash the real ramp is back (review 1.23)', () => {
+  const spec = buildWheelSpec('car', 'steel', 1);
+  const T = new Terrain();
+  const site = T.launchSites.find((s) => s.id === 'trig');
+  const set = new RampSet(T, [launchRampDef(site, 0, site.launch, 4)]);
+  T.setRamps(set);
+  site.position.y = T.heightAt(site.position.x, site.position.z);
+  const real = set.ramps[0], tried = [];
+  const ramp = { was: null,
+    on(a) { tried.push(a); ramp.was = set.putShape(0, set.shapeFor(0, launchRampDef(site, a, site.launch, 4))); },
+    off() { if (ramp.was) set.putShape(0, ramp.was); ramp.was = null; } };
+  // the ground under the start, as the copies see it while they roll (the turned ramp, not the drawn one)
+  const h = site.heading + 0.4, target = { x: site.position.x - Math.sin(h) * 80, z: site.position.z - Math.cos(h) * 80 };
+  const job = aimSolver(spec, PARAMS, site, T, target, { maxAim: 0.61, ramp });
+  let pauses = 0, r;
+  for (;;) {
+    r = job.next();
+    assert.equal(set.ramps[0], real, 'the real ramp is in place whenever the solver pauses');
+    if (r.done) break;
+    pauses++;
+  }
+  assert.ok(pauses > 5 && tried.length > 0 && tried.includes(r.value.aimYaw), `rolled at the aims it tried: ${tried.length} turns, answer ${r.value.aimYaw}`);
+  assert.ok(tried.some((a) => a !== 0), 'turned away from where the ramp is drawn');
+  // a crash in the middle of a roll (here: the ground throws) still puts the real ramp back
+  // (the tyre feels the ground through terrain.tyreSurface: that is where the crash is put)
+  const surf = T.tyreSurface, bad = Object.create(T), badSurf = Object.create(surf); let n = 0;
+  badSurf.sample = function (...a) { if (++n > 3000) throw new Error('boom'); return surf.sample(...a); };
+  Object.defineProperty(bad, 'tyreSurface', { value: badSurf });
+  const job2 = aimSolver(spec, PARAMS, site, bad, target, { maxAim: 0.61, ramp });
+  assert.throws(() => { for (;;) if (job2.next().done) break; }, /boom/);
+  assert.equal(set.ramps[0], real, 'after the crash the real ramp is back');
 });

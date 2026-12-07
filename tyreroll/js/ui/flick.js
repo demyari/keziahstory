@@ -222,6 +222,7 @@ export class FlickInput {
   // ======================= public API =======================
   enable() {
     this.enabled = true;
+    this.layer.classList.remove('is-waiting');
     this._thrown = false;
     this.held = null;
     this.layer.hidden = false;
@@ -250,7 +251,19 @@ export class FlickInput {
     this._emitPose(); // initial pose, synchronously
   }
 
+  /** The throw is locked in and waiting a moment (aiming at a spot whose answer is not in yet): still shown, with its
+   *  messages, but nothing on it can be touched. enable() or disable() ends it. */
+  wait() {
+    this.enabled = false;
+    this.gesture = null;
+    this.held = null;
+    this.layer.classList.add('is-waiting');
+    this.layer.classList.remove('is-flicking', 'is-aiming');
+    window.removeEventListener('keydown', this._key);
+  }
+
   disable() {
+    this.layer.classList.remove('is-waiting');
     this.enabled = false;
     this.gesture = null;
     this.held = null;
@@ -661,7 +674,7 @@ export class FlickInput {
     const tag = e.target && e.target.tagName;
     if (/input|textarea|select/i.test(tag || '')) return;
     // (the arrow keys turn the aim by hand: aiming at a spot gives way to aiming freely, said and heard)
-    if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && this.aimMode === 'spot') this.setAimMode('free');
+    if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && this.aimMode === 'spot') this.setAimMode('free', false, false);
     if (e.key === 'ArrowLeft') { this.setAim(this.params.aimYaw + 2 * DEG, true); this._flashArrow(); e.preventDefault(); }
     else if (e.key === 'ArrowRight') { this.setAim(this.params.aimYaw - 2 * DEG, true); this._flashArrow(); e.preventDefault(); }
     else if (e.key === 'ArrowUp') { this.powerSlider.set(this.params.power + 0.05, true); e.preventDefault(); }

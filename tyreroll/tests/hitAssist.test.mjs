@@ -139,8 +139,13 @@ test('the assist decides on the same clock whatever the frame rate (review 1.23:
   assert.ok(Math.hypot(a.x - d.x, a.z - d.z) < 0.3, `60 vs 47 fps: ${a.x.toFixed(2)},${a.z.toFixed(2)} vs ${d.x.toFixed(2)},${d.z.toFixed(2)}`);
 });
 
+test('the air case above would be steered at if it were on the ground (so the test is measuring air)', () => {
+  const r = roll([thing('balloon', 3, -14, { mass: 5 })], [3, -14], true);
+  assert.ok(r.maxRate > 0, 'a light thing on the ground ahead is steered at');
+});
+
 test('it never steers at something up in the air (a balloon, a plane) or over the tyre\'s head', () => {
-  for (const more of [{ air: true, mass: 900 }, { cy: 10, mass: Infinity, stiffness: 2e4 }]) {
+  for (const more of [{ air: true, mass: 5 }, { cy: 10, mass: Infinity, stiffness: 2e4 }]) {
     const r = roll([thing('balloon', 3, -14, more)], [3, -14], true);
     assert.equal(r.maxRate, 0, JSON.stringify(more));
   }

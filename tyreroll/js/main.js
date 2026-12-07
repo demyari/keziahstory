@@ -557,6 +557,7 @@ function setRampLevel(v, save = true) {
     sfx.ui('pop'); sfx.thud(lv > was ? 0.45 : 0.25);
     haptics.play('ui', 0.6);
     if (mpOn()) { mpSendAcc = 1e9; mpStream(0); }      // (the other phone's copy of my ramp changes with it)
+    if (spot && flick.aimMode === 'spot') solveSpot();   // (the spot's answer was for the old steepness)
   }
   return lv;
 }
@@ -750,7 +751,7 @@ function setupUi() {
     onAim: (y) => { aimYaw = y; throwParams.aimYaw = y; turnAim(); },
     onPose: (p) => { throwParams = p; aimYaw = p.aimYaw || 0; if (spot && gripKey(p) !== spotKey) solveSpot(); turnAim(); rig.windUp(p.held ? p.held.pull : 0); },
     onTarget: (fx, fy, done) => pickSpot(fx, fy, done),
-    onAimMode: (m) => { sfx.ui('pop'); if (m === 'free') clearSpot(); else flick.say('Touch the hill where you want it to go', 2000); },
+    onAimMode: (m) => { sfx.ui('pop'); if (m === 'free') { clearSpot(); flick.say('Aiming freely: drag sideways', 1800); } else flick.say('Touch the hill where you want it to go', 2000); },
     onThrow: (f) => launch(f),
     onRamp: (lv) => setRampLevel(lv),
     onUnlock: () => sfx.ui('record'),
@@ -847,6 +848,7 @@ function setNight(on) {
 
 function cleanupRun() {
   unpause();
+  clearSpot();
   stopBestBit();
   bestBit.m = null;
   if (wheel) { scene.remove(wheel); disposeWheel(wheel); wheel = null; }
@@ -1106,9 +1108,18 @@ function spotWork(dt) {
   if (!spotJob) return;
   const t0 = performance.now(), budget = Math.max(5, Math.min(12, dt * 250));
   while (performance.now() - t0 < budget) {
-    const r = spotJob.next();
+    let r;
+    try { r = spotJob.next(); } catch (e) { spotFailed(e); return; }
     if (r.done) { spotDone(r.value); return; }
   }
+}
+
+/** The solver broke (it never should): no answer, the marker says so, and a throw that was waiting goes as aimed. */
+function spotFailed(e) {
+  console.error(e);
+  spotJob = null; spotAnswer = null; spotKey = gripKey(throwParams);
+  if (spotMarker) spotMarker.setState('far');
+  if (spotLaunch) { const f = spotLaunch; spotLaunch = null; spot = null; if (spotMarker) spotMarker.hide(); launch(f); }
 }
 
 function spotDone(ans) {
@@ -1125,7 +1136,7 @@ function spotDone(ans) {
 function spotFinish() {
   if (!spot || flick.aimMode !== 'spot') return null;
   if (!spotJob && !spotAnswer) solveSpot();
-  if (spotJob) { for (;;) { const r = spotJob.next(); if (r.done) { spotDone(r.value); break; } } }
+  if (spotJob) { for (;;) { let r; try { r = spotJob.next(); } catch (e) { spotFailed(e); break; } if (r.done) { spotDone(r.value); break; } } }
   return spotAnswer;
 }
 
@@ -1136,7 +1147,7 @@ function launch(f) {
   if (spot && flick.aimMode === 'spot' && (spotJob || !spotAnswer || spotKey !== gripKey(throwParams))) {
     if (!spotJob) solveSpot();
     spotLaunch = f || {};
-    flick.disable(); rig.windUp(0);
+    flick.wait(); rig.windUp(0);
     sfx.ui('pop'); haptics.play('ui', 0.5);
     flick.say('Lining it up…', 1500);
     return;

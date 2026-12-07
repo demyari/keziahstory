@@ -28,32 +28,35 @@ const bearing = (sx, sz, x, z) => Math.atan2(-(x - sx), -(z - sz));
 /** Roll a copy and report where it crossed the marker's distance from the start (or how near it came). */
 function* rollPast(spec, params, site, terrain, target, aimYaw, power, ramp) {
   if (ramp) ramp.on(aimYaw);
-  const b = new TyreBody(spec);
-  b.applyThrow({ ...params, held: null, aimYaw, power, position: site.position, heading: site.heading, terrain });
-  b.goal = { x: target.x, z: target.z };
-  let stopped = false;
-  b.onEvent = (type) => { if (type === 'stopped') stopped = true; };
-  const sx = site.position.x, sz = site.position.z;
-  const R = Math.hypot(target.x - sx, target.z - sz);
-  let closest = Infinity, cross = null, far = 0, px = b.position.x, pz = b.position.z;
-  for (let t = 0, k = 0; t < MAX_SIM; t += FRAME, k++) {
-    b.step(FRAME, terrain, NOTHING);
-    const x = b.position.x, z = b.position.z;
-    if (!Number.isFinite(x) || !Number.isFinite(z)) break;
-    closest = Math.min(closest, Math.hypot(x - target.x, z - target.z));
-    const d0 = Math.hypot(px - sx, pz - sz), d1 = Math.hypot(x - sx, z - sz);
-    far = Math.max(far, d1);
-    if (!cross && d0 < R && d1 >= R) {
-      const f = (R - d0) / Math.max(1e-9, d1 - d0);
-      cross = { x: px + (x - px) * f, z: pz + (z - pz) * f };
+  try {
+    const b = new TyreBody(spec);
+    b.applyThrow({ ...params, held: null, aimYaw, power, position: site.position, heading: site.heading, terrain });
+    b.goal = { x: target.x, z: target.z };
+    let stopped = false;
+    b.onEvent = (type) => { if (type === 'stopped') stopped = true; };
+    const sx = site.position.x, sz = site.position.z;
+    const R = Math.hypot(target.x - sx, target.z - sz);
+    let closest = Infinity, cross = null, far = 0, px = b.position.x, pz = b.position.z;
+    for (let t = 0, k = 0; t < MAX_SIM; t += FRAME, k++) {
+      b.step(FRAME, terrain, NOTHING);
+      const x = b.position.x, z = b.position.z;
+      if (!Number.isFinite(x) || !Number.isFinite(z)) break;
+      closest = Math.min(closest, Math.hypot(x - target.x, z - target.z));
+      const d0 = Math.hypot(px - sx, pz - sz), d1 = Math.hypot(x - sx, z - sz);
+      far = Math.max(far, d1);
+      if (!cross && d0 < R && d1 >= R) {
+        const f = (R - d0) / Math.max(1e-9, d1 - d0);
+        cross = { x: px + (x - px) * f, z: pz + (z - pz) * f };
+      }
+      px = x; pz = z;
+      if (cross && d1 > R + 15) break;
+      if (stopped || b.submerged > 0.3) break;
+      if ((k & 15) === 15) { if (ramp) ramp.off(); yield; if (ramp) ramp.on(aimYaw); }
     }
-    px = x; pz = z;
-    if (cross && d1 > R + 15) break;
-    if (stopped || b.submerged > 0.3) break;
-    if ((k & 15) === 15) { if (ramp) ramp.off(); yield; if (ramp) ramp.on(aimYaw); }
+    return { cross, closest, far };
+  } finally {
+    if (ramp) ramp.off();      // (whatever happens, the real ramp is put back)
   }
-  if (ramp) ramp.off();
-  return { cross, closest, far };
 }
 
 export function* aimSolver(spec, params, site, terrain, target, { maxAim = 0.61, ramp = null } = {}) {
