@@ -90,10 +90,11 @@ function kitTools(P) {
 
 /**
  * Fences across the runs: below every launch spot, from where its fall line has dropped 40 m (and at least 90 m down, past the ski jump) to
- * ~560 m, a fence every 120-150 m (as far apart as Awhitu's paddock fences), each following the contour up to ~90 m either side of the fall line, the way field and
+ * ~560 m, a fence every 120-150 m along its own run (as far apart as Awhitu's paddock fences; where two spots' runs lie
+ * side by side their fences can come 30-40 m apart), each following the contour up to ~90 m either side of the fall line, the way field and
  * terrace fences run round a hill. A line stops at what it must not cross (spec.stop grounds, water, roads, buildings,
  * clear zones and lanes, ground too steep to stand a post in, or another fence). Jitter from a hash, not the props'
- * generator, so nothing else on the hill moves. kinds: [{ type, hot, name }] taken in turn.
+ * generator, so nothing else on the hill moves. kinds: [{ type, hot, name }] taken in turn, one per fence built.
  */
 function contourFences(P, K, spec) {
   const T = K.T, stop = spec.stop;
@@ -131,10 +132,11 @@ function contourFences(P, K, spec) {
     if (!fl || fl.length < 2) return;
     const end = Math.min(fl[fl.length - 1].s, spec.reach || 560);
     // the first fence goes where the hill has dropped 40 m (a tyre is going fast enough there to break through or jump
-    // it; these hills start gently, and a fence at 90 m stopped half the throws dead at 30 km/h), and never before 90 m
+    // it; these hills start gently, and a fence at 90 m stopped half the throws dead at 30 km/h), and never before 90 m.
+    // A run that never drops 40 m gets no cross fences at all (none does today: the furthest such point is at 172 m).
     const yTop = T.heightAt(fl[0].x, fl[0].z), deep = fl.find((q) => q.s >= 90 && yTop - T.heightAt(q.x, q.z) >= 40);
-    let s = (deep ? Math.min(deep.s, 220) : 90) + 20 * hash(si, 0);
-    for (let n = 0, miss = 0; s < end; n++) {
+    let s = (deep ? deep.s : Infinity) + 20 * hash(si, 0);
+    for (let n = 0, miss = 0, made1 = 0; s < end; n++) {
       const p = at(fl, s);
       let placed = false;
       if (p && lineOk(p.x, p.z)) {
@@ -143,7 +145,7 @@ function contourFences(P, K, spec) {
         let len = 0;
         for (let k = 1; k < pts.length; k++) len += Math.hypot(pts[k].x - pts[k - 1].x, pts[k].z - pts[k - 1].z);
         if (len >= 40) {
-          const kind = spec.kinds[(si + n) % spec.kinds.length];
+          const kind = spec.kinds[(si + made1++) % spec.kinds.length];
           P.fences.addLine(pts, { type: kind.type, hot: !!kind.hot, name: kind.name, gates: 0, spacing: 5 });
           K.planFence(pts);
           made++;
@@ -158,7 +160,8 @@ function contourFences(P, K, spec) {
   });
   // ... and the field edges that run down the hill, either side of each run (the sides of the "paddocks" the cross
   // fences close off): a tyre that drifts off the line meets them at a slant. They may meet the cross fences (posts
-  // within 1.4 m are shared), so only the other checks apply.
+  // within 1.4 m are shared; where no post happens to be near, the wires cross between posts), so only the other checks
+  // apply. One spot's side fence can run near a neighbouring spot's run (at npBridge and npStupa, within 6 m for 35-50 m).
   if (spec.side) {
     const sideOk = (x, z) => Math.abs(x) < 990 && Math.abs(z) < 990 && !stop.has(K.groundId(x, z)) && !P._inWater(x, z, 0.4) && !P._inClear(x, z, 2)
       && !P._inLaneStart(x, z, 2) && !P._inBuilding(x, z, 2.5) && P._roadClear(x, z) > 2.5 && K.slope(x, z) < 0.9;

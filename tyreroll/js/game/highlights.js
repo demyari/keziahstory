@@ -64,8 +64,10 @@ export function mergeBests(lines, bests) {
 export function rareFeats(result, table = FEAT_TABLE) {
   const have = new Set(((result && result.medals) || []).map((m) => m && m.id).filter(Boolean));
   const hit = [];
+  const stats = (result && result.stats) || {};
   for (const f of table) {
     if (!f.needs.every((id) => have.has(id))) continue;
+    if (f.id === 'harbourrun' && stats.waterFeat === false) continue;   // (rare at Awhitu only: placeWords.js)
     const tier = tierFor(f.pct);
     // (the water at the bottom is the place's own: the Manukau at Awhitu, the Modi Khola at Ghandruk...)
     const desc = f.id === 'harbourrun' && result && result.stats && result.stats.water ? `Rolled into ${result.stats.water}` : f.desc;

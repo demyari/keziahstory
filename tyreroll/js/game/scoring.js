@@ -121,9 +121,7 @@ function groundId(g) {
 }
 
 export const HEADLINES = {
-  harbour: ['Into the harbour!', 'Manukau splashdown!', 'Gone fishing!'],
   pond: ['Duck pond!'],
-  fenceWon: ['The fence won', 'Number 8 wire wins'],
   absoluteUnit: ['Absolute unit', 'Built like a woolshed'],
   gully: ["She'll be right", 'Lost in the gully'],
   epic: ['Sweet as!', 'Mean as, bro!', 'Choice!'],
@@ -287,6 +285,7 @@ export class Scoring {
     // the other places' fences say which fence it was (a boar fence in Japan is not a No.8 wire)
     const fence = (kind === 'wireBreak' || kind === 'wireTwang') && name && PLACE_FENCE.exec(String(name));
     if (fence) label = `${kind === 'wireBreak' ? 'Snapped' : 'Twanged'} the ${fence[1].toLowerCase()}!`;
+    if (kind === 'wireBreak' || kind === 'wireTwang') this.lastFence = fence ? fence[1].toLowerCase() : null;
     const award = { kind, label, base, combo, heft, points, time: this.time };
     if (cost) award.cost = cost;
     if (own) award.own = true;
@@ -544,6 +543,7 @@ export class Scoring {
         splash: !!this.splash,
         harbour: !!(this.splash && this.splash.harbour),
         water: this.words.waterLong,
+        waterFeat: this.words.waterFeat,
         time: this.time,
       },
     };
@@ -583,7 +583,7 @@ export class Scoring {
     let headline;
     if (this.splash && this.splash.harbour) headline = pick(this.words.splash, seed);
     else if (this.splash) headline = pick(HEADLINES.pond, seed);
-    else if (fenceHits > 0 && m.distance < 60 && this._count('wireBreak') === 0) headline = pick(this.words.fenceWon, seed);
+    else if (fenceHits > 0 && m.distance < 60 && this._count('wireBreak') === 0) headline = pick(this.lastFence ? ['The fence won', `The ${this.lastFence} wins`] : this.words.fenceWon, seed);
     else if (this.mass >= 500 && destruction >= 2) headline = pick(HEADLINES.absoluteUnit, seed);
     else if (m.distance < 15) headline = pick(HEADLINES.short, seed);
     else if (gullyGround && m.distance < 600) headline = pick(HEADLINES.gully, seed);
