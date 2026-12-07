@@ -411,3 +411,42 @@ test('something going off on the hill does not shake a menu, and a run\'s shake 
   aimRig.addShake(0.6);
   assert.ok(aimRig.trauma > 0, 'and while aiming');
 });
+
+test('winding up pulls the aim camera in a little, eased the same at any frame rate, and lets go on the throw (1.18)', () => {
+  const pose = (dts, pull, secs = 1) => {
+    const rig = rigAt('hilltop');
+    const site = { position: new THREE.Vector3(0, 0, 0) };
+    for (let t = 0; t < 2; t += 1 / 60) rig.aim(1 / 60);
+    const rest = rig.camera.position.clone(), fov0 = rig.camera.fov;
+    rig.windUp(pull);
+    let t = 0, i = 0;
+    while (t < secs - 1e-9) { const dt = dts[i++ % dts.length]; rig.aim(dt); t += dt; }
+    return { rig, rest, fov0, site };
+  };
+  const a = pose([1 / 30], 1), b = pose([1 / 150], 1);
+  const moved = a.rig.camera.position.distanceTo(a.rest);
+  assert.ok(moved > 1 && moved < 4, `moved in ${moved.toFixed(2)} m`);
+  assert.ok(a.rig.camera.position.distanceTo(a.site.position) < a.rest.distanceTo(a.site.position) - 1, 'toward the tyre');
+  assert.ok(a.rig.camera.fov < a.fov0 - 1, 'and a little narrower');
+  assert.ok(a.rig.camera.position.distanceTo(b.rig.camera.position) < 0.02, 'the same at 30 and 150 frames a second');
+  // half way after one frame at 30 fps? no: eased, not jumped
+  const c = pose([1 / 30], 1, 1 / 30);
+  assert.ok(c.rig.camera.position.distanceTo(c.rest) < moved * 0.5, 'eased in, not a jump');
+  // let go: back where it was
+  a.rig.windUp(0);
+  for (let t = 0; t < 1.5; t += 1 / 60) a.rig.aim(1 / 60);
+  assert.ok(a.rig.camera.position.distanceTo(a.rest) < 0.01, 'back at rest');
+  assert.ok(Math.abs(a.rig.camera.fov - a.fov0) < 0.05);
+  // the motion setting at 0: no pull at all; nonsense is ignored
+  const d = rigAt('hilltop'); d.motionScale = 0;
+  for (let t = 0; t < 2; t += 1 / 60) d.aim(1 / 60);
+  const r0 = d.camera.position.clone();
+  d.windUp(1); for (let t = 0; t < 1; t += 1 / 60) d.aim(1 / 60);
+  assert.ok(d.camera.position.distanceTo(r0) < 1e-6, 'motion off: still');
+  d.motionScale = 1; d.windUp(NaN); for (let t = 0; t < 1; t += 1 / 60) d.aim(1 / 60);
+  assert.ok(d.camera.position.distanceTo(r0) < 1e-6, 'NaN: still');
+  // a new aim starts unpulled
+  a.rig.windUp(1); for (let t = 0; t < 1; t += 1 / 60) a.rig.aim(1 / 60);
+  a.rig.setAim(a.site, 0, R);
+  assert.ok(a.rig.camera.position.distanceTo(a.rest) < 0.01, 'setAim: no pull left over');
+});

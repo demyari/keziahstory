@@ -11,8 +11,11 @@ export const CAMERA_LABELS = { hilltop: 'Hilltop POV', chase: 'Chase cam', drone
 // still target exactly as the game did before it was made independent of frame rate. Behind a moving tyre the new
 // camera sits a little further back than the old one did at 60 fps (about half a frame of the tyre's movement:
 // 0.1 m in chase, 0.24 m for the drone, measured), because it now holds the true steady distance at every rate.
+/** Winding up (aim view): at a full pull the camera moves this far toward where it looks (m), this far down, and its
+ *  view narrows by this share; it eases at RATE.pull. Anticipation for the throw (1.18). */
+export const PULL = { dolly: 2.2, drop: 0.45, zoom: 0.07 };
 const RATE = {
-  aim: 9.75,
+  aim: 9.75, pull: 9,
   hilltopPos: 3.08, hilltopLook: 8.59, hilltopFov: 1.52,
   chasePos: 5.22, chaseLook: 6.32, chaseFov: 2.03,
   dronePos: 1.83, droneLook: 6.32, droneFov: 2.03,
@@ -45,6 +48,7 @@ export const PUNCH = {
 };
 const _dipAxis = new THREE.Vector3(1, 0, 0);
 const _dipQ = new THREE.Quaternion();
+const _pullV = new THREE.Vector3();
 
 function ease(x, from, to, rate, dt) {
   const a = rate * dt;
@@ -94,7 +98,12 @@ export class CameraRig {
     this.dip = new Spring(16, 0.55, 1);      // 0..1 of PUNCH.dip
     this.kick = new Spring(12, 0.6, 1);      // 0..1 of PUNCH.kick
     this._shakeT = 0;
+    this.pull = 0;              // 0..1, eased: how far the aim camera is pulled in for the wind-up (PULL)
+    this._pullTo = 0;
   }
+
+  /** Aim view: the tyre is being pulled back for a wind-up, 0..1 (0 when it is let go or thrown). */
+  windUp(p) { this._pullTo = p > 0 ? Math.min(1, p) : 0; }
 
   /** Stand behind the launch point, looking down the hill along heading (0 = toward -Z). */
   setAim(site, heading, wheelRadius, holdHeight = wheelRadius, extraBack = 0) {
@@ -107,6 +116,7 @@ export class CameraRig {
     this.fov = this.baseFov;
     this.trauma = 0;
     this.dip.reset(); this.kick.reset();
+    this.pull = 0; this._pullTo = 0;
     this._pose();
   }
 
@@ -249,6 +259,10 @@ export class CameraRig {
   /** Put the camera where the follow says, then add the shake on top (the follow never sees the shake). */
   apply(realDt) {
     this.dip.update(realDt); this.kick.update(realDt);
+    // (only in the aim view: once the tyre is thrown, the pull lets go along with whatever camera follows it)
+    const to = this._wasMode === 'aim' ? this._pullTo * this.motionScale : 0;
+    if (realDt > 0) this.pull += (to - this.pull) * (1 - Math.exp(-RATE.pull * realDt));      // (rule 9)
+    if (this.pull < 1e-4 && to === 0) this.pull = 0;
     this._pose();
     this._dip();
     this._shake(realDt);
@@ -279,8 +293,16 @@ export class CameraRig {
   _pose() {
     const c = this.camera;
     c.position.copy(this.posSmooth);
+    const k = this.pull;
+    if (k > 0) {
+      // toward where it looks, and a little down: leaning in behind the thrower
+      _pullV.subVectors(this.lookSmooth, this.posSmooth);
+      const l = _pullV.length();
+      if (l > 1e-6) c.position.addScaledVector(_pullV, (PULL.dolly * k) / l);
+      c.position.y -= PULL.drop * k;
+    }
     c.lookAt(this.lookSmooth);
-    const f = this.fov * (1 + this.kick.x * this.motionScale * PUNCH.kick);
+    const f = this.fov * (1 + this.kick.x * this.motionScale * PUNCH.kick) * (1 - PULL.zoom * k);
     if (Math.abs(c.fov - f) > 0.01) { c.fov = f; c.updateProjectionMatrix(); }
   }
 

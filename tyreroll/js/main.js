@@ -495,7 +495,7 @@ function setupUi() {
 
   flick = new FlickInput(root, {
     onAim: (y) => { aimYaw = y; throwParams.aimYaw = y; turnAim(); },
-    onPose: (p) => { throwParams = p; aimYaw = p.aimYaw || 0; turnAim(); },
+    onPose: (p) => { throwParams = p; aimYaw = p.aimYaw || 0; turnAim(); rig.windUp(p.held ? p.held.pull : 0); },
     onThrow: (f) => launch(f),
     onUnlock: () => sfx.ui('record'),
   });
@@ -697,6 +697,7 @@ function placeAimWheel() {
 function launch(f) {
   if (state !== 'aim' || mpThrow) return;
   flick.disable();
+  rig.windUp(0);
   if (aimPath) aimPath.hide();
   const params = { ...throwParams, ...f, held: null };
   if (mpOn()) {
