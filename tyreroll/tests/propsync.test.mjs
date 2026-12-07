@@ -56,12 +56,12 @@ function tellOne(c, how, frames = 20, { outcomes = true, puppet = true } = {}) {
 const ROLLS = [
   ['trig', 'earthmover', 'tractorSteel', 3, -0.4],       // wires, posts, a crate (aimed left since tyres turn down side slopes, 1.22)
   ['homestead', 'earthmover', 'tractorSteel', 33, 0.25], // crates smashed, gas bottles, fire, the bull
-  ['campChaos', 'car', 'alloy', 7, 0],                   // a tent flattened
-  ['showDay', 'earthmover', 'tractorSteel', 11, 0],      // an explosion (a rocket box), a magpie
-  ['harbourView', 'earthmover', 'tractorSteel', 3, 0],   // a tree felled
-  ['switchback', 'earthmover', 'tractorSteel', 3, 0.548], // something you roll onto (a zone: aimed at a cow pat)
-  // (1.23: the launch, the hit assist and the re-planned hoops and ramps changed where throws go, so the rolls that
-  // felled a tree and found a zone before do not any more; these do. The checks below are the same.)
+  ['campChaos', 'earthmover', 'tractorSteel', 7, 0.3],  // a tent flattened, a tree felled
+  ['showDay', 'earthmover', 'tractorSteel', 11, 0],      // something smashed, a magpie
+  ['harbourView', 'earthmover', 'tractorSteel', 3, 0],   // an explosion, a zone
+  ['switchback', 'earthmover', 'tractorSteel', 3, 0.548], // something you roll onto (a zone)
+  // (1.23 and again 1.24: the launch, the fences and the re-planned hoops and ramps changed where throws go, so the rolls
+  // are picked again to cover every kind of thing broken. The checks below are the same.)
 ];
 
 test('after a real roll the watcher\'s hill has exactly the same things broken as the thrower\'s', () => {
