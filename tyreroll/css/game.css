@@ -1128,4 +1128,3 @@ html, body { overscroll-behavior: none; }
 
 /* Ramps switched on: a throw just for fun (no medals, no records), said on the spot card and the result card */
 .tr-spot-ramps { margin: 6px 0 0; font-size: 13px; font-weight: 800; color: var(--tr-accent); }
-.tr-spot-card.is-ramps .tr-spot-medals { opacity: 0.45; }

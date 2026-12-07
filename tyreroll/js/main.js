@@ -16,7 +16,7 @@ import { Hud } from './ui/hud.js';
 import { drawSharePicture, sharePicture, SHARE_W, SHARE_H } from './ui/sharePic.js';
 import { FlickInput, throwCount, overrideThrows } from './ui/flick.js';
 import { aimStage, firstRunPick, throwsFromText, LEARN_THROWS } from './game/learning.js';
-import { bestAtSpot, rampsTakeMedals } from './data/spotMedals.js';
+import { bestAtSpot, rampsTakeMedals, runCounts, cheersFor } from './data/spotMedals.js';
 import { ensureUiRoot } from './ui/dom.js';
 import { Scoring, COMBO_WINDOW } from './game/scoring.js';
 import { Wallet, creditsFor } from './game/wallet.js';
@@ -1254,7 +1254,7 @@ function finishRun() {
   bestBit.m = bestMoment(scoring.hits, tape);
   hud.setBestBit(bestBit.m ? bestBit.m.label : '');
   // goals met by this throw: each pays once, on top of the throw's own credits, and is named on the way
-  const goals = checkGoals(safeStore, { total: result.total, distance: body.stats.distance, air: body.stats.longestAir,
+  const goals = !runCounts({ ramps: selection.ramps, site, daily: !!dayRec }).goals ? { done: [], credits: 0 } : checkGoals(safeStore, { total: result.total, distance: body.stats.distance, air: body.stats.longestAir,
     height: body.stats.maxHeightAboveGround, kmh: body.stats.maxSpeed * 3.6, bill: result.bill || 0, combo: scoring.bestCombo || 0,
     medals: (result.medals || []).map((m) => m.id), siteId: selection.siteId, tyreId: selection.tyreId, daily: !!dayRec, dailyStreak: dayRec ? dayRec.streak : 0 });
   payout(result.total, { personalBest: !!(res && res.personalBest) }, goals.credits);
@@ -1264,8 +1264,9 @@ function finishRun() {
     // (said 1.7 s on, wherever the player is by then: leaving the card early does not lose it)
     setTimeout(() => { hud.toast(say, 3000); sfx.ui('record'); }, 1700);
   }
-  if (res && (res.personalBest || res.overallBest)) { sfx.cheer(); haptics.play('best', 1); } else sfx.ding();
-  music.finish(res && (res.personalBest || res.overallBest) ? 'fanfare' : result.total > 0 ? 'button' : 'sad');
+  const cheer = cheersFor(res, dayRec);
+  if (cheer) { sfx.cheer(); haptics.play('best', 1); } else sfx.ding();
+  music.finish(cheer ? 'fanfare' : result.total > 0 ? 'button' : 'sad');
 }
 
 // ---------- two-player glue ----------

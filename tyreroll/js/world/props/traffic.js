@@ -614,7 +614,8 @@ export class TrafficSystem {
     } else if (v.dState === 'down') {
       // thrown, not hurt: a moment flat on the ground, then up on their feet (the standing figure, pivoting up off its side)
       v.dt += dt;
-      if (v.dt >= DOWN_S) {
+      // (in the sea they float where they fell: nobody stands up on the water)
+      if (v.dt >= DOWN_S && this.terrain.heightAt(v.dx0, v.dz0) >= (this.props.waterLevel || 0) - 0.3) {
         v.dState = 'getup'; v.dt = 0;
         v.driver.geometry = v.standGeo;
         v.dy = Math.max(this.terrain.heightAt(v.dx0, v.dz0), this.props.waterLevel || 0) + LIE_LIFT;

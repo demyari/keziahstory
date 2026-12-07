@@ -210,6 +210,12 @@ test('a nudge gets a honk and a shove off the road; a hard hit blows it up and t
   assert.equal(v.mesh.visible, true);
   v.driver.geometry.computeBoundingBox();
   assert.ok(v.driver.geometry.boundingBox.max.y < 1.6, 'back in the seat');
+  // (review: a driver thrown into the sea floats there, lying; nobody stands up on the water)
+  const sea = { x: 0, z: -950 };
+  assert.ok(terrain.heightAt(sea.x, sea.z) < (props.waterLevel || 0) - 1, 'that spot is sea');
+  v.dState = 'down'; v.dt = 0; v.dx0 = sea.x; v.dz0 = sea.z; v.dy = props.waterLevel || 0;
+  for (let t = 0; t < 5; t += 1 / 30) props.update(1 / 30);
+  assert.equal(v.dState, 'down', 'still lying on the water');
 });
 
 test('a boat sinks instead of lying on its roof, and does not light anything', () => {

@@ -72,6 +72,23 @@ export function medalWon(best, total, thresholds) {
 /** Ramps switched on make a throw just for fun: no medals and no records. The ski-jump stage is nothing but ramps, so it keeps them. */
 export function rampsTakeMedals(ramps, site) { return !!ramps && !(site && site.alwaysRamps); }
 
+// What a throw still counts: ramps the player switched on take the medals, records and goals; ramps the daily
+// challenge set leave the daily (and its goals) counting.
+export function runCounts({ ramps, site, daily } = {}) {
+  const off = rampsTakeMedals(ramps, site);
+  return { medals: !off, goals: !off || !!daily };
+}
+
+// Whether a result gets the cheer and the fanfare: a personal or all-time best, or a new best today on the daily.
+export function cheersFor(res, dayRec) {
+  return !!((res && (res.personalBest || res.overallBest)) || (dayRec && dayRec.newBest));
+}
+
+// The "most expensive run" figure on the card: only a bill that is kept can become it.
+export function billOnCard(prevBill, bill, counts) {
+  return Math.max(prevBill || 0, counts ? bill || 0 : 0);
+}
+
 export function bestAtSpot(byCombo, siteId) {
   if (!byCombo || typeof byCombo !== 'object' || typeof siteId !== 'string' || !siteId) return 0;
   const tail = `|${siteId}`;

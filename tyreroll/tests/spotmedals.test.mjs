@@ -2,7 +2,7 @@
 // card shows the best score at the spot (with any tyre) and which medals it has won.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MEDALS, SPOT_MEDALS, spotMedals, medalTier, nextMedal, bestAtSpot, medalWon, rampsTakeMedals } from '../js/data/spotMedals.js';
+import { MEDALS, SPOT_MEDALS, spotMedals, medalTier, nextMedal, bestAtSpot, medalWon, rampsTakeMedals, runCounts, cheersFor, billOnCard } from '../js/data/spotMedals.js';
 import { Terrain } from '../js/world/terrain.js';
 
 test('every launch spot has three medal scores, rising, in tidy numbers', () => {
@@ -90,4 +90,21 @@ test('ramps switched on take away the medals and records; the ski-jump stage, wh
   assert.equal(rampsTakeMedals(undefined, { id: 'trig' }), false);
   assert.equal(rampsTakeMedals(true, { id: 'skiJump', alwaysRamps: true }), false);
   assert.equal(rampsTakeMedals(true, null), true);
+});
+
+test('review: what a ramps throw still counts, what a result is cheered for, and the bill line', () => {
+  // the player chose ramps: no medals, no records, no goals; the daily set them: the daily and its goals still count
+  assert.deepEqual(runCounts({ ramps: true, site: { id: 'trig' } }), { medals: false, goals: false });
+  assert.deepEqual(runCounts({ ramps: true, site: { id: 'trig' }, daily: true }), { medals: false, goals: true });
+  assert.deepEqual(runCounts({ ramps: false, site: { id: 'trig' } }), { medals: true, goals: true });
+  assert.deepEqual(runCounts({ ramps: true, site: { id: 'bigAir', alwaysRamps: true } }), { medals: true, goals: true });
+  // a new best today is cheered even on a ramps day (no personal best can be set then)
+  assert.equal(cheersFor({ personalBest: false, overallBest: false }, { newBest: true }), true);
+  assert.equal(cheersFor({ personalBest: false, overallBest: false }, { newBest: false }), false);
+  assert.equal(cheersFor({ personalBest: true }, null), true);
+  assert.equal(cheersFor(null, null), false);
+  // the card names the dearest run there has been: a ramps throw's bill is not one (it is not kept)
+  assert.equal(billOnCard(500, 900, false), 500);
+  assert.equal(billOnCard(500, 900, true), 900);
+  assert.equal(billOnCard(500, 200, true), 500);
 });
