@@ -85,6 +85,8 @@ const PER_COLLIDER_LIMIT = 2; // a single object can only score twice per run
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 
+const PLACE_FENCE = /(Boar fence|Deer net|Goat fence|Terrace fence|Bach fence)\s*$/i;
+
 /** Map any event/collider kind name to a KINDS key (or 'other'). */
 export function classifyKind(raw, data = {}) {
   const s = String(raw || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
@@ -279,6 +281,9 @@ export class Scoring {
     const points = Math.round(base * combo * heft);
     const name = data && (data.name || (data.collider && data.collider.name));
     let label = kind === 'other' && name ? `Hit ${aOrAn(name)}` : info.hit;
+    // the other places' fences say which fence it was (a boar fence in Japan is not a No.8 wire)
+    const fence = (kind === 'wireBreak' || kind === 'wireTwang') && name && PLACE_FENCE.exec(String(name));
+    if (fence) label = `${kind === 'wireBreak' ? 'Snapped' : 'Twanged'} the ${fence[1].toLowerCase()}!`;
     const award = { kind, label, base, combo, heft, points, time: this.time };
     if (cost) award.cost = cost;
     if (own) award.own = true;

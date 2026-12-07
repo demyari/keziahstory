@@ -71,6 +71,15 @@ test('collision points by kind, prop events with assorted names', () => {
   }
 });
 
+test("a fence in another place says which fence it was (a boar fence in Japan is not a No.8 wire)", () => {
+  const s = new Scoring({ tyreSpec: carSpec, site });
+  assert.match(s.onPropEvent('wireBreak', { id: 1, name: 'High-tensile wire — Boar fence' }).label, /boar fence/i);
+  assert.match(s.onPropEvent('wireTwang', { id: 2, name: 'Netting — Goat fence' }).label, /goat fence/i);
+  assert.match(s.onPropEvent('wireBreak', { id: 3, name: 'High-tensile wire — Bach fence' }).label, /bach fence/i);
+  // Awhitu's paddock fences keep their No.8 wire
+  assert.match(s.onPropEvent('wireBreak', { id: 4, name: 'High-tensile wire — Hay Paddock fence' }).label, /No\.8/);
+});
+
 test('classifyKind spellings', () => {
   assert.equal(classifyKind('wire', { broken: true }), 'wireBreak');
   assert.equal(classifyKind('fence_wire'), 'wireTwang');
