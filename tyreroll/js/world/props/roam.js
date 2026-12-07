@@ -19,6 +19,36 @@ export const ROAM_POOL = {
   redDrum: 92, gasBottle: 24, fireworks: 18, burningDrum: 14, oilDrum: 30, trampoline: 10, pumpkin: 40, watermelon: 18,
   hayBale: 36, gnome: 16, wheelieBin: 20, roadCone: 36, scarecrow: 9, couch: 8, beachBall: 12, mattress: 8,
 };
+/**
+ * The rest of the farm (1.18): a tyre blasted or rolled off its own hill ends up on someone else's, or out in the
+ * paddocks between, which were bare. These are dealt over the whole map wherever nothing stands already: a little
+ * group (a junk pile, a stack of hay, a heap of drums, a wreck with its tyres...) to each FILL_CELL square, a new
+ * spread every roll. Only the ones near the camera or the tyre are drawn (stuff.cull()).
+ */
+export const FILL_CELL = 34;
+/** What the groups are: [weight, [kind, fewest, most], ...]. */
+export const FILL_SCENES = [
+  [5, ['redDrum', 2, 4], ['gasBottle', 0, 1]],                           // drums that go off
+  [3, ['oilDrum', 2, 3], ['palletStack', 0, 1]],
+  [5, ['hayBale', 2, 4], ['woolBale', 0, 1]],
+  [3, ['fridge', 0, 1], ['couch', 0, 1], ['mattress', 0, 1], ['tv', 1, 2], ['oldTyre', 0, 2]],   // someone's dumped junk
+  [2, ['carWreck', 1, 1], ['oldTyre', 1, 3]],
+  [3, ['oldTyre', 3, 5]],
+  [2, ['bathtub', 0, 1], ['toilet', 1, 1], ['wheelieBin', 1, 2]],
+  [2, ['gnome', 2, 3], ['pumpkin', 1, 3], ['scarecrow', 0, 1]],
+  [3, ['roadCone', 3, 5], ['wheelieBin', 0, 1]],
+  [2, ['wheelbarrow', 1, 1], ['palletStack', 1, 2], ['trolley', 0, 1]],
+  [2, ['fireworks', 1, 2], ['redDrum', 1, 2]],
+  [2, ['picnicTable', 1, 1], ['chillyBin', 1, 2], ['gasBottle', 0, 1]],
+  [3, ['pumpkin', 3, 5]],
+];
+/** How many of each kind there are for the groups: enough for every square on the map (roam.test checks it). */
+export const FILL_POOL = {
+  redDrum: 1110, gasBottle: 210, oilDrum: 530, palletStack: 295, hayBale: 1020, woolBale: 145, fridge: 100, couch: 95,
+  mattress: 95, tv: 285, oldTyre: 1240, carWreck: 140, bathtub: 70, toilet: 135, wheelieBin: 295, gnome: 300,
+  pumpkin: 1080, scarecrow: 68, roadCone: 770, wheelbarrow: 133, trolley: 67, fireworks: 192, picnicTable: 138,
+  chillyBin: 198,
+};
 /** How far from a place where throws stop the stuff dealt around it lands (m, the typical distance). */
 export const END_SPREAD = 16;
 /** How far down a fall line stuff is dealt (m), and how far past its end (where the slope runs out, the tyre rolls on). */
@@ -26,6 +56,8 @@ export const ROAM_REACH = 1000, ROAM_RUNOUT = 40;
 // the chance that the next one of a kind is set down beside the last one
 const CLUSTER = { redDrum: 0.62, oilDrum: 0.5, pumpkin: 0.7, watermelon: 0.6, hayBale: 0.55, roadCone: 0.78, gasBottle: 0.3, gnome: 0.5 };
 const TAU = Math.PI * 2;
+// small things that do not make a square of farm look like it has anything in it (dealFill)
+const NOT_A_TARGET = new Set(['shockSign', 'bullSign', 'cowPat', 'roadSign', 'priceSign', 'flag', 'paintTin', 'sandcastle']);
 // the ones that go off: twice as many of them are dealt where throws end, so a long throw can still finish with a bang
 const BANG = new Set(['redDrum', 'gasBottle', 'fireworks', 'burningDrum']);
 const DEFAULT_SEED = 0x51ed;
@@ -57,6 +89,10 @@ export function addRoamers(P) {
   for (const [type, n] of Object.entries(ROAM_POOL)) {
     if (!STUFF[type]) continue;
     for (let i = 0; i < n; i++) { const o = S.add(type, p0.x, p0.z, 0, { roam: true }); S.place(o, null); }
+  }
+  for (const [type, n] of Object.entries(FILL_POOL)) {
+    if (!STUFF[type]) continue;
+    for (let i = 0; i < n; i++) { const o = S.add(type, p0.x, p0.z, 0, { roam: true }); o.fill = true; S.place(o, null); }
   }
   // what is in the way and never moves: the set-piece stuff, the trees, and every small solid thing (poles, troughs, rocks)
   const occ = P._roamTaken = new Taken();
@@ -138,7 +174,7 @@ export function shuffleRoamers(P, seed, siteId) {
     return [rng.range(-900, 900), rng.range(-900, 900)];
   };
   // deal them in a shuffled order, so that what misses out when the hill is full is not always the same kind
-  const order = pool.slice();
+  const order = pool.filter((o) => !o.fill);
   for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(rng.next() * (i + 1)); const t = order[i]; order[i] = order[j]; order[j] = t; }
   const last = {};
   let out = 0;
@@ -158,6 +194,70 @@ export function shuffleRoamers(P, seed, siteId) {
       if (ok(x, z, r)) { S.place(o, x, z, rng.range(0, TAU)); here.add(x, z, r); last[o.type] = { x, z }; done = true; }
     }
     if (done) out++; else S.place(o, null);
+  }
+  return out + dealFill(P, rng, ok, here);
+}
+
+/** The rest of the farm: a little group (FILL_SCENES) to each FILL_CELL square that has nothing in it yet. */
+function dealFill(P, rng, ok, here) {
+  const S = P.stuff, T = P.terrain, C = FILL_CELL;
+  const fill = S.roamers.filter((o) => o.fill);
+  if (!fill.length) return 0;
+  // each kind's stock, in a shuffled order
+  const stock = new Map();
+  for (const o of fill) { let a = stock.get(o.type); if (!a) stock.set(o.type, a = []); a.push(o); S.place(o, null); }
+  for (const a of stock.values()) for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng.next() * (i + 1)); const t = a[i]; a[i] = a[j]; a[j] = t; }
+  const key = (x, z) => Math.floor(x / C) * 1000 + Math.floor(z / C);
+  // a square is taken if it has stock in it, or a few things to hit already (a fence's warning sign or a cow pat is
+  // not something to hit, and one hay bale on its own still leaves the square looking bare)
+  const has = new Set(), seen = new Map();
+  for (const o of S.list) {
+    if (o.fill || o.out || o.off || o.never || !o.collider || NOT_A_TARGET.has(o.type)) continue;
+    const k = key(o.x0, o.z0), n = (seen.get(k) || 0) + 1;
+    seen.set(k, n); if (n >= 3) has.add(k);
+  }
+  for (const a of P.animals.list) has.add(key(a.x, a.z));
+  const cells = [];
+  const n = Math.floor(960 / C);
+  for (let i = -n; i < n; i++) for (let j = -n; j < n; j++) {
+    const cx = (i + 0.5) * C, cz = (j + 0.5) * C;
+    if (has.has(i * 1000 + j) || T.heightAt(cx, cz) < (P.waterLevel || 0) + 0.6) continue;
+    cells.push(i, j);
+  }
+  // (in a shuffled order: if a kind runs out, the squares that go without it are anywhere)
+  for (let k = cells.length / 2 - 1; k > 0; k--) {
+    const m = Math.floor(rng.next() * (k + 1));
+    const a = cells[2 * k], b = cells[2 * k + 1]; cells[2 * k] = cells[2 * m]; cells[2 * k + 1] = cells[2 * m + 1]; cells[2 * m] = a; cells[2 * m + 1] = b;
+  }
+  let total = 0;
+  for (const sc of FILL_SCENES) total += sc[0];
+  let out = 0;
+  for (let c = 0; c < cells.length; c += 2) {
+    let w = rng.next() * total, sc = FILL_SCENES[0];
+    for (const s of FILL_SCENES) { if ((w -= s[0]) < 0) { sc = s; break; } }
+    // where the group stands: somewhere in the square that is dry, open and not too steep
+    let ax = NaN, az = NaN;
+    for (let t = 0; t < 5; t++) {
+      const x = (cells[c] + 0.15 + 0.7 * rng.next()) * C, z = (cells[c + 1] + 0.15 + 0.7 * rng.next()) * C;
+      if (ok(x, z, 1.5)) { ax = x; az = z; break; }
+    }
+    if (ax !== ax) continue;
+    let ring = 0;
+    for (let e = 1; e < sc.length; e++) {
+      const [type, lo, hi] = sc[e], a = stock.get(type);
+      const k = lo + Math.floor(rng.next() * (hi - lo + 1));
+      for (let q = 0; q < k && a && a.length; q++) {
+        const o = a[a.length - 1], r = radius(type);
+        // the first stands where the group does; the rest around it, a little further out each time
+        for (let t = 0; t < 4; t++) {
+          const ang = rng.range(0, TAU), d = ring === 0 && t === 0 ? 0 : 1.2 + ring * 0.9 + rng.range(0, 1.4) + r;
+          const x = ax + Math.cos(ang) * d, z = az + Math.sin(ang) * d;
+          if (!ok(x, z, r)) continue;
+          S.place(o, x, z, rng.range(0, TAU)); here.add(x, z, r); a.pop(); out++; ring++;
+          break;
+        }
+      }
+    }
   }
   return out;
 }

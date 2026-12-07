@@ -5,7 +5,7 @@ import { Props, WIRE } from '../js/world/props.js';
 
 // whole-map totals for everything that is not ground; what is on screen at once is far less (see the culling test)
 // (the whole map, with nothing culled: what is drawn at once is a fraction of it, see mayhem.test.mjs)
-const TRI_BUDGET = 400000, CALL_BUDGET = 440;      // the whole map, nothing culled (v1.15: ~378k and ~417; in view it is about half the draw calls)
+const TRI_BUDGET = 440000, CALL_BUDGET = 450;      // the whole map, nothing culled (v1.15: ~378k and ~417; in view it is about half the draw calls). 1.18: +6 draw calls for new kinds of loose stuff; the loose stuff (roam.js: thousands of things spread over the farm) counted as the game draws it, only near the eye, from the worst place on the map (worstView)
 
 // ---------------------------------------------------------------- stand-in terrain (contract shape)
 function smooth(t) { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); }
@@ -75,6 +75,24 @@ function clearZones(terrain) {
   return z;
 }
 
+/**
+ * Whole-map totals, with the loose stuff (roam.js) as the game draws it: only what is near the camera or the tyre
+ * (stuff.packAround, which stuff.cull calls in the game). Every 160 m over the map is tried as the eye: the worst one.
+ */
+function worstView(p) {
+  let triangles = 0, drawCalls = 0, at = null;
+  for (let x = -960; x <= 960; x += 160) for (let z = -960; z <= 960; z += 160) {
+    p.stuff.packAround(x, z, x, z);
+    const s = p.stats();
+    if (s.triangles > triangles) { triangles = s.triangles; at = [x, z]; }
+    drawCalls = Math.max(drawCalls, s.drawCalls);
+  }
+  p.stuff.packAround(NaN, NaN, NaN, NaN);
+  return { triangles, drawCalls, at };
+}
+/** A collider that is in the world: not one of the loose things put away for this roll (roam.js), which are broken. */
+const live = (c) => !(c._o && c._o.out);
+
 function colliderPoints(c) {
   switch (c.type) {
     case 'cylinder': return [[c.x, c.z]];
@@ -122,7 +140,7 @@ test('builds with a stand-in terrain', () => {
 });
 
 test('triangle and draw-call budgets', () => {
-  const s = props.stats();
+  const s = { ...props.stats(), ...worstView(props) };
   // (everything on the map at once: the junk, tents and so on are drawn in 384 m blocks and switched off out of sight)
   assert.ok(s.triangles <= TRI_BUDGET, `triangles ${s.triangles}`);
   assert.ok(s.drawCalls <= CALL_BUDGET, `draw calls ${s.drawCalls}`);
@@ -153,6 +171,7 @@ test('no collider inside a launch clear zone', () => {
   const zones = clearZones(terrain);
   assert.ok(zones.length >= 2);
   for (const c of props.colliders) {
+    if (!live(c)) continue;
     for (const [x, z] of colliderPoints(c)) {
       for (const cz of zones) assert.ok(Math.hypot(x - cz.x, z - cz.z) >= cz.r, `${c.kind} ${c.name} at (${x.toFixed(1)}, ${z.toFixed(1)}) inside clear zone`);
     }
@@ -364,11 +383,11 @@ test('update/query allocate nothing per call in steady state (smoke)', () => {
 test('degrades gracefully with no features', () => {
   const bare = new StandInTerrain({ features: false });
   const p = new Props(bare, 3);
-  const s = p.stats();
+  const s = { ...p.stats(), ...worstView(p) };
   assert.ok(s.spans > 50, `synth fences ${s.spans}`);
   assert.ok(s.sheep > 20);
   assert.ok(s.triangles <= TRI_BUDGET && s.drawCalls <= CALL_BUDGET);
-  for (const c of p.colliders) for (const [x, z] of colliderPoints(c)) for (const site of bare.launchSites) {
+  for (const c of p.colliders) if (live(c)) for (const [x, z] of colliderPoints(c)) for (const site of bare.launchSites) {
     assert.ok(Math.hypot(x - site.position.x, z - site.position.z) >= 20, `${c.kind} in default clear zone`);
   }
   // a fence crosses each popular line (something to hit)
@@ -382,13 +401,13 @@ test('builds on the real Terrain (skipped if terrain.js is not available)', asyn
   let terr;
   try { terr = new Terrain(1); } catch (e) { t.skip(`Terrain failed to construct: ${e.message}`); return; }
   const p = new Props(terr, 1);
-  const s = p.stats();
+  const s = { ...p.stats(), ...worstView(p) };
   assert.ok(s.spans > 200, `spans ${s.spans}`);
   assert.ok(s.triangles <= TRI_BUDGET, `triangles ${s.triangles}`);
   assert.ok(s.drawCalls <= CALL_BUDGET, `draw calls ${s.drawCalls}`);
   const zones = [];
   for (const f of terr.features) if (f.type === 'clearZone') zones.push(f);
-  for (const c of p.colliders) for (const [x, z] of colliderPoints(c)) for (const cz of zones) {
+  for (const c of p.colliders) if (live(c)) for (const [x, z] of colliderPoints(c)) for (const cz of zones) {
     assert.ok(Math.hypot(x - cz.x, z - cz.z) >= cz.r, `${c.kind} inside clear zone ${cz.siteId}`);
   }
   for (let i = 0; i < 30; i++) p.update(1 / 60);

@@ -226,7 +226,8 @@ test('ramps take their own ground: what stood in a ramp\'s way is put away while
   assert.equal(props.keepOff(null), true);
   assert.ok(!o.off && !o.gone && !o.collider.broken && !tree.off && !tree.collider.broken, 'back when the ramps go');
   // (what was taken away for good to make room for a stage added later stays away)
-  assert.equal(props.stuff.list.filter((q) => q.off && !q.never).length + props.trees.trees.filter((t) => t.off && !t.never).length, 0);
+  assert.equal(props.stuff.list.filter((q) => q.off && !q.never && !q.out).length +      // (out: put away for this roll, roam.js)
+    props.trees.trees.filter((t) => t.off && !t.never).length, 0);
 });
 
 test('only what is near is drawn: the junk is switched off by distance', () => {

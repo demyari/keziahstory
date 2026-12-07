@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
 import { Terrain } from '../js/world/terrain.js';
 import { Props } from '../js/world/props.js';
-import { ROAM_POOL } from '../js/world/props/roam.js';
+import { ROAM_POOL, FILL_POOL, FILL_CELL } from '../js/world/props/roam.js';
 import { END_DATA } from '../js/world/props/endData.js';
 import { PathPredictor } from '../js/game/predict.js';
 import { TyreBody } from '../js/physics/tyreBody.js';
@@ -80,14 +80,16 @@ test('the aim path costs a few milliseconds a frame, however long the run', () =
 });
 
 test('loose stuff: there is a pool of it, explosive drums and all, set out on the hill', () => {
-  const R = props.stuff.roamers;
-  const want = Object.values(ROAM_POOL).reduce((a, b) => a + b, 0);
+  const R = props.stuff.roamers.filter((o) => !o.fill), F = props.stuff.roamers.filter((o) => o.fill);
+  const want = Object.values(ROAM_POOL).reduce((a, b) => a + b, 0), wantF = Object.values(FILL_POOL).reduce((a, b) => a + b, 0);
   assert.equal(R.length, want);
+  assert.equal(F.length, wantF, 'and the rest of the farm has its own (1.18)');
   assert.ok(want >= 180, `${want} things`);
-  for (const id of ['redDrum', 'gasBottle', 'fireworks']) assert.ok(ROAM_POOL[id] >= 10, id);
-  const out = R.filter((o) => !o.off);
+  for (const id of ['redDrum', 'gasBottle', 'fireworks']) assert.ok(ROAM_POOL[id] >= 10 && FILL_POOL[id] >= 10, id);
+  const out = R.filter((o) => !o.off), outF = F.filter((o) => !o.off);
   assert.ok(out.length > want * 0.9, `${out.length} of ${want} are out before anybody asks`);
-  assert.equal(props.roamOut, out.length);
+  assert.ok(outF.length > wantF * 0.8, `${outF.length} of ${wantF} spread over the farm`);
+  assert.equal(props.roamOut, out.length + outF.length);
 });
 
 test('every roll deals it out again: a new seed is a new hill, the same seed the same hill', () => {
@@ -138,7 +140,7 @@ test('most of it goes down the hill you are throwing from', () => {
     const i = props.sites.findIndex((s) => s.id === id), fl = props.fallLines[i];
     let n = 0;
     for (const o of props.stuff.roamers) {
-      if (o.off) continue;
+      if (o.off || o.fill) continue;              // (fill: spread evenly over the whole farm, the same whichever hill)
       let d = Infinity; for (const q of fl) d = Math.min(d, Math.hypot(q.x - o.x, q.z - o.z));
       if (d < 70) n++;
     }
@@ -166,6 +168,21 @@ test('there is still stuff to hit where long throws end, at every spot (1.17: th
     }
     const each = n / 4 / far.length;
     assert.ok(each >= 3, `${s.id}: ${each.toFixed(1)} loose things within 40 m of where a long throw stops`);
+  }
+});
+
+test('the rest of the farm is not bare: off your own hill, out in the paddocks, there is still stuff to hit (1.18)', () => {
+  for (const [seed, id] of [[61, 'trig'], [62, 'bigAir'], [63, 'homestead']]) {
+    props.shuffle(seed, id);
+    const C = 40, have = new Set(), key = (x, z) => Math.floor(x / C) * 1000 + Math.floor(z / C);
+    for (const o of props.stuff.list) if (!o.off && !o.out && o.collider) have.add(key(o.x0, o.z0));
+    for (const a of props.animals.list) have.add(key(a.x, a.z));
+    let land = 0, hit = 0;
+    for (let x = -960 + C / 2; x < 960; x += C) for (let z = -960 + C / 2; z < 960; z += C) {
+      if (terrain.heightAt(x, z) < (props.waterLevel || 0) + 1) continue;
+      land++; if (have.has(key(x, z))) hit++;
+    }
+    assert.ok(hit / land > 0.9, `${id}: ${hit} of ${land} squares of farm (${C} m) have something in them`);
   }
 });
 

@@ -62,6 +62,9 @@ export function stuffGeo(T) {
 
 const NO_TYRE = { x: 0, y: 0, z: 0, r: 0.4, vx: 0, vz: 0, speed: 0, onFire: false };
 
+/** How far from the camera (or the tyre) the stuff spread over the rest of the farm is drawn (m). */
+export const FILL_REACH = 200;
+
 export class StuffSystem {
   constructor(props) {
     this.props = props;
@@ -70,6 +73,7 @@ export class StuffSystem {
     this.list = [];
     this.zones = [];
     this.roamers = [];          // the ones that are dealt out somewhere new each roll (roam.js)
+    this._eye = new THREE.Vector4(NaN, NaN, NaN, NaN);   // (cull(): the camera x, z and the tyre x, z; NaN before the first)
     this.active = [];
     this.meshes = new Map();
     this._id = 1;
@@ -165,7 +169,7 @@ export class StuffSystem {
       mesh.computeBoundingSphere();
       mesh.userData.stale = false;
       // (the roaming ones are anywhere on the map, somewhere else each roll: one mesh per kind, always drawn)
-      if (arr[0].roam) { mesh.userData.roam = true; mesh.frustumCulled = false; }
+      if (arr[0].roam) { mesh.userData.roam = true; mesh.frustumCulled = false; mesh.userData.items = arr; }
       // how far away it is worth drawing: a gnome 150 m, a tent 300 m, a shipping container from across the farm
       const g = geos.get(type); if (!g.boundingSphere) g.computeBoundingSphere();
       mesh.userData.reach = Math.max(150, Math.min(520, g.boundingSphere.radius * 150));
@@ -184,6 +188,41 @@ export class StuffSystem {
       const far = Math.hypot(s.center.x - ex, s.center.z - ez) > s.radius + reach && !(Math.hypot(s.center.x - tx, s.center.z - tz) < s.radius + Math.min(reach, 260));
       mesh.visible = !far;
     }
+    this.packAround(ex, ez, tx, tz);
+  }
+
+  /** Draw only the loose stuff near the eye (ex, ez) or the tyre (tx, tz): see _pack(). cull() does this too. */
+  packAround(ex, ez, tx, tz) {
+    this._eye.set(ex, ez, tx, tz);
+    for (const mesh of this.meshes.values()) if (mesh.userData.items) this._pack(mesh);
+  }
+
+  /**
+   * A roaming kind's mesh: the ones that are out and near the camera or the tyre (cull()'s distances; before any,
+   * all that are out) take the first instances, and only those are drawn (mesh.count). Returns how many.
+   */
+  _pack(mesh) {
+    const items = mesh.userData.items, E = this._eye, has = E.x === E.x;
+    const reach = mesh.userData.reach || 520, near2 = Math.min(reach, 260), fillReach = Math.min(reach, FILL_REACH);
+    let k = 0, moved = false;
+    for (let pass = 0; pass < 2; pass++) {
+      for (const o of items) {
+        // (the stuff spread over the rest of the farm, roam.js, only this close: there are thousands of them)
+        const show = !o.out && !o.off && (!has || Math.hypot(o.x - E.x, o.z - E.y) <= (o.fill ? fillReach : reach) || Math.hypot(o.x - E.z, o.z - E.w) < (o.fill ? fillReach : near2));
+        if (show !== (pass === 0)) continue;
+        if (o.inst !== k) { o.inst = k; moved = true; }
+        k++;
+      }
+      if (pass === 0) { mesh.count = k; mesh.visible = k > 0; }
+    }
+    if (moved) {
+      for (const o of items) {
+        mesh.setColorAt(o.inst, _c.setHex(o.charred ? 0x1c1814 : o.tint));
+        this._write(o);
+      }
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    }
+    return mesh.count;
   }
 
   _write(o) {
@@ -659,7 +698,7 @@ export class StuffSystem {
       this._write(o);
     }
     this.active.length = 0;
-    for (const mesh of this.meshes.values()) { mesh.userData.stale = false; mesh.computeBoundingSphere(); }
+    for (const mesh of this.meshes.values()) { mesh.userData.stale = false; if (mesh.userData.items) this._pack(mesh); mesh.computeBoundingSphere(); }
     return col;
   }
 }
