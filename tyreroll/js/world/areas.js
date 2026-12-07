@@ -18,6 +18,8 @@
 //   tint { high: [from, to] }    heights over which the grass pales toward the tops
 import { buildKumano, SITES as KM_SITES } from './terrain/kumano.js';
 import { SITE_DEFS, EXTRA_SITES } from './terrain/build.js';
+import { buildGhandruk, SITES as NP_SITES, LOOK as NP_LOOK } from './terrain/ghandruk.js';
+import { buildKenepuru, SITES as MS_SITES, LOOK as MS_LOOK } from './terrain/kenepuru.js';
 
 const AWHITU_SITE_IDS = ['trig', 'woolshedRidge', 'gully', 'teHihi', 'harbourView', 'lighthouse', 'damPaddock', 'switchback',
   'hamiltonsGap', 'campChaos', 'showDay', 'homestead', 'wreckers', 'possumRun', 'bigAir'];
@@ -62,12 +64,22 @@ export const AREAS = [
       tint: { high: [210, 320] },
     },
   },
+  {
+    id: 'ghandruk', name: 'Ghandruk', place: 'Annapurna foothills, Nepal',
+    blurb: 'A stone village on a ridge under the Himalaya. Millet terraces, prayer flags and a long drop to the river.',
+    build: buildGhandruk, kit: 'ghandruk', siteIds: NP_SITES.map((s) => s.id), look: NP_LOOK,
+  },
+  {
+    id: 'kenepuru', name: 'Kenepuru', place: 'Marlborough Sounds, Aotearoa',
+    blurb: 'A sheep station on a steep spur between bush gullies and the sea. Pines, a woolshed, baches and the jetty.',
+    build: buildKenepuru, kit: 'sounds', siteIds: MS_SITES.map((s) => s.id), look: MS_LOOK,
+  },
 ];
 
 export const ALL_SITE_IDS = AREAS.flatMap((a) => a.siteIds);
 
 // every spot's name, without building any hill (the daily challenge's button names a spot that may be in another area)
-const NAMES = new Map([...SITE_DEFS, ...EXTRA_SITES, { id: 'bigAir', name: 'Big Air' }, ...KM_SITES].map((s) => [s.id, s.name]));
+const NAMES = new Map([...SITE_DEFS, ...EXTRA_SITES, { id: 'bigAir', name: 'Big Air' }, ...KM_SITES, ...NP_SITES, ...MS_SITES].map((s) => [s.id, s.name]));
 export function siteName(id) { return NAMES.get(id) || ''; }
 
 export function areaById(id) {

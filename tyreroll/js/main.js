@@ -588,7 +588,7 @@ function setupUi() {
 
   menu = new Menu({
     root, tyres: TYRES, rims: RIMS, rimsFor, sites: terrain.launchSites, buildWheelSpec,
-    areas: AREAS.map((a) => ({ id: a.id, name: a.name, place: a.place })), area: areaId,
+    areas: AREAS.filter((a) => a.siteIds.length).map((a) => ({ id: a.id, name: a.name, place: a.place })), area: areaId,
     onArea: (id) => { sfx.ui('pop'); loadArea(id); },
     muted,
     onSound: (m) => { sfx.setMuted(m); nativeAudio(); try { localStorage.setItem('tyreroll.muted', m ? '1' : '0'); } catch (e) {} },

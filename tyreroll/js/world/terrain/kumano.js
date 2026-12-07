@@ -15,8 +15,8 @@ import { smoothstep, lerp, clamp, mulberry32, hashSeed } from './noise.js';
 import { startArea, finishArea, terrace, flattenPad, flattenRect, site, F, G, N, CELL, X0, heightAtGrid, road } from './areaKit.js';
 import { monotoneTable } from './build.js';
 
-export const STEP = 1.7;          // m: one terrace
-const RISER = 1.6;                // m: the bank between two treads
+export const STEP = 2.6;          // m: one terrace (finer than this the 2 m ground grid cannot show the banks)
+const RISER = 2.0;                // m: how wide (across) the bank between two treads is
 
 // Where the spots are (fixed, so other modules can know them without building the hill).
 export const SITES = [
@@ -67,7 +67,9 @@ export function buildKumano(seed) {
       const plain = 3.2 + 0.8 * n2.noise(x / 90, z / 90);
       let hh = Math.max(plain, north);
       if (z < rz + 40) {
-        const south = 3 + 160 * Math.pow(smoothstep(rz - 40, -1024, z), 0.85) + 14 * n2.fbm(x / 160, z / 160 + 7, 3) * smoothstep(rz - 40, rz - 140, z);
+        // (spurs and gullies running down to the river, so the far bank is a row of forested ridges, not one face)
+        const up = Math.pow(smoothstep(rz - 40, -1024, z), 0.85), cut = 1 - Math.abs(n2.noise(x / 150 + 4.2, z / 380));
+        const south = 3 + 150 * up + 70 * up * (cut * cut - 0.45) + 14 * n2.fbm(x / 160, z / 160 + 7, 3) * smoothstep(rz - 40, rz - 140, z);
         hh = lerp(Math.max(plain, south), hh, smoothstep(rz - 20, rz + 40, z));
       }
       H0[k] = hh;
@@ -190,7 +192,7 @@ export function buildKumano(seed) {
         const y = heightAtGrid(h, mtnRoad.x[q], mtnRoad.z[q]);
         if (y < 150 || y > 230) continue;
         const qx = mtnRoad.x[q - 3], qz = mtnRoad.z[q - 3];
-        if (heightAtGrid(h, qx, qz) < y + 1) continue;                     // (heading down the road toward the village)
+        if (heightAtGrid(h, qx, qz) > y - 1) continue;                     // (heading down the road toward the village)
         const sc = y * 0.01 + Math.hypot(mtnRoad.x[q - 8] - mtnRoad.x[q], mtnRoad.z[q - 8] - mtnRoad.z[q]) * 0.02;
         if (sc > best) { best = sc; pick = q; }
       }
