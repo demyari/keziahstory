@@ -147,9 +147,10 @@ export function shuffleRoamers(P, seed, siteId) {
   const here = new Taken();                                           // this deal's own
   const ok = (x, z, r) => {
     if (Math.abs(x) > 960 || Math.abs(z) > 960) return false;
+    // (the cheap tests first: most spots that fail are already taken)
+    if (!here.free(x, z, r + 0.3) || !P._roamTaken.free(x, z, r + 0.4)) return false;
     if (!P._placeOk(x, z, r + 0.6) || P._nearFenceLine(x, z, r + 0.6)) return false;
-    if (T.heightAt(x, z) < (P.waterLevel || 0) + 0.6 || slopeAt(T, x, z) > 0.55) return false;
-    return P._roamTaken.free(x, z, r + 0.4) && here.free(x, z, r + 0.3);
+    return !(T.heightAt(x, z) < (P.waterLevel || 0) + 0.6 || slopeAt(T, x, z) > 0.55);
   };
   // somewhere to try: down my hill, down someone else's, or anywhere at all
   const spot = (bang) => {
@@ -217,13 +218,13 @@ function dealFill(P, rng, ok, here) {
     seen.set(k, n); if (n >= 3) has.add(k);
   }
   for (const a of P.animals.list) has.add(key(a.x, a.z));
-  const cells = [];
-  const n = Math.floor(960 / C);
-  for (let i = -n; i < n; i++) for (let j = -n; j < n; j++) {
-    const cx = (i + 0.5) * C, cz = (j + 0.5) * C;
-    if (has.has(i * 1000 + j) || T.heightAt(cx, cz) < (P.waterLevel || 0) + 0.6) continue;
-    cells.push(i, j);
+  // the squares of dry land (the same every roll: worked out once)
+  if (!P._fillLand) {
+    const land = P._fillLand = [], n = Math.floor(960 / C);
+    for (let i = -n; i < n; i++) for (let j = -n; j < n; j++) if (!(T.heightAt((i + 0.5) * C, (j + 0.5) * C) < (P.waterLevel || 0) + 0.6)) land.push(i, j);
   }
+  const land = P._fillLand, cells = [];
+  for (let c = 0; c < land.length; c += 2) if (!has.has(land[c] * 1000 + land[c + 1])) cells.push(land[c], land[c + 1]);
   // (in a shuffled order: if a kind runs out, the squares that go without it are anywhere)
   for (let k = cells.length / 2 - 1; k > 0; k--) {
     const m = Math.floor(rng.next() * (k + 1));
