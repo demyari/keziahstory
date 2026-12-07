@@ -113,7 +113,8 @@ const PHONE_SIZES = [[915, 412], [780, 360], [960, 432], [1280, 720], [640, 360]
 
   const scenario = {
     async screens() {
-      const dir = outDir('screens'), page = await open(opt.size);
+      // a returning player (?throws=10): a brand-new player's Play skips the garage and goes straight to the hill
+      const dir = outDir('screens'), page = await open(opt.size, 'throws=10');
       await settle(page, 1500); await shot(page, dir, '1-title'); await checkTargets(page, 'title');
       await page.getByText('Play', { exact: true }).click();
       await settle(page, 1200); await shot(page, dir, '2-garage'); await checkTargets(page, 'garage');
