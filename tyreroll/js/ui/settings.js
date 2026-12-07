@@ -10,8 +10,9 @@ import { el, ensureUiRoot } from './dom.js';
 import { choiceFor } from '../game/settings.js';
 
 export class SettingsPanel {
-  constructor({ root = null, rows = [], get = () => 0, onChange = () => {}, note = () => '' } = {}) {
+  constructor({ root = null, rows = [], get = () => 0, onChange = () => {}, note = () => '', onClose = null } = {}) {
     this.root = root || ensureUiRoot();
+    this.onClose = onClose;        // (once, each time it closes: the pause sheet comes back)
     this.rows = rows; this.get = get; this.onChange = onChange; this.note = note;
     this.visible = false;
     this._rows = rows.map((row) => {
@@ -36,7 +37,11 @@ export class SettingsPanel {
   }
 
   show() { this.visible = true; this.refresh(); this.panel.hidden = false; try { this.closeBtn.focus({ preventScroll: true }); } catch (_) {} }
-  hide() { this.visible = false; this.panel.hidden = true; }
+  hide() {
+    const was = this.visible;
+    this.visible = false; this.panel.hidden = true;
+    if (was && this.onClose) { try { this.onClose(); } catch (e) { console.error(e); } }
+  }
   handleBack() { if (!this.visible) return false; this.hide(); return true; }
 
   /** Show each setting as it is now. */

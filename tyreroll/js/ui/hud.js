@@ -12,6 +12,7 @@
 // hud.setCamera(modeId)
 // hud.showResult(result, { tyreId, siteId, tyreName, siteName }) -> { personalBest, overallBest, best }
 // hud.hideResult(); hud.handleBack() -> bool
+// onPause()                  the pause button (hud.pauseBtn; hidden when not given)
 
 import { RING_SEGMENTS, litSegments } from '../game/combo.js';
 import { AirHold, ComboHold } from './hudHold.js';
@@ -42,7 +43,7 @@ export function groundLabel(g) {
 export class Hud {
   constructor({
     root = null, onReplay = () => {}, onChangeTyre = () => {}, onChangeSite = () => {},
-    onCameraToggle = () => {}, onSkip = () => {}, cameras = DEFAULT_CAMERAS, camera = null,
+    onCameraToggle = () => {}, onSkip = () => {}, onPause = null, cameras = DEFAULT_CAMERAS, camera = null,
   } = {}) {
     this.root = root || ensureUiRoot();
     this.onReplay = onReplay;
@@ -50,6 +51,7 @@ export class Hud {
     this.onChangeSite = onChangeSite;
     this.onCameraToggle = onCameraToggle;
     this.onSkip = onSkip;
+    this.onPause = onPause;
     this.cameras = cameras && cameras.length ? cameras : DEFAULT_CAMERAS;
     this.camIndex = Math.max(0, this.cameras.findIndex((c) => c.id === camera));
     this._shown = {};
@@ -69,6 +71,8 @@ export class Hud {
     };
     this.camBtn = el('button.tr-btn.tr-btn-ghost.tr-btn-sm.tr-cam', { type: 'button', onclick: () => this._cycleCamera() });
     this.skipBtn = el('button.tr-btn.tr-btn-ghost.tr-btn-sm.tr-skip', { type: 'button', onclick: () => { try { this.onSkip(); } catch (e) { console.error(e); } } }, 'Skip');
+    // (shown only where a run can be paused: single-player; main.js sets .hidden at each throw)
+    this.pauseBtn = el('button.tr-btn.tr-btn-ghost.tr-btn-sm.tr-pause-open', { type: 'button', 'aria-label': 'Pause', hidden: !this.onPause, onclick: () => { try { this.onPause && this.onPause(); } catch (e) { console.error(e); } } }, el('span.tr-pause-ico', { 'aria-hidden': 'true' }));
     this.scoreV = el('span.tr-hud-score-v', { text: '0' });
     this.groundPill = el('div.tr-hud-ground');
     this.airPill = el('div.tr-hud-air.is-gone', { text: 'Air 0.0 s', 'aria-hidden': 'true' });
@@ -78,7 +82,7 @@ export class Hud {
         stat('distance', 'm'),
         stat('height', 'm up'),
         el('div.tr-hud-score', {}, this.scoreV, el('span.tr-hud-u', { text: 'pts' }))),
-      el('div.tr-hud-btns', {}, this.camBtn, this.skipBtn));
+      el('div.tr-hud-btns', {}, this.camBtn, this.skipBtn, this.pauseBtn));
     // the combo: a ring of segments that go out as the chain's window runs down, the multiplier inside (game/combo.js)
     this.comboSegs = Array.from({ length: RING_SEGMENTS }, (_, i) => el('span.tr-combo-seg', { style: `transform: rotate(${(i * 360 / RING_SEGMENTS).toFixed(1)}deg) translateY(-27px)` }));
     this.comboMult = el('span.tr-combo-x', { text: '' });

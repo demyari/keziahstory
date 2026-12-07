@@ -1072,3 +1072,14 @@ html, body { overscroll-behavior: none; }
 @keyframes tr-combo-punch { from { transform: scale(1.45); } to { transform: scale(1); } }
 @media (prefers-reduced-motion: reduce) { .tr-combo.is-punch .tr-combo-ring { animation: none; } }
 .tr-calm .tr-combo.is-punch .tr-combo-ring { animation: none; }     /* (the game's own Motion setting on Reduced) */
+
+/* pause sheet: dims the frozen run and takes every touch (nothing reaches the HUD or the hill behind it) */
+.tr-pause { pointer-events: auto; background: rgba(8, 12, 10, 0.55); }
+.tr-pause-card { width: min(100%, 360px); gap: 10px; padding: 16px 18px 18px; }
+.tr-pause-card .tr-lobby-title { font-size: 24px; margin: 0 0 4px; }
+.tr-pause-resume { min-height: 64px; font-size: 20px; width: 100%; }
+.tr-pause-btn { min-height: 52px; font-size: 17px; width: 100%; }
+.tr-hud.is-watching .tr-pause-open { display: none; }
+.tr-pause-open { min-width: 48px; padding: 0 12px; font-size: 18px; }
+.tr-pause-ico { display: inline-flex; gap: 5px; height: 18px; }
+.tr-pause-ico::before, .tr-pause-ico::after { content: ''; width: 5px; height: 100%; border-radius: 1px; background: currentColor; }
