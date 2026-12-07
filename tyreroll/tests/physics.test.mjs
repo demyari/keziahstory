@@ -602,3 +602,18 @@ test('T19: throw limits in the expected bands', () => {
   assert.ok(throwLimits(buildWheelSpec('truck', 'truckSteel', 1)).maxSpeed <= 2.6);
   assert.ok(throwLimits(buildWheelSpec('tractorRear', 'tractorSteel', 1)).maxSpeed <= 1.4);
 });
+
+// A tyre rolled across a slope leans downhill and so turns downhill (gravity steers it through the gyroscope), the
+// slower and the heavier-crowned the more. Measured 2026-12-07: car 10 deg at 8 m/s turns about 47 deg in 6 s; car
+// 15 deg at 20 m/s about 30 deg; bike 15 deg at 8 m/s about 13 deg. This pins that it happens at all.
+test('a tyre rolled across a side slope curves downhill', () => {
+  for (const [tyre, deg, speed, minTurn] of [['car', 10, 8, 30], ['car', 15, 20, 18], ['bike', 15, 8, 6]]) {
+    const t = Math.tan(deg * Math.PI / 180);
+    const T = makeTerrain((x) => x * t, () => G.pasture);          // downhill is -x; launched toward -z, across it
+    const b = new TyreBody(buildWheelSpec(tyre, tyre === 'car' ? 'steel' : undefined, 1));
+    b.applyLaunch({ speed, heading: 0, position: { x: 0, y: 0, z: 0 }, terrain: T });
+    for (let i = 0; i < 360; i++) b.step(1 / 60, T, null);
+    const course = Math.atan2(-b.velocity.x, -b.velocity.z) * 180 / Math.PI;   // + = toward downhill
+    assert.ok(course > minTurn, `${tyre} on ${deg} deg at ${speed} m/s turned ${course.toFixed(1)} deg downhill (want > ${minTurn})`);
+  }
+});
