@@ -17,7 +17,7 @@
 //                   is 30-45 m deep further out, with a mussel farm and a salmon farm.
 import { resampleSpline, stampPolyline, stampDisc, polyToPoints, round1, pointInPolygon, polygonBounds, segIntersect } from './geom.js';
 import { smoothstep, lerp, clamp, mulberry32, hashSeed } from './noise.js';
-import { startArea, finishArea, flattenPad, flattenRect, flattest, site, F, G, N, CELL, X0, heightAtGrid, road } from './areaKit.js';
+import { startArea, finishArea, flattenPad, flattenRect, flattest, site, edgeRim, F, G, N, CELL, X0, heightAtGrid, road } from './areaKit.js';
 import { monotoneTable, rasterPaddocks } from './build.js';
 
 // Where the spots are (fixed, so other modules can know them without building the hill).
@@ -224,6 +224,8 @@ export function buildKenepuru(seed) {
     features.push({ type: 'outcrop', name: 'Greywacke outcrop', x: k.x, z: k.z, r: round1(r) });
   }
 
+  // hills round the edge of the map (not across the sea)
+  edgeRim(A);
   // ---------- 2. buildings on the farm (pads first, the roads cut in after) ----------
   const ws = flattest(h, 150, -40, 40, 20);
   const wsY = flattenPad(h, grid, ws, 22, 14);

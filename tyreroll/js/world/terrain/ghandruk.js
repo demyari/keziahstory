@@ -12,7 +12,7 @@
 //   flanks ........ a stream gully cut down the west side (x ~ -560); a spur on the east (x ~ 520-600) with the stupa
 import { resampleSpline, stampPolyline, stampDisc, polyToPoints, round1, distToSegment } from './geom.js';
 import { GridNoise, smoothstep, lerp, clamp, mulberry32, hashSeed } from './noise.js';
-import { startArea, finishArea, terrace, flattenPad, flattenRect, site, F, G, N, CELL, X0, heightAtGrid, road } from './areaKit.js';
+import { startArea, finishArea, terrace, flattenPad, flattenRect, site, edgeRim, F, G, N, CELL, X0, heightAtGrid, road } from './areaKit.js';
 import { monotoneTable } from './build.js';
 
 export const STEP = 3.2;          // m: one terrace (big enough for the 2 m ground grid to show the walls)
@@ -137,7 +137,8 @@ export function buildGhandruk(seed) {
       // terraces: on the shelf and the slope under it, not up the ridge face, not in the gully or on the spur crest
       const edge = 8 * M[k];
       const band = smoothstep(126, 146, hh + edge) * (1 - smoothstep(266, 274, hh + edge));
-      const sides = (1 - smoothstep(760, 860, ax + 60 * M[k])) * smoothstep(0.35, 0.6, tg) * (1 - spur / 34 * smoothstep(0.5, 0.2, Math.abs(ds)));
+      // (one terraced hillside, round the Terraces spot: the rest of the shelf is open grazing)
+      const sides = smoothstep(-540, -470, x + 40 * M[k]) * (1 - smoothstep(-150, -80, x + 40 * M[k])) * smoothstep(0.35, 0.6, tg) * (1 - spur / 34 * smoothstep(0.5, 0.2, Math.abs(ds)));
       tmask[k] = band * sides * smoothstep(40, 90, up);              // (none on the far side of the river)
       // cliff bands: in the gorge, on the far wall and in patches on the ridge face
       const cm = smoothstep(0.08, 0.32, C[k]);
@@ -164,6 +165,8 @@ export function buildGhandruk(seed) {
     }
   }
   for (let i = 0; i < N; i++) { h[i] = H0[i]; h[(N - 1) * N + i] = H0[(N - 1) * N + i]; h[i * N] = H0[i * N]; h[i * N + N - 1] = H0[i * N + N - 1]; }
+  // hills round the edge of the map (the Modi Khola leaves through its own gorge)
+  edgeRim(A, { keep: (x, z) => smoothstep(40, 110, Math.abs(z - riverZ(x))) });
   // ---------- 3. the Modi Khola and the gully stream ----------
   const riverCtrl = [];
   for (let x = -1100; x <= 1100; x += 80) riverCtrl.push({ x, z: riverZ(x) });

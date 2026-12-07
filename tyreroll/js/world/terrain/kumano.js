@@ -12,7 +12,7 @@
 //   mountain road . climbs the east side in switchbacks from the village to the ridge.
 import { resampleSpline, stampPolyline, stampDisc, polyToPoints, round1 } from './geom.js';
 import { smoothstep, lerp, clamp, mulberry32, hashSeed } from './noise.js';
-import { startArea, finishArea, terrace, flattenPad, flattenRect, site, F, G, N, CELL, X0, heightAtGrid, road } from './areaKit.js';
+import { startArea, finishArea, terrace, flattenPad, flattenRect, site, edgeRim, F, G, N, CELL, X0, heightAtGrid, road } from './areaKit.js';
 import { monotoneTable } from './build.js';
 
 export const STEP = 4.0;          // m: one terrace (finer than this the ground mesh, 4 m squares over most of the bowl, cannot show the banks)
@@ -59,7 +59,8 @@ export function buildKumano(seed) {
       // where the terraces are cut, the hill's small bumps are mostly smoothed away: terraces follow the contours, and
       // bumpy contours made every bank meet a run at its own slant (20-40 degrees, all one way for a stretch), so the
       // tyre kept turning while the treads looked level. Real terraced bowls run in long, smooth arcs.
-      const inBowl = 1 - smoothstep(420, 520, ax + 40 * n2.noise(x / 120, z / 120 + 2));
+      // (the terraced rice bowl is the middle of the hill only, round the Senmaida spot: the rest is open hillside)
+      const inBowl = 1 - smoothstep(170, 250, ax + 30 * n2.noise(x / 120, z / 120 + 2));
       const flank = smoothstep(-470, -400, z) * (1 - smoothstep(-160, -60, z)) * (1 - smoothstep(820, 900, ax));
       const calm = 1 - 0.8 * Math.max(inBowl, flank);
       const warp = 24 * calm * n2.fbm(x / 260, z / 260, 2);
@@ -79,9 +80,9 @@ export function buildKumano(seed) {
         hh = lerp(Math.max(plain, south), hh, smoothstep(rz - 20, rz + 40, z));
       }
       H0[k] = hh;
-      // terraces: in the bowl and on the lower flanks, between the floor and the forest
+      // terraces: in the middle of the bowl, between the floor and the forest
       const low = smoothstep(5, 9, hh), high = 1 - smoothstep(200, 214, hh + 8 * n2.noise(x / 70, z / 70));
-      tmask[k] = Math.max(inBowl * low * high, flank * low * (1 - smoothstep(60, 80, hh)) * 0.999);
+      tmask[k] = inBowl * low * high;
     }
   }
   // ---------- 2. terraces (flat treads, banks between) ----------
@@ -114,6 +115,8 @@ export function buildKumano(seed) {
       if (d < 0.25) flags[k] |= F.PADDY;
     }
   }
+  // hills round the edge of the map (the river leaves through its own valley)
+  edgeRim(A, { keep: (x, z) => smoothstep(40, 110, Math.abs(z - riverZ(x))) });
   // ---------- 3. the river ----------
   const riverCtrl = [];
   for (let x = -1100; x <= 1100; x += 80) riverCtrl.push({ x, z: riverZ(x) });

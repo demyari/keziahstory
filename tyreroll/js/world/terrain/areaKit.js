@@ -153,6 +153,53 @@ export function fallHeading(h, x0, z0, hint) {
   return best ? best.hd : chord;
 }
 
+/**
+ * Hills all round the edge of the map, so a tyre that heads for the edge rolls back instead of leaving the world.
+ * In the band from `from` m to the edge (measured as max(|x|, |z|)), the ground rises to at least the height of the
+ * ring at `from` (smoothed along the ring) plus `rise` (with some noise, so it reads as hills, not a wall). Ground that
+ * is already higher is left alone; so is sea (the ring under water + 1.5 m) and whatever keep(x, z) scales down
+ * (0..1: a river leaving the map keeps its valley).
+ */
+export function edgeRim(A, { from = 780, rise = 55, water = 0, keep = null } = {}) {
+  const { h, n2 } = A, to = -X0;
+  // the ring at `from`, smoothed: 512 samples round the square, each the mean of its neighbours within +-40 m
+  const M = 512, ring = new Float32Array(M), sm = new Float32Array(M), per = 8 * from;
+  const ringPt = (u) => { const t = ((u % per) + per) % per, side = Math.floor(t / (2 * from)), v = t - side * 2 * from - from;
+    return side === 0 ? [v, -from] : side === 1 ? [from, v] : side === 2 ? [-v, from] : [-from, -v]; };
+  for (let m = 0; m < M; m++) { const [x, z] = ringPt(m / M * per); ring[m] = heightAtGrid(h, x, z); }
+  const W = Math.round(40 / (per / M));
+  for (let m = 0; m < M; m++) { let a = 0; for (let d = -W; d <= W; d++) a += ring[(m + d + M) % M]; sm[m] = a / (2 * W + 1); }
+  const refAt = (x, z) => {
+    // the point of the ring on the way out from the middle to (x, z), as a distance round the ring
+    const s = Math.max(Math.abs(x), Math.abs(z)), px = x * from / s, pz = z * from / s;
+    let u;
+    if (Math.abs(pz + from) < 1e-6 && Math.abs(px) <= from) u = px + from;
+    else if (Math.abs(px - from) < 1e-6) u = 2 * from + pz + from;
+    else if (Math.abs(pz - from) < 1e-6) u = 4 * from + from - px;
+    else u = 6 * from + from - pz;
+    const f = u / per * M, i0 = Math.floor(f), t = f - i0;
+    return sm[((i0 % M) + M) % M] * (1 - t) + sm[((i0 + 1) % M + M) % M] * t;
+  };
+  // (never above the highest ground inside the ring: a rim is for where the land falls away to the edge)
+  let top = -Infinity;
+  for (let j = 0; j < N; j++) { const z = X0 + j * CELL; if (Math.abs(z) > from) continue; for (let i = 0; i < N; i++) { const x = X0 + i * CELL; if (Math.abs(x) <= from && h[j * N + i] > top) top = h[j * N + i]; } }
+  for (let j = 0; j < N; j++) {
+    const z = X0 + j * CELL;
+    for (let i = 0; i < N; i++) {
+      const x = X0 + i * CELL, s = Math.max(Math.abs(x), Math.abs(z));
+      if (s <= from) continue;
+      const ref = refAt(x, z);
+      if (ref < water + 1.5) continue;
+      const k = keep ? keep(x, z) : 1;
+      if (k <= 0) continue;
+      const t = smoothstep(from, to, s);
+      const want = Math.min(top, ref + t * k * rise * (0.8 + 0.4 * n2.noise(x / 160 + 11, z / 160 - 5)));
+      const idx = j * N + i;
+      if (h[idx] < want) h[idx] = want;
+    }
+  }
+}
+
 /** Make the ground under a launch spot a small level pad, so a throw starts on even ground. */
 export function padSite(h, grid, d, r = 7) {
   return flattenPad(h, grid, { x: d.x, z: d.z }, r, 10);
