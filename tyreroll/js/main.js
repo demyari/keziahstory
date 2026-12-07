@@ -307,7 +307,7 @@ async function buildWorld(id, say) {
   say('Shaping the hills\u2026');
   await nextFrame();
   // the exact-detail patch carries the close-up ground, so the far land can be coarser (keeps the scene near 250k triangles)
-  terrain = new Terrain(undefined, { triangleBudget: lowSpec ? 70000 : 88000, area: id });
+  terrain = new Terrain(undefined, { triangleBudget: Math.round((lowSpec ? 70000 : 88000) * (areaById(id).meshScale || 1)), area: id });
   areaId = terrain.area.id;
   sky.setLook(terrain.look && terrain.look.sky);
   scene.add(terrain.mesh);

@@ -35,6 +35,17 @@ export const TREE_SPECIES = {
   flax: { name: 'Flax (harakeke)', bush: true, h: [1.5, 2.4], leaf: 0x5a7a34, flam: 8, w: 1.25 },
   toetoe: { name: 'Toetoe', bush: true, h: [1.8, 2.8], leaf: 0xe6dcb4, flam: 5, w: 1.0 },
   hebe: { name: 'Hebe', bush: true, h: [0.9, 1.5], leaf: 0x9a6ac8, flam: 7, w: 1.5 },
+  // the other places (world/areas.js). (Added after the rest: a species' place in this list seeds its shape.)
+  sugi: { name: 'Sugi cedar', trunkR: 0.34, h: [20, 30], trunkFrac: 0.92, color: 0x6a4030, fell: 22000, f: 0.5, bend: 0.08, leaf: 0x24402a, w: 0.55 },
+  bamboo: { name: 'Bamboo', trunkR: 0.07, h: [9, 14], trunkFrac: 0.8, color: 0x8aa04a, fell: 900, f: 1.6, bend: 0.45, leaf: 0x7a9a3a, flam: 5, w: 0.6 },
+  momiji: { name: 'Japanese maple', trunkR: 0.16, h: [5, 8], trunkFrac: 0.4, color: 0x4a3a32, fell: 5000, f: 1.0, bend: 0.15, leaf: 0xc8321e, w: 1.3 },
+  kaki: { name: 'Persimmon tree', trunkR: 0.14, h: [4.5, 6.5], trunkFrac: 0.45, color: 0x4a3c30, fell: 3000, f: 1.2, bend: 0.2, leaf: 0x8a6a2a, drop: 'kaki' },
+  blackPine: { name: 'Black pine', trunkR: 0.26, h: [8, 13], trunkFrac: 0.55, color: 0x4a3a30, fell: 12000, f: 0.7, bend: 0.1, leaf: 0x2a4428, w: 1.4 },
+  rhododendron: { name: 'Rhododendron (lali gurans)', trunkR: 0.2, h: [5, 9], trunkFrac: 0.4, color: 0x5a4a40, fell: 6000, f: 1.0, bend: 0.15, leaf: 0x3a5a2e, w: 1.2, flam: 9 },
+  deodar: { name: 'Himalayan cedar', trunkR: 0.36, h: [16, 24], trunkFrac: 0.85, color: 0x5a4636, fell: 20000, f: 0.55, bend: 0.08, leaf: 0x3a5a44, w: 0.8 },
+  alder: { name: 'Nepal alder', trunkR: 0.22, h: [10, 15], trunkFrac: 0.5, color: 0x8a8478, fell: 9000, f: 0.8, bend: 0.12, leaf: 0x4e7034, w: 0.9 },
+  beech: { name: 'Red beech', trunkR: 0.36, h: [14, 20], trunkFrac: 0.5, color: 0x3e3430, fell: 24000, f: 0.55, bend: 0.08, leaf: 0x2e4a26, w: 1.1, possum: 0.1 },
+  kanuka: { name: 'Kānuka', trunkR: 0.12, h: [6, 10], trunkFrac: 0.6, color: 0x6a5a48, fell: 2200, f: 1.3, bend: 0.25, leaf: 0x56663e, w: 0.9, flam: 7 },
 };
 
 const WOODY = { mu: 0.6, restitution: 0.2, stiffness: 8.0e5, damping: 6.0e3 };
@@ -332,7 +343,7 @@ function tuft(L, rng, c, R, n, w, c0, c1, dead) {
 }
 
 // which material each species is drawn with (blades are two-sided)
-const BLADED = { cabbage: 1, nikau: 1, ponga: 1, flax: 1, toetoe: 1, willow: 1 };
+const BLADED = { cabbage: 1, nikau: 1, ponga: 1, flax: 1, toetoe: 1, willow: 1, bamboo: 1 };
 // (the canopies used to take their flower flecks from the layout's own random stream: the same number of draws is
 // still taken from it, so that everything laid out afterwards stays exactly where it was)
 const TREE_CELL = 1024;                // m: trees are drawn (and culled) by the square of the map they stand in
@@ -520,6 +531,107 @@ function canopyGeo(species) {
       const c = C({ col: 0x3b602f, hi: 0x74964c, y0: 0.05, y1: 0.85, C: [0, 0.05, 0], kf: 0.38, fleck: [0xa77ad6, 0.7, 0.4] });
       speckle(0.05);
       c.blob(0, 0.38, 0, 0.52, 0.42, 0.5, 0.5, 0.1, 0.6);
+      break;
+    }
+    case 'sugi': {
+      // Japanese cedar: a tall straight red trunk and a narrow dark spire of tufted layers
+      const c = C({ col: 0x1e3624, hi: 0x4e6e3e, y0: 0.3, y1: 1.0, C: [0, 0.62, 0], kf: 0.42 });
+      // (lean: a forest is two thousand of these)
+      c.spindle([[0.3, 0.02], [0.42, 0.09], [0.6, 0.1], [0.8, 0.06], [0.95, 0.02]], 1.02, 5);
+      break;
+    }
+    case 'bamboo': {
+      // a clump of culms leaning out, feathery leaf at the tops
+      const f0 = hexc(0x4e7a2a), f1 = hexc(0xa8c060), cane = hexc(0x8aa04a);
+      for (let i = 0; i < 7; i++) {
+        const a = i / 7 * TAU + rng.range(-0.3, 0.3), lean = rng.range(0.04, 0.12), top = rng.range(0.82, 1.0);
+        const b = [Math.cos(a) * 0.04, 0, Math.sin(a) * 0.04], t = [Math.cos(a) * (0.04 + lean), top, Math.sin(a) * (0.04 + lean)];
+        limb(L, b, t, 0.007, 0.004, cane, 3);
+        for (let k = 0; k < 4; k++) {
+          const y = top * (0.55 + 0.11 * k), q = [b[0] + (t[0] - b[0]) * y / top, y, b[2] + (t[2] - b[2]) * y / top], d = a + k * 1.7 + rng.range(-0.4, 0.4);
+          blade(L, [q, [q[0] + Math.cos(d) * 0.09, q[1] + 0.03, q[2] + Math.sin(d) * 0.09], [q[0] + Math.cos(d) * 0.17, q[1] - 0.04, q[2] + Math.sin(d) * 0.17]], [0.02, 0.06, 0], [-Math.sin(d), 0, Math.cos(d)], f0, f1, 0.5);
+        }
+      }
+      break;
+    }
+    case 'momiji': {
+      // a low wide maple in full autumn red, layered and airy
+      const c = C({ col: 0x8a1e14, hi: 0xf0602a, y0: 0.35, y1: 1.0, C: [0, 0.55, 0], kf: 0.4, fleck: [0xf0a030, 0.4, 0.5] });
+      speckle(0.02);
+      limb(L, [0, 0.3, 0], [0.3, 0.55, 0.08], 0.03, 0.014, bark, 3);
+      limb(L, [0, 0.32, 0], [-0.28, 0.6, -0.1], 0.03, 0.014, bark, 3);
+      c.blob(0, 0.72, 0, 0.42, 0.22, 0.4, 1, 0.16, 0.5);
+      c.blob(0.34, 0.58, 0.1, 0.26, 0.14, 0.24, 0, 0.16, 0.5);
+      c.blob(-0.32, 0.62, -0.12, 0.26, 0.15, 0.24, 0, 0.16, 0.5);
+      break;
+    }
+    case 'kaki': {
+      // a persimmon tree in late autumn: thin yellow-brown leaf, hung with orange fruit
+      const c = C({ col: 0x6a4a1e, hi: 0xc89a3a, y0: 0.4, y1: 1.0, C: [0, 0.6, 0], kf: 0.36 });
+      limb(L, [0, 0.36, 0], [0.24, 0.62, 0.1], 0.024, 0.012, bark, 3);
+      limb(L, [0, 0.4, 0], [-0.22, 0.66, -0.1], 0.024, 0.012, bark, 3);
+      c.blob(0, 0.74, 0, 0.4, 0.25, 0.38, 0.5, 0.2, 0.4);
+      c.blob(0.28, 0.62, 0.14, 0.22, 0.14, 0.2, 0, 0.2, 0.4);
+      c.pips(0, 0.72, 0, 0.42, 0.26, 0.4, 16, 0.045, hexc(0xf07818));
+      break;
+    }
+    case 'blackPine': {
+      // a Japanese black pine: a leaning trunk, flat cloud-pruned pads of needles
+      const c = C({ col: 0x1c3220, hi: 0x4c6a38, y0: 0.4, y1: 1.0, C: [0.1, 0.65, 0], kf: 0.45 });
+      limb(L, [0, 0.4, 0], [0.18, 0.7, 0.04], 0.03, 0.02, bark, 3);
+      limb(L, [0, 0.5, 0], [-0.3, 0.62, -0.05], 0.022, 0.012, bark, 3);
+      c.blob(0.18, 0.86, 0.04, 0.3, 0.09, 0.26, 0.5, 0.12, 0.6);
+      c.blob(-0.32, 0.66, -0.05, 0.22, 0.07, 0.2, 0, 0.12, 0.6);
+      c.blob(0.36, 0.62, 0.12, 0.2, 0.07, 0.18, 0, 0.12, 0.6);
+      break;
+    }
+    case 'rhododendron': {
+      // the lali gurans: a gnarled tree, dark leaf, red flowers all over it in spring
+      const c = C({ col: 0x2a4428, hi: 0x5e7c3e, y0: 0.3, y1: 1.0, C: [0, 0.55, 0], kf: 0.38, fleck: [0xd0182a, 0.7, 0.6] });
+      speckle(0.022);
+      limb(L, [0, 0.25, 0], [0.3, 0.55, 0.1], 0.03, 0.014, bark, 3);
+      limb(L, [0, 0.28, 0], [-0.3, 0.58, -0.12], 0.03, 0.014, bark, 3);
+      c.blob(0, 0.72, 0, 0.42, 0.26, 0.4, 1, 0.17, 0.5);
+      c.blob(0.34, 0.56, 0.1, 0.26, 0.16, 0.24, 0, 0.17, 0.5);
+      c.blob(-0.34, 0.6, -0.12, 0.26, 0.16, 0.24, 0, 0.17, 0.5);
+      break;
+    }
+    case 'deodar': {
+      // Himalayan cedar: a broad cone of drooping blue-green tiers
+      const c = C({ col: 0x24402e, hi: 0x6a8a6a, y0: 0.2, y1: 1.0, C: [0, 0.5, 0], kf: 0.42 });
+      c.whorl(0, 0.3, 0, 0.3, 0.16, 7, 0.5);
+      c.whorl(0, 0.44, 0, 0.25, 0.16, 7, 0.45);
+      c.whorl(0, 0.58, 0, 0.2, 0.15, 6, 0.4);
+      c.whorl(0, 0.72, 0, 0.14, 0.14, 6, 0.35, false);
+      c.whorl(0, 0.86, 0, 0.08, 0.13, 5, 0.3, false);
+      break;
+    }
+    case 'alder': {
+      // an open, upright crown of mid green on a pale trunk
+      const c = C({ col: 0x34522a, hi: 0x7a9a48, y0: 0.4, y1: 1.0, C: [0, 0.65, 0], kf: 0.38 });
+      c.blob(0, 0.72, 0, 0.26, 0.26, 0.25, 1, 0.16, 0.4);
+      c.blob(0.12, 0.9, 0.04, 0.16, 0.12, 0.15, 0, 0.16, 0.4);
+      c.blob(-0.14, 0.58, -0.06, 0.18, 0.13, 0.17, 0, 0.16, 0.4);
+      break;
+    }
+    case 'beech': {
+      // a native red beech: a heavy, dark, broad crown of small leaves
+      const c = C({ col: 0x1e3420, hi: 0x4e6a36, y0: 0.35, y1: 1.0, C: [0, 0.55, 0], kf: 0.38 });
+      limb(L, [0, 0.32, 0], [0.3, 0.6, 0.06], 0.034, 0.016, bark, 3);
+      limb(L, [0, 0.36, 0], [-0.26, 0.62, -0.1], 0.03, 0.014, bark, 3);
+      c.blob(0, 0.74, 0, 0.4, 0.27, 0.38, 1, 0.15, 0.45);
+      c.blob(0.3, 0.6, 0.06, 0.25, 0.17, 0.23, 0, 0.15, 0.45);
+      c.blob(-0.28, 0.63, -0.1, 0.25, 0.17, 0.23, 0, 0.15, 0.45);
+      break;
+    }
+    case 'kanuka': {
+      // kānuka: a thin, many-stemmed tree with a soft grey-green head
+      const c = C({ col: 0x3a4a2c, hi: 0x7a8a5a, y0: 0.45, y1: 1.02, C: [0, 0.65, 0], kf: 0.42, fleck: [0xf2efe2, 0.3, 0.3] });
+      speckle(0.022);
+      limb(L, [0.01, 0.0, 0], [0.08, 0.6, 0.03], 0.012, 0.007, bark, 3);
+      limb(L, [-0.01, 0.0, 0], [-0.09, 0.56, -0.05], 0.012, 0.007, bark, 3);
+      c.blob(0.02, 0.78, 0, 0.22, 0.22, 0.21, 0.5, 0.15, 0.3);
+      c.blob(-0.1, 0.64, -0.05, 0.15, 0.12, 0.14, 0, 0.15, 0.3);
       break;
     }
     default: { // gorse: a dense prickly clump of mounds, speckled yellow with flower
@@ -766,7 +878,7 @@ export class TreeSystem {
           P.fx('leaves', t.x, t.gy + t.H * (S.bush ? 0.5 : 0.72), t.z, n, S.leaf, S.bush ? t.r : t.H * 0.25);
           if (!S.bush && !t.dropped && jn > t.fellJ * 0.02) {
             t.dropped = true;
-            if (S.drop && P.debris) P.debris.spawn(S.drop === 'apples' ? 7 : 4, t.x, t.gy + t.H * 0.7, t.z, 0, 0, 0, t.H * 0.35, S.drop === 'apples' ? [0xc8281e, 0xd8482a, 0x9ab83a] : 0x5a4027, S.drop === 'apples' ? 0.11 : 0.14, 6);
+            if (S.drop && P.debris) { const fruit = S.drop === 'apples' || S.drop === 'kaki'; P.debris.spawn(fruit ? 7 : 4, t.x, t.gy + t.H * 0.7, t.z, 0, 0, 0, t.H * 0.35, S.drop === 'kaki' ? [0xf07818, 0xe8601a, 0xd88a2a] : fruit ? [0xc8281e, 0xd8482a, 0x9ab83a] : 0x5a4027, fruit ? 0.11 : 0.14, 6); }
             if (S.possum && this.rng.chance(S.possum)) {
               if (P.debris) P.debris.spawn(1, t.x, t.gy + t.H * 0.75, t.z, t.Jx / l * 2, 1, t.Jz / l * 2, 1, 0x6a5a4a, 0.42, 5);
               P._event('possum', { kind: 'possum', id: 'possum' + t.collider.id, name: 'Possum', x: t.x, y: t.gy + t.H * 0.7, z: t.z, award: AWARD_POSSUM });

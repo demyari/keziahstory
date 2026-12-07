@@ -1,7 +1,7 @@
 // The places to throw a tyre. Each area is a whole hill of its own (terrain, look and what stands on it); one is
 // built at a time (Terrain(seed, { area })) and the game swaps the world when the player picks another.
 //
-//   AREAS                      [{ id, name, place, blurb, build?, look, kit, siteIds }]
+//   AREAS                      [{ id, name, place, blurb, build?, look, kit, siteIds, meshScale? }]   meshScale: x the ground mesh's triangles
 //   areaById(id)               the area (Awhitu for anything unknown)
 //   areaOfSite(siteId)         the id of the area a launch spot is in ('' when no area has it)
 //   ALL_SITE_IDS               every launch spot in every area (fixed: known without building any hill)
@@ -34,10 +34,11 @@ export const AREAS = [
     id: 'kumano', name: 'Kumano', place: 'Kumano hills, Japan',
     blurb: 'A bowl of golden rice terraces under the cedars. Torii, lanterns, a pagoda and the village by the river.',
     build: buildKumano, kit: 'kumano', siteIds: KM_SITES.map((s) => s.id),
+    meshScale: 1.3,       // (the ground mesh needs more squares to show a whole bowl of terraces)
     look: {
       palette: {
         0: 0xb29a4a,   // pasture -> harvested paddy: golden rice stubble
-        1: 0x6f7a3e,   // long grass -> undergrowth and susuki
+        1: 0x4c5e2e,   // long grass -> terrace banks, undergrowth and the forest floor (dark: from afar it reads as the woods)
         2: 0x5a4a36,   // mud -> paddy mud
         3: 0x9a958a,   // sand -> river shingle
         4: 0x8e8c86,   // rock -> stone terrace walls (granite)

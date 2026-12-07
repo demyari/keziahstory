@@ -213,6 +213,37 @@ function personGeo(o = {}) {
   return g.build();
 }
 
+// ---- the other places (world/areas.js): drawn with these, behaving as one of the kinds above
+function quadGeo(o) {
+  // a four-legged beast from boxes: o = { body, len, h, w, legH, head, horns, shag, tail, neck }
+  const g = new GeoBuilder();
+  const L = o.len, H = o.h, Wd = o.w, lh = o.legH;
+  g.add(new THREE.BoxGeometry(L, H, Wd), mat(0, lh + H / 2, 0), o.body);
+  if (o.shag) g.add(new THREE.BoxGeometry(L * 0.95, H * 0.35, Wd * 1.08), mat(0, lh + H * 0.12, 0), o.shag);
+  const hx = L / 2 + (o.neck || 0.15), hy = lh + H * (o.headUp ?? 0.95);
+  if (o.neck) g.add(new THREE.BoxGeometry(o.neck * 1.4, H * 0.45, Wd * 0.45), mat(L / 2 + o.neck * 0.3, lh + H * 0.8, 0, 0, 0, -0.6), o.body);
+  g.add(new THREE.BoxGeometry(o.headL || 0.32, o.headH || 0.26, o.headW || 0.24), mat(hx, hy, 0), o.head ?? o.body);
+  if (o.horns) {
+    g.add(new THREE.BoxGeometry(0.06, 0.06, o.hornSpan || 0.7), mat(hx - 0.05, hy + 0.14, 0), o.horns);
+    g.add(new THREE.BoxGeometry(0.05, 0.22, 0.05), mat(hx - 0.08, hy + 0.24, (o.hornSpan || 0.7) / 2, 0.4, 0, 0), o.horns);
+    g.add(new THREE.BoxGeometry(0.05, 0.22, 0.05), mat(hx - 0.08, hy + 0.24, -(o.hornSpan || 0.7) / 2, -0.4, 0, 0), o.horns);
+  }
+  if (o.antlers) for (const z of [0.08, -0.08]) { g.add(new THREE.BoxGeometry(0.03, 0.32, 0.03), mat(hx - 0.06, hy + 0.28, z, z > 0 ? 0.3 : -0.3, 0, 0), o.antlers); g.add(new THREE.BoxGeometry(0.12, 0.03, 0.03), mat(hx - 0.02, hy + 0.32, z * 1.6), o.antlers); }
+  if (o.ears) for (const z of [0.09, -0.09]) g.add(new THREE.BoxGeometry(0.05, 0.12, 0.05), mat(hx - 0.06, hy + 0.17, z), o.ears);
+  if (o.tail) g.add(new THREE.BoxGeometry(0.06, o.tailL || 0.4, 0.06), mat(-L / 2 - 0.02, lh + H * 0.6, 0, 0, 0, o.tailUp ? -0.9 : 0.2), o.tail);
+  const lw = o.legW || 0.12;
+  for (const [x, z] of [[L * 0.36, Wd * 0.32], [L * 0.36, -Wd * 0.32], [-L * 0.36, Wd * 0.32], [-L * 0.36, -Wd * 0.32]]) g.add(new THREE.BoxGeometry(lw, lh + 0.04, lw), mat(x, lh / 2, z), o.legs ?? o.body);
+  return g.build();
+}
+function macaqueGeo() {
+  // a Japanese macaque sitting up: grey-brown fur, a red face
+  const g = new GeoBuilder(), fur = 0x9a8a78;
+  g.add(new THREE.IcosahedronGeometry(1, 0), mat(0, 0.3, 0, 0, 0, 0.25, 0.2, 0.26, 0.2), fur);
+  g.add(new THREE.IcosahedronGeometry(1, 0), mat(0.06, 0.6, 0, 0, 0, 0, 0.14, 0.13, 0.14), fur);
+  g.add(new THREE.BoxGeometry(0.06, 0.1, 0.12), mat(0.18, 0.59, 0), 0xd8504a);
+  for (const z of [0.12, -0.12]) { g.add(new THREE.BoxGeometry(0.08, 0.3, 0.08), mat(0.12, 0.2, z, 0, 0, 0.3), fur); g.add(new THREE.BoxGeometry(0.22, 0.08, 0.09), mat(0.05, 0.05, z), fur); }
+  return g.build();
+}
 // which mesh an animal is drawn with, and how to make it
 const MESHES = {
   sheep: () => sheepGeo(), cowAngus: () => cowGeo(false), cowHereford: () => cowGeo(true),
@@ -235,6 +266,20 @@ const MESHES = {
   beachRed: () => personGeo({ togs: 0xd82a2a, board: true, top: 0xe8b896, sleeves: false }),
   beachTogs: () => personGeo({ togs: 0x1c1c1c, top: 0x1c1c1c, sleeves: false, hair: 0x5a3a1c }),
   beachSun: () => personGeo({ togs: 0xf2c21a, top: 0xf2c21a, sleeves: false, hat: 0xf4ecd0 }),
+  // the other places
+  macaque: macaqueGeo,
+  crow: () => birdGeo(0x141418, 0x141418, 0x26262c, 0x26262c, { tail: 0x141418, wings: 0x1c1c22, size: 1.35 }),
+  heron: () => birdGeo(0xb8bcc4, 0xf0f0ec, 0xd8b020, 0x8a8a7a, { leg: 0.45, tail: 0x8a909a, size: 1.6 }),
+  sika: () => quadGeo({ body: 0x9a6a3e, len: 0.95, h: 0.42, w: 0.32, legH: 0.55, neck: 0.22, head: 0x8a5e36, headL: 0.28, headH: 0.18, headW: 0.16, headUp: 1.4, antlers: 0xd8ccb0, ears: 0x8a5e36, tail: 0xf2ece0, tailL: 0.14, tailUp: true, legW: 0.07 }),
+  shiba: () => quadGeo({ body: 0xd8803a, len: 0.62, h: 0.26, w: 0.24, legH: 0.24, head: 0xd8803a, headL: 0.22, headH: 0.2, headW: 0.2, headUp: 1.25, ears: 0xc8702a, tail: 0xf2e0c8, tailL: 0.18, tailUp: true, legs: 0xf2e0c8, legW: 0.07 }),
+  buffalo: () => quadGeo({ body: 0x2a2626, len: 1.8, h: 0.85, w: 0.8, legH: 0.62, head: 0x2a2626, headL: 0.45, headH: 0.38, headW: 0.34, headUp: 0.7, horns: 0x4a443e, hornSpan: 0.9, tail: 0x2a2626, tailL: 0.6, legW: 0.16 }),
+  yak: () => quadGeo({ body: 0x2e2420, len: 1.6, h: 0.85, w: 0.75, legH: 0.5, shag: 0x1e1814, head: 0x2e2420, headL: 0.4, headH: 0.36, headW: 0.32, headUp: 0.85, horns: 0xe8e0d0, hornSpan: 0.6, tail: 0xf0ece0, tailL: 0.5, legW: 0.15 }),
+  mule: () => quadGeo({ body: 0x6a4a32, len: 1.25, h: 0.6, w: 0.42, legH: 0.7, neck: 0.3, head: 0x5a3e2a, headL: 0.45, headH: 0.22, headW: 0.2, headUp: 1.35, ears: 0x5a3e2a, tail: 0x2a201a, tailL: 0.5, legW: 0.1 }),
+  weka: () => birdGeo(0x7a5a3a, 0x6a4a30, 0x8a4a2a, 0x8a5a3a, { tail: 0x5a4028, size: 1.3 }),
+  farmerJp: () => personGeo({ top: 0x3a4a6a, legs: 0x3a4a6a, hat: 0xd8c070 }),
+  villager: () => personGeo({ top: 0xb83a4a, legs: 0x3a3a44, skin: 0xc8946a, hair: 0x1a1a1a }),
+  trekker: () => personGeo({ top: 0xf2c21a, legs: 0x3a4a5a, hat: 0xe86a1a }),
+  porter: () => personGeo({ top: 0x6a6a5a, legs: 0x4a4a44, skin: 0xb8845a, hair: 0x1a1a1a }),
 };
 const meshKey = (a) => a.look || (a.kind === 'cow' ? (a.breed === 'Angus' ? 'cowAngus' : 'cowHereford') : a.kind);
 
@@ -249,7 +294,7 @@ export class AnimalSystem {
   }
 
   // region: { poly } or { x, z, r } (where it may wander), or null
-  // o: { look (which mesh), name, award (instead of the kind's own), tint, hidden (until release()), night (only out at night) }
+  // o: { look (which mesh), name, award (instead of the kind's own), pop (its burst award), roast (its fire line), tint, hidden (until release()), night (only out at night) }
   add(kind, x, z, yaw, region, breed, o = {}) {
     const S = SPEC[kind];
     const a = {
@@ -258,7 +303,7 @@ export class AnimalSystem {
       cy: 0, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0, q: new THREE.Quaternion(),
       Jx: 0, Jy: 0, Jz: 0, hitX: 0, hitZ: 0, cool: 0, dirty: true, hitCount: 0,
       Jacc: 0, jAge: 9, hitSpeed: 0, dead: false, roast: false, lift: 0, tint: 0xffffff,
-      look: o.look || null, award: o.award || S.award || null, tint0: o.tint ?? null, hidden: !!o.hidden, hidden0: !!o.hidden, night: !!o.night,
+      look: o.look || null, award: o.award || S.award || null, popAward: o.pop || null, roastHit: o.roast || null, tint0: o.tint ?? null, hidden: !!o.hidden, hidden0: !!o.hidden, night: !!o.night,
       fireT: 0, fireN: 0, cool2: 0, swoops: 0, pass: 0, paper: 0,
     };
     a.collider = this.props.addCollider({
@@ -396,7 +441,7 @@ export class AnimalSystem {
     P.fx('splat', a.x, a.gy, a.z, 1, 0x7a0c0c, S.r * (S.feathers ? 1.6 : 2.6));
     if (P.debris && S.gib.length) P.debris.spawn(Math.round((S.feathers ? 6 : 14) * big), a.x, a.cy, a.z, vx, 2.5, vz, 5 + big * 2, S.gib, S.feathers ? 0.07 : 0.1 + 0.08 * big, 4);
     if (a.fireT > 0) { a.fireT = 0; this.alight = Math.max(0, (this.alight || 0) - 1); }
-    const base = POP[a.kind] || { key: a.kind + 'Pop', pts: Math.round((S.award ? S.award.pts : 100) * 1.8), hit: `${cap(S.name)} exploded!`, line: `${cap(S.name)} exploded`, group: 'animal' };
+    const base = a.popAward || POP[a.kind] || { key: a.kind + 'Pop', pts: Math.round((S.award ? S.award.pts : 100) * 1.8), hit: `${cap(S.name)} exploded!`, line: `${cap(S.name)} exploded`, group: 'animal' };
     P._event(a.kind + 'Pop', { collider: a.collider, kind: a.kind, id: 'pop' + a.collider.id, name: a.collider.name, exploded: true, x: a.x, y: a.cy, z: a.z, award: ns ? undefined : base, ns: ns || undefined });
   }
 
@@ -454,7 +499,7 @@ export class AnimalSystem {
     a.roast = true; a.roastT = 4;
     if (a.mesh) { a.mesh.setColorAt(a.inst, _col.setHex(0x2a2018)); if (a.mesh.instanceColor) a.mesh.instanceColor.needsUpdate = true; }
     this.props._event('roast', { collider: a.collider, kind: 'roast', id: 'roast' + a.collider.id, name: a.collider.name, x: a.x, y: a.cy, z: a.z,
-      award: a.ns ? undefined : { key: 'roast', pts: 150, hit: ROAST[a.kind] || 'Roasted!', line: 'Animals roasted', group: 'fire' } });
+      award: a.ns ? undefined : { key: 'roast', pts: 150, hit: a.roastHit || ROAST[a.kind] || 'Roasted!', line: 'Animals roasted', group: 'fire' } });
   }
 
   /**

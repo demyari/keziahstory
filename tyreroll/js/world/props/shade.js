@@ -9,7 +9,8 @@ import { patching } from '../../render/shaderPatch.js';
 
 // how wide the crown is, as a fraction of the tree's height
 const CROWN = { pine: 0.2, macrocarpa: 0.4, pohutukawa: 0.62, totara: 0.34, cabbage: 0.2, poplar: 0.13, willow: 0.5, nikau: 0.26, kowhai: 0.4, apple: 0.5,
-  manuka: 0.3, ponga: 0.36, deadTree: 0.14 };
+  manuka: 0.3, ponga: 0.36, deadTree: 0.14, sugi: 0.17, bamboo: 0.12, momiji: 0.45, kaki: 0.45, blackPine: 0.4, rhododendron: 0.4, deodar: 0.22,
+  alder: 0.3, beech: 0.36, kanuka: 0.3 };
 
 export function buildShade(P, sunDir = [-0.7, 0.45, -0.5]) {
   const T = P.terrain, trees = P.trees.trees;

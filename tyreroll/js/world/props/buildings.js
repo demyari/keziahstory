@@ -1,0 +1,313 @@
+// The buildings of the other places (world/areas.js): drawn into the same merged mesh as Awhitu's woolshed and
+// farmhouse (scenery.js StaticBuilder), each with a box collider round it. They do not break; the stuff round them does.
+//
+//   const B = new Buildings(sb)      sb: the props' StaticBuilder
+//   B.tileHouse / thatchHouse / shrine / pagoda / torii / footbridge          (Kumano)
+//   B.stoneHouse / lodge / tinShed / stupa / gompa / chorten / maniWall / suspensionBridge / flagLine   (Ghandruk)
+//   B.bach / boatshed / jetty / mooredBoat / musselLine                     (Kenepuru)
+// Each takes the ground position, a yaw (THREE yaw: the frame's local +X runs along it) and its size.
+import { MATERIALS } from './scenery.js';
+
+const { TIMBER, CONCRETE, IRON, ROCK } = MATERIALS;
+const VERMILION = 0xc8401e;
+const PRAYER = [0x2a62c8, 0xf4f4f0, 0xd8281e, 0x2a9a4a, 0xf2c21a];          // the five colours, in their order
+
+export class Buildings {
+  constructor(sb) {
+    this.sb = sb;
+    this.props = sb.props;
+    this.T = sb.props.terrain;
+  }
+
+  /** A frame on the highest corner of the footprint, and the plinth under it down to the lowest. */
+  _pad(x, z, yaw, hx, hz, col, lift = 0.3) {
+    const sb = this.sb, F0 = sb.frame(x, 0, z, yaw);
+    const { lo, hi } = sb.groundRange(F0, hx, hz);
+    const F = sb.frame(x, hi + lift, z, yaw);
+    const deep = hi - lo + lift + 0.4;
+    sb.box(F, 0, -deep / 2, 0, hx * 2, deep, hz * 2, col);
+    return { F, deep };
+  }
+
+  /** Hip roof over a hx by hz box from eave height e to ridge r, overhang o, ridge half-length rl. */
+  _hip(F, hx, hz, e, r, o, rl, c1, c2) {
+    const sb = this.sb;
+    sb.quadL(F, [-hx - o, e, hz + o], [hx + o, e, hz + o], [rl, r, 0], [-rl, r, 0], c1);
+    sb.quadL(F, [hx + o, e, -hz - o], [-hx - o, e, -hz - o], [-rl, r, 0], [rl, r, 0], c1);
+    sb.triL(F, [hx + o, e, hz + o], [hx + o, e, -hz - o], [rl, r, 0], c2);
+    sb.triL(F, [-hx - o, e, -hz - o], [-hx - o, e, hz + o], [-rl, r, 0], c2);
+  }
+
+  /** Gable roof along x: eaves at e, ridge at r. */
+  _gable(F, hx, hz, e, r, o, c1, c2, wall) {
+    const sb = this.sb;
+    sb.quadL(F, [-hx - o, e, hz + o], [hx + o, e, hz + o], [hx + o, r, 0], [-hx - o, r, 0], c1);
+    sb.quadL(F, [hx + o, e, -hz - o], [-hx - o, e, -hz - o], [-hx - o, r, 0], [hx + o, r, 0], c2);
+    sb.triL(F, [hx, e, hz], [hx, e, -hz], [hx, r, 0], wall);
+    sb.triL(F, [-hx, e, -hz], [-hx, e, hz], [-hx, r, 0], wall);
+  }
+
+  // ------------------------------------------------------------------ Kumano
+  tileHouse(x, z, yaw, w = 10, d = 8) {
+    const sb = this.sb, hx = w / 2, hz = d / 2;
+    const { F, deep } = this._pad(x, z, yaw, hx + 0.6, hz + 0.6, 0x8a867e);
+    const plaster = 0xece6d6, post = 0x4a3426;
+    sb.box(F, 0, 1.45, 0, w, 2.9, d, plaster);
+    for (const lx of [-hx, -hx / 3, hx / 3, hx]) { sb.box(F, lx, 1.45, hz + 0.02, 0.18, 2.9, 0.06, post); sb.box(F, lx, 1.45, -hz - 0.02, 0.18, 2.9, 0.06, post); }
+    sb.box(F, 0, 0.12, hz + 0.02, w, 0.24, 0.06, post);
+    for (const lx of [-hx / 1.5, 0, hx / 1.5]) sb.box(F, lx, 1.5, hz + 0.05, hx / 2.2, 1.6, 0.04, 0xd8c8a0);      // shoji
+    sb.box(F, 0, 0.4, hz + 0.9, w * 0.9, 0.1, 1.4, 0x7a5a3e);                                                     // the engawa
+    this._hip(F, hx, hz, 2.9, 4.9, 0.9, hx * 0.45, 0x3e4650, 0x343c46);
+    sb.box(F, 0, 4.95, 0, w * 0.5, 0.25, 0.45, 0x2a3038);
+    sb.collider('house', 'Tiled farmhouse', F, 0, (5 - deep) / 2, 0, hx + 0.6, (5 + deep) / 2, hz + 0.6, TIMBER);
+    this.props.footprints.push({ x, z, r: Math.hypot(hx, hz) + 1.5 });
+  }
+
+  thatchHouse(x, z, yaw, w = 11, d = 8) {
+    const sb = this.sb, hx = w / 2, hz = d / 2;
+    const { F, deep } = this._pad(x, z, yaw, hx + 0.8, hz + 0.8, 0x7a7266);
+    const wall = 0x8a6a48, post = 0x3e2a1e;
+    sb.box(F, 0, 1.3, 0, w, 2.6, d, wall);
+    for (const lx of [-hx, 0, hx]) sb.box(F, lx, 1.3, hz + 0.02, 0.2, 2.6, 0.06, post);
+    sb.box(F, hx / 2, 1.2, hz + 0.04, 1.6, 2.0, 0.04, 0xd8c8a0);
+    // a deep, steep thatch hip, nearly to the ground, its ridge capped
+    this._hip(F, hx, hz, 2.2, 7.4, 1.2, hx * 0.35, 0x8a7448, 0x7a6640);
+    sb.box(F, 0, 7.45, 0, w * 0.4, 0.4, 0.8, 0x3e3a30);
+    sb.collider('house', 'Thatched farmhouse', F, 0, (7.4 - deep) / 2, 0, hx + 1.0, (7.4 + deep) / 2, hz + 1.0, TIMBER);
+    this.props.footprints.push({ x, z, r: Math.hypot(hx, hz) + 2 });
+  }
+
+  shrine(x, z, yaw) {
+    // a small honden on posts: vermilion frame, white walls, copper-green roof with crossed chigi at the ends
+    const sb = this.sb, hx = 3.2, hz = 2.6;
+    const { F, deep } = this._pad(x, z, yaw, hx + 1.4, hz + 1.4, 0x9a968e, 0.5);
+    for (const lx of [-hx, hx]) for (const lz of [-hz, hz]) sb.cyl(F, lx, 1.6, lz, 0.16, 3.2, 6, VERMILION);
+    sb.box(F, 0, 0.9, 0, hx * 2, 0.2, hz * 2, 0x6a4a32);
+    sb.box(F, 0, 2.1, 0, hx * 2 - 0.4, 2.2, hz * 2 - 0.4, 0xf2eee4);
+    sb.box(F, 0, 3.25, 0, hx * 2 + 0.4, 0.2, hz * 2 + 0.4, VERMILION);
+    this._gable(F, hx, hz, 3.3, 5.6, 1.2, 0x4a7a6a, 0x3e6a5a, 0xf2eee4);
+    for (const lx of [-hx - 1.0, hx + 1.0]) { sb.box(F, lx, 6.0, 0, 0.12, 1.4, 0.12, 0x3a3a30, 0.5, 0, 0); sb.box(F, lx, 6.0, 0, 0.12, 1.4, 0.12, 0x3a3a30, -0.5, 0, 0); }
+    sb.box(F, 0, 0.6, hz + 1.6, 2.6, 0.5, 1.6, 0x8a867e);                    // the steps up
+    sb.box(F, 0, 1.15, hz + 0.6, 1.4, 0.7, 0.7, 0x5a3a26);                    // the offering box
+    sb.collider('shrine', 'Shrine', F, 0, (5.8 - deep) / 2, 0, hx + 1.2, (5.8 + deep) / 2, hz + 1.2, TIMBER);
+    this.props.footprints.push({ x, z, r: 6 });
+  }
+
+  pagoda(x, z, yaw, tiers = 5) {
+    const sb = this.sb, base = 4.2;
+    const { F, deep } = this._pad(x, z, yaw, base + 1.2, base + 1.2, 0x9a968e, 0.8);
+    let y = 0;
+    for (let k = 0; k < tiers; k++) {
+      const s = base * (1 - k * 0.11), h = k === 0 ? 3.6 : 2.6;
+      sb.box(F, 0, y + h / 2, 0, s * 2 - 1.2, h, s * 2 - 1.2, k % 2 ? 0xf2eee4 : VERMILION);
+      sb.box(F, 0, y + h * 0.55, s - 0.58, s * 0.6, h * 0.5, 0.05, 0x3a2a1e);
+      y += h;
+      // the roof of this tier: wide, shallow, dark, its corners lifted
+      const r = s + 1.6;
+      this._hip(F, s - 0.6, s - 0.6, y, y + 1.2, 1.9, 0.3, 0x2e343a, 0x262c32);
+      for (const [a, b] of [[r, r], [r, -r], [-r, r], [-r, -r]]) sb.box(F, a * 0.98, y + 0.25, b * 0.98, 0.35, 0.2, 0.35, 0x2e343a);
+      y += 0.9;
+    }
+    sb.cyl(F, 0, y + 3.2, 0, 0.16, 6.4, 6, 0xc8a040);                                  // the sōrin
+    for (let k = 0; k < 7; k++) sb.cyl(F, 0, y + 1.2 + k * 0.6, 0, 0.42 - k * 0.03, 0.1, 8, 0xb89030);
+    sb.collider('pagoda', 'Five-storey pagoda', F, 0, (y - deep) / 2, 0, base, (y + deep) / 2, base, TIMBER);
+    this.props.addCollider({ type: 'cylinder', x, z, y0: F.y + y - 0.2, y1: F.y + y + 6.4, r: 0.4, mass: Infinity, material: { ...IRON }, stiffness: IRON.stiffness, damping: IRON.damping, kind: 'pagoda', name: 'Pagoda spire', broken: false });
+    this.props.footprints.push({ x, z, r: base + 3 });
+  }
+
+  torii(x, z, yaw, span = 5.4, h = 5.2) {
+    // the posts stand either side of the path (the frame's local z), the beams across it
+    const sb = this.sb, gy = this.T.heightAt(x, z);
+    const F = sb.frame(x, gy, z, yaw);
+    for (const lz of [-span / 2, span / 2]) {
+      sb.cyl(F, 0, h / 2, lz, 0.24, h, 8, VERMILION);
+      sb.cyl(F, 0, 0.2, lz, 0.32, 0.4, 8, 0x2a2a2a);
+      const p = sb.toWorld(F, 0, 0, lz);
+      this.props.addCollider({ type: 'cylinder', x: p.x, z: p.z, y0: gy - 0.3, y1: gy + h, r: 0.26, mass: Infinity, material: { ...TIMBER }, stiffness: TIMBER.stiffness, damping: TIMBER.damping, kind: 'torii', name: 'Torii gate', broken: false });
+    }
+    sb.box(F, 0, h - 0.75, 0, 0.3, 0.35, span + 1.0, VERMILION);                          // nuki
+    sb.box(F, 0, h + 0.05, 0, 0.42, 0.45, span + 2.2, VERMILION);                         // kasagi
+    sb.box(F, 0, h + 0.36, 0, 0.5, 0.2, span + 2.6, 0x1e1e1e);
+    sb.box(F, 0, h - 0.35, 0, 0.12, 0.7, 0.5, 0x1e1e1e);                                  // the plaque
+  }
+
+  footbridge(x0, z0, x1, z1, col = VERMILION) {
+    // a timber footbridge with a gentle arch from bank to bank: deck colliders the tyre can roll over
+    const sb = this.sb, L = Math.hypot(x1 - x0, z1 - z0), n = Math.max(4, Math.round(L / 5));
+    const y0 = this.T.heightAt(x0, z0) + 0.4, y1 = this.T.heightAt(x1, z1) + 0.4, yaw = Math.atan2(-(z1 - z0), x1 - x0);
+    for (let i = 0; i < n; i++) {
+      const t0 = i / n, t1 = (i + 1) / n, tm = (t0 + t1) / 2;
+      const arch = (t) => y0 + (y1 - y0) * t + Math.sin(t * Math.PI) * Math.min(3.5, L * 0.08);
+      const xm = x0 + (x1 - x0) * tm, zm = z0 + (z1 - z0) * tm, ym = arch(tm), pitch = Math.atan2(arch(t1) - arch(t0), L / n);
+      const F = sb.frame(xm, ym, zm, yaw);
+      sb.box(F, 0, 0, 0, L / n + 0.05, 0.2, 2.4, 0x7a5a3e, 0, 0, pitch);
+      for (const lz of [-1.2, 1.2]) { sb.box(F, 0, 0.9, lz, L / n + 0.05, 0.1, 0.1, col, 0, 0, pitch); sb.box(F, -L / n / 2, 0.45, lz, 0.14, 0.9, 0.14, col); }
+      this.props.addCollider({ type: 'box', cx: xm, cy: ym - 0.1, cz: zm, hx: L / n / 2 + 0.05, hy: 0.12, hz: 1.2, yaw, mass: Infinity, material: { ...TIMBER }, stiffness: TIMBER.stiffness, damping: TIMBER.damping, kind: 'bridge', name: 'Footbridge', broken: false });
+    }
+    for (const [x, z] of [[x0, z0], [x1, z1]]) this.props.footprints.push({ x, z, r: 3 });
+  }
+
+  // ------------------------------------------------------------------ Ghandruk
+  stoneHouse(x, z, yaw, w = 8, d = 6, two = false) {
+    // dry stone walls, timber window frames painted blue, a grey slate roof; lodges have two storeys and a terrace
+    const sb = this.sb, hx = w / 2, hz = d / 2, H = two ? 5.6 : 3.0;
+    const { F, deep } = this._pad(x, z, yaw, hx + 0.4, hz + 0.4, 0x7e7a72);
+    sb.box(F, 0, H / 2, 0, w, H, d, 0x9a968c);
+    for (let k = 0; k < (two ? 2 : 1); k++) for (const lx of [-hx / 2, hx / 2]) sb.box(F, lx, 1.5 + k * 2.7, hz + 0.04, 1.1, 1.0, 0.06, two ? 0x2a7a8a : 0x2a4a8a);
+    sb.box(F, 0, 1.0, hz + 0.04, 0.9, 1.9, 0.06, 0x5a3a26);
+    this._gable(F, hx, hz, H, H + 1.6, 0.5, 0x5a5e62, 0x4e5256, 0x9a968c);
+    if (two) sb.box(F, 0, 0.15, hz + 1.8, w, 0.3, 3.0, 0x8a867e);
+    sb.collider('house', two ? 'Trekking lodge' : 'Stone house', F, 0, (H + 1.6 - deep) / 2, 0, hx + 0.5, (H + 1.6 + deep) / 2, hz + 0.5, ROCK);
+    this.props.footprints.push({ x, z, r: Math.hypot(hx, hz) + 1 });
+  }
+
+  tinShed(x, z, yaw, w = 5, d = 4) {
+    const sb = this.sb, hx = w / 2, hz = d / 2;
+    const { F, deep } = this._pad(x, z, yaw, hx, hz, 0x7e7a72);
+    sb.corrWall(F, -hx, hx, 0, 2.3, hz, 1, 0xa8a49a, 0x96928a);
+    sb.corrWall(F, -hx, hx, 0, 2.3, -hz, -1, 0xa8a49a, 0x96928a);
+    sb.corrWallZ(F, -hz, hz, 0, 2.3, hx, 1, 0xa8a49a, 0x96928a);
+    sb.corrWallZ(F, -hz, hz, 0, 2.3, -hx, -1, 0xa8a49a, 0x96928a);
+    sb.quadL(F, [-hx - 0.3, 2.5, hz + 0.3], [hx + 0.3, 2.5, hz + 0.3], [hx + 0.3, 2.9, -hz - 0.3], [-hx - 0.3, 2.9, -hz - 0.3], 0x2a6ac8);
+    sb.collider('shed', 'Tin shed', F, 0, (2.9 - deep) / 2, 0, hx + 0.3, (2.9 + deep) / 2, hz + 0.3, IRON);
+    this.props.footprints.push({ x, z, r: Math.hypot(hx, hz) + 0.5 });
+  }
+
+  stupa(x, z, yaw, s = 1) {
+    // a white dome on a stepped base, a square harmika with the painted eyes, a gold spire of rings
+    const sb = this.sb, gy = this.T.heightAt(x, z), F = sb.frame(x, gy, z, yaw);
+    sb.box(F, 0, 0.5 * s, 0, 9 * s, 1.0 * s, 9 * s, 0xe8e4da);
+    sb.box(F, 0, 1.3 * s, 0, 7 * s, 0.6 * s, 7 * s, 0xf2eee6);
+    sb.cyl(F, 0, 2.9 * s, 0, 3.1 * s, 2.6 * s, 12, 0xf6f4ee);
+    sb.cyl(F, 0, 4.4 * s, 0, 2.3 * s, 0.6 * s, 12, 0xf6f4ee);
+    sb.box(F, 0, 5.2 * s, 0, 1.6 * s, 1.0 * s, 1.6 * s, 0xd8b040);
+    for (const r of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) sb.box(F, Math.cos(r) * 0.81 * s, 5.2 * s, Math.sin(r) * 0.81 * s, 0.6 * s, 0.25 * s, 0.6 * s, 0x2a3a8a, 0, r, 0);
+    for (let k = 0; k < 9; k++) sb.cyl(F, 0, 5.9 * s + k * 0.36 * s, 0, (0.75 - k * 0.07) * s, 0.22 * s, 8, 0xd8a830);
+    sb.cyl(F, 0, 9.4 * s, 0, 0.12 * s, 0.6 * s, 6, 0xd8a830);
+    this.props.addCollider({ type: 'cylinder', x, z, y0: gy - 0.5, y1: gy + 5.6 * s, r: 3.6 * s, mass: Infinity, material: { ...CONCRETE }, stiffness: CONCRETE.stiffness, damping: CONCRETE.damping, kind: 'stupa', name: 'Stupa', broken: false });
+    this.props.footprints.push({ x, z, r: 6 * s });
+    return F;
+  }
+
+  chorten(x, z, yaw) { return this.stupa(x, z, yaw, 0.35); }
+
+  gompa(x, z, yaw, w = 14, d = 10) {
+    const sb = this.sb, hx = w / 2, hz = d / 2;
+    const { F, deep } = this._pad(x, z, yaw, hx + 0.6, hz + 0.6, 0x8a867e);
+    sb.box(F, 0, 2.6, 0, w, 5.2, d, 0xf0ece2);
+    sb.box(F, 0, 5.0, 0, w + 0.1, 0.8, d + 0.1, 0x8a1e1e);                              // the red band under the eaves
+    for (const lx of [-hx / 2, 0, hx / 2]) sb.box(F, lx, 3.0, hz + 0.04, 1.3, 1.4, 0.06, 0x2a2a2a);
+    sb.box(F, 0, 1.3, hz + 0.04, 2.0, 2.6, 0.06, 0xb02a1e);
+    this._hip(F, hx, hz, 5.4, 7.2, 0.8, hx * 0.5, 0xc8a040, 0xb89030);
+    sb.cyl(F, 0, 7.8, 0, 0.3, 1.2, 8, 0xd8b040);
+    sb.collider('gompa', 'Gompa', F, 0, (7.2 - deep) / 2, 0, hx + 0.8, (7.2 + deep) / 2, hz + 0.8, ROCK);
+    this.props.footprints.push({ x, z, r: Math.hypot(hx, hz) + 1.5 });
+  }
+
+  maniWall(points) {
+    // a low wall of carved stones; the tyre bounces off it
+    const sb = this.sb;
+    for (let i = 0; i < points.length - 1; i++) {
+      const a = points[i], b = points[i + 1], L = Math.hypot(b.x - a.x, b.z - a.z);
+      if (L < 0.5) continue;
+      const xm = (a.x + b.x) / 2, zm = (a.z + b.z) / 2, yaw = Math.atan2(-(b.z - a.z), b.x - a.x), gy = this.T.heightAt(xm, zm);
+      const F = sb.frame(xm, gy, zm, yaw);
+      sb.box(F, 0, 0.55, 0, L + 0.1, 1.3, 1.2, 0x8a867c);
+      sb.box(F, 0, 1.26, 0, L + 0.2, 0.14, 1.4, 0x6a665e);
+      for (let k = 0; k < Math.floor(L / 0.9); k++) sb.box(F, -L / 2 + 0.45 + k * 0.9, 0.7, 0.61, 0.7, 0.5, 0.02, k % 3 ? 0x5a5e66 : 0x3a4a6a);
+      sb.collider('wall', 'Mani wall', F, 0, 0.5, 0, L / 2 + 0.05, 0.9, 0.62, ROCK);
+    }
+  }
+
+  suspensionBridge(x0, z0, y0, x1, z1, y1) {
+    // a steel deck slung from two cables between towers, with prayer flags along it
+    const sb = this.sb, L = Math.hypot(x1 - x0, z1 - z0), n = Math.max(6, Math.round(L / 4)), yaw = Math.atan2(-(z1 - z0), x1 - x0);
+    const sag = Math.min(6, L * 0.05), at = (t) => y0 + (y1 - y0) * t - Math.sin(t * Math.PI) * sag;
+    for (let i = 0; i < n; i++) {
+      const t0 = i / n, t1 = (i + 1) / n, tm = (t0 + t1) / 2;
+      const xm = x0 + (x1 - x0) * tm, zm = z0 + (z1 - z0) * tm, ym = at(tm), pitch = Math.atan2(at(t1) - at(t0), L / n);
+      const F = sb.frame(xm, ym, zm, yaw);
+      sb.box(F, 0, 0, 0, L / n + 0.05, 0.1, 1.6, 0x6a6e72, 0, 0, pitch);
+      for (const lz of [-0.85, 0.85]) {
+        sb.box(F, 0, 1.1, lz, L / n + 0.05, 0.04, 0.04, 0x8a8e92, 0, 0, pitch);
+        sb.box(F, -L / n / 2, 0.55, lz, 0.04, 1.1, 0.04, 0x8a8e92);
+        sb.box(F, 0, 1.3, lz, 0.5, 0.35, 0.02, PRAYER[(i * 2 + (lz > 0 ? 1 : 0)) % 5]);
+      }
+      this.props.addCollider({ type: 'box', cx: xm, cy: ym - 0.05, cz: zm, hx: L / n / 2 + 0.05, hy: 0.08, hz: 0.8, yaw, mass: Infinity, material: { ...IRON }, stiffness: IRON.stiffness, damping: IRON.damping, kind: 'bridge', name: 'Suspension bridge', broken: false });
+    }
+    for (const [x, z, y] of [[x0, z0, y0], [x1, z1, y1]]) {
+      const F = sb.frame(x, y, z, yaw);
+      for (const lz of [-1.1, 1.1]) sb.box(F, 0, 1.6, lz, 0.35, 3.2, 0.35, 0x5a5e62);
+      sb.box(F, 0, 3.2, 0, 0.35, 0.3, 2.6, 0x5a5e62);
+      this.props.footprints.push({ x, z, r: 3 });
+    }
+  }
+
+  /** A string of prayer flags from a to b on two poles (no collider: the tyre goes through them). */
+  flagLine(fixed, a, b, mat, THREE) {
+    const ya = this.T.heightAt(a.x, a.z), yb = this.T.heightAt(b.x, b.z), L = Math.hypot(b.x - a.x, b.z - a.z);
+    const h = 4.5, n = Math.max(4, Math.round(L / 0.7));
+    fixed.add(new THREE.CylinderGeometry(0.05, 0.06, h + 0.5, 5), mat(a.x, ya + (h + 0.5) / 2, a.z), 0x6a5a48);
+    fixed.add(new THREE.CylinderGeometry(0.05, 0.06, h + 0.5, 5), mat(b.x, yb + (h + 0.5) / 2, b.z), 0x6a5a48);
+    const yaw = Math.atan2(-(b.z - a.z), b.x - a.x);
+    for (let k = 0; k < n; k++) {
+      const t = (k + 0.5) / n, x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t;
+      const y = ya + h + (yb - ya) * t - Math.sin(t * Math.PI) * Math.min(1.6, L * 0.04) - 0.22;
+      fixed.add(new THREE.PlaneGeometry(0.42, 0.42), mat(x, y, z, 0, yaw, 0.12 * Math.sin(k * 2.1)), PRAYER[k % 5]);
+    }
+  }
+
+  // ------------------------------------------------------------------ Kenepuru
+  bach(x, z, yaw, w = 8, d = 6, col = 0xf2eee4) {
+    // a fibrolite-and-weatherboard holiday cottage, its deck facing the water
+    const sb = this.sb, hx = w / 2, hz = d / 2;
+    const { F, deep } = this._pad(x, z, yaw, hx, hz, 0x6a5d50, 0.6);
+    sb.corrWall(F, -hx, hx, 0, 2.5, hz, 1, col, col - 0x0a0a0a, 1.0);
+    sb.corrWall(F, -hx, hx, 0, 2.5, -hz, -1, col, col - 0x0a0a0a, 1.0);
+    sb.corrWallZ(F, -hz, hz, 0, 2.5, hx, 1, col, col - 0x0a0a0a, 1.0);
+    sb.corrWallZ(F, -hz, hz, 0, 2.5, -hx, -1, col, col - 0x0a0a0a, 1.0);
+    sb.quadL(F, [-hx - 0.4, 2.5, hz + 0.6], [hx + 0.4, 2.5, hz + 0.6], [hx + 0.4, 3.4, -hz - 0.4], [-hx - 0.4, 3.4, -hz - 0.4], 0x4a6a8a);
+    sb.box(F, -1, 1.4, hz + 0.03, 2.6, 1.3, 0.05, 0x3b4b57);
+    sb.box(F, 2, 1.0, hz + 0.03, 0.9, 2.0, 0.05, 0xd8402a);
+    sb.box(F, 0, -0.1, hz + 1.6, w, 0.14, 3.0, 0x9a7a5a);
+    sb.collider('house', 'Bach', F, 0, (3.4 - deep) / 2, 0, hx + 0.4, (3.4 + deep) / 2, hz + 0.4, TIMBER);
+    this.props.footprints.push({ x, z, r: Math.hypot(hx, hz) + 1.5 });
+  }
+
+  boatshed(x, z, yaw) {
+    const sb = this.sb, hx = 3.5, hz = 4.5;
+    const { F, deep } = this._pad(x, z, yaw, hx, hz, 0x5a4e42, 0.2);
+    sb.corrWallZ(F, -hz, hz, 0, 3.4, hx, 1, 0xb84a2a, 0xa8402a);
+    sb.corrWallZ(F, -hz, hz, 0, 3.4, -hx, -1, 0xb84a2a, 0xa8402a);
+    sb.corrWall(F, -hx, hx, 0, 3.4, -hz, -1, 0xb84a2a, 0xa8402a);
+    sb.box(F, 0, 1.6, hz + 0.02, hx * 2 - 0.6, 3.0, 0.05, 0xf2eee4);
+    this._gable(F, hz, hx, 3.4, 5.0, 0.4, 0x8a8e92, 0x7a7e82, 0xb84a2a);
+    sb.collider('shed', 'Boatshed', F, 0, (5 - deep) / 2, 0, hx + 0.3, (5 + deep) / 2, hz + 0.3, IRON);
+    this.props.footprints.push({ x, z, r: 6 });
+  }
+
+  jetty(x, z, yaw, len = 50) {
+    // timber piles and a deck from the shore out over the water (yaw: the direction it runs out, atan2(dx, dz))
+    const sb = this.sb, dx = Math.sin(yaw), dz = Math.cos(yaw), y = Math.max(1.6, this.T.heightAt(x, z) + 0.3);
+    const fyaw = Math.atan2(-dz, dx);
+    for (let s = 0; s < len; s += 5) {
+      const xm = x + dx * (s + 2.5), zm = z + dz * (s + 2.5);
+      const F = sb.frame(xm, y, zm, fyaw);
+      sb.box(F, 0, 0, 0, 5.05, 0.25, 2.6, 0x9a7a5a);
+      for (const lz of [-1.2, 1.2]) sb.cyl(F, 2.5, -2.5, lz, 0.14, 5.4, 6, 0x5a4a3a);
+      this.props.addCollider({ type: 'box', cx: xm, cy: y - 0.1, cz: zm, hx: 2.55, hy: 0.15, hz: 1.3, yaw: fyaw, mass: Infinity, material: { ...TIMBER }, stiffness: TIMBER.stiffness, damping: TIMBER.damping, kind: 'jetty', name: 'Jetty', broken: false });
+    }
+    this.props.footprints.push({ x, z, r: 3 });
+    return { y, x1: x + dx * len, z1: z + dz * len };
+  }
+
+  /** A boat at anchor (no collider: the tyre floats past it). */
+  mooredBoat(fixed, x, z, yaw, mat, THREE, col) {
+    fixed.add(new THREE.BoxGeometry(2.2, 0.8, 6.5), mat(x, 0.25, z, 0, yaw, 0), col);
+    fixed.add(new THREE.ConeGeometry(1.1, 2.2, 4, 1).rotateX(Math.PI / 2).rotateY(Math.PI / 4), mat(x + Math.sin(yaw) * 4.2, 0.25, z + Math.cos(yaw) * 4.2, 0, yaw, 0), col);
+    fixed.add(new THREE.BoxGeometry(1.6, 1.3, 2.0), mat(x - Math.sin(yaw) * 0.6, 1.2, z - Math.cos(yaw) * 0.6, 0, yaw, 0), 0xf2f2ee);
+    fixed.add(new THREE.CylinderGeometry(0.05, 0.05, 6, 5), mat(x + Math.sin(yaw) * 0.8, 3.6, z + Math.cos(yaw) * 0.8), 0xd8d8d0);
+  }
+}
+
+export { PRAYER };

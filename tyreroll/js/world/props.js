@@ -35,6 +35,7 @@ import { buildShade } from './props/shade.js';
 import { ExtrasSystem } from './props/extras.js';
 import { TrafficSystem } from './props/traffic.js';
 import { addBeachgoers } from './props/beach.js';
+import { layoutKit } from './props/kits.js';
 
 export { WIRE };
 
@@ -501,15 +502,19 @@ export class Props {
     this.fire = new FireSystem(this);
     this.stuff = new StuffSystem(this);
     this.extras = new ExtrasSystem(this);
-    this._buildings(feats);
-    this._fences(feats);
-    this._statics(feats);
-    this._trees(feats);
-    this._power(feats);
-    this._troughsRocks(feats);
-    this._loose(feats);
-    this._animals(feats);
-    this._stuff(feats);
+    // (Awhitu's farm, and the Sounds' station, are laid out here; the other places by their own kit: props/kits.js)
+    this.kit = (T.area && T.area.kit) || 'nz';
+    if (this.kit === 'nz' || this.kit === 'sounds') {
+      this._buildings(feats);
+      this._fences(feats);
+      this._statics(feats);
+      this._trees(feats);
+      this._power(feats);
+      this._troughsRocks(feats);
+      this._loose(feats);
+      this._animals(feats);
+      this._stuff(feats);
+    } else layoutKit(this, feats, this.kit);
     // No paddock is cut in two across the first stretch below a launch spot: that is where the ski jump stands. (Done
     // here, by taking the wire out once everything is placed, so that the rest of the farm is laid out exactly the same.)
     this.fences.open((sp) => /cross fence$/i.test(sp.line.name || '') && this._nearFall((sp.a.x + sp.b.x) / 2, (sp.a.z + sp.b.z) / 2, 100) < 17);
@@ -520,7 +525,7 @@ export class Props {
     }
     addRoamers(this);
     this.stuff.build();
-    addBeachgoers(this, new Rng(this.seed * 7919 + 2203));         // (1.17: added last, so nothing laid out before moves)
+    if (this.kit === 'nz' || this.kit === 'sounds') addBeachgoers(this, new Rng(this.seed * 7919 + 2203));         // (1.17: added last, so nothing laid out before moves)
     this.animals.buildMore(new Rng(this.seed * 7919 + 1141));
     this.extras.build();
     this.traffic = new TrafficSystem(this);

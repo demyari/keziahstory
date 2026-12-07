@@ -6,6 +6,8 @@
 //   S ball (r, squash y, squash z)   O octahedron   D flat disc on the ground   W wheel, axle along x   Wz axle along z
 // body: ['box', half x, half y, half z] | ['cyl', r, height] | ['sphere', r]   mass in kg (none = it does not move)
 
+import { AREA_STUFF } from './stuffAreas.js';
+
 const B = (c, x, y, z, w, h, d, rx = 0, ry = 0, rz = 0) => ['box', c, x, y, z, w, h, d, rx, ry, rz];
 const C = (c, x, y, z, r, h, rx = 0, ry = 0, rz = 0) => ['cyl', c, x, y, z, r * 2, h, r * 2, rx, ry, rz];
 const T = (c, x, y, z, r, h, rx = 0, ry = 0, rz = 0) => ['tube', c, x, y, z, r * 2, h, r * 2, rx, ry, rz];
@@ -587,4 +589,8 @@ export const STUFF = {
   },
 };
 
+// (Awhitu's catalogue; the other places' stuff is added after: see stuffAreas.js)
 export const STUFF_IDS = Object.keys(STUFF);
+for (const k of Object.keys(AREA_STUFF)) if (STUFF[k]) throw new Error('stuffAreas.js: ' + k + ' is already one of Awhitu\'s kinds');
+Object.assign(STUFF, AREA_STUFF);
+export const AREA_STUFF_IDS = Object.keys(AREA_STUFF);

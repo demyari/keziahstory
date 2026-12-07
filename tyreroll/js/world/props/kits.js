@@ -1,0 +1,393 @@
+// What stands on the hills of the other places (world/areas.js). Awhitu's farm is laid out by props.js itself (fences
+// round paddocks, the woolshed, sheep); a place whose kit is not 'nz' or 'sounds' is laid out here instead, from the
+// features its terrain module reports. Everything goes into the same systems as Awhitu's (StaticBuilder, TreeSystem,
+// StuffSystem, AnimalSystem, FenceSystem, LooseSystem), so the rest of the game cannot tell the difference.
+//
+//   layoutKit(P, feats, kit)     in Props._layout, in place of _buildings ... _stuff
+//   ROAM_KITS[kit]               the loose stuff dealt out each roll in that place (roam.js)
+//
+// All of it from the props' own seeded generator: the same seed lays out the same hill on both phones.
+import { featurePoints } from './util.js';
+import { FenceSystem } from './fences.js';
+import { AnimalSystem } from './animals.js';
+import { LooseSystem } from './loose.js';
+import { StaticBuilder } from './scenery.js';
+import { TreeSystem } from './flora.js';
+import { Buildings } from './buildings.js';
+import { N, CELL, X0 } from '../terrain/areaKit.js';
+
+const TAU = Math.PI * 2;
+const has = (f, t) => f && f.type === t;
+
+/** Occupied ground (so set pieces do not stand inside each other): a coarse hash of discs. */
+class Occ {
+  constructor() { this.m = new Map(); }
+  add(x, z, r) { const k = Math.floor(x / 8) * 100003 + Math.floor(z / 8); let a = this.m.get(k); if (!a) this.m.set(k, a = []); a.push(x, z, r); }
+  free(x, z, r) {
+    const ix = Math.floor(x / 8), iz = Math.floor(z / 8);
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+      const a = this.m.get((ix + i) * 100003 + (iz + j));
+      if (a) for (let k = 0; k < a.length; k += 3) if ((a[k] - x) ** 2 + (a[k + 1] - z) ** 2 < (a[k + 2] + r) ** 2) return false;
+    }
+    return true;
+  }
+}
+
+/** The tools every kit's layout uses. */
+function kitTools(P) {
+  const T = P.terrain, rng = P.rng, S = P.stuff, occ = new Occ();
+  const slope = (x, z, e = 1.5) => Math.hypot(T.heightAt(x + e, z) - T.heightAt(x - e, z), T.heightAt(x, z + e) - T.heightAt(x, z - e)) / (2 * e);
+  const groundId = (x, z) => { const g = T.groundAt(x, z); return g ? g.id : ''; };
+  // a thing can stand here: dry, out of the clear zones, lanes, buildings and roads, not too steep, and nothing else there
+  const ok = (x, z, r = 1, maxSlope = 0.6) => Math.abs(x) < 1000 && Math.abs(z) < 1000 && P._placeOk(x, z, r + 0.5) && !P._nearFenceLine(x, z, r + 0.6) && occ.free(x, z, r) && slope(x, z) <= maxSlope;
+  const put = (type, x, z, yaw = rng.range(0, TAU), o = {}) => {
+    const r = o.r ?? 0.8;
+    if (!o.force && !ok(x, z, r, o.maxSlope ?? 0.6)) return null;
+    occ.add(x, z, r);
+    return S.add(type, x, z, yaw, o.y != null ? { y: o.y, tint: o.tint } : (o.tint != null ? { tint: o.tint } : {}));
+  };
+  // a frame's local point to the world (THREE yaw: local +X = (cos, -sin), local +Z = (sin, cos))
+  const local = (x, z, yaw, lx, lz) => ({ x: x + Math.cos(yaw) * lx + Math.sin(yaw) * lz, z: z - Math.sin(yaw) * lx + Math.cos(yaw) * lz });
+  const animalHerd = (kind, cx, cz, r, n, o = {}, loose = true) => {
+    let made = 0;
+    for (let t = 0; t < n * 14 && made < n; t++) {
+      const a = rng.range(0, TAU), d = Math.sqrt(rng.next()) * r;
+      const x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d;
+      if (!P._animalOk(x, z, loose) || P._inLaneStart(x, z, 3) || slope(x, z) > (o.maxSlope ?? 0.8)) continue;
+      P.animals.add(kind, x, z, rng.range(-Math.PI, Math.PI), { x: cx, z: cz, r: r + 4 }, o.breed, o);
+      made++;
+    }
+    return made;
+  };
+  // a tree: out of the way of everything solid (trees may stand on steeper ground than stuff)
+  const tree = (sp, x, z, label, pad = 2.5, maxSlope = 1.3) => {
+    if (!ok(x, z, pad, maxSlope)) return false;
+    P.trees.add(sp, x, z, label); occ.add(x, z, pad * 0.6);
+    return true;
+  };
+  return { T, rng, S, occ, slope, groundId, ok, put, local, animalHerd, tree };
+}
+
+/** Lay out a place that is not Awhitu's farm. */
+export function layoutKit(P, feats, kit) {
+  P.footprints = [];
+  P.paddocks = [];
+  P.fences = new FenceSystem(P);
+  const sb = P.statics = new StaticBuilder(P);
+  P.trees = new TreeSystem(P);
+  P.animals = new AnimalSystem(P);
+  P.powerGroup = null; P.troughMesh = null; P.rockMesh = null;
+  P.roamKit = ROAM_KITS[kit] || null;
+  const K = kitTools(P);
+  const B = new Buildings(sb);
+  const lay = LAYOUTS[kit];
+  if (!lay) throw new Error('no layout for kit ' + kit);
+  lay(P, feats, K, B);
+  // the fence lines were added along the way; nothing crosses a road, a building or a clear zone
+  const blocked = (x, z) => P._inWater(x, z, 0.4) || P._inClear(x, z, 0.5) || P._inLaneStart(x, z, 0) || P._inBuilding(x, z, 0) || P._roadClear(x, z) < 0.6;
+  P.fences.build(blocked, 1400, []);
+  P._postGrid = null;
+  P.trees.build();
+  P.loose = new LooseSystem(P);
+  P.loose.build();
+  P.staticMesh = sb.build();
+  P.animals.build();
+}
+
+// ====================================================================================================== Kumano
+function layoutKumano(P, feats, K, B) {
+  const { T, rng, put, local, animalHerd, tree, groundId, slope } = K;
+  const A = T.areaData || {};
+  const tmask = A.tmask;
+  const tm = (x, z) => {
+    if (!tmask) return 0;
+    const i = Math.round((x - X0) / CELL), j = Math.round((z - X0) / CELL);
+    return i < 0 || j < 0 || i >= N || j >= N ? 0 : tmask[j * N + i];
+  };
+  const f = (t) => feats.find((q) => has(q, t));
+  const all = (t) => feats.filter((q) => has(q, t));
+
+  // ---------- buildings first (their footprints keep everything else off them)
+  const shrine = f('shrineSite'), pagoda = f('pagodaSite'), farm = f('farmhouseSite'), village = f('village');
+  if (shrine) B.shrine(shrine.x, shrine.z, shrine.yaw || 0);
+  if (pagoda) B.pagoda(pagoda.x, pagoda.z, pagoda.yaw || 0, 5);
+  if (farm) B.thatchHouse(farm.x, farm.z, farm.yaw || 0, farm.w || 14, farm.d || 10);
+  const houses = village ? village.houses || [] : [];
+  for (const h of houses) (h.kind === 'thatch' ? B.thatchHouse : B.tileHouse).call(B, h.x, h.z, h.yaw, h.w, h.d);
+  // the torii down the shrine path (the posts either side of it, the beams across)
+  const row = f('toriiRow');
+  for (const g of row ? row.gates : []) {
+    const dx = -Math.sin(g.yaw), dz = -Math.cos(g.yaw);
+    B.torii(g.x, g.z, Math.atan2(-dz, dx), 5.6, 5.0);
+    P.footprints.push({ x: g.x, z: g.z, r: 1.2 });
+  }
+  // the red footbridge over the river, bank to bank
+  const br = f('bridge');
+  if (br) {
+    let a = 10, b = 10;
+    while (a < 60 && T.heightAt(br.x, br.z - a) < 0.8) a += 2;
+    while (b < 60 && T.heightAt(br.x, br.z + b) < 0.8) b += 2;
+    B.footbridge(br.x, br.z - a - 1, br.x, br.z + b + 1);
+  }
+
+  // ---------- the shrine: lanterns, the sake barrels offered there, a row of Jizo, the drum
+  if (shrine) {
+    const y = shrine.yaw || 0;
+    for (const s of [-1, 1]) for (const lz of [9, 14]) { const p = local(shrine.x, shrine.z, y, s * 3.6, lz); put('stoneLantern', p.x, p.z, y, { r: 0.5 }); }
+    // the barrels: a wall of them two high beside the hall
+    for (let i = 0; i < 6; i++) {
+      const p = local(shrine.x, shrine.z, y, 8.5, -3 + i * 0.7), g = T.heightAt(p.x, p.z);
+      const o = put('sakeBarrel', p.x, p.z, y, { r: 0.3 });
+      if (o) put('sakeBarrel', p.x, p.z, y, { y: g + 0.64, force: true });
+    }
+    for (let i = 0; i < 6; i++) { const p = local(shrine.x, shrine.z, y, -8 - (i % 2) * 0.1, -2.5 + i * 0.6); put('jizo', p.x, p.z, y + Math.PI / 2, { r: 0.25 }); }
+    const d = local(shrine.x, shrine.z, y, 6, 7); put('taiko', d.x, d.z, y, { r: 0.6 });
+    for (let k = 0; k < 2; k++) { const p = local(shrine.x, shrine.z, y, -6 + k * 12, 18); put('koiPole', p.x, p.z, 0, { r: 0.3 }); }
+    animalHerd('person', shrine.x, shrine.z + 12, 6, 2, { look: 'villager', name: 'Shrine visitor' });
+  }
+  // lanterns down the shrine path, on alternate sides, and a stone pair at every other torii
+  const path = P.roads.find((r) => /shrine/i.test(r.name));
+  if (path) {
+    let s = 0, side = 1;
+    for (let i = 1; i < path.pts.length; i++) {
+      const a = path.pts[i - 1], b = path.pts[i], L = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+      s += L;
+      if (s < 16) continue;
+      s = 0; side = -side;
+      const nx = -(b.z - a.z) / L, nz = (b.x - a.x) / L, off = path.hw + 1.3;
+      put(i % 3 ? 'paperLantern' : 'stoneLantern', b.x + nx * off * side, b.z + nz * off * side, Math.atan2(-nz, nx), { r: 0.4 });
+    }
+  }
+  for (const [k, g] of (row ? row.gates : []).entries()) {
+    if (k % 2) continue;
+    const dx = -Math.sin(g.yaw), dz = -Math.cos(g.yaw);
+    for (const s of [-1, 1]) put('stoneLantern', g.x + dz * 4.6 * s - dx * 2, g.z - dx * 4.6 * s - dz * 2, g.yaw, { r: 0.45 });
+  }
+
+  // ---------- the pagoda: a ring of lanterns and the maples round it
+  if (pagoda) {
+    for (let k = 0; k < 8; k++) { const a = k / 8 * TAU + 0.2; put('stoneLantern', pagoda.x + Math.cos(a) * 10.5, pagoda.z + Math.sin(a) * 10.5, -a, { r: 0.45 }); }
+    for (let k = 0; k < 10; k++) { const a = rng.range(0, TAU), d = rng.range(14, 30); tree('momiji', pagoda.x + Math.cos(a) * d, pagoda.z + Math.sin(a) * d, 'by the pagoda', 2.5); }
+    for (let k = 0; k < 4; k++) { const a = rng.range(0, TAU); put('sakeBarrel', pagoda.x + Math.cos(a) * 13, pagoda.z + Math.sin(a) * 13, 0, { r: 0.35 }); }
+  }
+
+  // ---------- the farmhouse yard and the persimmon orchard
+  if (farm) {
+    const y = farm.yaw || 0;
+    const yard = [[10, 2, 'keiTruck'], [-10, 3, 'hasaRack'], [0, 9, 'sakeBarrel'], [1, 9.8, 'sakeBarrel'], [2, 9, 'sakeBarrel'], [-4, 9, 'kakiCrate'], [-4.8, 9.2, 'kakiCrate'], [-4.4, 9.8, 'kakiCrate'],
+      [9, -6, 'oilDrum'], [9.8, -6.4, 'redDrum'], [-9, -6, 'gasBottle'], [6, 10, 'koiPole'], [-11, -2, 'riceStook'], [-12, -3, 'riceStook'], [-11.5, -4, 'riceStook']];
+    for (const [lx, lz, type] of yard) { const p = local(farm.x, farm.z, y, lx, lz); put(type, p.x, p.z, y + (type === 'keiTruck' ? 0.3 : 0), { r: type === 'keiTruck' ? 2 : type === 'hasaRack' ? 2.6 : 0.4 }); }
+    animalHerd('chicken', farm.x - 6, farm.z + 14, 7, 8);
+    animalHerd('dog', farm.x + 8, farm.z + 12, 3, 1, { look: 'shiba', name: 'Shiba' });
+    animalHerd('person', farm.x + 4, farm.z + 14, 5, 1, { look: 'farmerJp', name: 'Farmer' });
+  }
+  for (const o of all('orchard')) {
+    // rows of persimmon trees 8.5 m apart, crates between them
+    const r = o.r || 80;
+    for (let x = o.x - r; x <= o.x + r; x += 8.5) for (let z = o.z - r; z <= o.z + r; z += 8.5) {
+      if ((x - o.x) ** 2 + (z - o.z) ** 2 > r * r) continue;
+      tree('kaki', x + rng.range(-0.8, 0.8), z + rng.range(-0.8, 0.8), 'orchard', 2.2, 0.7);
+    }
+    for (let k = 0; k < 26; k++) { const a = rng.range(0, TAU), d = Math.sqrt(rng.next()) * r; put('kakiCrate', o.x + Math.cos(a) * d, o.z + Math.sin(a) * d, rng.range(0, TAU), { r: 0.4 }); }
+    animalHerd('person', o.x, o.z, r * 0.6, 2, { look: 'farmerJp', name: 'Persimmon picker' });
+    animalHerd('magpie', o.x, o.z, r, 5, { look: 'crow', name: 'Crow', award: { key: 'crow', pts: 150, hit: 'Got the crow!', line: 'Crows got', group: 'animal' }, roast: 'Toasted a crow!' });
+    // an electric boar fence round it (the farmers' war on wild pigs)
+    const pts = [];
+    for (let k = 0; k <= 28; k++) { const a = k / 28 * TAU; pts.push({ x: o.x + Math.cos(a) * (r + 6), z: o.z + Math.sin(a) * (r + 6) }); }
+    P.fences.addLine(pts, { type: 'std7', hot: true, name: 'Boar fence', gates: 2, spacing: 5 });
+  }
+
+  // ---------- the village: every house with its own clutter (drums and barrels always)
+  for (const h of houses) {
+    const y = h.yaw, hx = h.w / 2, hz = h.d / 2;
+    const spots = [[hx + 1.8, hz - 0.5], [hx + 1.8, -hz + 1], [-hx - 1.8, hz - 0.5], [-hx - 1.8, -hz + 1], [0, -hz - 2.2], [hx - 1, hz + 3.2], [-hx + 1, hz + 3.2], [hx + 3.5, 0], [-hx - 3.5, 0]];
+    for (let i = spots.length - 1; i > 0; i--) { const j = rng.int(0, i); const t = spots[i]; spots[i] = spots[j]; spots[j] = t; }
+    const kinds = ['sakeBarrel', 'redDrum', rng.chance(0.5) ? 'vendingMachine' : 'oilDrum', rng.chance(0.4) ? 'keiTruck' : 'kakiCrate', 'paperLantern', rng.chance(0.3) ? 'koiPole' : 'wheelieBin', 'gasBottle', 'riceStook'];
+    let n = 0;
+    for (const [lx, lz] of spots) {
+      if (n >= kinds.length) break;
+      const type = kinds[n], p = local(h.x, h.z, y, lx, lz);
+      const r = type === 'keiTruck' ? 2 : type === 'vendingMachine' ? 0.7 : 0.4;
+      if (put(type, p.x, p.z, y + (type === 'keiTruck' ? Math.PI / 2 : 0), { r })) {
+        n++;
+        // the drums and barrels come in twos and threes
+        if (type === 'redDrum' || type === 'sakeBarrel') for (let k = 0; k < rng.int(1, 3); k++) { const q = local(h.x, h.z, y, lx + rng.range(-1.2, 1.2), lz + rng.range(-1.2, 1.2)); put(type, q.x, q.z, 0, { r: 0.35 }); }
+      }
+    }
+    if (rng.chance(0.5)) animalHerd('person', h.x, h.z, h.w, 1, { look: 'villager', name: 'Villager' });
+    if (rng.chance(0.35)) animalHerd('chicken', h.x, h.z, h.w, rng.int(3, 6));
+    if (rng.chance(0.25)) animalHerd('dog', h.x, h.z, h.w, 1, { look: 'shiba', name: 'Shiba' });
+  }
+  // vending machines and kei trucks along the valley road, out of the village too
+  const valley = P.roads.find((r) => /valley/i.test(r.name));
+  if (valley) {
+    for (let k = 0; k < 26; k++) {
+      const i = rng.int(1, valley.pts.length - 1), a = valley.pts[i - 1], b = valley.pts[i], L = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+      const side = rng.chance(0.5) ? 1 : -1, nx = -(b.z - a.z) / L * side, nz = (b.x - a.x) / L * side;
+      const type = rng.pick(['vendingMachine', 'keiTruck', 'sakeBarrel', 'redDrum', 'jizo', 'roadCone']);
+      const off = valley.hw + (type === 'keiTruck' ? 2.4 : 1.4);
+      // (the machine's front, local +Z, faces the road)
+      put(type, b.x + nx * off, b.z + nz * off, Math.atan2(-nx, -nz), { r: type === 'keiTruck' ? 2 : 0.6 });
+    }
+  }
+
+  // ---------- the terraces: drying racks along the treads, sheaves, scarecrows, herons in the wet paddies
+  const flatAt = (x, z, yaw, hl, hd) => {
+    const g = T.heightAt(x, z);
+    for (const [lx, lz] of [[hl, hd], [hl, -hd], [-hl, hd], [-hl, -hd]]) { const p = local(x, z, yaw, lx, lz); if (Math.abs(T.heightAt(p.x, p.z) - g) > 0.3) return false; }
+    return true;
+  };
+  const contourYaw = (x, z) => {
+    const gx = T.heightAt(x + 2, z) - T.heightAt(x - 2, z), gz = T.heightAt(x, z + 2) - T.heightAt(x, z - 2);
+    const cx = -gz, cz = gx;              // along the contour
+    return Math.atan2(-cz, cx);           // (THREE yaw with local +X along it)
+  };
+  let racks = 0, sheaves = 0, crows = 0, herons = 0, farmers = 0, scare = 0;
+  for (let t = 0; t < 9000 && (racks < 150 || sheaves < 240); t++) {
+    const x = rng.range(-560, 560), z = rng.range(-480, 560);
+    if (tm(x, z) < 0.85 || groundId(x, z) !== 'pasture') continue;
+    const y = contourYaw(x, z);
+    if (racks < 150 && rng.chance(0.45)) {
+      if (!flatAt(x, z, y, 2.6, 0.7)) continue;
+      if (put('hasaRack', x, z, y, { r: 2.6, maxSlope: 0.25 })) racks++;
+      continue;
+    }
+    // a little row of sheaves standing along the tread
+    const n = rng.int(3, 6);
+    for (let k = 0; k < n && sheaves < 240; k++) { const p = local(x, z, y, k * 1.1, 0); if (Math.abs(T.heightAt(p.x, p.z) - T.heightAt(x, z)) < 0.25 && put('riceStook', p.x, p.z, rng.range(0, TAU), { r: 0.32, maxSlope: 0.25 })) sheaves++; }
+    if (scare < 24 && rng.chance(0.1) && put('scarecrow', x + 3, z, y, { r: 0.6, maxSlope: 0.25 })) scare++;
+    if (crows < 14 && rng.chance(0.06)) crows += animalHerd('magpie', x, z, 14, 2, { look: 'crow', name: 'Crow', award: { key: 'crow', pts: 150, hit: 'Got the crow!', line: 'Crows got', group: 'animal' }, roast: 'Toasted a crow!' });
+    if (farmers < 10 && rng.chance(0.05)) farmers += animalHerd('person', x, z, 6, 1, { look: 'farmerJp', name: 'Rice farmer' });
+  }
+  for (let t = 0; t < 4000 && herons < 16; t++) {
+    const x = rng.range(-520, 520), z = rng.range(-460, 300);
+    if (groundId(x, z) !== 'paddy') continue;
+    if (!P._inClear(x, z, 2) && !P._inLaneStart(x, z, 2)) {
+      P.animals.add('duck', x, z, rng.range(-Math.PI, Math.PI), { x, z, r: 16 }, undefined,
+        { look: 'heron', name: 'Grey heron', award: { key: 'heron', pts: 130, hit: 'Startled a heron!', line: 'Herons startled', group: 'animal' }, roast: 'Singed a heron!' });
+      herons++;
+    }
+  }
+
+  // ---------- trees: bamboo groves, then the cedar forest over everything that is not field, village or river
+  for (const g of all('bamboo')) {
+    let n = 0;
+    for (let t = 0; t < 600 && n < 75; t++) {
+      const a = rng.range(0, TAU), d = Math.sqrt(rng.next()) * g.r;
+      if (tree('bamboo', g.x + Math.cos(a) * d, g.z + Math.sin(a) * d, 'bamboo grove', 1.6, 1.2)) n++;
+    }
+  }
+  // maples along the roads and by the houses, for the autumn red; black pines on the river banks
+  for (const r of P.roads) {
+    for (let i = 4; i < r.pts.length; i += 9) {
+      const a = r.pts[i - 1], b = r.pts[i], L = Math.hypot(b.x - a.x, b.z - a.z) || 1, side = rng.chance(0.5) ? 1 : -1;
+      const off = r.hw + rng.range(3, 7);
+      const x = b.x - (b.z - a.z) / L * off * side, z = b.z + (b.x - a.x) / L * off * side;
+      if (tm(x, z) > 0.5) continue;
+      tree(rng.chance(0.75) ? 'momiji' : 'blackPine', x, z, 'roadside', 2.5);
+    }
+  }
+  for (const h of houses) for (let k = 0; k < 2; k++) { const a = rng.range(0, TAU), d = rng.range(h.w * 0.8, h.w * 1.4); tree(rng.chance(0.6) ? 'momiji' : 'kaki', h.x + Math.cos(a) * d, h.z + Math.sin(a) * d, 'garden', 2.5); }
+  const river = feats.find((q) => has(q, 'river'));
+  const rpts = river ? featurePoints(river) : null;
+  if (rpts) for (let i = 0; i < rpts.length; i += 6) {
+    const p = rpts[i], s = rng.chance(0.5) ? 1 : -1, x = p.x + rng.range(-6, 6), z = p.z + s * rng.range(22, 34);
+    if (T.heightAt(x, z) > 1.2) tree('blackPine', x, z, 'river bank', 3);
+  }
+  // the forest: a jittered grid over the woods, thinned to the budget, thicker near the bowl than at the map's edge
+  const cand = [];
+  for (let x = -1000; x <= 1000; x += 13) for (let z = -1000; z <= 1000; z += 13) {
+    const px = x + rng.range(-5, 5), pz = z + rng.range(-5, 5), h = T.heightAt(px, pz);
+    if (h < 9 || tm(px, pz) > 0.3 || groundId(px, pz) !== 'longGrass') continue;
+    const near = Math.hypot(px * 0.8, (pz - 150) * 0.9);
+    cand.push(px, pz, rng.next() * (0.25 + (near / 700) ** 2));
+  }
+  const order = [];
+  for (let k = 0; k < cand.length; k += 3) order.push(k);
+  order.sort((a, b) => cand[a + 2] - cand[b + 2]);
+  let nf = 0;
+  const FOREST = 2300;
+  for (const k of order) {
+    if (nf >= FOREST) break;
+    const x = cand[k], z = cand[k + 1];
+    const sp = rng.chance(0.08) ? 'momiji' : rng.chance(0.1) ? 'blackPine' : 'sugi';
+    if (tree(sp, x, z, sp === 'sugi' ? 'cedar forest' : 'woods', 3, 1.4)) nf++;
+  }
+  // a few undergrowth bushes along the forest edge (rhododendron stands in for azalea)
+  for (let t = 0, n = 0; t < 1200 && n < 120; t++) {
+    const x = rng.range(-900, 900), z = rng.range(-900, 900);
+    if (tm(x, z) > 0.2 || tm(x, z) < 0.01 && rng.chance(0.7)) continue;
+    if (groundId(x, z) === 'longGrass' && slope(x, z) < 1.0 && tree('rhododendron', x, z, 'edge of the woods', 2)) n++;
+  }
+
+  // ---------- animals of the hills: macaque troops at the forest's edge, sika deer in the woods
+  const MAC = { look: 'macaque', name: 'Japanese macaque', award: { key: 'macaque', pts: 220, hit: 'Monkey bowled!', line: 'Macaques bowled', group: 'animal' },
+    pop: { key: 'macaquePop', pts: 380, hit: 'Monkey business!', line: 'Macaques sent flying', group: 'animal' }, roast: 'Singed a monkey!' };
+  const DEER = { look: 'sika', name: 'Sika deer', award: { key: 'sika', pts: 200, hit: 'Bowled a deer!', line: 'Deer bowled', group: 'animal' },
+    pop: { key: 'sikaPop', pts: 360, hit: 'Oh deer!', line: 'Deer sent flying', group: 'animal' }, roast: 'Venison!' };
+  for (let t = 0, troops = 0; t < 600 && troops < 6; t++) {
+    const x = rng.range(-700, 700), z = rng.range(-300, 700), m = tm(x, z);
+    if (m < 0.02 || m > 0.4) continue;                                     // (just outside the fields)
+    if (animalHerd('goat', x, z, 12, rng.int(5, 8), MAC, true) >= 3) troops++;
+  }
+  for (let t = 0, herds = 0; t < 600 && herds < 6; t++) {
+    const x = rng.range(-950, 950), z = rng.range(-950, 950);
+    if (groundId(x, z) !== 'longGrass' || tm(x, z) > 0.1 || slope(x, z) > 0.6) continue;
+    if (animalHerd('goat', x, z, 16, rng.int(3, 5), DEER, true) >= 2) herds++;
+  }
+  // boar fences along the bottom of some terraces
+  for (let t = 0, nfz = 0; t < 400 && nfz < 6; t++) {
+    const x = rng.range(-420, 420), z = rng.range(-440, -250);
+    if (tm(x, z) < 0.6) continue;
+    const y = contourYaw(x, z), pts = [];
+    for (let k = -6; k <= 6; k++) pts.push(local(x, z, y, k * 6, 0));
+    if (pts.every((p) => K.ok(p.x, p.z, 0.5, 0.5))) { P.fences.addLine(pts, { type: 'netting', name: 'Deer fence', spacing: 4 }); nfz++; }
+  }
+}
+
+const LAYOUTS = { kumano: layoutKumano };
+
+// ====================================================================================================== roaming stuff
+/**
+ * The loose stuff dealt out each roll, per place (roam.js reads P.roamKit; Awhitu's is roam.js's own).
+ * pool: how many of each are dealt down the lines; scenes: the little groups over the rest of the map (FILL_SCENES's
+ * form); fill: the stock for those groups; cluster: the chance the next one of a kind goes beside the last.
+ * The drums that go bang are in every place.
+ */
+function fillStock(scenes, cells = 2600) {
+  let W = 0;
+  for (const s of scenes) W += s[0];
+  const out = {};
+  for (const s of scenes) for (let e = 1; e < s.length; e++) {
+    const [type, lo, hi] = s[e];
+    out[type] = (out[type] || 0) + Math.ceil(cells * (s[0] / W) * ((lo + hi) / 2) * 1.15);
+  }
+  return out;
+}
+
+const KUMANO_SCENES = [
+  [5, ['redDrum', 2, 4], ['gasBottle', 0, 1]],
+  [5, ['sakeBarrel', 2, 4]],
+  [3, ['oilDrum', 2, 3], ['redDrum', 0, 1]],
+  [4, ['riceStook', 3, 6]],
+  [2, ['hasaRack', 1, 1], ['riceStook', 1, 3]],
+  [3, ['kakiCrate', 2, 4]],
+  [2, ['keiTruck', 1, 1], ['kakiCrate', 0, 2], ['oldTyre', 0, 2]],
+  [2, ['vendingMachine', 1, 1], ['wheelieBin', 0, 1]],
+  [2, ['jizo', 1, 3], ['paperLantern', 0, 2]],
+  [2, ['stoneLantern', 1, 2]],
+  [2, ['roadCone', 3, 5]],
+  [2, ['fireworks', 1, 2], ['redDrum', 1, 2]],
+  [2, ['oldTyre', 2, 4], ['oilDrum', 0, 1]],
+  [1, ['taiko', 1, 1]],
+];
+
+export const ROAM_KITS = {
+  kumano: {
+    pool: { redDrum: 80, sakeBarrel: 44, oilDrum: 26, gasBottle: 18, fireworks: 14, burningDrum: 12, riceStook: 30, kakiCrate: 24, paperLantern: 14, roadCone: 24, jizo: 8, taiko: 4, stoneLantern: 6, scarecrow: 6, pumpkin: 16 },
+    scenes: KUMANO_SCENES,
+    fill: fillStock(KUMANO_SCENES),
+    cluster: { redDrum: 0.62, sakeBarrel: 0.6, oilDrum: 0.5, riceStook: 0.75, kakiCrate: 0.6, roadCone: 0.78, gasBottle: 0.3, jizo: 0.6, paperLantern: 0.5, pumpkin: 0.7 },
+  },
+};
+

@@ -15,8 +15,8 @@ import { smoothstep, lerp, clamp, mulberry32, hashSeed } from './noise.js';
 import { startArea, finishArea, terrace, flattenPad, flattenRect, site, F, G, N, CELL, X0, heightAtGrid, road } from './areaKit.js';
 import { monotoneTable } from './build.js';
 
-export const STEP = 2.6;          // m: one terrace (finer than this the 2 m ground grid cannot show the banks)
-const RISER = 2.0;                // m: how wide (across) the bank between two treads is
+export const STEP = 4.0;          // m: one terrace (finer than this the ground mesh, 4 m squares over most of the bowl, cannot show the banks)
+const RISER = 3.0;                // m: how wide (across) the bank between two treads is
 
 // Where the spots are (fixed, so other modules can know them without building the hill).
 export const SITES = [

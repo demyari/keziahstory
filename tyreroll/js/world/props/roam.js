@@ -61,6 +61,9 @@ const NOT_A_TARGET = new Set(['shockSign', 'bullSign', 'cowPat', 'roadSign', 'pr
 // the ones that go off: twice as many of them are dealt where throws end, so a long throw can still finish with a bang
 const BANG = new Set(['redDrum', 'gasBottle', 'fireworks', 'burningDrum']);
 const DEFAULT_SEED = 0x51ed;
+// Awhitu's own; another place brings its own (P.roamKit, from props/kits.js ROAM_KITS)
+const NZ_KIT = { pool: ROAM_POOL, scenes: FILL_SCENES, fill: FILL_POOL, cluster: CLUSTER };
+const kitOf = (P) => P.roamKit || NZ_KIT;
 
 const radius = (type) => {
   const b = STUFF[type].body;
@@ -86,13 +89,13 @@ class Taken {
 
 /** Make the pool (before stuff.build()). They start put away; the first shuffle sets them out. */
 export function addRoamers(P) {
-  const S = P.stuff;
+  const S = P.stuff, K = kitOf(P);
   const p0 = P.sites[0] ? P.sites[0].position : { x: 0, z: 0 };
-  for (const [type, n] of Object.entries(ROAM_POOL)) {
+  for (const [type, n] of Object.entries(K.pool)) {
     if (!STUFF[type]) continue;
     for (let i = 0; i < n; i++) { const o = S.add(type, p0.x, p0.z, 0, { roam: true }); S.place(o, null); }
   }
-  for (const [type, n] of Object.entries(FILL_POOL)) {
+  for (const [type, n] of Object.entries(K.fill)) {
     if (!STUFF[type]) continue;
     for (let i = 0; i < n; i++) { const o = S.add(type, p0.x, p0.z, 0, { roam: true }); o.fill = true; S.place(o, null); }
   }
@@ -146,6 +149,7 @@ export function shuffleRoamers(P, seed, siteId) {
   const mineLen = mine && mine.length > 12 ? mine[mine.length - 1].s : 0;
   const mine2 = mineLen > 60 ? mine : null;
   const ends = END_DATA[siteId] && END_DATA[siteId].length ? END_DATA[siteId] : null;
+  const cluster = kitOf(P).cluster;
   const here = new Taken();                                           // this deal's own
   const ok = (x, z, r) => {
     if (Math.abs(x) > 960 || Math.abs(z) > 960) return false;
@@ -185,7 +189,7 @@ export function shuffleRoamers(P, seed, siteId) {
     const r = radius(o.type);
     let done = false;
     const near = last[o.type];
-    if (near && rng.next() < (CLUSTER[o.type] || 0)) {
+    if (near && rng.next() < (cluster[o.type] || 0)) {
       for (let k = 0; k < 6 && !done; k++) {
         const a = rng.range(0, TAU), d = r * 2 + rng.range(0.25, 1.6);
         const x = near.x + Math.cos(a) * d, z = near.z + Math.sin(a) * d;
@@ -237,12 +241,13 @@ function dealFill(P, rng, ok, here) {
     const m = Math.floor(rng.next() * (k + 1));
     const a = cells[2 * k], b = cells[2 * k + 1]; cells[2 * k] = cells[2 * m]; cells[2 * k + 1] = cells[2 * m + 1]; cells[2 * m] = a; cells[2 * m + 1] = b;
   }
+  const scenes = kitOf(P).scenes;
   let total = 0;
-  for (const sc of FILL_SCENES) total += sc[0];
+  for (const sc of scenes) total += sc[0];
   let out = 0;
   for (let c = 0; c < cells.length; c += 2) {
-    let w = rng.next() * total, sc = FILL_SCENES[0];
-    for (const s of FILL_SCENES) { if ((w -= s[0]) < 0) { sc = s; break; } }
+    let w = rng.next() * total, sc = scenes[0];
+    for (const s of scenes) { if ((w -= s[0]) < 0) { sc = s; break; } }
     // where the group stands: somewhere in the square that is dry, open and not too steep
     let ax = NaN, az = NaN;
     for (let t = 0; t < 5; t++) {
