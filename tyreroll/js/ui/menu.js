@@ -765,7 +765,8 @@ export class Menu {
     this.spotAbout = el('p.tr-spot-about');
     this.spotBestEl = el('div.tr-spot-best');
     this.spotMedalRow = el('div.tr-spot-medals', { role: 'list', 'aria-label': 'Medals at this spot' });
-    this.spotCard = el('div.tr-spot-card', {}, this.spotAbout, el('div.tr-spot-score', {}, this.spotBestEl, this.spotMedalRow));
+    this.rampNote = el('p.tr-spot-ramps', { hidden: true, text: 'Ramps on: just for fun, no medals or records' });
+    this.spotCard = el('div.tr-spot-card', {}, this.spotAbout, el('div.tr-spot-score', {}, this.spotBestEl, this.spotMedalRow), this.rampNote);
     this.siteWin = el('div.tr-preview-window.tr-site-window', {}, el('div.tr-preview-label', {}, el('span.tr-preview-name'), el('span.tr-preview-size')), this.spotCard);
     // every spot has a second version with a giant ski jump and kickers down the hill
     this.rampToggle = el('button.tr-toggle.tr-ramp-toggle', {
@@ -798,6 +799,8 @@ export class Menu {
     this.rampToggle.disabled = always;
     this.rampToggle.setAttribute('aria-checked', String(on));
     this.rampToggle.classList.toggle('is-on', on);
+    if (this.rampNote) this.rampNote.hidden = !(on && !always);
+    if (this.spotCard) this.spotCard.classList.toggle('is-ramps', on && !always);
   }
 
   _emitRamps() {

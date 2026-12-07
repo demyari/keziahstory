@@ -10,7 +10,7 @@
 //
 // A gentle bump: the driver leans on the horn and the vehicle shoves the tyre out of its way ('traffic' honk, with the
 // kick for the tyre). A hard hit (TRAFFIC_HARD m/s or more, counted as in trafficContact): it blows up (a 'stuff' boom, with fire),
-// tumbles, and the driver is thrown high into the air ('traffic' wreck and fly). Watching the other player
+// tumbles, and the driver is thrown high into the air ('traffic' wreck and fly), lands, and gets up again. Watching the other player
 // (props.puppet), this phone never decides by itself that something blew up: it is told (force()).
 //
 // Every vehicle's place is a function of the traffic clock and the roll's seed, so two phones agree without sending
@@ -19,6 +19,7 @@ import { THREE, GeoBuilder, materials, mat, clamp, Rng } from './util.js';
 
 /** How hard a hit (m/s, see trafficContact) blows a vehicle up instead of getting a honk. */
 export const TRAFFIC_HARD = 7;
+const DOWN_S = 1.8, GETUP_S = 0.6, LIE_LIFT = 0.15;   // a thrown driver: seconds on the ground, seconds getting up, and how high the figure's side is lying
 const HONK_COOL = 1.6;
 const MOVING_IN = 2;         // m/s: a tyre going into a vehicle at least this fast did the hitting (and scores the honk)
 const TURN = 3;              // s: turning round at the end of a road or a stretch of farm track
@@ -282,7 +283,10 @@ export class TrafficSystem {
       v.mesh.rotation.order = 'YXZ';
       this.group.add(v.mesh);
       if (opts.driver) {
-        v.driver = new THREE.Mesh(geo('driver' + opts.driver, () => driverGeo(true, opts.driver === 'quad' ? 0x3a2a1c : null)), M.lambert);
+        const hat = opts.driver === 'quad' ? 0x3a2a1c : null;
+        v.sitGeo = geo('driver' + opts.driver, () => driverGeo(true, hat));
+        v.standGeo = geo('driverStand' + opts.driver, () => driverGeo(false, hat));      // (on their feet again after a wreck)
+        v.driver = new THREE.Mesh(v.sitGeo, M.lambert);
         v.driver.rotation.order = 'YXZ';
         v.dOff = opts.dOff || [0, 0, 0];
         v.inCab = opts.driver === 'car';        // (shut in a cab behind dark glass: drawn only once thrown out)
@@ -593,6 +597,7 @@ export class TrafficSystem {
   }
 
   _fly(v, dt) {
+    if (v.dState === 'up') return;
     if (v.dState === 'fly') {
       v.dt += dt;
       v.dvy -= G * dt;
@@ -606,6 +611,21 @@ export class TrafficSystem {
         v.driver.rotation.set(0, v.driver.rotation.y, Math.PI / 2);
         this.props.fx('dust', v.dx0, gy + 0.2, v.dz0, 10, 0xb8ab90, 1);
       }
+    } else if (v.dState === 'down') {
+      // thrown, not hurt: a moment flat on the ground, then up on their feet (the standing figure, pivoting up off its side)
+      v.dt += dt;
+      if (v.dt >= DOWN_S) {
+        v.dState = 'getup'; v.dt = 0;
+        v.driver.geometry = v.standGeo;
+        v.dy = Math.max(this.terrain.heightAt(v.dx0, v.dz0), this.props.waterLevel || 0) + LIE_LIFT;
+      }
+    } else if (v.dState === 'getup') {
+      v.dt += dt;
+      const gy = Math.max(this.terrain.heightAt(v.dx0, v.dz0), this.props.waterLevel || 0);
+      const u = Math.min(1, v.dt / GETUP_S), k = u * u * (3 - 2 * u);
+      v.driver.rotation.set(0, v.driver.rotation.y, (Math.PI / 2) * (1 - k));
+      v.dy = gy + LIE_LIFT * (1 - k);
+      if (u >= 1) { v.dState = 'up'; v.driver.rotation.set(0, v.driver.rotation.y, 0); v.dy = gy; }
     }
   }
 
@@ -650,7 +670,7 @@ export class TrafficSystem {
       v.state = 'drive'; v.wt = 0; v.ns = false; v.cool = 0; v.honks = 0; v.hit = false; v.hitSpeed = 0;
       v.collider.broken = false;
       v.mesh.material = M.lambert; v.mesh.visible = true; v.mesh.rotation.set(0, 0, 0);
-      if (v.driver) { v.dState = 'in'; v.driver.rotation.set(0, 0, 0); }
+      if (v.driver) { v.dState = 'in'; v.driver.rotation.set(0, 0, 0); v.driver.geometry = v.sitGeo; }
       this._place(v, 0);
       this._write(v);
     }

@@ -190,12 +190,17 @@ test('a nudge gets a honk and a shove off the road; a hard hit blows it up and t
   const got = ev.map((e) => s.onPropEvent(e.type, e.d)).filter(Boolean);
   assert.ok(got.some((a) => a.kind === VEHICLE.car.award.key), JSON.stringify(got.map((a) => a.kind)));
   assert.ok(got.some((a) => a.kind === 'driverFly'));
-  // it flies, comes down once or twice and lies there on its roof; the driver lands and lies down
-  drive(props, 8);
+  // it flies, comes down once or twice and lies there on its roof; the driver lands, lies there a moment, and gets up
+  let sawDown = false;
+  for (let t = 0; t < 8; t += 1 / 30) { props.update(1 / 30); if (v.dState === 'down') sawDown = true; }
   assert.equal(v.state, 'dead');
   assert.ok(Math.abs(v.y - terrain.heightAt(v.x, v.z) - (v.S.y + v.S.hy)) < 1e-6, "upside down, its roof on the ground");
-  assert.equal(v.dState, 'down');
-  assert.ok(v.dy >= terrain.heightAt(v.dx0, v.dz0) - 1e-6);
+  assert.ok(sawDown, 'the driver lay on the ground for a moment');
+  assert.equal(v.dState, 'up', 'then got up: thrown, not hurt');
+  assert.ok(Math.abs(v.dy - Math.max(terrain.heightAt(v.dx0, v.dz0), props.waterLevel || 0)) < 0.02, 'standing on the ground');
+  assert.ok(Math.abs(v.driver.rotation.x) < 1e-6 && Math.abs(v.driver.rotation.z) < 1e-6, 'upright');
+  v.driver.geometry.computeBoundingBox();
+  assert.ok(v.driver.geometry.boundingBox.max.y > 1.6, 'a standing figure, not the seated one');
   // hit again it does nothing more
   ev.length = 0; touch(v, 20, 1, 0); props.update(0.02);
   assert.equal(ev.length, 0);
@@ -203,6 +208,8 @@ test('a nudge gets a honk and a shove off the road; a hard hit blows it up and t
   props.reset();
   assert.equal(v.state, 'drive'); assert.equal(v.collider.broken, false); assert.equal(v.dState, 'in'); assert.equal(v.honks, 0);
   assert.equal(v.mesh.visible, true);
+  v.driver.geometry.computeBoundingBox();
+  assert.ok(v.driver.geometry.boundingBox.max.y < 1.6, 'back in the seat');
 });
 
 test('a boat sinks instead of lying on its roof, and does not light anything', () => {

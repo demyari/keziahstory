@@ -2,7 +2,7 @@
 // card shows the best score at the spot (with any tyre) and which medals it has won.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MEDALS, SPOT_MEDALS, spotMedals, medalTier, nextMedal, bestAtSpot, medalWon } from '../js/data/spotMedals.js';
+import { MEDALS, SPOT_MEDALS, spotMedals, medalTier, nextMedal, bestAtSpot, medalWon, rampsTakeMedals } from '../js/data/spotMedals.js';
 import { Terrain } from '../js/world/terrain.js';
 
 test('every launch spot has three medal scores, rising, in tidy numbers', () => {
@@ -82,4 +82,12 @@ test('the medal scores are measured by throwing through the game itself, not a c
   const main = await readFile(new URL('../js/main.js', import.meta.url), 'utf8');
   assert.equal((main.match(/endTimer = 1\.6/g) || []).length, 1, 'one end-of-run rule, shared by the frame loop and playOut');
   assert.match(main, /function playOut[\s\S]{0,400}runEnds\(/);
+});
+
+test('ramps switched on take away the medals and records; the ski-jump stage, which is nothing but ramps, keeps them', () => {
+  assert.equal(rampsTakeMedals(true, { id: 'trig' }), true);
+  assert.equal(rampsTakeMedals(false, { id: 'trig' }), false);
+  assert.equal(rampsTakeMedals(undefined, { id: 'trig' }), false);
+  assert.equal(rampsTakeMedals(true, { id: 'skiJump', alwaysRamps: true }), false);
+  assert.equal(rampsTakeMedals(true, null), true);
 });

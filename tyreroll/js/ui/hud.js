@@ -317,13 +317,15 @@ export class Hud {
     const prevCombo = best.byCombo[comboKey] || 0;
     const prevTyre = best.byTyre[ctx.tyreId || '?'] || 0;
     const prevOverall = best.overall ? best.overall.score : 0;
-    const personalBest = total > 0 && total > prevCombo;
-    const medal = ctx.siteId ? medalWon(bestAtSpot(best.byCombo, ctx.siteId), total, spotMedals(ctx.siteId)) : null;     // (before this throw is saved)
-    const overallBest = total > 0 && total > prevOverall;
+    // (ramps switched on: a throw just for fun, with no medals and no records, and nothing stored that would give one)
+    const counts = !ctx.noMedals;
+    const personalBest = counts && total > 0 && total > prevCombo;
+    const medal = counts && ctx.siteId ? medalWon(bestAtSpot(best.byCombo, ctx.siteId), total, spotMedals(ctx.siteId)) : null;     // (before this throw is saved)
+    const overallBest = counts && total > 0 && total > prevOverall;
     if (personalBest) best.byCombo[comboKey] = total;
-    if (total > prevTyre) best.byTyre[ctx.tyreId || '?'] = total;
+    if (counts && total > prevTyre) best.byTyre[ctx.tyreId || '?'] = total;
     if (overallBest) best.overall = { score: total, tyreName: ctx.tyreName || '', siteName: ctx.siteName || '' };
-    storeSet(BEST_KEY, best);
+    if (counts) storeSet(BEST_KEY, best);
 
     // two-player result: both scores side by side, and the buttons the caller wants
     const vs = ctx.versus || null;
@@ -345,7 +347,8 @@ export class Hud {
     const dl = !vs && ctx.daily ? ctx.daily : null;      // (the daily challenge: today's best and the streak, under the headline)
     this.resSub.replaceChildren(...(vs && medal ? [el('span.tr-res-medal', {}, el('span.tr-coin-medal.is-won', { class: `is-${medal.id}`, 'aria-hidden': 'true', text: medal.letter }), `${medal.name} medal here`)]
       : dl ? [el('span.tr-res-daily', { text: `Daily · ${dl.label}` }), ' ', el('span', { text: dl.newBest && dl.tries > 1 ? `New best today: ${dl.best}` : `Best today: ${dl.best}` }),
-        dl.streak > 1 ? el('span', { text: ` · ${dl.streak} days in a row` }) : null].filter(Boolean) : []));
+        dl.streak > 1 ? el('span', { text: ` · ${dl.streak} days in a row` }) : null, !counts ? el('span', { text: ' · Ramps on: no medals' }) : null].filter(Boolean)
+      : !vs && !counts ? [el('span.tr-res-ramps', { text: 'Ramps on: just for fun, no medals or records' })] : []));
     // a new medal at this spot goes on the stamp too (a medal is always a personal best: it beats the spot's best)
     this.resPB.replaceChildren(...[
       el('span', { text: overallBest && prevOverall > 0 ? 'New all-time record!' : 'Personal best!' }),       // (the share picture says the same)
@@ -359,8 +362,8 @@ export class Hud {
     // the lines, each marked if it beat the best this phone has seen for it (see highlights.js); the rare feats
     const lines = r.lines || [];
     const bests = storeGet(LINE_BESTS_KEY, {});
-    const records = lineRecords(lines, bests);
-    storeSet(LINE_BESTS_KEY, mergeBests(lines, bests));
+    const records = counts ? lineRecords(lines, bests) : lines.map(() => false);
+    if (counts) storeSet(LINE_BESTS_KEY, mergeBests(lines, bests));
     const feats = rareFeats(r);
     const lineEl = (l, rec, kept) => el('div.tr-res-line', { class: (l.points >= 300 ? 'is-big' : '') + (rec ? ' is-record' : '') + (rec && kept ? ' is-kept' : '') },
       rec ? el('span.tr-res-glow', { 'aria-hidden': 'true' }, el('span.tr-res-shine')) : null,
@@ -394,7 +397,7 @@ export class Hud {
 
     // the damage bill: what all that will cost somebody, and the dearest run there has been
     const bill = Math.round(r.bill || 0), prevBill = best.bill || 0;
-    const dearestRun = bill > 0 && bill > prevBill;
+    const dearestRun = counts && bill > 0 && bill > prevBill;
     if (dearestRun) { best.bill = bill; storeSet(BEST_KEY, best); }
     const money = (n) => '$' + Math.round(n).toLocaleString('en-NZ');
     this.resBill.hidden = !(bill > 0);
@@ -406,8 +409,8 @@ export class Hud {
       ].filter(Boolean));
     }
 
-    const here = Math.max(prevCombo, total);
-    const ever = best.overall ? best.overall.score : total;
+    const here = counts ? Math.max(prevCombo, total) : prevCombo;      // (ramps on: this throw is not a record anywhere)
+    const ever = best.overall ? best.overall.score : counts ? total : 0;
     this.resBest.replaceChildren(
       el('div.tr-best', {}, el('span', { text: 'Best here' }), el('b', { text: String(here) })),
       el('div.tr-best', {}, el('span', { text: 'Best ever' }), el('b', { text: String(ever) })));

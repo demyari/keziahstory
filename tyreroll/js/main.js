@@ -16,7 +16,7 @@ import { Hud } from './ui/hud.js';
 import { drawSharePicture, sharePicture, SHARE_W, SHARE_H } from './ui/sharePic.js';
 import { FlickInput, throwCount, overrideThrows } from './ui/flick.js';
 import { aimStage, firstRunPick, throwsFromText, LEARN_THROWS } from './game/learning.js';
-import { bestAtSpot } from './data/spotMedals.js';
+import { bestAtSpot, rampsTakeMedals } from './data/spotMedals.js';
 import { ensureUiRoot } from './ui/dom.js';
 import { Scoring, COMBO_WINDOW } from './game/scoring.js';
 import { Wallet, creditsFor } from './game/wallet.js';
@@ -1224,6 +1224,7 @@ function finishRun() {
   hud.settle();
   sfx.rolling(0, '', true); sfx.wind(0);
   const result = scoring.finish(body.stats);
+  if (rampsTakeMedals(selection && selection.ramps, site)) result.medals = [];      // (ramps on: points and credits, no medals)
   lastResult = result;
   const tyre = TYRES.find(t => t.id === selection.tyreId);
   if (mpOn()) {
@@ -1449,7 +1450,7 @@ async function shareThrow(data) {
   return sharePicture(shareCanvas, data, window);      // (the card's button says how it went)
 }
 
-function cardFx() { return { calm: settings.motion < 0.5 || !(settings.flashes > 0), sound: (name) => sfx.ui(name) }; }
+function cardFx() { return { calm: settings.motion < 0.5 || !(settings.flashes > 0), sound: (name) => sfx.ui(name), noMedals: rampsTakeMedals(selection && selection.ramps, site) }; }
 
 function mpShowResults(mine, theirs) {
   stopWatch();

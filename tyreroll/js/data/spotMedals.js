@@ -69,6 +69,9 @@ export function medalWon(best, total, thresholds) {
   return now > was ? MEDALS[now - 1] : null;
 }
 
+/** Ramps switched on make a throw just for fun: no medals and no records. The ski-jump stage is nothing but ramps, so it keeps them. */
+export function rampsTakeMedals(ramps, site) { return !!ramps && !(site && site.alwaysRamps); }
+
 export function bestAtSpot(byCombo, siteId) {
   if (!byCombo || typeof byCombo !== 'object' || typeof siteId !== 'string' || !siteId) return 0;
   const tail = `|${siteId}`;
