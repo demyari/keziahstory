@@ -61,11 +61,18 @@ test('barrels everywhere: every place has plenty of red drums', () => {
   }
 });
 
-test('the same seed lays out the same hill (both phones in a two-player game see one hill)', () => {
-  for (const id of ['kumano', 'kenepuru']) {
+test('the same seed lays out the same hill, and deals the same loose stuff each roll (both phones see one hill)', () => {
+  for (const id of ['kumano', 'ghandruk', 'kenepuru']) {
     const sig = (P) => P.stuff.list.filter((o) => !o.roam).map((o) => `${o.type}${o.x0.toFixed(2)},${o.z0.toFixed(2)}`).join('|') + '#' + P.trees.trees.length + '#' + P.animals.list.length;
+    // what the roll deals: every roaming thing that is out, and where (review 12: the part two phones must agree on every round)
+    const deal = (P, seed, site) => { P.shuffle(seed, site); return P.stuff.list.filter((o) => o.roam && !o.out).map((o) => `${o.type}${o.x0.toFixed(2)},${o.z0.toFixed(2)}`).join('|'); };
     const a = world(id).P, T2 = new Terrain(undefined, { area: id }), b = new Props(T2);
     assert.equal(sig(b), sig(a), id + ' laid out differently the second time');
+    const site = T2.launchSites[1].id;
+    const da = deal(a, 4242, site), db = deal(b, 4242, site);
+    assert.ok(da.length > 1000, id + ': nothing dealt');
+    assert.equal(db, da, id + ' dealt the loose stuff differently');
+    assert.notEqual(deal(a, 4243, site), da, id + ': another roll dealt the same');
   }
 });
 
@@ -76,7 +83,12 @@ test('the Sounds: the jetty runs out over the water, the baches look at the sea,
   assert.ok(T.heightAt(J.x, J.z) > -1.5, 'the jetty does not start at the shore');
   assert.ok(T.heightAt(J.x1, J.z1) < -2, 'the jetty does not end over the water');
   assert.ok(P.bay.baches.length >= 6);
-  for (const h of P.bay.baches) assert.ok(Math.cos(h.yaw) <= 1e-9, 'a bach faces up the hill');
+  // (out of the front door, local +Z, the sea within 250 m: review 12)
+  for (const h of P.bay.baches) {
+    let wet = false;
+    for (let d = 5; d <= 250 && !wet; d += 5) wet = T.heightAt(h.x + Math.sin(h.yaw) * d, h.z + Math.cos(h.yaw) * d) < 0;
+    assert.ok(wet, `the bach at ${h.x}, ${h.z} does not look at the sea`);
+  }
   const floats = P.stuff.list.filter((o) => o.type === 'musselBuoy');
   assert.ok(floats.length >= 60);
   for (const o of floats) assert.ok(T.heightAt(o.x0, o.z0) < -1, 'a mussel float is on dry land');
@@ -102,4 +114,55 @@ test('every launch spot has its ramps, hoops, run ends and medals planned', () =
     const m = SPOT_MEDALS[id];
     assert.ok(Array.isArray(m) && m.length === 3 && m[0] < m[1] && m[1] < m[2], id + ': no medals (node tools/spot-scores.cjs)');
   }
+});
+
+test('the bridges can be rolled across: a sloping deck, no step between planks, no wall at the end (review 12)', () => {
+  for (const id of ['kumano', 'ghandruk']) {
+    const { T, P } = world(id);
+    const deck = P.colliders.filter((c) => c.kind === 'bridge');
+    assert.ok(deck.length >= 4, id + ': no bridge');
+    // the top of the deck at either end of each plank (local +X runs from the first bank to the second)
+    const ends = deck.map((c) => {
+      const p = c.pitch || 0, top = (lx) => ({ x: c.cx + Math.cos(c.yaw) * lx * Math.cos(p), z: c.cz - Math.sin(c.yaw) * lx * Math.cos(p), y: c.cy + lx * Math.sin(p) + c.hy * Math.cos(p) });
+      return [top(-c.hx), top(c.hx)];
+    });
+    for (let i = 1; i < ends.length; i++) assert.ok(Math.abs(ends[i][0].y - ends[i - 1][1].y) < 0.15, `${id}: a ${Math.abs(ends[i][0].y - ends[i - 1][1].y).toFixed(2)} m step between planks ${i - 1} and ${i}`);
+    for (const e of [ends[0][0], ends[ends.length - 1][1]]) {
+      const lip = e.y - T.heightAt(e.x, e.z);
+      assert.ok(lip < 0.45, `${id}: the deck starts ${lip.toFixed(2)} m above the bank`);
+    }
+  }
+});
+
+test('Kumano: the shrine looks down its torii path, and every village house looks at the road (review 12)', () => {
+  const { T } = world('kumano');
+  const front = (yaw) => [Math.sin(yaw), Math.cos(yaw)];           // a building's front (its local +Z)
+  const sh = T.features.find((f) => f.type === 'shrineSite'), row = T.features.find((f) => f.type === 'toriiRow');
+  const g = row.gates[0], [fx, fz] = front(sh.yaw), L = Math.hypot(g.x - sh.x, g.z - sh.z);
+  assert.ok((fx * (g.x - sh.x) + fz * (g.z - sh.z)) / L > 0.8, 'the shrine turns its back on the torii');
+  const road = T.features.find((f) => f.type === 'road' && /valley/i.test(f.name)) || T.features.find((f) => f.type === 'road');
+  const pts = road.points.map((p) => (Array.isArray(p) ? { x: p[0], z: p[p.length - 1] } : p));
+  for (const h of T.features.find((f) => f.type === 'village').houses) {
+    let best = null;
+    for (const p of pts) { const d = Math.hypot(p.x - h.x, p.z - h.z); if (!best || d < best.d) best = { d, p }; }
+    const [hx, hz] = front(h.yaw);
+    assert.ok((hx * (best.p.x - h.x) + hz * (best.p.z - h.z)) / best.d > 0.3, `the house at ${h.x}, ${h.z} turns its back on the road`);
+  }
+});
+
+test("the trees' baked shade falls away from that place's own sun (review 12)", () => {
+  for (const id of ['awhitu', 'kumano']) {
+    const { T, P } = world(id);
+    const sun = (T.look && T.look.sky && T.look.sky.sunDir) || [-0.7, 0.45, -0.5];
+    const l = Math.hypot(sun[0], sun[2]);
+    assert.ok(Math.abs(P.shade.dir[0] + sun[0] / l) < 1e-6 && Math.abs(P.shade.dir[1] + sun[2] / l) < 1e-6, id + ': the shade is pulled the wrong way');
+  }
+});
+
+test("Ghandruk: a tyre hits the stupa's stepped base, not only its dome (review 12)", () => {
+  const { P } = world('ghandruk');
+  const st = P.colliders.filter((c) => c.kind === 'stupa');
+  assert.ok(st.length > 0, 'no stupa');
+  const big = st.filter((c) => c.type === 'box' && c.hx >= 4.4 && c.hz >= 4.4);
+  assert.ok(big.length >= 1, 'the 9 m base has no collider of its own');
 });

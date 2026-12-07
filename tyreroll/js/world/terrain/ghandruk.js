@@ -246,7 +246,7 @@ export function buildGhandruk(seed) {
       const roll = rnd(), kind = roll < 0.2 ? 'lodge' : roll < 0.36 ? 'tin' : 'stone';
       const w = kind === 'lodge' ? 12 + rnd() * 3 : kind === 'tin' ? 5 + rnd() * 2 : 7 + rnd() * 3;
       const dd = kind === 'lodge' ? 9 + rnd() * 2 : kind === 'tin' ? 4 + rnd() * 1.5 : 5.5 + rnd() * 2;
-      const yaw = (rnd() - 0.5) * 0.35;
+      const yaw = Math.PI + (rnd() - 0.5) * 0.35;                       // (the front, local +Z, looks down the valley at the range)
       const keep = rnd();
       const td = trailDist(hx, hz);
       if (keep > (td < 40 ? 0.75 : 0.28)) continue;                      // denser along the trail

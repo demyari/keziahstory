@@ -42,6 +42,8 @@ const tidy = (v) => { if (!(v > 0)) return 50; const p = Math.pow(10, Math.max(0
     pages.push(p);
   }
   const sites = (await pages[0].evaluate(() => window.__tyre.terrain.launchSites.map((s) => s.id))).filter((id) => !ONLY || ONLY.includes(id));
+  const skipped = ONLY ? ONLY.filter((id) => !sites.includes(id)) : [];
+  if (skipped.length) { console.error('not in the place of ' + ONLY[0] + ', so not measured (run them separately): ' + skipped.join(', ')); process.exitCode = 2; }
   const out = {}, t0 = Date.now(), queue = sites.slice();
   await Promise.all(pages.map(async (p) => {
     while (queue.length) {

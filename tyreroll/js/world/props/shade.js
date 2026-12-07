@@ -45,5 +45,5 @@ export function buildShade(P, sunDir = [-0.7, 0.45, -0.5]) {
   };
   const sync = () => { for (let i = 0; i < trees.length; i++) write(i, trees[i]); mesh.instanceMatrix.needsUpdate = true; };
   sync();
-  return { mesh, sync };
+  return { mesh, sync, dir: [dx, dz] };
 }

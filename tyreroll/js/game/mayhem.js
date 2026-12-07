@@ -61,7 +61,7 @@ export class Mayhem {
     // the grass a burning tyre leaves alight behind it (the world reads it too: stock that walks into it catches)
     // (where a patch lands and how long it burns decide what catches, so they come from a seeded generator, the same
     // on every run of the same hill: begin())
-    this.trail = props.hot || (props.hot = []);
+    this.trail = props.hot || (props.hot = []);      // (setWorld() points it at a new hill's)
     this.rand = mulberry32(1);
     this.trailD = 0; this.trailN = 0; this.trailM = 0; this.lastX = NaN; this.lastZ = NaN;
     this.zip = null; this.zapT = 0; this.stared = false; this.planeT = 0; this.lampHold = 0;
@@ -69,6 +69,14 @@ export class Mayhem {
     this.night = false;
     this.lamp = new THREE.PointLight(0xff9a3a, 0, 75, 1.5);
     this.lamp.position.set(0, -500, 0);
+    props.onFx = (kind, x, y, z, n, color, size, vx, vz) => this.fx(kind, x, y, z, n, color, size, vx, vz);
+  }
+
+  /** The hill was swapped for another place: everything the constructor wired to the old hill, wired to this one. */
+  setWorld(terrain, props) {
+    this.terrain = terrain; this.props = props;
+    this.trail = props.hot || (props.hot = []);
+    this.trail.length = 0;
     props.onFx = (kind, x, y, z, n, color, size, vx, vz) => this.fx(kind, x, y, z, n, color, size, vx, vz);
   }
 

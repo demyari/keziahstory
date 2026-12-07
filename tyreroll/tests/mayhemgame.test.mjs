@@ -143,3 +143,15 @@ test('what the hill does to the tyre: bull, turbine, hot wire, long-drop', () =>
   for (let i = 0; i < 120; i++) mayhem.update(1 / 60);
   mayhem.end();
 });
+
+test('after the hill is swapped for another place, the new hill gets the effects and the burning grass (review 12)', () => {
+  const T2 = new Terrain(undefined, { area: 'kumano' }), P2 = new Props(T2);
+  assert.equal(P2.onFx, null);
+  mayhem.setWorld(T2, P2);
+  assert.equal(mayhem.terrain, T2);
+  assert.equal(mayhem.props, P2);
+  assert.equal(typeof P2.onFx, 'function', 'the new hill draws no flames or smoke');
+  assert.ok(Array.isArray(P2.hot) && mayhem.trail === P2.hot, 'the burning trail goes into the old hill');
+  mayhem.setWorld(terrain, props);         // (back to Awhitu for the tests after this one)
+  assert.equal(mayhem.trail, props.hot);
+});

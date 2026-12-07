@@ -227,3 +227,15 @@ test('lattice planting matches Terrain.renderHeightAt inside the detail patch (w
   assert.ok(fine < 0.01, `fine ${fine}`);
   assert.ok(coarse < 0.02, `coarse ${coarse}`);
 });
+
+test("another place's grass tufts take that place's ground colours, not Awhitu's greens (review 12)", () => {
+  const hex = (h) => [((h >> 16) & 255) / 255, ((h >> 8) & 255) / 255, (h & 255) / 255];
+  const T = new Terrain(undefined, { area: 'kumano' }), pal = T.look.palette;
+  const g = new Grass(T);
+  assert.deepEqual(g.tuftBase.pasture.map((v) => v.toFixed(3)), hex(pal[0]).map((v) => v.toFixed(3)));
+  assert.deepEqual(g.tuftBase.long.map((v) => v.toFixed(3)), hex(pal[1]).map((v) => v.toFixed(3)));
+  assert.equal(g.tuftBase.tints, false, "Awhitu's high-country and wet-flat greens are not mixed into another place's tufts");
+  const a = new Grass(new Terrain());
+  assert.deepEqual(a.tuftBase.pasture.map((v) => v.toFixed(3)), hex(0x6c9a3c).map((v) => v.toFixed(3)));
+  assert.equal(a.tuftBase.tints, true);
+});

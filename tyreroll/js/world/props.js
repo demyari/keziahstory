@@ -531,7 +531,7 @@ export class Props {
     this.extras.build();
     this.traffic = new TrafficSystem(this);
     this.traffic.build();
-    this.shade = buildShade(this);
+    this.shade = buildShade(this, (T.look && T.look.sky && T.look.sky.sunDir) || undefined);     // (this place's sun: review 12)
 
     // assemble
     for (const g of [this.fences.group, this.trees.group, this.powerGroup, this.troughMesh, this.rockMesh, this.staticMesh, this.loose.group, this.animals.group, this.stuff.group, this.extras.group, this.traffic.group, this.shade.mesh, this.debris.mesh]) {

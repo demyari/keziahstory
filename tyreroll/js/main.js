@@ -303,8 +303,10 @@ function startArea() {
 }
 
 /** Build the hill and everything on it for area id; say(text) tells the player what it is doing. */
+let failNextBuild = false;          // (a test hook: __tyre.failNextBuild() makes the next hill throw while it is built)
 async function buildWorld(id, say) {
   say('Shaping the hills\u2026');
+  if (failNextBuild) { failNextBuild = false; throw new Error('test: the hill failed to build'); }
   await nextFrame();
   // the exact-detail patch carries the close-up ground, so the far land can be coarser (keeps the scene near 250k triangles)
   terrain = new Terrain(undefined, { triangleBudget: Math.round((lowSpec ? 70000 : 88000) * (areaById(id).meshScale || 1)), area: id });
@@ -339,17 +341,27 @@ function disposeTree(root) {
 }
 
 /**
- * Swap to another area, in place. Resolves true once the new hill is up (false: already there, or a swap is under way).
- * Everything that held the old hill is pointed at the new one.
+ * Swap to another area, in place. Resolves true once the new hill is up (false: already there).
+ * Everything that held the old hill is pointed at the new one. A swap asked for while one is under way waits for it and
+ * then goes (two players: the round must start on this phone too), and a hill that fails to build puts the one before
+ * back, so the screen never freezes on no hill at all (review 12).
  */
+let swapping = null;
 async function loadArea(id) {
   id = areaById(id).id;
-  if (worldBusy || id === areaId || !terrain) return false;
+  while (swapping) { try { await swapping; } catch (_) { /* (that one's own caller hears of it) */ } }
+  if (id === areaId || !terrain) return false;
+  swapping = swapArea(id);
+  try { return await swapping; } finally { swapping = null; }
+}
+
+async function swapArea(id) {
   worldBusy = true;
   const el = document.getElementById('boot');
   el.style.transition = 'none'; el.classList.add('swap'); el.classList.remove('gone');
   void el.offsetWidth;
   el.style.transition = '';
+  const before = areaId;
   try {
     cleanupRun();
     setNight(false);
@@ -357,20 +369,41 @@ async function loadArea(id) {
     if (aimPath) aimPath.hide();
     if (rampSet) { scene.remove(rampSet.mesh); rampSet.dispose(); rampSet = null; }
     rampKey = ''; stands.length = 0; previewSite = null;
-    for (const o of [terrain.mesh, props.mesh, grass.mesh, tracks.mesh, targets.mesh]) { scene.remove(o); disposeTree(o); }
-    grass.dispose();
-    terrain = props = grass = tracks = targets = null;
-    await buildWorld(id, (t) => { bootText.textContent = t; });
-    rig.terrain = terrain;
-    if (aimPath) aimPath.terrain = terrain;
-    if (mayhem) { mayhem.terrain = terrain; mayhem.props = props; }
-    if (menu) { menu.setArea(areaId); menu.setSites(terrain.launchSites); }
-    snapAmbience();
+    dropWorld();
+    try {
+      await buildWorld(id, (t) => { bootText.textContent = t; });
+    } catch (e) {
+      // that place would not build: back to the one before, and say so
+      console.warn('area ' + id + ' failed to build:', e);
+      dropWorld();
+      await buildWorld(before, (t) => { bootText.textContent = t; });
+      pointAtWorld();
+      if (hud) hud.toast('That place would not load. Still at ' + areaById(before).name + '.', 2600);
+      sfx.ui('pop');
+      return false;
+    }
+    pointAtWorld();
   } finally {
     worldBusy = false;
     el.classList.add('gone'); el.classList.remove('swap');
   }
   return true;
+}
+
+/** Take the hill out of the scene and free it (whatever of it was built). */
+function dropWorld() {
+  for (const o of [terrain && terrain.mesh, props && props.mesh, grass && grass.mesh, tracks && tracks.mesh, targets && targets.mesh]) if (o) { scene.remove(o); disposeTree(o); }
+  if (grass) grass.dispose();
+  terrain = props = grass = tracks = targets = null;
+}
+
+/** Everything that holds the hill, pointed at the one just built. */
+function pointAtWorld() {
+  rig.terrain = terrain;
+  if (aimPath) aimPath.terrain = terrain;
+  if (mayhem) mayhem.setWorld(terrain, props);
+  if (menu) { menu.setArea(areaId); menu.setSites(terrain.launchSites); }
+  snapAmbience();
 }
 
 async function boot() {
@@ -2264,7 +2297,7 @@ function demoResult({ records = 2, feat = FEAT_TABLE[0] && FEAT_TABLE[0].id, pb 
     for (const [k, v] of keep) { try { if (v === null) localStorage.removeItem(k); else safeStore.setItem(k, v); } catch (_) {} }
   }
 }
-window.__tyre = { loadArea, get area() { return areaId; }, get worldBusy() { return worldBusy; }, hill() { return { colliders: props.colliders.length, puppet: props.puppet, broken: brokenOn(props) }; }, get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, get myLook() { return myLook; }, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, setRamps, swivelRamp, get stands() { return stands; }, get rampSet() { return rampSet; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get settings() { return settings; }, setShake, setMusic, changeSetting, get settingsPanel() { return settingsPanel; }, get haptics() { return haptics; }, get timeFx() { return timeFx; }, get speedLines() { return speedLines; }, get throws() { return throwCount(); }, overrideThrows, get music() { return music; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, startDaily, get daily() { return daily; }, launch, finishRun, pause: () => pauser.request('test'), resume: () => pauser.resume(), get paused() { return pauser.paused; }, get pauseSheet() { return pauseSheet; }, get about() { return about; }, playOut, bestBit: () => startBestBit(), stopBestBit, get bestBitInfo() { return { on: bestBit.on, t: bestBit.t, moment: bestBit.m, taped: tape.n, calm: !!bestBit.calm }; }, snapshot, demoResult, shareThrow, hold(on = true) { holdSim = !!on; }, get veil() { return veilEl ? veilEl.className : ''; }, get ambience() { return { sea: seaK, wait: sheepCalls.wait, on: !pauser.paused }; }, snapAmbience, get perf() { return perf; }, get particles() { return particles; }, get sfx() { return sfx; }, get wheel() { return wheel; }, get diag() { return diag; } };
+window.__tyre = { loadArea, failNextBuild() { failNextBuild = true; }, get area() { return areaId; }, get worldBusy() { return worldBusy; }, hill() { return { colliders: props.colliders.length, puppet: props.puppet, broken: brokenOn(props) }; }, get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, get myLook() { return myLook; }, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, setRamps, swivelRamp, get stands() { return stands; }, get rampSet() { return rampSet; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get settings() { return settings; }, setShake, setMusic, changeSetting, get settingsPanel() { return settingsPanel; }, get haptics() { return haptics; }, get timeFx() { return timeFx; }, get speedLines() { return speedLines; }, get throws() { return throwCount(); }, overrideThrows, get music() { return music; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, startDaily, get daily() { return daily; }, launch, finishRun, pause: () => pauser.request('test'), resume: () => pauser.resume(), get paused() { return pauser.paused; }, get pauseSheet() { return pauseSheet; }, get about() { return about; }, playOut, bestBit: () => startBestBit(), stopBestBit, get bestBitInfo() { return { on: bestBit.on, t: bestBit.t, moment: bestBit.m, taped: tape.n, calm: !!bestBit.calm }; }, snapshot, demoResult, shareThrow, hold(on = true) { holdSim = !!on; }, get veil() { return veilEl ? veilEl.className : ''; }, get ambience() { return { sea: seaK, wait: sheepCalls.wait, on: !pauser.paused }; }, snapAmbience, get perf() { return perf; }, get particles() { return particles; }, get sfx() { return sfx; }, get wheel() { return wheel; }, get diag() { return diag; } };
 
 boot().catch(err => {
   console.error(err);

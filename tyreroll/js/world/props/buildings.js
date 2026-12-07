@@ -134,7 +134,7 @@ export class Buildings {
   footbridge(x0, z0, x1, z1, col = VERMILION) {
     // a timber footbridge with a gentle arch from bank to bank: deck colliders the tyre can roll over
     const sb = this.sb, L = Math.hypot(x1 - x0, z1 - z0), n = Math.max(4, Math.round(L / 5));
-    const y0 = this.T.heightAt(x0, z0) + 0.4, y1 = this.T.heightAt(x1, z1) + 0.4, yaw = Math.atan2(-(z1 - z0), x1 - x0);
+    const y0 = this.T.heightAt(x0, z0) + 0.15, y1 = this.T.heightAt(x1, z1) + 0.15, yaw = Math.atan2(-(z1 - z0), x1 - x0);
     for (let i = 0; i < n; i++) {
       const t0 = i / n, t1 = (i + 1) / n, tm = (t0 + t1) / 2;
       const arch = (t) => y0 + (y1 - y0) * t + Math.sin(t * Math.PI) * Math.min(3.5, L * 0.08);
@@ -142,7 +142,8 @@ export class Buildings {
       const F = sb.frame(xm, ym, zm, yaw);
       sb.box(F, 0, 0, 0, L / n + 0.05, 0.2, 2.4, 0x7a5a3e, 0, 0, pitch);
       for (const lz of [-1.2, 1.2]) { sb.box(F, 0, 0.9, lz, L / n + 0.05, 0.1, 0.1, col, 0, 0, pitch); sb.box(F, -L / n / 2, 0.45, lz, 0.14, 0.9, 0.14, col); }
-      this.props.addCollider({ type: 'box', cx: xm, cy: ym - 0.1, cz: zm, hx: L / n / 2 + 0.05, hy: 0.12, hz: 1.2, yaw, mass: Infinity, material: { ...TIMBER }, stiffness: TIMBER.stiffness, damping: TIMBER.damping, kind: 'bridge', name: 'Footbridge', broken: false });
+      // (the plank's collider slopes with it: flat boxes made a staircase with a wall at the bank, review 12)
+      this.props.addCollider({ type: 'box', cx: xm, cy: ym - 0.1, cz: zm, hx: L / n / 2 / Math.cos(pitch) + 0.02, hy: 0.12, hz: 1.2, yaw, pitch, mass: Infinity, material: { ...TIMBER }, stiffness: TIMBER.stiffness, damping: TIMBER.damping, kind: 'bridge', name: 'Footbridge', broken: false });
     }
     for (const [x, z] of [[x0, z0], [x1, z1]]) this.props.footprints.push({ x, z, r: 3 });
   }
@@ -185,6 +186,8 @@ export class Buildings {
     for (let k = 0; k < 9; k++) sb.cyl(F, 0, 5.9 * s + k * 0.36 * s, 0, (0.75 - k * 0.07) * s, 0.22 * s, 8, 0xd8a830);
     sb.cyl(F, 0, 9.4 * s, 0, 0.12 * s, 0.6 * s, 6, 0xd8a830);
     this.props.addCollider({ type: 'cylinder', x, z, y0: gy - 0.5, y1: gy + 5.6 * s, r: 3.6 * s, mass: Infinity, material: { ...CONCRETE }, stiffness: CONCRETE.stiffness, damping: CONCRETE.damping, kind: 'stupa', name: 'Stupa', broken: false });
+    // (the stepped base is 9 m square: its own box, so a tyre does not roll through its corners: review 12)
+    this.props.addCollider({ type: 'box', cx: x, cy: gy + 0.25 * s, cz: z, hx: 4.5 * s, hy: 0.75 * s, hz: 4.5 * s, yaw, mass: Infinity, material: { ...CONCRETE }, stiffness: CONCRETE.stiffness, damping: CONCRETE.damping, kind: 'stupa', name: 'Stupa', broken: false });
     this.props.footprints.push({ x, z, r: 6 * s });
     return F;
   }
@@ -222,6 +225,8 @@ export class Buildings {
   suspensionBridge(x0, z0, y0, x1, z1, y1) {
     // a steel deck slung from two cables between towers, with prayer flags along it
     const sb = this.sb, L = Math.hypot(x1 - x0, z1 - z0), n = Math.max(6, Math.round(L / 4)), yaw = Math.atan2(-(z1 - z0), x1 - x0);
+    // (each end sits on its bank, so a tyre rolls straight on: review 12)
+    y0 = Math.min(y0, this.T.heightAt(x0, z0) + 0.1); y1 = Math.min(y1, this.T.heightAt(x1, z1) + 0.1);
     const sag = Math.min(6, L * 0.05), at = (t) => y0 + (y1 - y0) * t - Math.sin(t * Math.PI) * sag;
     for (let i = 0; i < n; i++) {
       const t0 = i / n, t1 = (i + 1) / n, tm = (t0 + t1) / 2;
@@ -233,7 +238,7 @@ export class Buildings {
         sb.box(F, -L / n / 2, 0.55, lz, 0.04, 1.1, 0.04, 0x8a8e92);
         sb.box(F, 0, 1.3, lz, 0.5, 0.35, 0.02, PRAYER[(i * 2 + (lz > 0 ? 1 : 0)) % 5]);
       }
-      this.props.addCollider({ type: 'box', cx: xm, cy: ym - 0.05, cz: zm, hx: L / n / 2 + 0.05, hy: 0.08, hz: 0.8, yaw, mass: Infinity, material: { ...IRON }, stiffness: IRON.stiffness, damping: IRON.damping, kind: 'bridge', name: 'Suspension bridge', broken: false });
+      this.props.addCollider({ type: 'box', cx: xm, cy: ym - 0.05, cz: zm, hx: L / n / 2 / Math.cos(pitch) + 0.02, hy: 0.08, hz: 0.8, yaw, pitch, mass: Infinity, material: { ...IRON }, stiffness: IRON.stiffness, damping: IRON.damping, kind: 'bridge', name: 'Suspension bridge', broken: false });
     }
     for (const [x, z, y] of [[x0, z0, y0], [x1, z1, y1]]) {
       const F = sb.frame(x, y, z, yaw);

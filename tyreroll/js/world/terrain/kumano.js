@@ -141,7 +141,9 @@ export function buildKumano(seed) {
   const shrine = { x: -320, z: 600 };
   const shrineY = flattenPad(h, grid, shrine, 16, 12);
   stampDisc(grid, shrine.x, shrine.z, 14, (idx) => { flags[idx] |= F.SHELL; });          // raked gravel
-  features.push({ type: 'shrineSite', name: 'Shrine', x: shrine.x, z: shrine.z, y: round1(shrineY), yaw: 0.25 });
+  // (its front, local +Z, looks down the path through the torii: review 12)
+  const shrineYaw = Math.atan2(path1.x[0] - shrine.x, path1.z[0] - shrine.z);
+  features.push({ type: 'shrineSite', name: 'Shrine', x: shrine.x, z: shrine.z, y: round1(shrineY), yaw: Math.round(shrineYaw * 1000) / 1000 });
   const torii = [];
   for (let k = 0; k < 10; k++) {
     const t = (k + 1) / 11, q = Math.min(path1.n - 2, Math.round(t * 0.42 * (path1.n - 1)));
@@ -167,7 +169,7 @@ export function buildKumano(seed) {
     const side = rnd() < 0.55 ? 1 : -1, off = 15 + rnd() * 6;
     const hx = x - (dz / L) * off * side, hz = z + (dx / L) * off * side;
     if (houses.some((o) => Math.hypot(o.x - hx, o.z - hz) < 22)) continue;
-    const yaw = Math.atan2(dx, dz) + Math.PI / 2;
+    const yaw = Math.atan2(dx, dz) + Math.PI / 2 + (side < 0 ? Math.PI : 0);      // (the front, local +Z, to the road)
     const w = 9 + rnd() * 4, d = 7 + rnd() * 3;
     const y = flattenRect(h, grid, { x: hx, z: hz }, w / 2 + 2, d / 2 + 2, yaw, 6);
     houses.push({ x: round1(hx), z: round1(hz), y: round1(y), yaw: Math.round(yaw * 1000) / 1000, w: round1(w), d: round1(d), kind: rnd() < 0.3 ? 'thatch' : 'tile' });

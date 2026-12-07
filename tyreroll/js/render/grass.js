@@ -276,6 +276,12 @@ function patchMaterial(material, uniforms, vertexPars, vertexBody, fragmentPars,
 export class Grass {
   constructor(terrain, opts = {}) {
     this.terrain = terrain;
+    // the tufts' colours: Awhitu's greens, or another place's own ground colours (its look.palette slots 0 and 1),
+    // without Awhitu's high-country and wet-flat greens mixed in (review 12: green tufts on Kumano's gold stubble)
+    const pal = terrain.look && terrain.look.palette;
+    this.tuftBase = pal && pal[0] != null
+      ? { pasture: hex(pal[0]), long: hex(pal[1] ?? pal[0]), tints: false }
+      : { pasture: T_PASTURE, long: T_LONG, tints: true };
     this.radius = opts.radius ?? 40;
     this.density = opts.density ?? 1;
     this.seed = (opts.seed ?? ((terrain.seed ?? 1) ^ 0x51f15e)) >>> 0;
@@ -632,10 +638,10 @@ export class Grass {
       const k = 1 + 0.06 * t1;
       r *= k * (1 + 0.035 * t2); g *= k; b *= k * (1 - 0.045 * t2);
     }
-    const steep = 1 - ny;
+    const steep = this.tuftBase.tints ? 1 - ny : 0;
     if (steep > 0.05) { let m = (steep - 0.05) / 0.2; m = m > 1 ? 1 : m; m = m * m * (3 - 2 * m) * 0.35; r += (T_DRY[0] - r) * m; g += (T_DRY[1] - g) * m; b += (T_DRY[2] - b) * m; }
-    if (y > 120) { let m = (y - 120) / 70; m = m > 1 ? 1 : m; m = m * m * (3 - 2 * m) * 0.3; r += (T_HIGH[0] - r) * m; g += (T_HIGH[1] - g) * m; b += (T_HIGH[2] - b) * m; }
-    if (y < 6) { let m = (6 - y) / 4; m = m > 1 ? 1 : m; m = m * m * (3 - 2 * m) * 0.3; r += (T_LUSH[0] - r) * m; g += (T_LUSH[1] - g) * m; b += (T_LUSH[2] - b) * m; }
+    if (y > 120 && this.tuftBase.tints) { let m = (y - 120) / 70; m = m > 1 ? 1 : m; m = m * m * (3 - 2 * m) * 0.3; r += (T_HIGH[0] - r) * m; g += (T_HIGH[1] - g) * m; b += (T_HIGH[2] - b) * m; }
+    if (y < 6 && this.tuftBase.tints) { let m = (6 - y) / 4; m = m > 1 ? 1 : m; m = m * m * (3 - 2 * m) * 0.3; r += (T_LUSH[0] - r) * m; g += (T_LUSH[1] - g) * m; b += (T_LUSH[2] - b) * m; }
     const n = this._noise;
     const v = 1 + 0.06 * n.noise(x / 70, z / 70) + 0.04 * n.noise(x / 26, z / 26);
     c[0] = r * v; c[1] = g * v; c[2] = b * v;
@@ -669,7 +675,7 @@ export class Grass {
         let cr = 0, cg = 0, cb = 0, tr = 0, tg = 0, tb = 0;
         switch (kind[smp.ground.index]) {
           case K_PASTURE: {
-            const c = this._tint(x, z, y, smp.ny, T_PASTURE), pr = c[0], pg = c[1], pb = c[2];
+            const c = this._tint(x, z, y, smp.ny, this.tuftBase.pasture), pr = c[0], pg = c[1], pb = c[2];
             const rank = noise.noise(x / 6.3 + 31, z / 6.3 - 7);
             if (wet > 0 && r1 < 0.07 * wet) {            // rushes at the wet edge
               sx = 0.08 + 0.04 * r2; sy = (0.55 + 0.4 * r3) * H; sp = 0.07 * SP; sway = 0.45; flex = 0.8; tip = 0.82;
@@ -691,7 +697,7 @@ export class Grass {
             break;
           }
           case K_LONG: {
-            const c = this._tint(x, z, y, smp.ny, T_LONG), pr = c[0], pg = c[1], pb = c[2];
+            const c = this._tint(x, z, y, smp.ny, this.tuftBase.long), pr = c[0], pg = c[1], pb = c[2];
             if (wet > 0 && r1 < 0.08 * wet) {
               sx = 0.09 + 0.04 * r2; sy = (0.7 + 0.4 * r3) * H; sp = 0.08 * SP; sway = 0.5; flex = 0.8; tip = 0.82;
               cr = 0.17; cg = 0.28; cb = 0.13; tr = 0.42; tg = 0.42; tb = 0.2;
