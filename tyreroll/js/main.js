@@ -460,6 +460,8 @@ let aimPath = null;            // the band on the ground that shows where the ty
 // little each frame) and its answer { aimYaw, power, miss, reached }; spotKey is the grip it was worked out for
 let spotMarker = null, spot = null, spotJob = null, spotAnswer = null, spotKey = '', spotToldFar = false;
 let spotLaunch = null;       // a throw sent before the answer was ready: it goes the moment the answer comes
+let spotSwipe = null;        // a swipe's strength, once it is let go: the aim is worked out again for it if it differs (1.24)
+let spotPending = 0;         // when the grip last changed (a slider dragged): worked out again once it settles
 // the best bit, again (game/replay.js): my run's poses on tape, and the clip of its best moment the result card can play
 const tape = new Tape();
 const bestBit = { on: false, m: null, t: 0, fired: false, calm: false, cam: { hit: { x: 0, y: 0, z: 0 }, sx: 0, sz: 0, hitT: 0 },
@@ -749,7 +751,8 @@ function setupUi() {
 
   flick = new FlickInput(root, {
     onAim: (y) => { aimYaw = y; throwParams.aimYaw = y; turnAim(); },
-    onPose: (p) => { throwParams = p; aimYaw = p.aimYaw || 0; if (spot && gripKey(p) !== spotKey) solveSpot(); turnAim(); rig.windUp(p.held ? p.held.pull : 0); },
+    onPose: (p) => { throwParams = p; aimYaw = p.aimYaw || 0; if (spot && gripKey(p) !== spotKey) spotChanged(); turnAim(); rig.windUp(p.held ? p.held.pull : 0); },
+    onModeChange: () => { spotSwipe = null; if (spot && gripKey(throwParams) !== spotKey) spotChanged(); },      // (swipe or button: another power)
     onTarget: (fx, fy, done) => pickSpot(fx, fy, done),
     onAimMode: (m) => { sfx.ui('pop'); if (m === 'free') { clearSpot(); flick.say('Aiming freely: drag sideways', 1800); } else flick.say('Touch the hill where you want it to go', 2000); },
     onThrow: (f) => launch(f),
@@ -1012,7 +1015,7 @@ function placeAimWheel() {
   } else heldTarget.set(0, 0, 0);
   wheel.position.copy(basePos).add(heldOff);
   // where it is likely to go from here, held like this (a swipe's strength is not known yet: a good firm one)
-  if (aimPath && state === 'aim' && !mpThrow) aimPath.request(spec, { ...throwParams, power: flick.mode === 'manual' ? throwParams.power : 0.85, goal: spotAnswer && spot ? spot : null }, site);
+  if (aimPath && state === 'aim' && !mpThrow) aimPath.request(spec, { ...throwParams, power: spotPower(), goal: spotAnswer && spot ? spot : null }, site);
   // tell the flick layer where the tyre is on screen (its rest pose, not the dragged one) and how big
   camera.updateMatrixWorld();
   tmpV.copy(basePos).project(camera);
@@ -1022,11 +1025,12 @@ function placeAimWheel() {
   flick.setTarget(sx, sy, Math.max(0.03, r));
 }
 
-/** What the spot's answer depends on besides the spot: the grip, the tyre, the launch ramp's steepness and where it stands (not the aim or power it sets). */
 /** The power a spot is aimed for: the player's own (1.24: picking a spot no longer picks the power). The slider's, or for a
- *  swipe (its strength is only known when it is let go) the power the yellow path is drawn at. */
-function spotPower() { return flick && flick.mode === 'manual' ? throwParams.power : 0.85; }
+ *  swipe a firm one (its strength is only known when it is let go; then that, see launch()). Also the yellow path's. */
+function spotPower() { return flick && flick.mode === 'manual' ? throwParams.power : spotSwipe != null ? spotSwipe : 0.85; }
 
+/** What the spot's answer depends on besides the spot: the grip, the tyre, the power, the launch ramp's steepness and where
+ *  it stands (not the aim it sets). */
 function gripKey(p) {
   const r = (v, k = 200) => Math.round((v || 0) * k);
   const st = stands[0];
@@ -1073,8 +1077,17 @@ function setSpot(p, solve = true) {
   else { spotJob = null; spotAnswer = null; spotKey = ''; spotMarker.setState('solving'); }
 }
 
+/** The grip changed: the marker says so at once, and the aim is worked out again once it has settled (a slider being
+ *  dragged would start it over every frame, review 1.24). A throw sent before then waits for it as usual. */
+function spotChanged() {
+  spotPending = performance.now() || 1;
+  if (spotMarker && !spotJob) spotMarker.setState('solving');
+}
+
 function solveSpot() {
+  spotPending = 0;
   if (!spot || !site || !spec) return;
+  spotToldFar = false;
   spotKey = gripKey(throwParams);
   spotAnswer = null;
   spotMarker.setState('solving');
@@ -1103,12 +1116,13 @@ function spotRamp() {
 }
 
 function clearSpot() {
-  spot = null; spotJob = null; spotAnswer = null; spotKey = ''; spotLaunch = null;
+  spot = null; spotJob = null; spotAnswer = null; spotKey = ''; spotLaunch = null; spotSwipe = null; spotPending = 0;
   if (spotMarker) spotMarker.hide();
 }
 
 /** A few milliseconds of the solver each frame; when it has an answer, aim there. */
 function spotWork(dt) {
+  if (spotPending && performance.now() - spotPending > 150) solveSpot();
   if (!spotJob) return;
   const t0 = performance.now(), budget = Math.max(5, Math.min(12, dt * 250));
   while (performance.now() - t0 < budget) {
@@ -1132,7 +1146,7 @@ function spotDone(ans) {
   spotMarker.setState(good ? 'found' : 'far');
   flick.setAim(ans.aimYaw, true);
   if (good) sfx.ui('pop');
-  else if (!spotToldFar) { spotToldFar = true; sfx.thud(0.3); flick.say(ans.edge ? 'Too far round to aim at: as near as it gets' : ans.reached ? 'The hill pulls it away: as near as it gets' : 'Out of reach at this power: throw harder', 2600); }
+  else if (!spotToldFar) { spotToldFar = true; sfx.thud(0.3); flick.say(ans.edge ? 'Too far round to aim at: as near as it gets' : ans.reached ? 'The hill pulls it away: as near as it gets' : ans.power < 0.99 ? 'Out of reach at this power: throw harder' : 'Out of reach: aiming as near as it gets', 2600); }
   if (spotLaunch) { const f = spotLaunch; spotLaunch = null; launch(f); }      // (the throw that was waiting for it)
 }
 
@@ -1146,6 +1160,9 @@ function spotFinish() {
 
 function launch(f) {
   if (state !== 'aim' || mpThrow || spotLaunch) return;
+  // a swipe aimed at a spot: its strength is known now; much softer or harder than the aim was worked out for, the aim
+  // is worked out again for it (below: the throw waits a few frames for it). (review 1.24)
+  if (spot && flick.aimMode === 'spot' && flick.mode !== 'manual' && f && Number.isFinite(f.power) && Math.abs(f.power - spotPower()) > 0.1) spotSwipe = f.power;
   // aiming at a spot whose answer is still being worked out: the throw is locked in and goes when it comes (a few frames;
   // working it all out now would freeze the screen)
   if (spot && flick.aimMode === 'spot' && (spotJob || !spotAnswer || spotKey !== gripKey(throwParams))) {

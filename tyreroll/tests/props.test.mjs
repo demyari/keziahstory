@@ -392,45 +392,62 @@ test('penalty-spring sim, a contact that does not say the tyre\'s mass (the forc
   assert.ok(truck.v < -8, `keeps most of its speed (${truck.v.toFixed(2)})`);
 });
 
-test('every tyre breaks through a fence, losing a share of its speed, however many wires it meets (1.24, the player\'s call)', () => {
-  // the physics contract as above, with the tyre's mass reported (as TyreBody does); `k` wires of one span at once
-  function run(mass, speed, k = 1) {
+test('every tyre breaks through a fence, losing a share of its speed, however many wires or spans it meets, at any frame rate (1.24, the player\'s call)', () => {
+  // the physics contract as above, with the tyre's mass and the body (its physics clock) reported, as TyreBody does.
+  // `ws`: the wires met; wire i is first touched `gap`·i seconds after the first (as a tyre meets one after another);
+  // the fences are updated every `frame` seconds (60 Hz, 120 Hz, or hit-stop: a frame with no physics in it)
+  function run(mass, speed, { k = 1, spans = 1, gap = 0, frame = 1 / 60, stall = 0 } = {}) {
     props.reset();
     const sys = props.fences;
-    const first = wiresOf(props).find(w => w.name.startsWith('No. 8') && Math.abs(w.by - w.ay) < 0.5);
-    const span = sys.wSpan[first._w];
-    const ws = wiresOf(props).filter(w => sys.wSpan[w._w] === span).slice(0, k);
-    assert.equal(ws.length, k);
+    const ws = [];
+    for (const first of wiresOf(props).filter(w => w.name.startsWith('No. 8') && Math.abs(w.by - w.ay) < 0.5)) {
+      if (ws.some(w => sys.wSpan[w._w] === sys.wSpan[first._w])) continue;
+      ws.push(...wiresOf(props).filter(w => sys.wSpan[w._w] === sys.wSpan[first._w]).slice(0, k));
+      if (ws.length >= k * spans) break;
+    }
+    assert.equal(ws.length, k * spans);
     const c = ws[0], n = normalOf(c), m = midOf(c), R = 0.35;
-    let v = -speed, s = R + 0.3, prevPen = 0;
+    const body = { simTime: 0 };
+    let v = -speed, s = R + 0.3, prevPen = 0, nextFrame = frame, t0 = null;
     for (let i = 0; i < 3000; i++) {
       const pen = R - s;
       if (pen > 0) {
+        if (t0 === null) t0 = body.simTime;
         const rate = (pen - prevPen) / 0.001;
-        for (const w of ws) {
-          if (w.broken) continue;
+        ws.forEach((w, j) => {
+          if (w.broken || body.simTime - t0 < gap * j) return;
           const F = Math.max(0, w.stiffness * pen + w.damping * rate);
-          w.onContact({ force: F, impulse: F * 0.001, point: m, normal: { x: -n.x, y: 0, z: -n.z }, relSpeed: Math.max(0, rate), dt: 0.001, penetration: pen, tyreMass: mass });
+          w.onContact({ force: F, impulse: F * 0.001, point: m, normal: { x: -n.x, y: 0, z: -n.z }, relSpeed: Math.max(0, rate), dt: 0.001, penetration: pen, tyreMass: mass, body });
           v += (F / mass) * 0.001;
-        }
+        });
         prevPen = pen;
       } else prevPen = 0;
       s += v * 0.001;
-      if (i % 16 === 0) props.update(0.016);
+      body.simTime += 0.001;
+      if (body.simTime >= nextFrame) {
+        props.update(frame); nextFrame += frame;
+        for (let q = 0; q < stall; q++) props.update(frame);     // frames that ran no physics (hit-stop)
+      }
       if (s > R + 0.5 || s < -R - 1) break;
     }
     return { v, broken: ws.every(w => w.broken), kept: -v / speed };
   }
+  const ok = (r, what) => {
+    assert.ok(r.broken, `${what}: breaks through`);
+    // (about 60 %: 40 % is taken. A light wheel pressed by four wires in the same millisecond loses a little more)
+    assert.ok(r.kept > 0.4 && r.kept < 0.75, `${what}: keeps ${(100 * r.kept).toFixed(0)} % of its speed`);
+  };
   for (const [what, mass, speed] of [['bike wheel', 1.2, 9], ['bike wheel, slower', 1.2, 4], ['car tyre', 9, 9], ['car wheel', 18, 6], ['truck tyre', 160, 9]]) {
-    for (const k of [1, 3]) {
-      const r = run(mass, speed, k);
-      assert.ok(r.broken, `${what} at ${speed} m/s through ${k} wire(s): breaks through`);
-      assert.ok(r.kept > 0.45 && r.kept < 0.75, `${what} at ${speed} m/s through ${k} wire(s): keeps ${(100 * r.kept).toFixed(0)} % of its speed`);
-    }
+    for (const k of [1, 3]) ok(run(mass, speed, { k }), `${what} at ${speed} m/s through ${k} wire(s)`);
+    ok(run(mass, speed, { k: 2, spans: 2 }), `${what} at ${speed} m/s pressing on two spans at once`);
+  }
+  // review 1.24: wires met one after another, 14 ms apart, on a 120 Hz screen or through hit-stop frames
+  for (const [mass, speed] of [[1.2, 3], [1.2, 4], [1.2, 9], [9, 6]]) {
+    for (const frame of [1 / 30, 1 / 60, 1 / 120, 1 / 144]) ok(run(mass, speed, { k: 3, gap: 0.014, frame }), `${mass} kg at ${speed} m/s, wires 14 ms apart, ${Math.round(1 / frame)} Hz`);
+    ok(run(mass, speed, { k: 3, gap: 0.004, stall: 5 }), `${mass} kg at ${speed} m/s through hit-stop frames`);
   }
   // barely moving, a tyre is stopped as before
-  const crawl = run(1.2, 1.5);
-  assert.equal(crawl.broken, false, 'a bike wheel at walking pace does not break it');
+  assert.equal(run(1.2, 1.5).broken, false, 'a bike wheel at walking pace does not break it');
   props.reset();
 });
 

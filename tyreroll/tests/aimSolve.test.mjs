@@ -79,10 +79,12 @@ test('from a launch ramp at any steepness, turned to the answer: the throw finds
     T.setRamps(set);
     site.position.y = T.heightAt(site.position.x, site.position.z);
     const ramp = { on: (a) => { ramp.was = set.putShape(0, set.shapeFor(0, launchRampDef(site, a, site.launch, level))); }, off: () => { if (ramp.was) set.putShape(0, ramp.was); ramp.was = null; } };
-    for (const [aim, R] of [[0.3, 70], [-0.4, 90]]) {
+    // (and at the player's own power, as the game asks since 1.24: a gentle push to a nearer spot)
+    for (const [aim, R, power] of [[0.3, 70], [-0.4, 90], [0.3, 35, 0.5], [-0.4, 45, 0.5]]) {
       const h = site.heading + aim, target = { x: site.position.x - Math.sin(h) * R, z: site.position.z - Math.cos(h) * R };
       const before = set.ramps[0];
-      const r = solveAimNow(spec, PARAMS, site, T, target, { maxAim: 0.61, ramp });
+      const r = solveAimNow(spec, PARAMS, site, T, target, { maxAim: 0.61, ramp, ...(power ? { power } : {}) });
+      if (power) assert.equal(r.power, power);
       assert.equal(set.ramps[0], before, 'the ramp is put back as it was');
       set.update(0, launchRampDef(site, r.aimYaw, site.launch, level));       // (the game turns it to the answer)
       const real = nearest(spec, site, r, target, T);

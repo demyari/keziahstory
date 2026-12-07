@@ -278,8 +278,9 @@ export class TyreBody {
    * Launch helper. opts: { power 0..1, aimYaw (rad, added to heading), spin -1..1 (top(+)/back(-) spin),
    * lean (rad, + tilts the top toward the right), position (on the ground), heading (rad, 0 = toward -Z),
    * terrain (optional, to follow the slope), speed (optional m/s, overrides power) }.
-   * Speed: up to 14 m/s for light wheels; heavier wheels limited by a ~700 J two-handed shove
-   * (energy-limited, including rotational energy), floor 1.5 m/s at full power.
+   * Speed (this tests/simulator launch, not the game's throw: see throw.js, 9 m/s for every wheel since 1.24): up to
+   * TUNING.launchMaxSpeed for light wheels; heavier wheels limited by launchEnergy (including rotational energy),
+   * floor launchMinSpeed at full power.
    */
   applyLaunch(opts = {}) {
     const power = clamp(opts.power ?? 0.7, 0, 1);

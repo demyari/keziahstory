@@ -1,5 +1,5 @@
 // Aim at a spot: the player puts a marker on the hill where they would like the tyre to go, and this finds the aim
-// (and, if it has to, the power) that rolls the tyre through it. It rolls a copy of the tyre down the bare hill (as the
+// that rolls the tyre through it at the player's power (1.24; without one given, also the power). It rolls a copy of the tyre down the bare hill (as the
 // projected path does: no fences, no junk, no animals; steering for the spot as the real tyre will), sees where that went by the marker, turns the aim by what it
 // missed by, and goes again; a few goes are enough. The same marker, tyre and grip give the same answer every time.
 //
