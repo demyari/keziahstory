@@ -15,7 +15,10 @@
 // held: while the finger is down on the tyre, { fx, fy } is the finger in layer fractions (same space as setTarget), clamped to
 //       a box around the target so the tyre can't leave its spot, and pull 0..1 is how far it has been dragged back (wind-up).
 //
-// Gesture: drag the upper background sideways = aim. Touch the tyre (or the lower part of the screen), optionally pull back,
+// Aim, two ways (aimMode): 'spot' (the default): touch or drag the hill above to put a marker where you want the tyre
+// to go; onTarget(fx, fy, done) is told where the finger is (layer fractions) and the game works out the aim and power.
+// 'free': drag the upper background sideways = aim, as before.
+// Gesture (free aim): drag the upper background sideways = aim. Touch the tyre (or the lower part of the screen), optionally pull back,
 // and fling upward = throw. Release speed over the last ~120 ms -> power, release direction -> small aim nudge.
 
 import { el, storeGet, storeSet, clamp } from './dom.js';
@@ -26,6 +29,7 @@ import { RAMP_LEVELS, RAMP_NORMAL } from '../world/ramps.js';
 const DEG = Math.PI / 180;
 const WINDOW_MS = 120;
 const MODE_KEY = 'tyreroll.flickMode';
+const AIM_KEY = 'tyreroll.aimMode';           // 'spot' (pick a spot on the hill, 1.23) or 'free' (drag the path round)
 const PARAMS_KEY = 'tyreroll.throw.v1';
 const THROWN_KEY = 'tyreroll.thrownOnce';      // (older builds: '1' after the first throw)
 const THROWS_KEY = 'tyreroll.throws';          // how many throws so far: the how-to hints show for the first HINT_THROWS
@@ -86,6 +90,7 @@ function storageSetSession(key, v) {
 export class FlickInput {
   constructor(element, {
     onAim = () => {}, onPose = () => {}, onThrow = null, onFlick = null, onModeChange = null, onUnlock = null, onRamp = null,
+    onTarget = () => {}, onAimMode = null,
     target = null, maxAim = 35 * DEG, limits = null, spec = null,
   } = {}) {
     this.host = element || document.body;
@@ -101,6 +106,8 @@ export class FlickInput {
     this.maxAim = maxAim;
     this.enabled = false;
     this.mode = storeGet(MODE_KEY, 'swipe') === 'manual' ? 'manual' : 'swipe';
+    this.aimMode = storeGet(AIM_KEY, 'spot') === 'free' ? 'free' : 'spot';
+    this.onTarget = onTarget; this.onAimMode = onAimMode;
     this.target = target || { x: 0.5, y: 0.8, r: 0 };
     this.gesture = null;
     this.held = null;
@@ -155,6 +162,7 @@ export class FlickInput {
     this.powerLabel = el('div.tr-flick-power');
 
     this.modeBtn = el('button.tr-btn.tr-btn-ghost.tr-btn-sm.tr-flick-mode.tr-ctl', { type: 'button', onclick: () => this.setMode(this.mode === 'swipe' ? 'manual' : 'swipe') });
+    this.aimModeBtn = el('button.tr-btn.tr-btn-ghost.tr-btn-sm.tr-flick-aimmode.tr-ctl', { type: 'button', onclick: () => this.setAimMode(this.aimMode === 'spot' ? 'free' : 'spot') });
 
     // controls
     this.loftSlider = new VSlider({
@@ -183,7 +191,7 @@ export class FlickInput {
       el('div.tr-throw-padcol', {}, this.pad.el, this.sendBtn));
     this.presetRow = el('div.tr-throw-presets.tr-chips.tr-ctl', { role: 'radiogroup', 'aria-label': 'How you hold it' });
 
-    this.layer = el('div.tr-flick.tr-throw', {}, svg, this.top, this.powerLabel, this.modeBtn, this.left, this.right, this.presetRow);
+    this.layer = el('div.tr-flick.tr-throw', {}, svg, this.top, this.powerLabel, this.modeBtn, this.aimModeBtn, this.left, this.right, this.presetRow);
     this.host.appendChild(this.layer);
 
     this._down = (e) => this._onDown(e);
@@ -208,6 +216,7 @@ export class FlickInput {
     this._onResize = () => this._draw();
     window.addEventListener('resize', this._onResize);
     this.setMode(this.mode, true);
+    this.setAimMode(this.aimMode, true, false);
   }
 
   // ======================= public API =======================
@@ -365,13 +374,28 @@ export class FlickInput {
     this.mode = mode === 'manual' ? 'manual' : 'swipe';
     if (save) storeSet(MODE_KEY, this.mode);
     this.layer.classList.toggle('is-manual', this.mode === 'manual');
-    this.powerSlider.el.hidden = this.mode !== 'manual';
+    this.powerSlider.el.hidden = this.mode !== 'manual' || this.aimMode === 'spot';
     this.sendBtn.hidden = this.mode !== 'manual';
     this.modeBtn.textContent = this.mode === 'manual' ? '⇄ Button' : '⇄ Swipe';     // shows how you throw now; tap to swap
     this.modeBtn.setAttribute('aria-label', this.mode === 'manual' ? 'Switch to swipe throwing' : 'Switch to power slider and Send it button');
     this._renderHint();
     this._draw();
     if (!silent && this.onModeChange) try { this.onModeChange(this.mode); } catch (e) { console.error(e); }
+  }
+
+  /** 'spot': pick a spot on the hill and the game aims for it (its power too); 'free': drag the path round yourself. */
+  setAimMode(mode, silent = false, save = true) {
+    this.aimMode = mode === 'free' ? 'free' : 'spot';
+    if (save) storeSet(AIM_KEY, this.aimMode);
+    const spot = this.aimMode === 'spot';
+    this.layer.classList.toggle('is-spot', spot);
+    this.powerSlider.el.hidden = this.mode !== 'manual' || spot;          // (picking a spot picks the power too)
+    this.aimModeBtn.textContent = spot ? '◎ Aim: spot' : '↔ Aim: free';
+    this.aimModeBtn.setAttribute('aria-label', spot ? 'Aiming at a spot you pick. Switch to aiming freely' : 'Aiming freely. Switch to picking a spot to aim at');
+    const a = this.hint.querySelector('.tr-flick-hint-a');
+    if (a) a.textContent = spot ? 'Touch the hill: pick a spot to hit' : 'Drag sideways: aim the yellow path';
+    this._draw();
+    if (!silent && this.onAimMode) try { this.onAimMode(this.aimMode); } catch (e) { console.error(e); }
   }
 
   destroy() {
@@ -467,6 +491,10 @@ export class FlickInput {
     this._draw();
   }
 
+  _spot(fx, fy, done) {
+    try { this.onTarget(clamp(fx, 0, 1), clamp(fy, 0, 1), done); } catch (e) { console.error(e); }
+  }
+
   _renderHint() {
     const b = this.hint.querySelector('.tr-flick-hint-b');
     if (b) b.textContent = this.mode === 'manual' ? 'Set power, tap Send it!' : 'Flick up: throw';
@@ -544,6 +572,7 @@ export class FlickInput {
     this.layer.classList.toggle('is-flicking', kind === 'throw');
     this.layer.classList.toggle('is-aiming', kind === 'aim');
     if (kind === 'throw') { this._livePower = 0; this._setHeld(p, t); }
+    else if (this.aimMode === 'spot') this._spot(p.x / p.r.width, p.y / p.r.height, false);
     if (e.cancelable) e.preventDefault();
   }
 
@@ -568,7 +597,8 @@ export class FlickInput {
     }
     if (g.pts.length > 400) g.pts.splice(1, g.pts.length - 400); // keep the start point
     const last = g.pts[g.pts.length - 1];
-    if (g.kind === 'aim') {
+    if (g.kind === 'aim' && this.aimMode === 'spot') this._spot(last.x / g.W, last.y / g.H, false);
+    else if (g.kind === 'aim') {
       const dx = last.x - g.pts[0].x;
       this.setAim(g.startAim - (dx / Math.max(200, g.W)) * this.maxAim * 2.0, true);
       this._flashArrow();
@@ -592,6 +622,7 @@ export class FlickInput {
     this.gesture = null;
     this.layer.classList.remove('is-flicking', 'is-aiming');
     this.trail.setAttribute('d', '');
+    if (g.kind === 'aim' && this.aimMode === 'spot') this._spot(p.x / g.W, p.y / g.H, true);
     if (g.kind !== 'throw') return;
     const res = analyseThrow(g.pts, g.H, this.params.aimYaw, this.maxAim);
     this.held = null;

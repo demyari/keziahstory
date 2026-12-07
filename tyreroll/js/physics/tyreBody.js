@@ -126,6 +126,9 @@ export class TyreBody {
     // hit assist: on by default (TUNING.hitAssist); assistRate is the yaw rate (rad/s) it is turning at this frame and
     // assistTarget the collider it is turning toward (null: none)
     this.assist = true; this.assistRate = 0; this.assistTarget = null;
+    // goal: the spot the player aimed at ({ x, z }, or null): the tyre steers back toward it after a knock, and only
+    // turns onto things that lie on the way there; GOAL_NEAR m from it (or once past it) it is left alone
+    this.goal = null;
     this._near = [];
     this.groundContact = false;
     this.ground = null;
@@ -482,23 +485,49 @@ export class TyreBody {
     const vx = this.vx, vz = this.vz, sp = Math.hypot(vx, vz);
     if (sp < A.minSpeed) return;
     const fx = vx / sp, fz = vz / sp, tanCone = Math.tan(A.cone);
+    // the spot aimed at, while it is still ahead: the bearing to it, relative to the line of travel (+ : a +yaw turn)
+    let goalAng = NaN, goalAlong = 0;
+    const G = this.goal;
+    if (G) {
+      const gx = G.x - this.px, gz = G.z - this.pz, along = gx * fx + gz * fz;
+      if (along > A.goalNear && Math.hypot(gx, gz) > A.goalNear) { goalAng = Math.atan2(gx * fz - gz * fx, along); goalAlong = along; }
+      if (Math.abs(goalAng) > A.goalCone) goalAng = NaN;          // (knocked right round: it is not chased)
+    }
     const near = this._near;
     const n = props.queryColliders(this.px, this.pz, A.range, near);
     let best = null, bestScore = Infinity, bestAng = 0, bestAlong = 0, bestSide = 0;
     for (let i = 0; i < n; i++) {
       const c = near[i];
-      if (c.broken || ASSIST_SKIP.has(c.kind) || !Number.isFinite(c.cx) || !Number.isFinite(c.cz)) continue;
-      const dx = c.cx - this.px, dz = c.cz - this.pz;
+      if (c.broken || ASSIST_SKIP.has(c.kind)) continue;
+      // only what the tyre goes through: light for it, or soft enough to smash (a caravan or a stack of pallets would end
+      // the run where it stands)
+      const mass = c.mass == null ? Infinity : c.mass;
+      if (mass === Infinity ? !((c.stiffness || Infinity) <= A.softStiff) : mass > A.massRatio * this.m) continue;
+      const cx = c.cx !== undefined ? c.cx : c.x, cz = c.cz !== undefined ? c.cz : c.z;
+      if (!Number.isFinite(cx) || !Number.isFinite(cz)) continue;
+      const dx = cx - this.px, dz = cz - this.pz;
       const along = dx * fx + dz * fz;
       if (along < A.near || along > A.range) continue;
       const side = dx * fz - dz * fx;                      // + : on the side a +yaw turn swings the line toward
       if (Math.abs(side) > along * tanCone) continue;
       const ang = Math.atan2(side, along);
+      if (goalAng === goalAng) {
+        // only what is on the way to the spot: near the straight line from here to it
+        const gx = G.x - this.px, gz = G.z - this.pz, gl = Math.hypot(gx, gz);
+        const t = Math.max(0, Math.min(1, (dx * gx + dz * gz) / (gl * gl)));
+        if (Math.hypot(dx - gx * t, dz - gz * t) > A.onTheWay) continue;
+      }
       const score = Math.abs(ang) + along / (4 * A.range);
       if (score < bestScore) { bestScore = score; best = c; bestAng = ang; bestAlong = along; bestSide = side; }
     }
     near.length = 0;
-    if (!best) return;
+    if (!best) {
+      if (goalAng === goalAng && Math.abs(goalAng) > 0.01) {
+        const want = (A.gain * goalAng * sp) / Math.max(goalAlong, 5);
+        this.assistRate = Math.max(-A.rate, Math.min(A.rate, want));
+      }
+      return;
+    }
     this.assistTarget = best;
     // already on a line that meets it: nothing to do
     const reach = this.W * 0.5 + (best.r || best.hx || 0.3);

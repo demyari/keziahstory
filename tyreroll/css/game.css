@@ -552,6 +552,7 @@ html, body { overscroll-behavior: none; }
   text-shadow: 0 2px 6px rgba(0, 0, 0, 0.75);
 }
 .tr-flick-mode { position: absolute; top: var(--tr-sat); right: var(--tr-sar); min-height: 48px; padding: 0 14px; font-size: 14px; }
+.tr-flick-aimmode { position: absolute; top: calc(var(--tr-sat) + 56px); right: var(--tr-sar); min-height: 48px; padding: 0 14px; font-size: 14px; }
 /* the first few throws: aim and flick only */
 .tr-flick.is-learning .tr-throw-left, .tr-flick.is-learning .tr-throw-right,
 .tr-flick.is-learning .tr-throw-presets, .tr-flick.is-learning .tr-flick-mode { display: none; }

@@ -12,8 +12,8 @@ const flat = {
   sample(x, z, o) { o.h = 0; o.nx = 0; o.ny = 1; o.nz = 0; o.ground = GROUNDS.pasture; return o; },
 };
 // a stand-in for the props: the colliders given, of a type the tyre passes through (only where it went is measured)
-const world = (list) => ({ queryColliders(x, z, r, out) { let n = 0; for (const c of list) if (Math.abs(c.cx - x) <= r && Math.abs(c.cz - z) <= r) out[n++] = c; return n; } });
-const thing = (kind, x, z) => ({ type: 'marker', kind, cx: x, cy: 0.5, cz: z, r: 0.4, broken: false });
+const world = (list) => ({ queryColliders(x, z, r, out) { let n = 0; for (const c of list) if (Math.abs((c.cx ?? c.x) - x) <= r && Math.abs((c.cz ?? c.z) - z) <= r) out[n++] = c; return n; } });
+const thing = (kind, x, z, more = {}) => ({ type: 'marker', kind, cx: x, cy: 0.5, cz: z, r: 0.4, mass: 20, stiffness: 30000, broken: false, ...more });
 
 /** Bowl a car tyre down -z at 9 m/s; the closest its centre came to (x, z), and its speed and the turn it made. */
 function roll(things, target, assist = true) {
@@ -40,6 +40,11 @@ test('a tyre rolling past something 3 m off its line, 14 m ahead, turns onto it'
   }
 });
 
+test('a cylinder (placed by x and z) and a soft fixed thing are aimed at too', () => {
+  const drum = { type: 'marker', kind: 'redDrum', x: -3, z: -14, y0: 0, y1: 0.9, r: 0.29, mass: Infinity, stiffness: 20000, broken: false };
+  assert.ok(roll([drum], [-3, -14]).closest < 0.6);
+});
+
 test('turning onto it costs no speed: the yaw of the whole tyre keeps its energy', () => {
   const b = new TyreBody(buildWheelSpec('car', 'steel', 1));
   b.applyLaunch({ position: { x: 0, y: 0, z: 0 }, heading: 0.3, speed: 9, terrain: flat });
@@ -59,8 +64,9 @@ test('turning onto it costs no speed: the yaw of the whole tyre keeps its energy
 });
 
 test('it does not steer at a tree, a rock, the edge wall, something behind or far off to the side', () => {
-  for (const [kind, x, z] of [['tree', 3, -14], ['rock', -3, -12], ['edgeWall', 2, -10], ['hayBale', 2, 6], ['hayBale', 12, -10], ['hayBale', 0, -40]]) {
-    const r = roll([thing(kind, x, z)], [x, z], true);
+  for (const [kind, x, z, more] of [['tree', 3, -14], ['rock', -3, -12], ['edgeWall', 2, -10], ['hayBale', 2, 6], ['hayBale', 12, -10], ['hayBale', 0, -40],
+    ['caravan', 3, -14, { mass: Infinity, stiffness: 4e5 }], ['bathtub', 3, -14, { mass: 200 }]]) {
+    const r = roll([thing(kind, x, z, more)], [x, z], true);
     assert.equal(r.maxRate, 0, `${kind} at (${x}, ${z})`);
   }
 });
@@ -74,4 +80,27 @@ test('nothing happens while flying, and the same throw goes the same way every t
   assert.equal(b.assistRate, 0, 'in the air');
   const a = roll([thing('hayBale', ...t)], t).b, c = roll([thing('hayBale', ...t)], t).b;
   assert.equal(a.position.x, c.position.x); assert.equal(a.position.z, c.position.z);
+});
+
+/** As roll(), with a spot aimed at. */
+function rollTo(goal, things, target) {
+  const b = new TyreBody(buildWheelSpec('car', 'steel', 1));
+  b.applyLaunch({ position: { x: 0, y: 0, z: 0 }, heading: 0, speed: 9, terrain: flat });
+  b.goal = goal;
+  const P = world(things);
+  let closest = Infinity;
+  for (let i = 0; i < 60 * 8; i++) { b.step(1 / 60, flat, P); closest = Math.min(closest, Math.hypot(b.position.x - target[0], b.position.z - target[1])); }
+  return closest;
+}
+
+test('a spot aimed at: knocked off line, the tyre steers back to it; it turns only onto things on the way there', () => {
+  // thrown 7 m off a spot 45 m away (as a knock off a fence would leave it): it comes back to it
+  assert.ok(rollTo(null, [], [7, -45]) > 5, 'without a spot it carries on straight');
+  const back = rollTo({ x: 7, z: -45 }, [], [7, -45]);
+  assert.ok(back < 1.5, `with one it gets within ${back.toFixed(2)} m of it`);
+  // a bale on the way to it is hit; one well off the way (but in the cone ahead) is let be
+  const onWay = rollTo({ x: 0, z: -45 }, [thing('hayBale', 2, -12)], [2, -12]);
+  assert.ok(onWay < 0.6, `the bale on the way: ${onWay.toFixed(2)} m`);
+  const off = rollTo({ x: 0, z: -45 }, [thing('hayBale', -5, -12)], [-5, -12]);
+  assert.ok(off > 3, `the bale off the way is passed by ${off.toFixed(2)} m`);
 });

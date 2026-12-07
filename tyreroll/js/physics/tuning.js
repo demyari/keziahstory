@@ -93,7 +93,11 @@ export const TUNING = {
   // so a throw roughly at something reaches it. Turning is a yaw of the whole tyre (velocity, spin and pose together),
   // so it costs no speed. rate: the most it turns (rad/s); near/range: m ahead it looks; cone: half-angle (rad) it looks
   // in; gain: how hard it closes the angle (1 = just in time); minSpeed: m/s below which it does nothing.
-  hitAssist: { rate: 0.4, near: 3, range: 20, cone: 0.5236, gain: 1.6, minSpeed: 2.5 },
+  // With a spot aimed at (body.goal) it steers back toward it after a knock, and turns only onto things on the way.
+  // It only picks what the tyre goes through: a loose thing up to massRatio times the tyre's mass, or a fixed one no
+  // stiffer than softStiff (N/m: a pumpkin, a telly, a drum; not a caravan or a stack of pallets).
+  hitAssist: { rate: 0.4, near: 3, range: 20, cone: 0.5236, gain: 1.6, minSpeed: 2.5, massRatio: 3, softStiff: 50000,
+    goalNear: 12, goalCone: 1.2, onTheWay: 3.5 },  // a spot aimed at: left alone within goalNear m, not chased past goalCone rad, things within onTheWay m of the line to it
   pivotScrub: 0.12,          // pivot (yaw) scrub torque = mu N W * pivotScrub at low speed
   ringRollRes: 6,            // multiple of rolling resistance for a sidewall ring rolling on its edge (wobble decay)
   spinDampAxial: 0.001,      // air spin damping, * Ia (1/s) (was 0.02: 20x too lossy, tyre-mechanics P1-3)
