@@ -10,7 +10,7 @@ import { el, ensureUiRoot } from './dom.js';
 import { choiceFor } from '../game/settings.js';
 
 export class SettingsPanel {
-  constructor({ root = null, rows = [], get = () => 0, onChange = () => {}, note = () => '', onClose = null } = {}) {
+  constructor({ root = null, rows = [], get = () => 0, onChange = () => {}, note = () => '', onClose = null, onAbout = null } = {}) {
     this.root = root || ensureUiRoot();
     this.onClose = onClose;        // (once, each time it closes: the pause sheet comes back)
     this.rows = rows; this.get = get; this.onChange = onChange; this.note = note;
@@ -31,7 +31,9 @@ export class SettingsPanel {
     this.closeBtn = el('button.tr-btn.tr-btn-primary.tr-set-done', { type: 'button', onclick: () => this.hide() }, 'Done');
     this.panel = el('section.tr-diag.tr-settings', { hidden: true, role: 'dialog', 'aria-label': 'Settings' },
       el('div.tr-panel.tr-diag-card.tr-set-card', {},
-        el('div.tr-set-head', {}, el('h2.tr-lobby-title', { text: 'Settings' }), this.closeBtn),
+        el('div.tr-set-head', {}, el('h2.tr-lobby-title', { text: 'Settings' }),
+          onAbout ? el('button.tr-btn.tr-btn-ghost.tr-set-about', { type: 'button', onclick: () => { try { onAbout(); } catch (e) { console.error(e); } } }, 'About') : null,
+          this.closeBtn),
         el('div.tr-set-body', {}, ...this._rows.map((r) => r.node))));
     this.root.append(this.panel);
   }

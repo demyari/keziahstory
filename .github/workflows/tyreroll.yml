@@ -88,7 +88,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir site
-          cp -r tyreroll/index.html tyreroll/manifest.webmanifest tyreroll/css tyreroll/js tyreroll/vendor tyreroll/icons site/
+          cp -r tyreroll/index.html tyreroll/privacy.html tyreroll/manifest.webmanifest tyreroll/css tyreroll/js tyreroll/vendor tyreroll/icons site/
           touch site/.nojekyll
           cd site
           git init -q -b gh-pages

@@ -7,7 +7,7 @@ plugins {
 // assets at build time, so the APK works fully offline.
 val copyGame by tasks.registering(Sync::class) {
     from(rootProject.file("tyreroll")) {
-        include("index.html", "manifest.webmanifest", "css/**", "js/**", "vendor/**", "icons/**")
+        include("index.html", "privacy.html", "manifest.webmanifest", "css/**", "js/**", "vendor/**", "icons/**")
     }
     into(layout.buildDirectory.dir("webassets/tyreroll"))
 }

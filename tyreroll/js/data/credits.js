@@ -1,0 +1,8 @@
+// What the About screen lists under "Made with": every third-party part of the game, as in CREDITS.md (a test keeps
+// the two in step). licenceFile: the full licence text, shipped with the game.
+export const CREDITS = [
+  { name: 'three.js r187', what: '3D drawing', by: 'the three.js authors', licence: 'MIT licence', url: 'https://github.com/mrdoob/three.js', licenceFile: 'vendor/three.LICENSE' },
+];
+
+export const OWN_WORK = 'Everything else (the farm, the tyres, the animals, the sounds and the music) is made by the game’s own code. ' +
+  'The music is original, written for this game.';

@@ -48,6 +48,9 @@ import { Tape, bestMoment, replaySpeed, replayCamera, cameraAt, CAM_SIDE, CAM_UP
 import { FEAT_TABLE } from './data/featRarity.js';
 import { canPause, PauseControl } from './game/pause.js';
 import { PauseSheet } from './ui/pause.js';
+import { AboutPanel } from './ui/about.js';
+import { VERSION, BUILD } from './version.js';
+import { CREDITS, OWN_WORK } from './data/credits.js';
 import { Music } from './audio/music.js';
 import { musicScene as sceneFor, musicBump } from './audio/musicScene.js';
 
@@ -187,7 +190,7 @@ let settings = null;
 let reducedMotion = false;      // the phone asks for less motion (the result card's bursts, and the shake's default)
 // (reading localStorage can itself throw in a locked-down WebView: the settings code expects that)
 const safeStore = { getItem(k) { return localStorage.getItem(k); }, setItem(k, v) { localStorage.setItem(k, v); } };
-let haptics = null, settingsPanel = null, pauseSheet = null;
+let haptics = null, settingsPanel = null, pauseSheet = null, about = null;
 let audioFocus = true;          // false while another Android app has the sound (window.tyreAudioFocus)
 // a run stopped in its tracks (the pause sheet, Back, or the app going to the background); single-player only
 const pauser = new PauseControl({
@@ -518,7 +521,11 @@ function setupUi() {
   // what the game knows about itself, readable on the phone (?diag opens it; it is also on the title screen)
   settingsPanel = new SettingsPanel({ root, rows: SETTING_ROWS, get: (k) => settings[k], onChange: changeSetting,
     note: (k) => (k === 'vibration' && !haptics.supported ? 'Not on this phone (the Android app can vibrate)' : ''),
-    onClose: () => { if (pauser.paused) pauseSheet.show(); } });
+    onClose: () => { if (pauser.paused) pauseSheet.show(); },
+    onAbout: () => { settingsPanel.hide(); about.show(); sfx.ui('pop'); } });
+  about = new AboutPanel({ root, version: VERSION, build: BUILD, credits: CREDITS, ownWork: OWN_WORK, store: localStorage,
+    onReload: () => setTimeout(() => location.reload(), 600), onSound: () => sfx.ui('pop') });
+  if (params.has('about')) about.show();          // (for checks: open on the About screen)
   pauseSheet = new PauseSheet({ root,
     onResume: () => pauser.resume(),
     onRestart: () => { unpause(); flick.disable(); hud.hide(); cleanupRun(); startAim({ ...selection, seed: 0 }); sfx.ui('pop'); },
@@ -528,6 +535,7 @@ function setupUi() {
   if (params.has('diag')) { if (params.get('diag') === 'live') diag.setLive(true); else diag.show(); }
 
   window.tyreBack = () => {
+    if (about.handleBack()) return true;
     if (settingsPanel.handleBack()) return true;
     if (pauseSheet.handleBack()) return true;
     if (diag.handleBack()) return true;
@@ -1952,7 +1960,7 @@ function demoResult({ records = 2, feat = FEAT_TABLE[0] && FEAT_TABLE[0].id, pb 
     for (const [k, v] of keep) { try { if (v === null) localStorage.removeItem(k); else safeStore.setItem(k, v); } catch (_) {} }
   }
 }
-window.__tyre = { hill() { return { colliders: props.colliders.length, puppet: props.puppet, broken: brokenOn(props) }; }, get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, get myLook() { return myLook; }, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, setRamps, swivelRamp, get stands() { return stands; }, get rampSet() { return rampSet; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get settings() { return settings; }, setShake, setMusic, changeSetting, get settingsPanel() { return settingsPanel; }, get haptics() { return haptics; }, get timeFx() { return timeFx; }, get speedLines() { return speedLines; }, get throws() { return throwCount(); }, overrideThrows, get music() { return music; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, launch, finishRun, pause: () => pauser.request('test'), resume: () => pauser.resume(), get paused() { return pauser.paused; }, get pauseSheet() { return pauseSheet; }, playOut, bestBit: () => startBestBit(), stopBestBit, get bestBitInfo() { return { on: bestBit.on, t: bestBit.t, moment: bestBit.m, taped: tape.n, calm: !!bestBit.calm }; }, snapshot, demoResult, shareThrow, hold(on = true) { holdSim = !!on; }, get perf() { return perf; }, get sfx() { return sfx; }, get wheel() { return wheel; }, get diag() { return diag; } };
+window.__tyre = { hill() { return { colliders: props.colliders.length, puppet: props.puppet, broken: brokenOn(props) }; }, get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, get myLook() { return myLook; }, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, setRamps, swivelRamp, get stands() { return stands; }, get rampSet() { return rampSet; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get settings() { return settings; }, setShake, setMusic, changeSetting, get settingsPanel() { return settingsPanel; }, get haptics() { return haptics; }, get timeFx() { return timeFx; }, get speedLines() { return speedLines; }, get throws() { return throwCount(); }, overrideThrows, get music() { return music; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, launch, finishRun, pause: () => pauser.request('test'), resume: () => pauser.resume(), get paused() { return pauser.paused; }, get pauseSheet() { return pauseSheet; }, get about() { return about; }, playOut, bestBit: () => startBestBit(), stopBestBit, get bestBitInfo() { return { on: bestBit.on, t: bestBit.t, moment: bestBit.m, taped: tape.n, calm: !!bestBit.calm }; }, snapshot, demoResult, shareThrow, hold(on = true) { holdSim = !!on; }, get perf() { return perf; }, get sfx() { return sfx; }, get wheel() { return wheel; }, get diag() { return diag; } };
 
 boot().catch(err => {
   console.error(err);
