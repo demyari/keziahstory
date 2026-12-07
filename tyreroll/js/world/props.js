@@ -91,7 +91,7 @@ export class Props {
     this.dynamic = [];
     this.static = new SpatialGrid(16);
     this.dyn = new SpatialGrid(16);
-    this.slowList = []; this.slow = new SpatialGrid(16); this.slowDirty = false;
+    this.slowList = []; this.slow = new SpatialGrid(16); this.slowDirty = false; this.slowMoved = [];
     this._stamp = 0;
     this._nextId = 1;
     this.events = [];
@@ -152,15 +152,39 @@ export class Props {
       this._bounds(c);
       this.dyn.insert(c, c._minx, c._minz, c._maxx, c._maxz);
     }
-    // things that mostly sit still (the junk, tents and so on): only when one of them has moved
+    // things that mostly sit still (the junk, tents and so on; thousands of them since the farm was filled in 1.18): all
+    // of them after a reset, otherwise only the few that moved. What is put away is left out (it is never hit).
+    const M = this.slowMoved;
     if (this.slowDirty) {
       this.slowDirty = false;
       this.slow.clear();
       for (const c of this.slowList) {
+        c._gin = null; c._sm = false;
+        if (c._o && c._o.out) continue;
         this._bounds(c);
         this.slow.insert(c, c._minx, c._minz, c._maxx, c._maxz);
       }
+      for (let i = 0; i < M.length; i++) M[i]._sm = false;
+      M.length = 0;
+    } else if (M.length) {
+      for (let i = 0; i < M.length; i++) {
+        const c = M[i];
+        c._sm = false;
+        this.slow.remove(c);
+        if (c._o && c._o.out) continue;
+        this._bounds(c);
+        this.slow.insert(c, c._minx, c._minz, c._maxx, c._maxz);
+      }
+      M.length = 0;
     }
+  }
+
+  /** A slow collider has moved: it is moved in the grid before the next query (a great many at once: all of them). */
+  slowMove(c) {
+    if (this.slowDirty || c._sm) return;
+    if (this.slowMoved.length >= 256) { this.slowDirty = true; return; }
+    c._sm = true;
+    this.slowMoved.push(c);
   }
 
   queryColliders(x, z, radius, out) {
@@ -322,6 +346,7 @@ export class Props {
     this.loose.reset();
     this.trees.reset();
     this.stuff.reset();
+    this.slowDirty = true;              // (the whole grid again: some of it was put away or dealt out somewhere new)
     this.extras.reset();
     if (this.traffic) this.traffic.reset();
     this.hot.length = 0;

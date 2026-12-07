@@ -232,20 +232,35 @@ export class SpatialGrid {
     this.touched = []; // for dynamic grids: cell indices with content
   }
   ci(v) { const i = Math.floor((v - this.min) / this.cell); return i < 0 ? 0 : i >= this.n ? this.n - 1 : i; }
+  /** Add c over the box. The squares it went into are kept on it (c._gx0.._gz1), so remove() can take it out again. */
   insert(c, minx, minz, maxx, maxz) {
     const x0 = this.ci(minx), x1 = this.ci(maxx), z0 = this.ci(minz), z1 = this.ci(maxz);
+    c._gx0 = x0; c._gx1 = x1; c._gz0 = z0; c._gz1 = z1; c._gin = this;
     for (let iz = z0; iz <= z1; iz++) {
       for (let ix = x0; ix <= x1; ix++) {
         const k = iz * this.n + ix;
         let a = this.cells[k];
-        if (!a) { a = this.cells[k] = []; }
-        if (a.length === 0) this.touched.push(k);
+        if (!a) { a = this.cells[k] = []; a.t = false; }
+        if (!a.t) { a.t = true; this.touched.push(k); }
         a.push(c);
       }
     }
   }
+  /** Take c out of the squares insert() put it in (nothing if it is not in this grid). */
+  remove(c) {
+    if (c._gin !== this) return;
+    c._gin = null;
+    for (let iz = c._gz0; iz <= c._gz1; iz++) {
+      for (let ix = c._gx0; ix <= c._gx1; ix++) {
+        const a = this.cells[iz * this.n + ix];
+        if (!a) continue;
+        const i = a.indexOf(c);
+        if (i >= 0) { a[i] = a[a.length - 1]; a.pop(); }
+      }
+    }
+  }
   clear() {
-    for (let i = 0; i < this.touched.length; i++) { const a = this.cells[this.touched[i]]; if (a) a.length = 0; }
+    for (let i = 0; i < this.touched.length; i++) { const a = this.cells[this.touched[i]]; if (a) { a.length = 0; a.t = false; } }
     this.touched.length = 0;
   }
 }

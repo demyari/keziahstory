@@ -64,6 +64,10 @@ const NO_TYRE = { x: 0, y: 0, z: 0, r: 0.4, vx: 0, vz: 0, speed: 0, onFire: fals
 
 /** How far from the camera (or the tyre) the stuff spread over the rest of the farm is drawn (m). */
 export const FILL_REACH = 200;
+/** ...and this close (m) to the tyre, when the camera is far from it (the hilltop view: small things that far off are dots). */
+export const FILL_NEAR_TYRE = 120;
+/** How far (m) the eye or the tyre goes before the loose stuff near them is worked out again (packAround). */
+export const PACK_STEP = 8;
 
 export class StuffSystem {
   constructor(props) {
@@ -144,7 +148,7 @@ export class StuffSystem {
     if (!c) return;
     if (c.type === 'cylinder') { const h = o.T.body[2]; c.x = o.x; c.z = o.z; c.y0 = o.y - h / 2; c.y1 = o.y + h / 2; }
     else { c.cx = o.x; c.cy = o.y; c.cz = o.z; if (c.type === 'box') c.yaw = o.yaw; }
-    this.props.slowDirty = true;
+    this.props.slowMove(c);                                                  // (every stuff collider is a 'slow' one)
   }
 
   build() {
@@ -193,7 +197,11 @@ export class StuffSystem {
 
   /** Draw only the loose stuff near the eye (ex, ez) or the tyre (tx, tz): see _pack(). cull() does this too. */
   packAround(ex, ez, tx, tz) {
-    this._eye.set(ex, ez, tx, tz);
+    // (not again until the eye or the tyre has gone PACK_STEP m: thousands of things are looked at, and a few metres
+    // more or less at the edge of 200 m are not seen. reset() packs every time.)
+    const E = this._eye, P = PACK_STEP * PACK_STEP;
+    if ((ex - E.x) * (ex - E.x) + (ez - E.y) * (ez - E.y) < P && (tx - E.z) * (tx - E.z) + (tz - E.w) * (tz - E.w) < P) return;
+    E.set(ex, ez, tx, tz);
     for (const mesh of this.meshes.values()) if (mesh.userData.items) this._pack(mesh);
   }
 
@@ -203,26 +211,32 @@ export class StuffSystem {
    */
   _pack(mesh) {
     const items = mesh.userData.items, E = this._eye, has = E.x === E.x;
-    const reach = mesh.userData.reach || 520, near2 = Math.min(reach, 260), fillReach = Math.min(reach, FILL_REACH);
-    let k = 0, moved = false;
-    for (let pass = 0; pass < 2; pass++) {
-      for (const o of items) {
-        // (the stuff spread over the rest of the farm, roam.js, only this close: there are thousands of them)
-        const show = !o.out && !o.off && (!has || Math.hypot(o.x - E.x, o.z - E.y) <= (o.fill ? fillReach : reach) || Math.hypot(o.x - E.z, o.z - E.w) < (o.fill ? fillReach : near2));
-        if (show !== (pass === 0)) continue;
-        if (o.inst !== k) { o.inst = k; moved = true; }
-        k++;
+    const fillReach = Math.min(mesh.userData.reach || 520, FILL_REACH), fill2 = fillReach * fillReach, near2 = FILL_NEAR_TYRE * FILL_NEAR_TYRE;
+    // which are drawn: all that are out on the hills, and of the stuff spread over the rest of the farm (roam.js: there
+    // are thousands of them) only what is near the eye or the tyre
+    let n = 0;
+    for (const o of items) {
+      let show = !o.out && !o.off;
+      if (show && has && o.fill) {
+        const ax = o.x - E.x, az = o.z - E.y, bx = o.x - E.z, bz = o.z - E.w;
+        show = ax * ax + az * az <= fill2 || bx * bx + bz * bz < near2;
       }
-      if (pass === 0) { mesh.count = k; mesh.visible = k > 0; }
+      o._show = show;
+      if (show) n++;
     }
-    if (moved) {
-      for (const o of items) {
-        mesh.setColorAt(o.inst, _c.setHex(o.charred ? 0x1c1814 : o.tint));
-        this._write(o);
-      }
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    // those first, in order, then the rest; only a thing that changed places is written again (its matrix and colour
+    // stay in its place while it keeps it)
+    let k = 0, j = n, col = false;
+    for (const o of items) {
+      const i = o._show ? k++ : j++;
+      if (o.inst === i) continue;
+      o.inst = i; col = true;
+      mesh.setColorAt(i, _c.setHex(o.charred ? 0x1c1814 : o.tint));
+      this._write(o);
     }
-    return mesh.count;
+    if (col && mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    mesh.count = n; mesh.visible = n > 0;
+    return n;
   }
 
   _write(o) {

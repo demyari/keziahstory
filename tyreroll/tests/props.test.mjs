@@ -5,7 +5,8 @@ import { Props, WIRE } from '../js/world/props.js';
 
 // whole-map totals for everything that is not ground; what is on screen at once is far less (see the culling test)
 // (the whole map, with nothing culled: what is drawn at once is a fraction of it, see mayhem.test.mjs)
-const TRI_BUDGET = 440000, CALL_BUDGET = 450;      // the whole map, nothing culled (v1.15: ~378k and ~417; in view it is about half the draw calls). 1.18: +6 draw calls for new kinds of loose stuff; the loose stuff (roam.js: thousands of things spread over the farm) counted as the game draws it, only near the eye, from the worst place on the map (worstView)
+const TRI_BUDGET = 400000, CALL_BUDGET = 450;      // the whole map, nothing culled (v1.15: ~378k and ~417; in view it is about half the draw calls). 1.18: +6 kinds of loose stuff, one draw call each (so 450)
+const FILL_TRI_BUDGET = 25000;                     // 1.18: the stuff spread over the rest of the farm (roam.js: thousands of things) on top of that, counted as the game draws it (only near the eye and the tyre), from the worst place on the map (worstView)
 
 // ---------------------------------------------------------------- stand-in terrain (contract shape)
 function smooth(t) { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); }
@@ -76,19 +77,35 @@ function clearZones(terrain) {
 }
 
 /**
- * Whole-map totals, with the loose stuff (roam.js) as the game draws it: only what is near the camera or the tyre
- * (stuff.packAround, which stuff.cull calls in the game). Every 160 m over the map is tried as the eye: the worst one.
+ * The whole map's triangles without the farm fill (as the budget counted before 1.18), and the farm fill's own (roam.js)
+ * as the game draws it: only what is near the camera or the tyre (stuff.packAround, which stuff.cull calls in the
+ * game). Every 160 m over the map is tried as the eye, with the tyre there or 300 m off: the worst one.
  */
 function worstView(p) {
-  let triangles = 0, drawCalls = 0, at = null;
+  let fill = 0, drawCalls = 0, at = null;
+  // (the tyre where the eye is, and 300 m off it every way: the camera on the hilltop with the tyre down the hill)
   for (let x = -960; x <= 960; x += 160) for (let z = -960; z <= 960; z += 160) {
-    p.stuff.packAround(x, z, x, z);
-    const s = p.stats();
-    if (s.triangles > triangles) { triangles = s.triangles; at = [x, z]; }
-    drawCalls = Math.max(drawCalls, s.drawCalls);
+    for (const [dx, dz] of [[0, 0], [300, 0], [-300, 0], [0, 300], [0, -300]]) {
+      p.stuff.packAround(x, z, x + dx, z + dz);
+      const t = fillTriangles(p);
+      if (t > fill) { fill = t; at = [x, z, x + dx, z + dz]; }
+      drawCalls = Math.max(drawCalls, p.stats().drawCalls);
+    }
   }
   p.stuff.packAround(NaN, NaN, NaN, NaN);
-  return { triangles, drawCalls, at };
+  // the whole map with none of the farm fill, which is what the budget counted before 1.18
+  const triangles = p.stats().triangles - fillTriangles(p);
+  return { triangles, fill, drawCalls, at };
+}
+/** The triangles of the farm fill (roam.js) that are drawn just now. */
+function fillTriangles(p) {
+  let t = 0;
+  for (const m of p.stuff.meshes.values()) {
+    if (!m.userData.items || !m.visible) continue;
+    const g = m.geometry, per = (g.index ? g.index.count : g.attributes.position.count) / 3;
+    for (const o of m.userData.items) if (o.fill && o.inst < m.count) t += per;
+  }
+  return t;
 }
 /** A collider that is in the world: not one of the loose things put away for this roll (roam.js), which are broken. */
 const live = (c) => !(c._o && c._o.out);
@@ -143,6 +160,7 @@ test('triangle and draw-call budgets', () => {
   const s = { ...props.stats(), ...worstView(props) };
   // (everything on the map at once: the junk, tents and so on are drawn in 384 m blocks and switched off out of sight)
   assert.ok(s.triangles <= TRI_BUDGET, `triangles ${s.triangles}`);
+  assert.ok(s.fill <= FILL_TRI_BUDGET, `farm fill triangles ${s.fill} (eye, tyre at ${s.at})`);
   assert.ok(s.drawCalls <= CALL_BUDGET, `draw calls ${s.drawCalls}`);
   assert.ok(s.spans <= 6000 && s.trees <= 900 && s.sheep <= 130 && s.cattle <= 30);
 });
@@ -386,7 +404,7 @@ test('degrades gracefully with no features', () => {
   const s = { ...p.stats(), ...worstView(p) };
   assert.ok(s.spans > 50, `synth fences ${s.spans}`);
   assert.ok(s.sheep > 20);
-  assert.ok(s.triangles <= TRI_BUDGET && s.drawCalls <= CALL_BUDGET);
+  assert.ok(s.triangles <= TRI_BUDGET && s.fill <= FILL_TRI_BUDGET && s.drawCalls <= CALL_BUDGET);
   for (const c of p.colliders) if (live(c)) for (const [x, z] of colliderPoints(c)) for (const site of bare.launchSites) {
     assert.ok(Math.hypot(x - site.position.x, z - site.position.z) >= 20, `${c.kind} in default clear zone`);
   }
@@ -404,6 +422,7 @@ test('builds on the real Terrain (skipped if terrain.js is not available)', asyn
   const s = { ...p.stats(), ...worstView(p) };
   assert.ok(s.spans > 200, `spans ${s.spans}`);
   assert.ok(s.triangles <= TRI_BUDGET, `triangles ${s.triangles}`);
+  assert.ok(s.fill <= FILL_TRI_BUDGET, `farm fill triangles ${s.fill} (eye, tyre at ${s.at})`);
   assert.ok(s.drawCalls <= CALL_BUDGET, `draw calls ${s.drawCalls}`);
   const zones = [];
   for (const f of terr.features) if (f.type === 'clearZone') zones.push(f);
@@ -411,4 +430,27 @@ test('builds on the real Terrain (skipped if terrain.js is not available)', asyn
     assert.ok(Math.hypot(x - cz.x, z - cz.z) >= cz.r, `${c.kind} inside clear zone ${cz.siteId}`);
   }
   for (let i = 0; i < 30; i++) p.update(1 / 60);
+});
+
+test('the things that mostly sit still: when a few move, only those are moved in the grid, and every query finds what a full rebuild would (1.18 review)', () => {
+  const p = new Props(new StandInTerrain(), 42);
+  p.update(1 / 60);
+  // move a handful of loose things a long way (as a roll would), a frame at a time
+  const S = p.stuff, movers = S.list.filter((o) => o.roam && !o.out && o.collider).slice(0, 12);
+  assert.ok(movers.length === 12, 'some loose stuff to move');
+  const where = (pp, x, z) => { const r = []; const n = pp.queryColliders(x, z, 6, r); return r.slice(0, n).map((c) => c.id).sort((a, b) => a - b).join(','); };
+  const spots = [];
+  for (let f = 0; f < 5; f++) {
+    for (const [i, o] of movers.entries()) { o.x += 9 + i; o.z -= 7; S._sync(o); spots.push([o.x, o.z]); }
+    p._rebuildDynamic();
+  }
+  assert.equal(p.slowDirty, false);
+  for (const o of movers) spots.push([o.x0, o.z0]);                    // (and where they were: gone from there)
+  const quick = spots.map(([x, z]) => where(p, x, z));
+  p.slowDirty = true; p._rebuildDynamic();                              // the full rebuild, to compare with
+  const full = spots.map(([x, z]) => where(p, x, z));
+  assert.deepEqual(quick, full);
+  for (const o of movers) assert.ok(where(p, o.x, o.z).split(',').includes(String(o.collider.id)), 'found where it is now');
+  // and the full rebuild leaves out what is put away (it is never hit, and it all sat in one square)
+  for (const c of p.slow.cells.flat().filter(Boolean)) assert.ok(!(c._o && c._o.out), 'nothing put away is in the grid');
 });

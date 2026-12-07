@@ -208,23 +208,28 @@ function dealFill(P, rng, ok, here) {
   const stock = new Map();
   for (const o of fill) { let a = stock.get(o.type); if (!a) stock.set(o.type, a = []); a.push(o); S.place(o, null); }
   for (const a of stock.values()) for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng.next() * (i + 1)); const t = a[i]; a[i] = a[j]; a[j] = t; }
-  const key = (x, z) => Math.floor(x / C) * 1000 + Math.floor(z / C);
-  // a square is taken if it has stock in it, or a few things to hit already (a fence's warning sign or a cow pat is
-  // not something to hit, and one hay bale on its own still leaves the square looking bare)
-  const has = new Set(), seen = new Map();
-  for (const o of S.list) {
-    if (o.fill || o.out || o.off || o.never || !o.collider || NOT_A_TARGET.has(o.type)) continue;
-    const k = key(o.x0, o.z0), n = (seen.get(k) || 0) + 1;
-    seen.set(k, n); if (n >= 3) has.add(k);
+  // the squares to fill: dry land without a few things to hit in it already (a fence's warning sign or a cow pat is not
+  // something to hit, and one hay bale on its own still leaves the square looking bare) and without animals. Worked out
+  // once, from what never changes (where things and animals were set out, not where they are now or whether this
+  // round's ramps put them away): the same seed must deal the same hill on both phones.
+  if (!P._fillCells) {
+    const key = (x, z) => Math.floor(x / C) * 1000 + Math.floor(z / C);
+    const has = new Set(), seen = new Map();
+    for (const o of S.list) {
+      if (o.roam || o.never || !o.collider || NOT_A_TARGET.has(o.type)) continue;
+      const k = key(o.x0, o.z0), n = (seen.get(k) || 0) + 1;
+      seen.set(k, n); if (n >= 3) has.add(k);
+    }
+    for (const a of P.animals.list) has.add(key(a.x0, a.z0));
+    const free = P._fillCells = [], n = Math.floor(960 / C);
+    for (let i = -n; i < n; i++) for (let j = -n; j < n; j++) {
+      if (has.has(i * 1000 + j) || T.heightAt((i + 0.5) * C, (j + 0.5) * C) < (P.waterLevel || 0) + 0.6) continue;
+      free.push(i, j);
+    }
   }
-  for (const a of P.animals.list) has.add(key(a.x, a.z));
-  // the squares of dry land (the same every roll: worked out once)
-  if (!P._fillLand) {
-    const land = P._fillLand = [], n = Math.floor(960 / C);
-    for (let i = -n; i < n; i++) for (let j = -n; j < n; j++) if (!(T.heightAt((i + 0.5) * C, (j + 0.5) * C) < (P.waterLevel || 0) + 0.6)) land.push(i, j);
-  }
-  const land = P._fillLand, cells = [];
-  for (let c = 0; c < land.length; c += 2) if (!has.has(land[c] * 1000 + land[c + 1])) cells.push(land[c], land[c + 1]);
+  const cells = P._scratchCells || (P._scratchCells = []);
+  cells.length = 0;
+  for (const v of P._fillCells) cells.push(v);
   // (in a shuffled order: if a kind runs out, the squares that go without it are anywhere)
   for (let k = cells.length / 2 - 1; k > 0; k--) {
     const m = Math.floor(rng.next() * (k + 1));

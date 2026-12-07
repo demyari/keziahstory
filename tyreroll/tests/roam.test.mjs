@@ -216,6 +216,24 @@ test('a drum that went off is back, somewhere else, for the next roll; seed 0 pu
   assert.ok(props.shuffle(33, 'trig') > 190);
 });
 
+test('the same seed deals the same hill whatever the animals did, and whatever ramps the last round had (two phones)', async () => {
+  // (review of 1.18: the farm fill read the animals' positions and the last round's put-away stuff, so two phones that
+  // had sat on the result card for different times, or had different ramps up before, dealt different hills)
+  const { RAMP_DATA } = await import('../js/world/rampData.js');
+  const a = new Props(new Terrain()), b = new Props(new Terrain()), c = new Props(new Terrain());
+  const deal = (p) => { p.shuffle(777, 'bigAir'); return p.stuff.roamers.map((o) => (o.out ? '-' : `${o.x0.toFixed(2)},${o.z0.toFixed(2)}`)).join(';'); };
+  // phone b: the animals have wandered for 10 s, and the last round had ramps up
+  // phone b: the animals have wandered; phone c: the last round had Te Hihi's ramps up (they put a gate or two away)
+  b.animals.list.forEach((m, i) => { m.x += 25 * Math.cos(i); m.z += 25 * Math.sin(i); });
+  c.keepOff(RAMP_DATA.teHihi);
+  assert.ok(c.stuff.list.some((o) => !o.roam && o.off), 'the ramps put something away (the test needs them to)');
+  const A = deal(a).split(';');
+  for (const [name, p] of [['animals moved', b], ['ramps up', c]]) {
+    const B = deal(p).split(';'), diff = A.filter((v, i) => v !== B[i]).length;
+    assert.equal(diff, 0, `${name}: ${diff} of ${A.length} dealt somewhere else`);
+  }
+});
+
 test('ski jumps: loose stuff that lands where a jump stands is put away, and comes back when the jumps go', async () => {
   const { RAMP_DATA } = await import('../js/world/rampData.js');
   const id = Object.keys(RAMP_DATA).find((k) => RAMP_DATA[k].length >= 3);
