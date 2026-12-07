@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12 and later: what Auto Backup and a move to a new phone take along. The game keeps everything a player
+     would miss (best scores, medals, credits, cosmetics, settings) in the page's localStorage, which the WebView
+     stores under app_webview. Its caches are left behind. Nothing here is sent anywhere but the player's own
+     Google backup. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="root" path="app_webview/" />
+        <exclude domain="root" path="app_webview/Default/GPUCache/" />
+        <exclude domain="root" path="app_webview/Default/Code Cache/" />
+        <exclude domain="root" path="app_webview/Default/Service Worker/" />
+        <exclude domain="root" path="app_webview/GPUCache/" />
+        <exclude domain="root" path="app_webview/Code Cache/" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="root" path="app_webview/" />
+        <exclude domain="root" path="app_webview/Default/GPUCache/" />
+        <exclude domain="root" path="app_webview/Default/Code Cache/" />
+        <exclude domain="root" path="app_webview/GPUCache/" />
+        <exclude domain="root" path="app_webview/Code Cache/" />
+    </device-transfer>
+</data-extraction-rules>

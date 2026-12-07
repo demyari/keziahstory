@@ -14,12 +14,12 @@ val copyGame by tasks.registering(Sync::class) {
 
 android {
     namespace = "nz.storystars.tyreroll"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "nz.storystars.tyreroll"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         versionCode = 24
         versionName = "1.18.1"
     }

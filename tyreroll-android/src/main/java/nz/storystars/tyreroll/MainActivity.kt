@@ -12,6 +12,11 @@ import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.ValueCallback
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -31,6 +36,15 @@ class MainActivity : Activity() {
     private lateinit var web: WebView
     private lateinit var net: NetBridge
     private val main = Handler(Looper.getMainLooper())
+    private var focus: AudioFocusRequest? = null
+    private var hasFocus = false
+    private var dead = false // the page's renderer has gone: nothing more may be asked of this WebView
+
+    /** Run some script in the page, unless the WebView has gone (then nothing). */
+    private fun js(code: String, cb: ((String) -> Unit)? = null) {
+        if (dead) return
+        web.evaluateJavascript(code, cb?.let { f -> ValueCallback<String> { f(it) } })
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -52,6 +66,17 @@ class MainActivity : Activity() {
         }
         web.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = true
+
+            // The page's renderer crashed or was killed to free memory: without this the whole app goes with it.
+            // Throw the dead WebView away and start the game again (progress is in localStorage, so nothing is lost
+            // but the throw in hand).
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                dead = true
+                (view.parent as? ViewGroup)?.removeView(view)
+                view.destroy()
+                if (!isFinishing) recreate()
+                return true
+            }
 
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                 val url = request.url
@@ -75,7 +100,7 @@ class MainActivity : Activity() {
         // Two-player games: a direct connection between two phones on the same Wi-Fi or hotspot.
         net = NetBridge { type, data ->
             main.post {
-                web.evaluateJavascript(
+                js(
                     "window.tyreNetEvent && window.tyreNetEvent(${JSONObject.quote(type)}, ${JSONObject.quote(data)})", null
                 )
             }
@@ -102,7 +127,8 @@ class MainActivity : Activity() {
     }
 
     private fun goBack() {
-        web.evaluateJavascript("(window.tyreBack && window.tyreBack()) ? 1 : 0") { handled ->
+        if (dead) { finish(); return }
+        js("(window.tyreBack && window.tyreBack()) ? 1 : 0") { handled ->
             if (handled != "1") finish()
         }
     }
@@ -130,23 +156,58 @@ class MainActivity : Activity() {
         }
     }
 
+    /**
+     * Ask for the sound (as a game) and tell the page when another app takes it (a call, a voice note, navigation)
+     * and gives it back: the page goes quiet and pauses a run, then picks up again.
+     */
+    private fun requestAudio() {
+        val am = getSystemService(AUDIO_SERVICE) as AudioManager
+        val req = focus ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_GAME)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build())
+            .setWillPauseWhenDucked(false) // (a short notification: Android lowers the game itself)
+            .setOnAudioFocusChangeListener({ change ->
+                when (change) {
+                    AudioManager.AUDIOFOCUS_GAIN -> tellFocus(true)
+                    AudioManager.AUDIOFOCUS_LOSS, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> tellFocus(false)
+                }
+            }, main)
+            .build().also { focus = it }
+        if (am.requestAudioFocus(req) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) tellFocus(true)
+    }
+
+    private fun tellFocus(has: Boolean) {
+        if (has == hasFocus) return
+        hasFocus = has
+        js("window.tyreAudioFocus && window.tyreAudioFocus($has)", null)
+    }
+
+    private fun releaseAudio() {
+        focus?.let { (getSystemService(AUDIO_SERVICE) as AudioManager).abandonAudioFocusRequest(it) }
+        hasFocus = false
+    }
+
     override fun onPause() {
-        web.evaluateJavascript("window.tyrePause && window.tyrePause()", null)
+        js("window.tyrePause && window.tyrePause()", null)
         // During a two-player session the page must keep running in the background, or it cannot answer the
         // other player (for example while the host switches apps to send their address).
-        if (!net.busy) web.onPause()
+        if (!net.busy && !dead) web.onPause()
         super.onPause()
     }
 
     override fun onResume() {
         super.onResume()
-        web.onResume()
-        web.evaluateJavascript("window.tyreResume && window.tyreResume()", null)
+        if (!dead) web.onResume()
+        js("window.tyreResume && window.tyreResume()", null)
+        requestAudio()
     }
 
     override fun onDestroy() {
+        releaseAudio()
         net.shutdown()
-        web.destroy()
+        if (!dead) web.destroy()
         super.onDestroy()
     }
 

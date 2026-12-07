@@ -614,7 +614,13 @@ export class Sfx {
   setMuted(m) {
     this.muted = !!m;
     if (!this.ok) return;
-    try { this.master.gain.setTargetAtTime(this.muted ? 0 : this.volume, this.ctx.currentTime, 0.03); } catch (e) { this._err(e, 'mute'); }
+    try { this.master.gain.setTargetAtTime(this.muted || this.held ? 0 : this.volume, this.ctx.currentTime, 0.03); } catch (e) { this._err(e, 'mute'); }
+  }
+
+  /** Silent for a while, whatever the player's setting (Android: another app has the sound). */
+  setHeld(h) {
+    this.held = !!h;
+    this.setMuted(this.muted);
   }
 
   setVolume(v) {

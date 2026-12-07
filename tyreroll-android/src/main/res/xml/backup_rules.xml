@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 and earlier: the same as data_extraction_rules.xml (the page's localStorage under app_webview). -->
+<full-backup-content>
+    <include domain="root" path="app_webview/" />
+    <exclude domain="root" path="app_webview/Default/GPUCache/" />
+    <exclude domain="root" path="app_webview/Default/Code Cache/" />
+    <exclude domain="root" path="app_webview/GPUCache/" />
+    <exclude domain="root" path="app_webview/Code Cache/" />
+</full-backup-content>

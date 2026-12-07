@@ -188,6 +188,7 @@ let reducedMotion = false;      // the phone asks for less motion (the result ca
 // (reading localStorage can itself throw in a locked-down WebView: the settings code expects that)
 const safeStore = { getItem(k) { return localStorage.getItem(k); }, setItem(k, v) { localStorage.setItem(k, v); } };
 let haptics = null, settingsPanel = null, pauseSheet = null;
+let audioFocus = true;          // false while another Android app has the sound (window.tyreAudioFocus)
 // a run stopped in its tracks (the pause sheet, Back, or the app going to the background); single-player only
 const pauser = new PauseControl({
   allowed: () => canPause({ state, twoPlayer: mpOn() }),
@@ -432,7 +433,9 @@ function setupUi() {
   sfx.setMuted(muted);
   // Every sign that the player is here asks for the audio back: Android pauses it without telling the game.
   for (const ev of ['pointerdown', 'pointerup', 'touchend', 'keydown']) window.addEventListener(ev, () => sfx.unlock(), { passive: true });
-  const seen = () => { const v = document.visibilityState !== 'hidden'; sfx.setVisible(v); music.setVisible(v); if (!v) pauser.request('background'); };
+  // (Android: another app can take the sound while the game is still on screen, a call say; MainActivity tells us)
+  const seen = () => { const shown = document.visibilityState !== 'hidden', v = shown && audioFocus; sfx.setVisible(v); music.setVisible(v); if (!v) pauser.request('background'); };
+  window.tyreAudioFocus = (has) => { audioFocus = has !== false; if (!audioFocus) sfx.silence(); sfx.setHeld(!audioFocus); seen(); };
   document.addEventListener('visibilitychange', seen);
   window.addEventListener('pageshow', seen);
   window.addEventListener('focus', seen);
@@ -1357,7 +1360,7 @@ function mpResume() {
   if (mp && mp.t && mp.t.poke) mp.t.poke();
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') mpResume(); });
-window.tyreResume = () => { if (sfx) sfx.setVisible(true); if (music) music.setVisible(true); mpResume(); };
+window.tyreResume = () => { if (sfx) sfx.setVisible(audioFocus); if (music) music.setVisible(audioFocus); mpResume(); };
 
 // ---- the other player's tyre ----
 function removeGhost() {
