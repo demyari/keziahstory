@@ -504,7 +504,7 @@ export class TyreBody {
       if (Math.abs(goalAng) > A.goalCone) goalAng = NaN;          // (knocked right round: it is not chased)
     }
     const near = this._near;
-    const n = props.queryColliders(this.px, this.pz, A.range, near);
+    const n = A.objects === false ? 0 : props.queryColliders(this.px, this.pz, A.range, near);   // (no pull toward things, 1.24)
     let best = null, bestScore = Infinity, bestAng = 0, bestAlong = 0, bestSide = 0;
     for (let i = 0; i < n; i++) {
       const c = near[i];

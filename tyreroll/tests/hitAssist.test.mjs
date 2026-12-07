@@ -7,6 +7,11 @@ import { buildWheelSpec } from '../js/data/tyres.js';
 import { GROUNDS } from '../js/world/grounds.js';
 import { TUNING } from '../js/physics/tuning.js';
 
+// (1.24: the game ships with the pull toward things switched off, the player's call: "why did you make the tyre a magnet".
+// The tests below that are about that pull switch it on to keep it working; the first test is about what ships.)
+const SHIPPED = TUNING.hitAssist.objects;
+TUNING.hitAssist.objects = true;
+
 const flat = {
   waterLevel: -1e9, heightAt: () => 0, groundAt: () => GROUNDS.pasture,
   sample(x, z, o) { o.h = 0; o.nx = 0; o.ny = 1; o.nz = 0; o.ground = GROUNDS.pasture; return o; },
@@ -30,7 +35,23 @@ function roll(things, target, assist = true) {
   return { closest, maxRate, b };
 }
 
-test('a tyre rolling past something 3 m off its line, 14 m ahead, turns onto it', () => {
+test('as shipped (1.24), a rolling tyre is not pulled toward things: it goes where it was thrown, and only a picked spot is steered for', () => {
+  TUNING.hitAssist.objects = SHIPPED;
+  try {
+    for (const side of [-3, 3]) {
+      const t = [side, -14];
+      const off = roll([thing('hayBale', ...t)], t, false), on = roll([thing('hayBale', ...t)], t, true);
+      assert.equal(on.b.position.x, off.b.position.x, `side ${side}: the same line with the assist as without`);
+      assert.equal(on.maxRate, 0, 'never turned');
+    }
+    // a spot picked on the hill is still steered for (thrown 7 m off it)
+    const back = rollTo({ x: 7, z: -45 }, [thing('hayBale', -3, -12)], [7, -45]);
+    assert.ok(back < 1.5, `the spot: within ${back.toFixed(2)} m`);
+    assert.ok(rollTo({ x: 0, z: -45 }, [thing('hayBale', 2, -12)], [2, -12]) > 1.5, 'a bale on the way is not turned onto');
+  } finally { TUNING.hitAssist.objects = true; }
+});
+
+test('(switched on) a tyre rolling past something 3 m off its line, 14 m ahead, turns onto it', () => {
   for (const side of [-3, 3]) {
     const t = [side, -14];
     const off = roll([thing('hayBale', ...t)], t, false), on = roll([thing('hayBale', ...t)], t, true);
