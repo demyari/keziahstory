@@ -519,6 +519,8 @@ html, body { overscroll-behavior: none; }
 .tr-flick-aim small { font-size: 11px; font-weight: 800; color: var(--tr-accent); }
 /* the launch ramp's steepness: − name + (in the top-left group, under the aim readout) */
 .tr-ramp {
+  /* (its buttons start at least 32 px in from the screen's side: Android's back swipe lives in that strip) */
+  margin-left: max(0px, calc(29px - var(--tr-sal)));
   pointer-events: auto; display: flex; align-items: center; gap: 4px; padding: 3px; border-radius: 999px;
   background: var(--tr-glass); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
 }

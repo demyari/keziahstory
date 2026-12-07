@@ -3,6 +3,7 @@
 // and the harbour (traffic.js), and people on the west beach (beach.js). Hit hard they blow up and the driver goes
 // flying; nudged, they honk and shove the tyre off. Two-player: the watcher's traffic follows the thrower's clock and
 // is told what blew up, never deciding by itself.
+import { EDGE_WALL } from '../js/world/props/edgeWall.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Terrain } from '../js/world/terrain.js';
@@ -88,14 +89,16 @@ test('two minutes of driving: on the road, in a lane, clear of anything solid, a
       const d = Math.min(...roads.map((r) => roadDist(v.x, v.z, r)));
       assert.ok(d < (v.lane ? 2.6 : 1.5), `${v.kind} ${d.toFixed(2)} m off its road`);
       assert.ok(Math.abs(v.y - terrain.heightAt(v.x, v.z)) < 0.35, 'on the ground (standing on its wheels: see the four-wheels test)');
-      // nothing solid in its way (fences, the tanker, buildings): its middle is never inside another box
-      if (f % 5) continue;
+      // nothing solid in its way (fences, the tanker, buildings): its middle is never inside another box. (Gone from sight
+      // into a gateway in the edge wall, it is off the map: it drives on through the wall to the end of its road and back.)
+      if (f % 5 || v.away) continue;
+      assert.ok(Math.abs(v.x) < EDGE_WALL.gate && Math.abs(v.z) < EDGE_WALL.gate, `${v.kind} seen past the gateway at ${v.x.toFixed(1)},${v.z.toFixed(1)}`);
       const k = props.queryColliders(v.x, v.z, 2, out);
       for (let j = 0; j < k; j++) {
         const c = out[j];
         if (c === v.collider || c.type !== 'box' || c.kind === 'traffic' || c.broken || Math.max(c.hx, c.hz) < 1.2 || /gate/i.test(c.kind || '')) continue;
         const cs = Math.cos(c.yaw || 0), sn = Math.sin(c.yaw || 0), rx = v.x - c.cx, rz = v.z - c.cz;
-        assert.ok(!(Math.abs(rx * cs - rz * sn) < c.hx && Math.abs(rx * sn + rz * cs) < c.hz), `${v.kind} drove into ${c.kind || c.name}`);
+        assert.ok(!(Math.abs(rx * cs - rz * sn) < c.hx && Math.abs(rx * sn + rz * cs) < c.hz), `${v.kind} drove into ${c.kind || c.name} at ${v.x.toFixed(1)},${v.z.toFixed(1)}`);
       }
     }
   }

@@ -1,4 +1,5 @@
 // Tyre Roll: Awhitu — glue: renderer, game states, physics stepping, camera, UI, scoring, audio.
+import { EDGE_WALL } from './world/props/edgeWall.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { TYRES, RIMS, rimsFor, buildWheelSpec } from './data/tyres.js';
 import { TyreBody } from './physics/tyreBody.js';
@@ -27,7 +28,7 @@ import { applyLook, lookItems, trailOf, trailColour, puffColours, cosmeticById }
 import { Sfx } from './audio/sfx.js';
 import { seaNear, SheepCalls } from './audio/ambience.js';
 import { Targets } from './game/targets.js';
-import { RampSet, launchRampDef, rampLevel, RAMP_LEVELS, RAMP_NORMAL } from './world/ramps.js';
+import { RampSet, launchRampDef, theirRampChanged, rampLevel, RAMP_LEVELS, RAMP_NORMAL } from './world/ramps.js';
 import { RAMP_DATA } from './world/rampData.js';
 import { Lobby } from './ui/lobby.js';
 import { Chat } from './ui/chat.js';
@@ -442,6 +443,7 @@ async function boot() {
 let selection = null;        // { tyreId, sizeIndex, rimId, siteId }
 let spec = null, body = null, wheel = null, site = null, scoring = null;
 let aimYaw = 0, runTime = 0, endTimer = -1, lastGroundId = '', finished = false;
+let edgeToldThisRun = false;   // (the edge wall said so once this run)
 // credits, and the looks bought with them (the Shop tab); the look of this throw's tyre, and its trail
 const wallet = new Wallet();
 let paid = false, myLook = lookItems(null), trailN = 0;
@@ -486,7 +488,7 @@ const myRampLevel = () => (daily ? RAMP_NORMAL : rampChoice);
  */
 function setRamps(siteId, on, who) {
   const base = siteById(siteId);
-  who = who || [{ site: base, aim: 0 }];
+  who = who || [{ site: base, aim: 0, level: myRampLevel() }];      // (a preview shows the ramp as it will be thrown from)
   const stage = (on || base.alwaysRamps) && RAMP_DATA[siteId] ? RAMP_DATA[siteId] : [];
   const key = `${siteId}/${stage.length}/` + who.map((w) => `${w.site.position.x.toFixed(2)},${w.site.position.z.toFixed(2)}`).join('/');
   if (key === rampKey) { who.forEach((w, i) => { if (stands[i]) stands[i].site = w.site; swivelRamp(i, w.aim, w.level); }); return; }
@@ -521,6 +523,13 @@ function swivelRamp(i, aim, level) {
 }
 
 /** The thrower stands on the platform of the launch ramp, however high it is now. */
+/** The other phone made a launch ramp higher or lower: heard from where it stands (rule 15: nothing changes silently). */
+function rampHeard(st) {
+  const p = st && st.site && st.site.position;
+  if (p) sfx.at(p.x, p.y, p.z);
+  try { sfx.ui('pop'); sfx.thud(0.3); } finally { sfx.here(); }
+}
+
 function standOnRamp() {
   if (site) site.position.y = terrain.heightAt(site.position.x, site.position.z);
 }
@@ -1044,7 +1053,7 @@ function release(params) {
   if (scoring.setThrow) scoring.setThrow(params, info);
   body.onEvent = onBodyEvent;
   props.onEvent = onPropEvent;
-  runTime = 0; endTimer = -1; finished = false; lastGroundId = ''; wasOnGround = false;
+  runTime = 0; endTimer = -1; finished = false; edgeToldThisRun = false; lastGroundId = ''; wasOnGround = false;
   trailAcc.mine = 0;
   mayhem.begin(body, spec, myLook);
   if (site.night) mayhem.ignite('night', true);          // (somebody has put a match to it: it is the only light there is)
@@ -1162,6 +1171,13 @@ function onBodyEvent(type, data) {
     lookPuff(myLook, body.position.x, terrain.heightAt(body.position.x, body.position.z), body.position.z, body.velocity.x, body.velocity.z, h);
   } else if (type === 'impact') {
     rig.addShake(Math.min(0.8, (data.speed || 1) * 0.06));
+    if (data.kind === 'edgeWall' && (data.speed || 0) > 1.5) {
+      // the wall round the edge of the map: a heavy thud (heard by the other phone as a hard landing), once a note
+      const i = Math.min(1, 0.35 + (data.speed || 0) / 14);
+      sfx.thud(i); haptics.play('land', i);
+      mpEvent({ e: 'b', i: +i.toFixed(2), h: 0, g: 'rock' });
+      if (state === 'run' && !edgeToldThisRun) { edgeToldThisRun = true; hud.toast('The edge of the map: no way through', 1600); }
+    }
   } else if (type === 'splash') {
     sfx.splash(Math.min(1, (data.speed || 3) / 10));
     mpEvent({ e: 's', i: +Math.min(1, (data.speed || 3) / 10).toFixed(2) });
@@ -1759,7 +1775,7 @@ function watchUpdate(dt) {
   if (watch === 'aim' || !ghost.has) {
     // the launch ramp and the camera turn with their aim
     const a = ghost.aim || 0;
-    if (swivelRamp(0, a, ghost.rl)) standOnRamp();      // (taking turns we share the one ramp: as steep as they made it)
+    if (swivelRamp(0, a, ghost.rl)) { standOnRamp(); rampHeard(stands[0]); }      // (taking turns we share the one ramp: as steep as they made it)
     rig.turnAim(site, site.heading + a, R, watchLimits.releaseHeight, 0);
     rig.aim(dt, realDt);
     if (grassStale > 0 && (grassStale -= dt) <= 0) grass.rebuild(focus);
@@ -1837,12 +1853,12 @@ function ghostUpdate(dt) {
     ghost.wet = (o.fl & FL.WET) !== 0;
     ghost.thrown = (o.fl & FL.AIM) === 0;
     ghost.distance = o.d; ghost.score = o.sc; ghost.groundId = o.g;
-    if ((o.a === o.a && o.a !== ghost.aim) || (o.rl >= 0 && o.rl !== ghost.rl)) {
+    if (theirRampChanged(o, ghost, stands.length > 1 ? stands[1] : null) || (o.a === o.a && o.a !== ghost.aim) || (o.rl >= 0 && o.rl !== ghost.rl)) {
       if (o.a === o.a) ghost.aim = o.a;
       if (o.rl >= 0) ghost.rl = o.rl;
       // their launch ramp turns with their aim, and is as steep as they made it (until my own tyre is on its way:
-      // after that the hill must not change under it)
-      if (state === 'aim' && stands.length > 1) swivelRamp(1, ghost.aim, ghost.rl);
+      // after that the hill must not change under it); a change of height is heard
+      if (state === 'aim' && stands.length > 1 && swivelRamp(1, ghost.aim, ghost.rl)) rampHeard(stands[1]);
     }
     // a recording that has run out of link waits where it is: say so (silence and a frozen tyre would read as broken)
     ghost.heldFor = o.held ? (ghost.heldFor || 0) + dt : 0;
@@ -2340,7 +2356,7 @@ function demoResult({ records = 2, feat = FEAT_TABLE[0] && FEAT_TABLE[0].id, pb 
     for (const [k, v] of keep) { try { if (v === null) localStorage.removeItem(k); else safeStore.setItem(k, v); } catch (_) {} }
   }
 }
-window.__tyre = { loadArea, buildings() { return props.wrecks ? props.wrecks.list.map((w) => ({ id: w.id, name: w.name, x: w.x, y: w.y, z: w.z, r: w.r, top: w.top, J: w.J, down: w.down })) : []; }, wreck(id, dx = 0, dz = 1) { return props.wrecks ? props.wrecks.force(id, dx, dz) : null; }, failNextBuild() { failNextBuild = true; }, get area() { return areaId; }, get worldBusy() { return worldBusy; }, hill() { return { colliders: props.colliders.length, puppet: props.puppet, broken: brokenOn(props) }; }, get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, get myLook() { return myLook; }, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, setRamps, swivelRamp, setRampLevel, get rampLevel() { return stands[0] ? stands[0].level : rampChoice; }, get rampChoice() { return rampChoice; }, get stands() { return stands; }, get rampSet() { return rampSet; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get settings() { return settings; }, setShake, setMusic, changeSetting, get settingsPanel() { return settingsPanel; }, get haptics() { return haptics; }, get timeFx() { return timeFx; }, get speedLines() { return speedLines; }, get throws() { return throwCount(); }, overrideThrows, get music() { return music; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, startDaily, get daily() { return daily; }, launch, finishRun, pause: () => pauser.request('test'), resume: () => pauser.resume(), get paused() { return pauser.paused; }, get pauseSheet() { return pauseSheet; }, get about() { return about; }, playOut, bestBit: () => startBestBit(), stopBestBit, get bestBitInfo() { return { on: bestBit.on, t: bestBit.t, moment: bestBit.m, taped: tape.n, calm: !!bestBit.calm }; }, snapshot, demoResult, shareThrow, hold(on = true) { holdSim = !!on; }, get veil() { return veilEl ? veilEl.className : ''; }, get ambience() { return { sea: seaK, wait: sheepCalls.wait, on: !pauser.paused }; }, snapAmbience, get perf() { return perf; }, get particles() { return particles; }, get sfx() { return sfx; }, get wheel() { return wheel; }, get diag() { return diag; } };
+window.__tyre = { loadArea, buildings() { return props.wrecks ? props.wrecks.list.map((w) => ({ id: w.id, name: w.name, x: w.x, y: w.y, z: w.z, r: w.r, top: w.top, J: w.J, down: w.down })) : []; }, wreck(id, dx = 0, dz = 1) { return props.wrecks ? props.wrecks.force(id, dx, dz) : null; }, failNextBuild() { failNextBuild = true; }, get area() { return areaId; }, get worldBusy() { return worldBusy; }, hill() { return { colliders: props.colliders.length, puppet: props.puppet, broken: brokenOn(props) }; }, get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, get myLook() { return myLook; }, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, setRamps, swivelRamp, setRampLevel, get rampLevel() { return stands[0] ? stands[0].level : rampChoice; }, get rampChoice() { return rampChoice; }, get stands() { return stands; }, edgeWall() { const W = props.edgeWall; return W ? { ...EDGE_WALL, pieces: W.pieces.length, broken: W.pieces.filter((c) => c.broken).length, gates: W.gates, triangles: W.triangles } : null; }, get rampSet() { return rampSet; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get settings() { return settings; }, setShake, setMusic, changeSetting, get settingsPanel() { return settingsPanel; }, get haptics() { return haptics; }, get timeFx() { return timeFx; }, get speedLines() { return speedLines; }, get throws() { return throwCount(); }, overrideThrows, get music() { return music; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, startDaily, get daily() { return daily; }, launch, finishRun, pause: () => pauser.request('test'), resume: () => pauser.resume(), get paused() { return pauser.paused; }, get pauseSheet() { return pauseSheet; }, get about() { return about; }, playOut, bestBit: () => startBestBit(), stopBestBit, get bestBitInfo() { return { on: bestBit.on, t: bestBit.t, moment: bestBit.m, taped: tape.n, calm: !!bestBit.calm }; }, snapshot, demoResult, shareThrow, hold(on = true) { holdSim = !!on; }, get veil() { return veilEl ? veilEl.className : ''; }, get ambience() { return { sea: seaK, wait: sheepCalls.wait, on: !pauser.paused }; }, snapAmbience, get perf() { return perf; }, get particles() { return particles; }, get sfx() { return sfx; }, get wheel() { return wheel; }, get diag() { return diag; } };
 
 boot().catch(err => {
   console.error(err);

@@ -15,6 +15,7 @@
 //
 // Every vehicle's place is a function of the traffic clock and the roll's seed, so two phones agree without sending
 // positions; only the clock rides along with the thrower's updates.
+import { EDGE_WALL } from './edgeWall.js';
 import { THREE, GeoBuilder, materials, mat, clamp, Rng } from './util.js';
 
 /** How hard a hit (m/s, see trafficContact) blows a vehicle up instead of getting a honk. */
@@ -24,7 +25,7 @@ const HONK_COOL = 1.6;
 const MOVING_IN = 2;         // m/s: a tyre going into a vehicle at least this fast did the hitting (and scores the honk)
 const TURN = 3;              // s: turning round at the end of a road or a stretch of farm track
 const SNAP = 1;              // s: a watcher's traffic clock further out than this jumps to the thrower's (16 m at car speed)
-const EDGE = 1000;           // m: past this (the map is 2048 m across) a vehicle is off the map
+const EDGE = EDGE_WALL.gate - 0.25;   // m: past this a vehicle has gone into a gateway in the edge wall, out of sight (edgeWall.js)
 const SOFT = { mu: 0.5, restitution: 0.25, stiffness: 6.0e4, damping: 3.0e3 };
 const G = 9.81;
 const RIDE = 0.03;           // m: wheels sit this far above the ground's own height (the drawn hill is a coarser cut of it)

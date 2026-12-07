@@ -79,3 +79,15 @@ test('steeper than normal is just for fun: no medals or records; lower ramps sti
   assert.deepEqual(runCounts({ ramps: false, site, level: 4 }), { medals: false, goals: false });
   assert.deepEqual(runCounts({ ramps: false, site, level: 1 }), { medals: true, goals: true });
 });
+
+test('two players side by side: their ramp is rebuilt whenever it is not the level they say, stale or not', async () => {
+  const { theirRampChanged } = await import('../js/world/ramps.js');
+  // (review: their ramp was built from a level left over from the last round, the remembered level was then put back
+  // to Normal, and a phone that really was on Normal never looked different from what was remembered)
+  assert.equal(theirRampChanged({ rl: 2, a: 0 }, { rl: 2, aim: 0 }, { level: 4 }), true, 'stand built steep, they say normal');
+  assert.equal(theirRampChanged({ rl: 2, a: 0 }, { rl: 2, aim: 0 }, { level: 2 }), false, 'nothing new');
+  assert.equal(theirRampChanged({ rl: 3, a: 0 }, { rl: 2, aim: 0 }, { level: 2 }), true, 'a new level');
+  assert.equal(theirRampChanged({ rl: -1, a: 0.2 }, { rl: 2, aim: 0 }, { level: 2 }), true, 'a new aim');
+  assert.equal(theirRampChanged({ rl: -1, a: NaN }, { rl: 2, aim: 0 }, { level: 4 }), false, 'an older phone that says no level: left as it is');
+  assert.equal(theirRampChanged({ rl: 2, a: 0 }, { rl: 2, aim: 0 }, null), false, 'no second stand');
+});

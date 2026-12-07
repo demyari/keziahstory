@@ -16,6 +16,7 @@
 // onContact info: { force (N), impulse (N·s), point {x,y,z}, normal {x,y,z} = direction the PROP is pushed
 // (from the tyre into the collider, as tyreBody.js reports it), relSpeed, dt, penetration? }. Box `yaw` follows THREE's rotation.y:
 // local +X = (cos yaw, 0, −sin yaw), local +Z = (sin yaw, 0, cos yaw).
+import { buildEdgeWall } from './props/edgeWall.js';
 import * as THREE from '../../vendor/three.module.min.js';
 import {
   Rng, SpatialGrid, featurePoints, featurePos, featureYaw, featureRadius, toXZ,
@@ -535,9 +536,10 @@ export class Props {
     this.traffic = new TrafficSystem(this);
     this.traffic.build();
     this.shade = buildShade(this, (T.look && T.look.sky && T.look.sky.sunDir) || undefined);     // (this place's sun: review 12)
+    this.edgeWall = buildEdgeWall(this);          // (the wall round the edge: added last, so nothing laid out before moves)
 
     // assemble
-    for (const g of [this.fences.group, this.trees.group, this.powerGroup, this.troughMesh, this.rockMesh, this.staticMesh, this.loose.group, this.animals.group, this.stuff.group, this.extras.group, this.traffic.group, this.shade.mesh, this.debris.mesh]) {
+    for (const g of [this.fences.group, this.trees.group, this.powerGroup, this.troughMesh, this.rockMesh, this.staticMesh, this.loose.group, this.animals.group, this.stuff.group, this.extras.group, this.traffic.group, this.shade.mesh, this.debris.mesh, this.edgeWall.mesh]) {
       if (g) this.mesh.add(g);
     }
     this._rebuildDynamic();

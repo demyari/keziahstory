@@ -646,9 +646,15 @@ test('a tyre bouncing across a rough steep slope still turns down the fall line'
     const b = new TyreBody(buildWheelSpec(tyre, rim, tyre === 'car' ? 1 : 0));
     b.applyLaunch({ speed: V, position: { x: 0, y: 0, z: 0 }, heading: 60 * Math.PI / 180, terrain: ter });
     let air = 0, n = 0;
-    run(b, ter, 6, null, (bb) => { n++; if (!bb.contact.active) air++; });
+    // (review: the slope torque is taken off along the spin so it does no work; the energy must never grow)
+    const E = (bb) => 0.5 * bb.m * (bb.velocity.x ** 2 + bb.velocity.y ** 2 + bb.velocity.z ** 2) + bb.m * 9.81 * bb.position.y
+      + 0.5 * (bb.Lx * bb.wx + bb.Ly * bb.wy + bb.Lz * bb.wz);
+    const E0 = E(b);
+    let Emax = E0;
+    run(b, ter, 6, null, (bb) => { n++; if (!bb.contact.active) air++; Emax = Math.max(Emax, E(bb)); });
     const h = Math.atan2(-b.velocity.x, -b.velocity.z) * 180 / Math.PI;
     assert.ok(finite(b));
+    assert.ok(Emax < E0 + 0.02 * Math.abs(E0) + 5, `${tyre}: energy rose from ${E0.toFixed(0)} J to ${Emax.toFixed(0)} J`);
     assert.ok(air / n > 0.3, `${tyre}: the bumps should make it bounce (in the air ${(100 * air / n).toFixed(0)}% of the time)`);
     assert.ok(Math.abs(h) < 30, `${tyre} at ${V} m/s across a bumpy 30 degree slope, ${(100 * air / n).toFixed(0)}% in the air: still heading ${h.toFixed(0)} degrees off the fall line after 6 s`);
   }

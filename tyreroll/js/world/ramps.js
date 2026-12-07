@@ -383,3 +383,15 @@ function buildRampMesh(set, r) {
   mesh.userData.triangles = idx.length / 3;
   return mesh;
 }
+
+/**
+ * Two players side by side: does the other player's launch ramp need building again, from what their phone just said
+ * (sample: { a: aim or NaN, rl: level or -1 }), what was last heard (ghost: { aim, rl }) and their stand as built
+ * ({ level }, or null when there is none)?
+ */
+export function theirRampChanged(sample, ghost, stand) {
+  if (!stand) return false;
+  // (against the stand as built, not only what was last heard: the stand can be built from a level left over from
+  // an earlier round, and what was last heard put back to Normal since)
+  return (sample.a === sample.a && sample.a !== ghost.aim) || (sample.rl >= 0 && (sample.rl !== ghost.rl || sample.rl !== stand.level));
+}
