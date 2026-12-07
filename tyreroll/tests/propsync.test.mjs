@@ -58,6 +58,7 @@ const ROLLS = [
   ['homestead', 'earthmover', 'tractorSteel', 33, 0.25], // crates smashed, gas bottles, fire, the bull
   ['campChaos', 'car', 'alloy', 7, 0],                   // a tent flattened
   ['showDay', 'earthmover', 'tractorSteel', 11, 0],      // an explosion (a rocket box), a magpie
+  ['lighthouse', 'earthmover', 'tractorSteel', 21, 0],   // crates smashed, and something you roll onto (a zone: the tomo was this, until the caves went in 1.19)
 ];
 
 test('after a real roll the watcher\'s hill has exactly the same things broken as the thrower\'s', () => {

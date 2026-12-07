@@ -253,7 +253,6 @@ def('bees', 1.0, 1, {}, (s, t) => { for (let i = 0; i < 3; i++) T(s, t + i * 0.0
 def('whistle', 0.5, 2, { semis: 0 }, (s, t) => { T(s, t, 0.7, { type: 'square', freq: 2300, freqEnd: 2250, peak: 0.12, attack: 0.02 }); T(s, t, 0.7, { type: 'square', freq: 2380, peak: 0.08, attack: 0.02 }); });
 def('camera', 0.5, 2, { semis: 0 }, (s, t) => { N(s, t, 0.03, { type: 'highpass', freq: 4000, peak: 0.7 }); N(s, t + 0.09, 0.03, { type: 'highpass', freq: 3000, peak: 0.5 }); T(s, t + 0.12, 0.3, { type: 'sawtooth', freq: 300, freqEnd: 900, peak: 0.05 }); });
 def('geyser', 0.4, 2, {}, (s, t) => { N(s, t, 1.3, { type: 'bandpass', freq: 800, freqEnd: 4500, q: 0.7, peak: 0.6, attack: 0.08 }); T(s, t, 0.4, { freq: 60, freqEnd: 140, peak: 0.4 }); });
-def('cave', 0.5, 2, {}, (s, t) => { T(s, t, 1.2, { freq: 55, freqEnd: 38, peak: 0.5, attack: 0.05 }); for (let i = 1; i < 5; i++) N(s, t + i * 0.16, 0.14, { type: 'bandpass', freq: 500, q: 2, peak: 0.3 / i }); });
 def('ignite', 0.3, 2, { core: 1 }, (s, t) => { N(s, t, 0.7, { type: 'lowpass', freq: 300, freqEnd: 2600, peak: 0.6, attack: 0.12, brown: true }); T(s, t, 0.4, { freq: 60, freqEnd: 120, peak: 0.3, attack: 0.1 }); });
 def('douse', 0.3, 2, {}, (s, t) => { N(s, t, 0.9, { type: 'highpass', freq: 3000, freqEnd: 1200, peak: 0.45, attack: 0.01 }); });
 def('crackle', 0.25, 1, { vars: 3, core: 1 }, (s, t) => { for (let i = 0; i < 6; i++) N(s, t + rnd(0, 0.4), 0.025, { type: 'highpass', freq: rnd(1500, 4000), peak: rnd(0.15, 0.4) }); });

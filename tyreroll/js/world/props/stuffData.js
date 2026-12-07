@@ -402,15 +402,6 @@ export const STUFF = {
     parts: [T(0x5a5650, 0, 0.12, 0, 1.4, 0.24), D(0x1c2a34, 0, 0.08, 0, 1.3), S(0x6a665e, 1.3, 0.15, 0.6, 0.3, 0.7), S(0x6a665e, -1.2, 0.12, -0.8, 0.26, 0.7)],
     award: aw('blowhole', 200, 'Blowhole!', 'Blowhole launches'),
   },
-  tomo: {
-    name: 'Tomo', zone: { r: 2.3, h: 0.8, fx: 'bats', n: 14, color: 0x1a1a1a, again: true, cool: 2, wide: true }, snd: 'cave',
-    parts: [D(0x0a0a0c, 0, 0.05, 0, 2.5), T(0x4a443c, 0, 0.1, 0, 2.6, 0.5), S(0x5a544a, 2.5, 0.2, 0.5, 0.5, 0.7), S(0x6a6458, -2.3, 0.2, -1.0, 0.6, 0.6), S(0x5a544a, 0.6, 0.2, 2.5, 0.45, 0.7), S(0x6a6458, -0.9, 0.15, -2.5, 0.5, 0.6), S(0x4a6a3a, -2.0, 0.3, 1.6, 0.5, 0.8)],
-    award: aw('tomo', 250, 'Down the tomo!', 'Caves explored'),
-  },
-  caveMouth: {
-    name: 'Cave mouth', double: true,
-    parts: [S(0x5a544a, -2.4, 1.3, 0, 1.4, 1.3), S(0x6a6458, 2.4, 1.2, 0, 1.3, 1.3), S(0x5a544a, 0, 3.3, 0.3, 2.3, 0.55, 0.8), S(0x6a6458, -1.6, 2.8, 0.2, 1.1), S(0x5a544a, 1.7, 2.7, 0.2, 1.1), B(0x060608, 0, 1.3, 0.5, 3.6, 2.9, 0.1), S(0x4a6a3a, -2.9, 0.4, -0.8, 0.6, 0.8), S(0x4a6a3a, 2.8, 0.4, -0.9, 0.5, 0.8)],
-  },
   toadstool: {
     name: 'Giant toadstool', body: ['cyl', 0.9, 1.0], soft: true, bounce: 11, snd: 'boing',
     parts: [C(0xe8e0d0, 0, 0.4, 0, 0.25, 0.8), S(RED, 0, 0.85, 0, 0.95, 0.45), O(WHITE, 0.4, 1.12, 0.2, 0.14, 0.5), O(WHITE, -0.35, 1.1, -0.3, 0.16, 0.5), O(WHITE, 0, 1.24, -0.05, 0.12, 0.5), O(WHITE, -0.2, 1.08, 0.5, 0.12, 0.5)],

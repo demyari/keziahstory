@@ -280,7 +280,7 @@ test('the big paddocks are cut up: cross fences, from fence to fence', () => {
 });
 
 test('two players: the round comes with a seed, both get the same one, and the rematch gets another', async () => {
-  assert.equal(PROTOCOL, 13);      // 13: traffic (1.17). 12: boosts gone, looks travel with the tyre (1.17). 11: taking turns, the watcher plays a recording (1.16b). 10: events carry their round; fire, the plane and the balloon are told too (v1.16)
+  assert.equal(PROTOCOL, 14);      // 14: the farm filled in, the caves gone (1.18, 1.19). 13: traffic (1.17). 12: boosts gone, looks travel with the tyre (1.17). 11: taking turns, the watcher plays a recording (1.16b). 10: events carry their round; fire, the plane and the balloon are told too (v1.16)
   const mk = () => ({ onOpen: null, onMessage: null, onClose: null, open: false, sent: [], other: null,
     host() { return Promise.resolve({ port: 1, ips: ['10.0.0.1'] }); },
     join() { this.open = true; this.other.open = true; this.other.onOpen('peer'); this.onOpen('peer'); return Promise.resolve(); },

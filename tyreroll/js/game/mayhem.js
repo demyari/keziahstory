@@ -1,6 +1,6 @@
 // Mayhem: what the game does with the things the hill throws at it. The world (props.js and its systems) only says
 // what happened ("a puff of leaves here", "that fuel drum went up", "the tyre should catch fire"); this draws it, makes
-// the noise, and does to the tyre whatever is owed: sets it alight, throws it, soaks it, sends it down a cave.
+// the noise, and does to the tyre whatever is owed: sets it alight, throws it, soaks it.
 //
 //   const mayhem = new Mayhem({ scene, terrain, props, particles, sfx, hud, rig, score })
 //   mayhem.begin(body, spec, look)   a run starts (look: lookItems() from data/cosmetics.js, for the fire's colours)            mayhem.end()        it is over (fire out, effects cleared)
@@ -261,7 +261,6 @@ export class Mayhem {
             if (d.slow) b.kick(b.velocity.x * (d.slow - 1), 0, b.velocity.z * (d.slow - 1));
             if (d.douse) this.douse();
             if (d.zip) this.zipOn(d.zip);
-            else if (d.to) this.warp(d);
             if (d.camera && this.hud && this.hud.toast) this.hud.toast(`📸 ${Math.round((d.speed || 0) * 3.6)} km/h in a 50 zone`, 1800);
           }
         } else if (w === 'topple') { sfx.play('creak', 1); if (d.snd) sfx.play(d.snd, 0.8); }
@@ -354,23 +353,6 @@ export class Mayhem {
         } else return false;
     }
     return true;
-  }
-
-  /** Down the tomo and out of the cave mouth further down the hill. */
-  warp(d) {
-    const b = this.body, T = this.terrain, to = d.to;
-    if (!b || !to) return;
-    const R = this.spec ? this.spec.outerRadius : 0.4;
-    const speed = Math.min(40, Math.max(14, Math.hypot(b.velocity.x, b.velocity.z) * 1.1));
-    const x = to.x + to.dx * (R + 0.5), z = to.z + to.dz * (R + 0.5);
-    this.fx('bats', b.position.x, b.position.y, b.position.z, 10);
-    b.warp(x, T.heightAt(x, z) + R + 0.25, z, to.dx, to.dz, speed);
-    b.kick(0, 2.5, 0);
-    this.fx('bats', x, T.heightAt(x, z) + 1, z, 22);
-    this.fx('dust', x, T.heightAt(x, z) + 0.5, z, 20, 0x8a8478, 1.5);
-    this.warped = true;                   // (the camera is told to jump rather than fly there: main.js clears it)
-    this.rig.addShake(0.4);
-    if (this.hud && this.hud.toast) this.hud.toast('🦇 Through the cave!', 1500);
   }
 
   /** Hooked onto the flying fox: carried down the wire until it runs out. z: { x0, y0, z0, x1, y1, z1, sag, L } */

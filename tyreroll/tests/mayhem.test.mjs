@@ -1,6 +1,6 @@
 // node --test tests/mayhem.test.mjs
 // The things to hit: junk with its own behaviour (stuff.js), fire, trees that bend and fall, animals that burst,
-// caves, and the awards all of it carries.
+// and the awards all of it carries.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Terrain } from '../js/world/terrain.js';
@@ -25,7 +25,7 @@ const hit = (c, impulse, o = {}) => c.onContact({ force: impulse * 1000, impulse
 const first = (pred) => props.stuff.list.find((o) => o.collider && pred(o.T, o));
 const tyreAt = (x, z, onFire = false, r = 0.32) => ({ x, y: terrain.heightAt(x, z) + r, z, r, vx: 8, vz: 0, speed: 8, onFire });
 
-test('the hill is full of things: 80 kinds of junk, 13 kinds of tree, 10 kinds of animal, fires and caves', () => {
+test('the hill is full of things: 80 kinds of junk, 13 kinds of tree, 10 kinds of animal and fires', () => {
   const s = props.stats();
   assert.ok(STUFF_IDS.length >= 75, `${STUFF_IDS.length} kinds`);
   for (const id of STUFF_IDS) assert.ok(props.stuff.count(id) > 0, `no ${id} anywhere`);
@@ -37,7 +37,6 @@ test('the hill is full of things: 80 kinds of junk, 13 kinds of tree, 10 kinds o
   assert.ok(kinds.size >= 9, [...kinds].join(', '));
   for (const k of kinds) assert.ok(SPEC[k], k);
   assert.ok(s.fires >= 15 && s.flammable > 500, `fires ${s.fires}, flammable ${s.flammable}`);
-  assert.ok(props.caves.length >= 5, `caves ${props.caves.length}`);
 });
 
 test('every kind of thing has a name, a shape and something that happens to it', () => {
@@ -45,8 +44,8 @@ test('every kind of thing has a name, a shape and something that happens to it',
     const T = STUFF[id];
     assert.ok(T.name && Array.isArray(T.parts) && T.parts.length, id);
     const does = Number.isFinite(T.mass) || T.smash || T.squash || T.bounce || T.bend || T.spin || T.boom || T.zone || T.fire || T.flam || T.topple || T.jack || (T.awards && T.awards.clang);
-    // (the cave mouth is where the tomo lets you out; the pitch is mown grass; the yellow tag says which fences bite)
-    assert.ok(does || ['caveMouth', 'cricketPitch', 'shockSign'].includes(id), `${id} does nothing`);
+    // (the pitch is mown grass; the yellow tag says which fences bite)
+    assert.ok(does || ['cricketPitch', 'shockSign'].includes(id), `${id} does nothing`);
     for (const a of [T.award, ...(T.awards ? Object.values(T.awards) : [])]) if (a) assert.ok(a.key && a.pts > 0 && a.hit && a.line, `${id} award`);
   }
 });
@@ -169,28 +168,11 @@ test('animals: a hard hit bursts one (blood, an award, gone until the next run);
   assert.ok(!other.dead && !other.collider.broken && !cow.dead);
 });
 
-test('caves: every tomo leads to a mouth lower down the hill, and the tyre comes out of it rolling', () => {
+test('no caves (1.19: taken out at the player\'s request): no tomo, no cave mouth, nothing that moves the tyre underground', () => {
   fresh();
-  for (const c of props.caves) {
-    const a = terrain.heightAt(c.from.x, c.from.z), b = terrain.heightAt(c.to.x, c.to.z);
-    assert.ok(b < a - 5, `${c.site}: out ${(a - b).toFixed(0)} m lower`);
-    assert.ok(Math.abs(Math.hypot(c.to.dx, c.to.dz) - 1) < 1e-6);
-    const d = Math.hypot(c.to.x - c.from.x, c.to.z - c.from.z);
-    assert.ok(d > 60 && d < 400, `${c.site}: ${d.toFixed(0)} m underground`);
-  }
-  const c = props.caves[0];
-  props.tyre = tyreAt(c.from.x, c.from.z);
-  step();
-  const ev = events.find((e) => e.type === 'stuff' && e.what === 'zone' && e.kind === 'tomo');
-  assert.ok(ev && ev.to && ev.award, 'down the tomo');
-  const body = new TyreBody(buildWheelSpec('car', 'steel', 1));
-  const y = terrain.heightAt(ev.to.x, ev.to.z) + body.R + 0.03;
-  body.warp(ev.to.x, y, ev.to.z, ev.to.dx, ev.to.dz, 9);
-  assert.ok(Math.abs(body.position.x - ev.to.x) < 1e-6 && Math.abs(body.position.z - ev.to.z) < 1e-6);
-  assert.ok(Math.abs(Math.hypot(body.velocity.x, body.velocity.z) - 9) < 0.5 && body.velocity.x * ev.to.dx + body.velocity.z * ev.to.dz > 8, 'rolling out the way the cave points');
-  for (let i = 0; i < 120; i++) body.step(1 / 60, terrain, props);
-  assert.ok(Number.isFinite(body.position.x + body.position.y + body.position.z));
-  assert.ok(body.position.y > terrain.heightAt(body.position.x, body.position.z) - 0.2, 'still on top of the ground');
+  assert.ok(!STUFF.tomo && !STUFF.caveMouth, 'no such kinds');
+  for (const o of props.stuff.list) assert.ok(!o.to, `${o.type} would send the tyre somewhere else`);
+  assert.equal((props.caves || []).length, 0);
 });
 
 test('scoring: an event that carries its own award scores it, once per thing, and it shows on the card', () => {

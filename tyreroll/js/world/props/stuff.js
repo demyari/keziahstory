@@ -12,7 +12,7 @@
 //   rocket   it shoots off under its own steam, then goes bang (gas bottle)
 //   fire     it is alight: a tyre that goes through it catches
 //   flam     it burns if a burning tyre touches it, and is left a charred heap
-//   zone     no body at all, something happens when the tyre is on it (cow pat, mud, geyser, speed camera, cave mouth)
+//   zone     no body at all, something happens when the tyre is on it (cow pat, mud, geyser, speed camera)
 //   topple   too heavy to shift, but hit hard enough it goes over like a tree, flattening what is under it
 //   jack     an articulated truck: it swings round its hitch (the two halves of a rig are one group)
 //
@@ -21,7 +21,7 @@
 //
 // Events (through props, each carrying the award to score): 'stuff' { what: 'knock' | 'smash' | 'squash' | 'bounce' |
 // 'bend' | 'spin' | 'boom' | 'rocket' | 'zone', kind: typeId, snd, ... }. Effects for the tyre itself ride on the same event:
-// vy (throw it up), douse (put it out), slow, to (cave: where it comes out), boom (radius).
+// vy (throw it up), douse (put it out), slow, boom (radius).
 import { THREE, GeoBuilder, materials, mat, clamp } from './util.js';
 import { STUFF } from './stuffData.js';
 
@@ -650,7 +650,6 @@ export class StuffSystem {
     if (Z.douse) extra.douse = true;
     if (Z.slow) extra.slow = Z.slow;
     if (Z.camera) { extra.camera = true; extra.speed = tyre.speed; }
-    if (o.to) extra.to = o.to;
     if (o.zip) extra.zip = o.zip;
     if (Z.fx) P.fx(Z.fx, o.x, o.base + 0.2, o.z, Z.n || 16, Z.color || 0xffffff, Z.r);
     if (Z.bits && P.debris) P.debris.spawn(Z.bits[0], o.x, o.base + 0.3, o.z, (tyre.vx || 0) * 0.4, 3, (tyre.vz || 0) * 0.4, 5, Z.bits[1], Z.bits[2] || 0.14, 4);

@@ -276,7 +276,7 @@ async function boot() {
   music = new Music(sfx, { volume: settings.music });
   haptics = new Haptics({ backend: nativeHaptics(window) });
   setupUi();
-  // fire, explosions, blood, caves: everything the hill does back (the score for it goes through the same ticker)
+  // fire, explosions, blood: everything the hill does back (the score for it goes through the same ticker)
   aimPath = new PathPredictor(scene, terrain);
   mayhem = new Mayhem({ scene, terrain, props, particles, sfx, hud, rig,
     score: (aw, id) => { if (scoring && !puppetOn) award(scoring.onPropEvent('mayhem', { award: aw, id })); } });

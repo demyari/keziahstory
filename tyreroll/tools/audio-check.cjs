@@ -24,7 +24,7 @@ const against = args.includes('--against') ? args[args.indexOf('--against') + 1]
 const SOUNDS = [
   ['thud', (s) => s.thud(0.8)], ['twang', (s) => s.twang(0.8)], ['crack', (s) => s.crack(0.8)], ['clang', (s) => s.clang(0.8)],
   ['splash', (s) => s.splash(0.8)], ['whoosh', (s) => s.whoosh(0.8)], ['baa', (s) => s.baa()], ['moo', (s) => s.moo()], ['ding', (s) => s.ding(1)],
-  ...['boom', 'bong', 'tank', 'thump', 'rubber', 'drum', 'cave', 'plane', 'glass', 'wood', 'tin', 'boing', 'splat', 'bark'].map((n) => ['play:' + n, new Function('s', `s.play(${JSON.stringify(n)}, 0.8)`)]),
+  ...['boom', 'bong', 'tank', 'thump', 'rubber', 'drum', 'plane', 'glass', 'wood', 'tin', 'boing', 'splat', 'bark'].map((n) => ['play:' + n, new Function('s', `s.play(${JSON.stringify(n)}, 0.8)`)]),
   ['rolling 10 m/s grass', (s) => s.rolling(10, 'pasture', false, 0.33)],
   ['rolling 25 m/s gravel', (s) => s.rolling(25, 'gravelRoad', false, 0.33)],
   ['wind 20 m/s', (s) => s.wind(20)],

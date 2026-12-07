@@ -457,35 +457,7 @@ export function layoutStuff(P, feats) {
     for (const i of [4, 14]) if (pts[i]) near('blowhole', pts[i].x, pts[i].z + 14, { steep: 0.5 }, 8);
   }
 
-  // ------------------------------------------------------------------ caves: down a tomo, out of a hillside further on
-  P.caves = [];
-  P.fallLines.forEach((fl, i) => {
-    const site = P.sites[i];
-    if (!site || site.bigAir || !['gully', 'teHihi', 'lighthouse', 'hamiltonsGap', 'wreckers', 'trig', 'switchback'].includes(site.id)) return;
-    let a = null;
-    for (let s = 105; s < 190 && !a; s += 12) {
-      const c = lineAt(fl, s);
-      if (c && !c.end && !P._inClear(c.x, c.z, 4) && !P._nearFenceLine(c.x, c.z, 4) && P._roadClear(c.x, c.z) > 5 && occ.free(c.x, c.z, 3)) a = c;
-    }
-    if (!a) return;
-    // the way out: the steepest bit of hillside further down the line
-    let b = null, best = 0;
-    for (let s = a.s + 90; s < a.s + 300; s += 8) {
-      const c = lineAt(fl, s);
-      if (!c || c.end) break;
-      const sl = slopeAt(T, c.x, c.z, 4);
-      if (sl > best && !P._inWater(c.x, c.z, 1) && P._roadClear(c.x, c.z) > 8 && !P._nearFenceLine(c.x, c.z, 5) && occ.free(c.x, c.z, 4)) { best = sl; b = c; }
-    }
-    if (!b) return;
-    // it faces straight down the slope
-    const gx = T.heightAt(b.x + 3, b.z) - T.heightAt(b.x - 3, b.z), gz = T.heightAt(b.x, b.z + 3) - T.heightAt(b.x, b.z - 3), gl = Math.hypot(gx, gz);
-    const dx = gl > 0.05 ? -gx / gl : b.dx, dz = gl > 0.05 ? -gz / gl : b.dz;
-    const to = { x: b.x + dx * 2.5, z: b.z + dz * 2.5, dx, dz };
-    occ.add(a.x, a.z, 3.2); occ.add(b.x, b.z, 4);
-    const tomo = S.add('tomo', a.x, a.z, rng.range(0, TAU), { to });
-    S.add('caveMouth', b.x, b.z, Math.atan2(-dx, -dz));
-    P.caves.push({ from: { x: a.x, z: a.z }, to, site: site.id, tomo });
-  });
+  P.caves = [];                // (1.19: the caves are gone; kept empty for anything that asks)
 
   // ------------------------------------------------------------------ Homestead Run: the farmhouse garden
   {
