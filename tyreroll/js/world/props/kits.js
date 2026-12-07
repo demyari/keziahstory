@@ -38,8 +38,28 @@ function kitTools(P) {
   const T = P.terrain, rng = P.rng, S = P.stuff, occ = new Occ();
   const slope = (x, z, e = 1.5) => Math.hypot(T.heightAt(x + e, z) - T.heightAt(x - e, z), T.heightAt(x, z + e) - T.heightAt(x, z - e)) / (2 * e);
   const groundId = (x, z) => { const g = T.groundAt(x, z); return g ? g.id : ''; };
+  // the fence lines planned so far (the fences are only built at the end, so what is laid out after a line keeps off it)
+  const planned = new Map();
+  const segDist = (x, z, ax, az, bx, bz) => {
+    const vx = bx - ax, vz = bz - az, L2 = vx * vx + vz * vz || 1, t = Math.max(0, Math.min(1, ((x - ax) * vx + (z - az) * vz) / L2));
+    return Math.hypot(x - ax - vx * t, z - az - vz * t);
+  };
+  const nearPlanned = (x, z, d) => {
+    const ix = Math.floor(x / 16), iz = Math.floor(z / 16), w = Math.ceil(d / 16);
+    for (let i = -w; i <= w; i++) for (let j = -w; j <= w; j++) {
+      const a = planned.get((ix + i) * 100003 + (iz + j));
+      if (a) for (let k = 0; k < a.length; k += 4) if (segDist(x, z, a[k], a[k + 1], a[k + 2], a[k + 3]) < d) return true;
+    }
+    return false;
+  };
+  const planFence = (pts) => {
+    for (let k = 0; k + 1 < pts.length; k++) {
+      const A = pts[k], B = pts[k + 1], key = Math.floor((A.x + B.x) / 32) * 100003 + Math.floor((A.z + B.z) / 32);
+      let a = planned.get(key); if (!a) planned.set(key, a = []); a.push(A.x, A.z, B.x, B.z);
+    }
+  };
   // a thing can stand here: dry, out of the clear zones, lanes, buildings and roads, not too steep, and nothing else there
-  const ok = (x, z, r = 1, maxSlope = 0.6) => Math.abs(x) < 1000 && Math.abs(z) < 1000 && P._placeOk(x, z, r + 0.5) && !P._nearFenceLine(x, z, r + 0.6) && occ.free(x, z, r) && slope(x, z) <= maxSlope;
+  const ok = (x, z, r = 1, maxSlope = 0.6) => Math.abs(x) < 1000 && Math.abs(z) < 1000 && P._placeOk(x, z, r + 0.5) && !P._nearFenceLine(x, z, r + 0.6) && !nearPlanned(x, z, r + 0.6) && occ.free(x, z, r) && slope(x, z) <= maxSlope;
   const put = (type, x, z, yaw = rng.range(0, TAU), o = {}) => {
     const r = o.r ?? 0.8;
     if (!o.force && !ok(x, z, r, o.maxSlope ?? 0.6)) return null;
@@ -65,7 +85,70 @@ function kitTools(P) {
     P.trees.add(sp, x, z, label); occ.add(x, z, pad * 0.6);
     return true;
   };
-  return { T, rng, S, occ, slope, groundId, ok, put, local, animalHerd, tree };
+  return { T, rng, S, occ, slope, groundId, ok, put, local, animalHerd, tree, nearPlanned, planFence };
+}
+
+/**
+ * Fences across the runs: below every launch spot, from 90 m down its fall line (past where the ski jump stands) to
+ * ~560 m, a fence every 55-70 m, each following the contour up to ~90 m either side of the fall line, the way field and
+ * terrace fences run round a hill. A line stops at what it must not cross (spec.stop grounds, water, roads, buildings,
+ * clear zones and lanes, ground too steep to stand a post in, or another fence). Jitter from a hash, not the props'
+ * generator, so nothing else on the hill moves. kinds: [{ type, hot, name }] taken in turn.
+ */
+function contourFences(P, K, spec) {
+  const T = K.T, stop = spec.stop;
+  const hash = (a, b) => { const v = Math.sin(a * 127.1 + b * 311.7 + 17.3) * 43758.5453; return v - Math.floor(v); };
+  const lineOk = (x, z) => Math.abs(x) < 990 && Math.abs(z) < 990 && !stop.has(K.groundId(x, z)) && !P._inWater(x, z, 0.4) && !P._inClear(x, z, 2)
+    && !P._inLaneStart(x, z, 2) && !P._inBuilding(x, z, 2.5) && P._roadClear(x, z) > 2.5 && K.slope(x, z) < 0.9 && !K.nearPlanned(x, z, 10);
+  const at = (fl, s) => {
+    for (let k = 1; k < fl.length; k++) if (fl[k].s >= s) { const a = fl[k - 1], b = fl[k], t = (s - a.s) / ((b.s - a.s) || 1), l = Math.hypot(b.x - a.x, b.z - a.z) || 1; return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, fx: (b.x - a.x) / l, fz: (b.z - a.z) / l }; }
+    return null;
+  };
+  const STEP = 5, e = 2;
+  // (fx, fz): the fall line's direction there, for a start on flat ground (the fence then runs square across it)
+  const trace = (x, z, y0, sgn, half, fx, fz) => {
+    const out = [];
+    let tx = -fz * sgn, tz = fx * sgn;
+    for (let L = 0; L < half; L += STEP) {
+      const gx = (T.heightAt(x + e, z) - T.heightAt(x - e, z)) / (2 * e), gz = (T.heightAt(x, z + e) - T.heightAt(x, z - e)) / (2 * e), gl = Math.hypot(gx, gz);
+      let ux, uz;
+      if (gl > 0.02) {
+        ux = (-gz / gl) * sgn; uz = (gx / gl) * sgn;
+        if (ux * tx + uz * tz < 0) { ux = -ux; uz = -uz; }
+        if (out.length) { ux = ux * 0.5 + tx * 0.5; uz = uz * 0.5 + tz * 0.5; const l = Math.hypot(ux, uz) || 1; ux /= l; uz /= l; }
+      } else { ux = tx; uz = tz; }
+      let nx = x + ux * STEP, nz = z + uz * STEP;
+      if (gl > 0.02) { const c = Math.max(-2.5, Math.min(2.5, (T.heightAt(nx, nz) - y0) / gl)); nx -= (gx / gl) * c; nz -= (gz / gl) * c; }   // (back onto the contour)
+      if (!lineOk(nx, nz)) break;
+      const l = Math.hypot(nx - x, nz - z) || 1;
+      tx = (nx - x) / l; tz = (nz - z) / l; x = nx; z = nz;
+      out.push({ x, z });
+    }
+    return out;
+  };
+  let made = 0;
+  P.fallLines.forEach((fl, si) => {
+    if (!fl || fl.length < 2) return;
+    const end = Math.min(fl[fl.length - 1].s, spec.reach || 560);
+    let s = 90 + 20 * hash(si, 0);
+    for (let n = 0; s < end; n++) {
+      const p = at(fl, s);
+      if (p && lineOk(p.x, p.z)) {
+        const y0 = T.heightAt(p.x, p.z), half = (spec.half || 90) * (0.75 + 0.5 * hash(si, n + 7));
+        const pts = [...trace(p.x, p.z, y0, -1, half, p.fx, p.fz).reverse(), { x: p.x, z: p.z }, ...trace(p.x, p.z, y0, 1, half, p.fx, p.fz)];
+        let len = 0;
+        for (let k = 1; k < pts.length; k++) len += Math.hypot(pts[k].x - pts[k - 1].x, pts[k].z - pts[k - 1].z);
+        if (len >= 40) {
+          const kind = spec.kinds[(si + n) % spec.kinds.length];
+          P.fences.addLine(pts, { type: kind.type, hot: !!kind.hot, name: kind.name, gates: 0, spacing: 5 });
+          K.planFence(pts);
+          made++;
+        }
+      }
+      s += spec.gap[0] + (spec.gap[1] - spec.gap[0]) * hash(si, n + 3);
+    }
+  });
+  return made;
 }
 
 /** Lay out a place that is not Awhitu's farm. */
@@ -85,7 +168,7 @@ export function layoutKit(P, feats, kit) {
   lay(P, feats, K, B);
   // the fence lines were added along the way; nothing crosses a road, a building or a clear zone
   const blocked = (x, z) => P._inWater(x, z, 0.4) || P._inClear(x, z, 0.5) || P._inLaneStart(x, z, 0) || P._inBuilding(x, z, 0) || P._roadClear(x, z) < 0.6;
-  P.fences.build(blocked, 1400, []);
+  P.fences.build(blocked, 2800, []);
   P._postGrid = null;
   P.trees.build();
   P.loose = new LooseSystem(P);
@@ -129,6 +212,10 @@ function layoutKumano(P, feats, K, B) {
     while (b < 60 && T.heightAt(br.x, br.z + b) < 0.8) b += 2;
     B.footbridge(br.x, br.z - a - 1, br.x, br.z + b + 1);
   }
+  // ---------- fences across the runs, before anything else is set down: electric boar fences and deer netting along the
+  // field and terrace edges (rural Japan's war on wild boar and deer: kilometres of it round every village's fields)
+  contourFences(P, K, { kinds: [{ type: 'std7', hot: true, name: 'Boar fence' }, { type: 'netting', name: 'Deer net' }], gap: [55, 70], half: 90,
+    stop: new Set(['water', 'paddy', 'scrub', 'sand', 'shell']) });
 
   // ---------- the shrine: lanterns, the sake barrels offered there, a row of Jizo, the drum
   if (shrine) {
@@ -382,6 +469,10 @@ function layoutGhandruk(P, feats, K, B) {
   // prayer flags (no collider: the tyre goes through them; they are drawn with the other fixed extras)
   const fl = f('prayerFlags');
   for (const l of fl ? fl.lines || [] : []) B.flagLine(P.extras.fixed, l.a, l.b, mat, THREE);
+  // ---------- fences across the runs, before anything else is set down: goat netting and wire along the terrace lips
+  // (the village keeps its goats and buffalo out of the millet). Terrace walls are rock: the fences run along them.
+  contourFences(P, K, { kinds: [{ type: 'netting', name: 'Goat fence' }, { type: 'std7', name: 'Terrace fence' }], gap: [55, 70], half: 90,
+    stop: new Set(['water', 'scrub', 'sand', 'shell']) });
 
   // ---------- the gompa: a row of prayer wheels along its front, butter-lamp drums, monks' doko
   if (gompa) {

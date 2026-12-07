@@ -37,6 +37,13 @@ export const SPOT_MEDALS = {
   wreckers: [900, 1700, 14000],
   possumRun: [4800, 14000, 24000],
   bigAir: [3000, 4700, 11000],
+  // Kumano (Japan): `node tools/spot-scores.cjs 300 1 2 kmSenmaida,...`
+  kmSenmaida: [350, 800, 5700],
+  kmShrine: [550, 950, 3800],
+  kmPagoda: [500, 1000, 5300],
+  kmCedar: [1500, 2800, 8400],
+  kmPersimmon: [1300, 1900, 5300],
+  kmRoad: [1500, 2300, 7400],
 };
 
 const FALLBACK = [1000, 4000, 12000];

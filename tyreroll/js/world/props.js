@@ -795,6 +795,14 @@ export class Props {
         }
       }
     }
+    // the Sounds: every bach has a back-yard fence (Bach Run goes over them). Its front looks at the sea (props/sounds.js)
+    if (this.kit === 'sounds') {
+      for (const h of (feats.find((f) => f.type === 'baches') || {}).houses || []) {
+        const yaw = Math.cos(h.yaw) > 0 ? h.yaw + Math.PI : h.yaw, hw = (h.w || 8) / 2 + 3, b0 = (h.d || 6) / 2 + 1.5, b1 = b0 + 11;
+        const at = (lx, lz) => ({ x: h.x + Math.cos(yaw) * lx + Math.sin(yaw) * lz, z: h.z - Math.sin(yaw) * lx + Math.cos(yaw) * lz });
+        merged.push({ pts: [at(-hw, -b0), at(-hw, -b1), at(hw, -b1), at(hw, -b0)], priority: 0, name: 'Bach fence', type: 'std7', hot: false });
+      }
+    }
     this.gateFeatures = gateFeatures || [];
     // remote fences (far from every popular line) use wider post spacing with more battens
     for (const l of merged) this.fences.addLine(l.pts, { type: l.type, hot: l.hot, name: l.name, priority: l.priority, gates: l.pts.length > 1 ? 1 : 0, spacing: l.priority > 90 ? 7.5 : 5, remote: l.priority > 90 });

@@ -106,6 +106,25 @@ test("Awhitu's farm has none of the other places' things laid out on it", () => 
   for (const k of AREA_STUFF_IDS) assert.ok(!set.has(k), k + ' laid out at Awhitu');
 });
 
+test('fences to smash below every spot in every place (the game is about fences: Kumano had 0.7 km off the runs, Ghandruk none)', () => {
+  for (const a of AREAS) {
+    const { T, P } = world(a.id);
+    const spans = P.fences.spans.filter((s) => s.type === 'wire');
+    T.launchSites.forEach((s, i) => {
+      if (s.bigAir || s.id === 'msClearfell' || s.id === 'msRoad' || ['lighthouse', 'hamiltonsGap', 'wreckers'].includes(s.id)) return;   // (the clear-fell, the road and the beach and dune runs are meant to be open)
+      // where the tyres go: down the fall line (it bends away from the spot's heading on some hills), 15-500 m out
+      const fl = P.fallLines[i].filter((p) => p.s >= 15 && p.s <= 500);
+      const n = spans.filter((q) => {
+        const mx = (q.a.x + q.b.x) / 2, mz = (q.a.z + q.b.z) / 2;
+        return fl.some((p) => (p.x - mx) ** 2 + (p.z - mz) ** 2 < 100 * 100);
+      }).length;
+      // (as many as Awhitu's least fenced farm runs have, ~100 over 500 m; fewer for a run that is in the sea sooner)
+      const len = Math.min(500, P.fallLines[i][P.fallLines[i].length - 1].s) - 15, need = Math.round(80 * len / 485);
+      assert.ok(n >= need, `${s.id}: only ${n} fence spans within 100 m of the ${len + 15} m below it (want ${need})`);
+    });
+  }
+});
+
 test('every launch spot has its ramps, hoops, run ends and medals planned', () => {
   for (const id of ALL_SITE_IDS) {
     assert.ok(Array.isArray(RAMP_DATA[id]), id + ': no ramps (node tools/plan-ramps.mjs --area=...)');
