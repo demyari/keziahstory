@@ -8,7 +8,7 @@
 // out:  { pen, nx, ny, nz, px, py, pz }  normal points FROM the collider TOWARD the tyre (push direction);
 //       p is the contact point on the tyre surface (where the force acts).
 //
-// Collider shapes (see ARCHITECTURE.md): cylinder (vertical), box (yaw about Y), sphere, wire (segment).
+// Collider shapes (see ARCHITECTURE.md): cylinder (vertical), box (yaw about Y, optionally tilted), sphere, wire (segment).
 
 const EPS = 1e-9;
 
@@ -105,24 +105,34 @@ export function collideSphere(g, c, out) {
   return true;
 }
 
-/** Box rotated about Y by c.yaw (bales, troughs, sheds, utes). Separating-axis on the box faces plus the
+/** Box turned by c.yaw about Y, and tilted by c.roll (about its own X) and c.pitch (about its own Z) when they are
+ *  set: the same YXZ order as the meshes (vehicles standing on a slope). Separating-axis on the box faces plus the
  *  centre-to-closest-point axis; contact point = deepest tyre support point. */
 export function collideBox(g, c, out) {
-  const yaw = c.yaw || 0;
+  const yaw = c.yaw || 0, roll = c.roll || 0, pitch = c.pitch || 0;
   const cs = Math.cos(yaw), sn = Math.sin(yaw);
-  // box axes: ex = (cos, 0, -sin), ey = (0,1,0), ez = (sin, 0, cos)
+  // box axes in the world: the columns of Ry(yaw) * Rx(roll) * Rz(pitch)
+  let exx, exy, exz, eyx, eyy, eyz, ezx, ezy, ezz;
+  if (roll === 0 && pitch === 0) {
+    exx = cs; exy = 0; exz = -sn; eyx = 0; eyy = 1; eyz = 0; ezx = sn; ezy = 0; ezz = cs;
+  } else {
+    const cr = Math.cos(roll), sr = Math.sin(roll), cp = Math.cos(pitch), sp = Math.sin(pitch);
+    exx = cs * cp + sn * sr * sp; exy = cr * sp; exz = -sn * cp + cs * sr * sp;
+    eyx = -cs * sp + sn * sr * cp; eyy = cr * cp; eyz = sn * sp + cs * sr * cp;
+    ezx = sn * cr; ezy = -sr; ezz = cs * cr;
+  }
   const rx = g.cx - c.cx, ry = g.cy - c.cy, rz = g.cz - c.cz;
   const bound = g.R + g.b + Math.sqrt(c.hx * c.hx + c.hy * c.hy + c.hz * c.hz);
   if (rx * rx + ry * ry + rz * rz > bound * bound) return false;
   // tyre centre in box frame
-  const lx = rx * cs - rz * sn, ly = ry, lz = rx * sn + rz * cs;
+  const lx = rx * exx + ry * exy + rz * exz, ly = rx * eyx + ry * eyy + rz * eyz, lz = rx * ezx + ry * ezy + rz * ezz;
   let best = Infinity, bnx = 0, bny = 0, bnz = 0;
   // face axes
   for (let i = 0; i < 3; i++) {
     let ax, ay, az, h, l;
-    if (i === 0) { ax = cs; ay = 0; az = -sn; h = c.hx; l = lx; }
-    else if (i === 1) { ax = 0; ay = 1; az = 0; h = c.hy; l = ly; }
-    else { ax = sn; ay = 0; az = cs; h = c.hz; l = lz; }
+    if (i === 0) { ax = exx; ay = exy; az = exz; h = c.hx; l = lx; }
+    else if (i === 1) { ax = eyx; ay = eyy; az = eyz; h = c.hy; l = ly; }
+    else { ax = ezx; ay = ezy; az = ezz; h = c.hz; l = lz; }
     const e = tyreExtent(g, ax, ay, az);
     const overlap = h + e - Math.abs(l);
     if (overlap <= 0) return false;
@@ -137,7 +147,7 @@ export function collideBox(g, c, out) {
   if (dl > 1e-6) {
     dlx /= dl; dly /= dl; dlz /= dl;
     // back to world
-    const wx = dlx * cs + dlz * sn, wy = dly, wz = -dlx * sn + dlz * cs;
+    const wx = dlx * exx + dly * eyx + dlz * ezx, wy = dlx * exy + dly * eyy + dlz * ezy, wz = dlx * exz + dly * eyz + dlz * ezz;
     const boxExt = c.hx * Math.abs(dlx) + c.hy * Math.abs(dly) + c.hz * Math.abs(dlz);
     const centreDist = rx * wx + ry * wy + rz * wz;
     const overlap = boxExt + tyreExtent(g, wx, wy, wz) - centreDist;

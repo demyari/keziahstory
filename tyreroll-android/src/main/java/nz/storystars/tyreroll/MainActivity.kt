@@ -5,6 +5,7 @@ import android.app.Activity
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.os.Handler
 import android.os.Looper
 import android.view.View
@@ -15,6 +16,7 @@ import android.view.WindowManager
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebResourceRequest
@@ -70,11 +72,17 @@ class MainActivity : Activity() {
             // The page's renderer crashed or was killed to free memory: without this the whole app goes with it.
             // Throw the dead WebView away and start the game again (progress is in localStorage, so nothing is lost
             // but the throw in hand).
+            // A second time within ten minutes (most likely out of memory at this graphics level) it starts on the
+            // lightest graphics; a third time it gives up and closes rather than crash again and again.
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                 dead = true
                 (view.parent as? ViewGroup)?.removeView(view)
                 view.destroy()
-                if (!isFinishing) recreate()
+                val now = SystemClock.elapsedRealtime()
+                crashes.removeAll { now - it > CRASH_WINDOW_MS }
+                crashes.add(now)
+                if (crashes.size >= 2) lightest = true
+                if (!isFinishing) { if (crashes.size >= 3) finish() else recreate() }
                 return true
             }
 
@@ -110,6 +118,9 @@ class MainActivity : Activity() {
         web.addJavascriptInterface(HapticsBridge(this), "TyreHaptics")
         // "Share a picture" from the result card: Android's share sheet (see ShareBridge, PictureProvider)
         web.addJavascriptInterface(ShareBridge(this), "TyreShare")
+        // Whether the game wants the sound at all (not when the player has muted it), asked again on a tap after
+        // another app took it for good
+        web.addJavascriptInterface(AudioBridge(), "TyreAudio")
 
         val frame = FrameLayout(this)
         frame.setBackgroundColor(Color.parseColor("#8EC5E8"))
@@ -123,7 +134,7 @@ class MainActivity : Activity() {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { goBack() }
         }
 
-        web.loadUrl("https://$HOST/index.html")
+        web.loadUrl(if (lightest) "https://$HOST/index.html?gfx=2&lowres" else "https://$HOST/index.html")
     }
 
     private fun goBack() {
@@ -184,6 +195,18 @@ class MainActivity : Activity() {
         js("window.tyreAudioFocus && window.tyreAudioFocus($has)", null)
     }
 
+    /** The page says whether it wants the sound: on a tap while it has none, and whenever the player mutes or unmutes. */
+    private inner class AudioBridge {
+        @JavascriptInterface
+        fun want(on: Boolean) {
+            main.post {
+                if (dead || isFinishing) return@post
+                wantSound = on
+                if (on) { if (!hasFocus) requestAudio() } else releaseAudio()
+            }
+        }
+    }
+
     private fun releaseAudio() {
         focus?.let { (getSystemService(AUDIO_SERVICE) as AudioManager).abandonAudioFocusRequest(it) }
         hasFocus = false
@@ -201,7 +224,7 @@ class MainActivity : Activity() {
         super.onResume()
         if (!dead) web.onResume()
         js("window.tyreResume && window.tyreResume()", null)
-        requestAudio()
+        if (wantSound) requestAudio()     // (muted: leave the player's own music or podcast playing)
     }
 
     override fun onDestroy() {
@@ -213,6 +236,12 @@ class MainActivity : Activity() {
 
     companion object {
         const val HOST = "appassets.androidplatform.net"
+        const val CRASH_WINDOW_MS = 10 * 60 * 1000L
+
+        // (kept for as long as the app's own process lives: the page's renderer is a separate process)
+        val crashes = ArrayList<Long>()
+        var lightest = false
+        var wantSound = true
 
         fun isText(path: String) = path.endsWith(".html") || path.endsWith(".js") || path.endsWith(".css") ||
             path.endsWith(".json") || path.endsWith(".webmanifest")

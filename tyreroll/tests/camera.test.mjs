@@ -450,3 +450,13 @@ test('winding up pulls the aim camera in a little, eased the same at any frame r
   a.rig.setAim(a.site, 0, R);
   assert.ok(a.rig.camera.position.distanceTo(a.rest) < 0.01, 'setAim: no pull left over');
 });
+
+test('an upright phone sees more of the hill either side: the view widens, up to a limit', async () => {
+  const { viewFov, PORTRAIT_MAX } = await import('../js/render/cameraRig.js');
+  assert.equal(viewFov(60, 2.2), 60, 'landscape: as it was');
+  assert.equal(viewFov(60, 1), 60);
+  const tablet = viewFov(60, 0.75), phone = viewFov(60, 0.46);
+  assert.ok(tablet > 70 && tablet < 80, `tablet upright ${tablet.toFixed(1)}`);
+  assert.equal(phone, 60 * PORTRAIT_MAX, 'a tall phone: as wide as allowed');
+  assert.equal(viewFov(60, NaN), 60);
+});

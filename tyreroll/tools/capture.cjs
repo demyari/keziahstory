@@ -19,6 +19,7 @@
 //   --site ID --tyre ID --seed N    for `run` (defaults trig, car, 20251)
 //   --url URL        use a server that is already running instead of starting one
 //   --dpr N          device pixel ratio (default 1; use 2 for pictures a person will look at)
+//   --extra Q        more URL parameters for every page (e.g. textSize=1.5)
 //   --shake N        camera shake 0 to 1 (default 0, so the same moment is the same picture every time)
 //
 // Exit code 1 if the page threw an error or logged one. Headless Chromium draws in software: pictures, state and
@@ -80,7 +81,7 @@ const PHONE_SIZES = [[915, 412], [780, 360], [960, 432], [1280, 720], [640, 360]
     page.on('requestfailed', (r) => report.errors.push('request failed: ' + r.url().replace(base, '')));
     page.on('response', (r) => { if (r.status() >= 400) report.errors.push(`HTTP ${r.status()}: ` + r.url().replace(base, '')); });
     const t0 = Date.now();
-    await page.goto(`${base}/index.html?gfx=${opt.gfx}${/(^|&)shake=/.test(query) ? '' : '&shake=' + opt.shake}${query ? '&' + query : ''}`);
+    await page.goto(`${base}/index.html?gfx=${opt.gfx}${/(^|&)shake=/.test(query) ? '' : '&shake=' + opt.shake}${query ? '&' + query : ''}${opt.extra ? '&' + opt.extra : ''}`);
     await page.waitForFunction(() => window.__tyre && ['title', 'aim', 'run'].includes(window.__tyre.state), null, { timeout: 300000 });
     report.loadMsSoftware = Date.now() - t0;
     return page;

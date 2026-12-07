@@ -46,6 +46,17 @@ export const PUNCH = {
   dip: 0.05,           // the most the view tips down on a landing, as a share of the vertical field of view
   kick: 0.12,          // the most the view widens on the throw, as a share of the field of view
 };
+/**
+ * A phone held upright: the view is tall and thin, so at the same (vertical) field of view the hill either side of the
+ * tyre is cut away. Widen the view so that it shows at least as much across as a square screen would, up to
+ * PORTRAIT_MAX times the landscape view: the camera seems to step back. aspect = width / height.
+ */
+export const PORTRAIT_MAX = 1.5;
+export function viewFov(fov, aspect) {
+  if (!(aspect > 0) || aspect >= 1) return fov;
+  const want = 2 * Math.atan(Math.tan(fov * Math.PI / 360) / aspect) * 180 / Math.PI;
+  return Math.min(want, fov * PORTRAIT_MAX);
+}
 const _dipAxis = new THREE.Vector3(1, 0, 0);
 const _dipQ = new THREE.Quaternion();
 const _pullV = new THREE.Vector3();
@@ -302,7 +313,7 @@ export class CameraRig {
       c.position.y -= PULL.drop * k;
     }
     c.lookAt(this.lookSmooth);
-    const f = this.fov * (1 + this.kick.x * this.motionScale * PUNCH.kick) * (1 - PULL.zoom * k);
+    const f = viewFov(this.fov, c.aspect) * (1 + this.kick.x * this.motionScale * PUNCH.kick) * (1 - PULL.zoom * k);
     if (Math.abs(c.fov - f) > 0.01) { c.fov = f; c.updateProjectionMatrix(); }
   }
 

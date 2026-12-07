@@ -513,7 +513,11 @@ export class TrafficSystem {
     // past the edge of the map (where the sealed road runs on out of the district) it is out of sight and out of reach
     v.away = Math.abs(v.x) > EDGE || Math.abs(v.z) > EDGE;
     const c = v.collider;
-    c.cx = v.x; c.cz = v.z; c.cy = v.away ? -1e4 : v.y + S.y; c.yaw = v.yaw;
+    // (tipped with the body it stands for: its middle is S.y up the body's own up axis, not straight up)
+    const tp = v.pitch || 0, tr = v.roll || 0, cy = Math.cos(v.yaw), sy = Math.sin(v.yaw), cr = Math.cos(tr), sr = Math.sin(tr), cp = Math.cos(tp), sp = Math.sin(tp);
+    c.cx = v.x + S.y * (-cy * sp + sy * sr * cp); c.cz = v.z + S.y * (sy * sp + cy * sr * cp);
+    c.cy = v.away ? -1e4 : v.y + S.y * cr * cp;
+    c.yaw = v.yaw; c.pitch = tp; c.roll = tr;
   }
 
   /** A gentle bump: a blast on the horn, and the tyre is shoved out of the way. */

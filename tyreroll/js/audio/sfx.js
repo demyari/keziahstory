@@ -372,7 +372,7 @@ export class Sfx {
     this._liveEnds.fill(-1);
     this._unlocked = false;
     this.master = ctx.createGain();
-    this.master.gain.value = this.muted ? 0 : this.volume;
+    this.master.gain.value = this.muted || this.held ? 0 : this.volume;
     // Bass a phone speaker cannot play would still push the compressor down and take the audible part with it,
     // so it is cut before the compressor.
     const hp = ctx.createBiquadFilter();

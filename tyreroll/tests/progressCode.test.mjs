@@ -70,3 +70,35 @@ test('the About screen lists every third-party part in CREDITS.md, with its lice
   assert.match(gradle, /"privacy\.html"/); assert.match(wf, /tyreroll\/privacy\.html/);
   assert.match(readFileSync(new URL('../privacy.html', import.meta.url), 'utf8'), /<main>[\s\S]*<\/main>/);
 });
+
+test('main.js never hands localStorage itself to anything: reading it can throw when site data is blocked', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../js/main.js', import.meta.url), 'utf8');
+  const bare = src.split('\n').map((l, i) => [i + 1, l]).filter(([, l]) => /[:(,=]\s*localStorage\b(?!\s*\.)/.test(l));
+  assert.deepEqual(bare, [], 'pass safeStore instead');
+});
+
+test('the graphics level belongs to the phone: a code does not carry it, and loading one leaves this phone\'s alone', async () => {
+  const { makeCode, readCode, applyCode, LOCAL_KEYS } = await import('../js/game/progressCode.js');
+  for (const k of ['tyreroll.gfx', 'tyreroll.gfxChosen']) assert.ok(LOCAL_KEYS.includes(k), k);
+  const mem = (o) => { const m = new Map(Object.entries(o)); return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k), m }; };
+  const fast = mem({ 'tyreroll.gfx': '0', 'tyreroll.gfxChosen': '1', 'tyreroll.throws': '9' });
+  const r = readCode(makeCode(fast));
+  assert.ok(r.ok);
+  assert.ok(!('tyreroll.gfx' in r.data) && !('tyreroll.gfxChosen' in r.data));
+  const slow = mem({ 'tyreroll.gfx': '2' });
+  applyCode(slow, r.data);
+  assert.equal(slow.getItem('tyreroll.gfx'), '2', 'kept');
+  assert.equal(slow.getItem('tyreroll.throws'), '9');
+});
+
+test('a code that cannot all be written (storage full) leaves the old progress exactly as it was', async () => {
+  const { applyCode } = await import('../js/game/progressCode.js');
+  const m = new Map([['tyreroll.throws', '5'], ['tyreroll.wallet.v1', '{"c":10}'], ['tyreroll.learn', 'x']]);
+  let writes = 0;
+  const store = { getItem: (k) => (m.has(k) ? m.get(k) : null), removeItem: (k) => m.delete(k),
+    setItem: (k, v) => { if (++writes === 2) throw new DOMException('full', 'QuotaExceededError'); m.set(k, String(v)); } };
+  const before = new Map(m);
+  assert.throws(() => applyCode(store, { 'tyreroll.throws': '99', 'tyreroll.wallet.v1': '{"c":999}', 'tyreroll.best.v1': '{}' }));
+  assert.deepEqual([...m].sort(), [...before].sort());
+});

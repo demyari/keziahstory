@@ -37,7 +37,7 @@ import { brokenOn } from './net/propState.js';
 import { ContactTap, Trail, outcomeOf, applyOutcome, hillEvent, nearbyAnimals, planeFrac, trafficClock, REC, MAX_RECS } from './net/propSync.js';
 import { Diag } from './ui/diag.js';
 import { patchLog } from './render/shaderPatch.js';
-import { loadSettings, setSetting, settingFromText, FIELDS, SETTING_ROWS } from './game/settings.js';
+import { loadSettings, setSetting, settingFromText, FIELDS, SETTING_ROWS, textZoom } from './game/settings.js';
 import { SettingsPanel } from './ui/settings.js';
 import { Haptics, nativeHaptics } from './game/haptics.js';
 import { TimeFx, impactFeel } from './game/timeFx.js';
@@ -48,7 +48,10 @@ import { Tape, bestMoment, replaySpeed, replayCamera, cameraAt, CAM_SIDE, CAM_UP
 import { FEAT_TABLE } from './data/featRarity.js';
 import { canPause, PauseControl } from './game/pause.js';
 import { PauseSheet } from './ui/pause.js';
+import { OverlayStack } from './ui/overlays.js';
+import { PadReader, keyAction, nearestInDirection } from './ui/pad.js';
 import { AboutPanel } from './ui/about.js';
+import { GFX_ROW, firstGfx, MENU_FPS, drawDue } from './game/graphics.js';
 import { VERSION, BUILD } from './version.js';
 import { CREDITS, OWN_WORK } from './data/credits.js';
 import { Music } from './audio/music.js';
@@ -71,8 +74,20 @@ const maxDpr = lowSpec ? 1 : 1.75;
 // 2 = that and a coarser picture. It starts at 0 and steps down by itself if the phone cannot keep up (watchFrameRate),
 // and remembers where it got to. ?lowres is the bottom of it, with a thinner world besides; ?gfx=0..2 pins it.
 let gfx = lowSpec ? 2 : 0;
-const gfxPinned = lowSpec || params.has('gfx') || !!navigator.webdriver;
-try { if (params.has('gfx')) gfx = Math.max(0, Math.min(2, params.get('gfx') | 0)); else if (!lowSpec) gfx = Math.max(0, Math.min(2, localStorage.getItem('tyreroll.gfx') | 0)); } catch (e) {}
+// The player can pick it in Settings (Graphics); once they have, it no longer steps down by itself. A phone the game
+// has not seen before starts from a guess at what it can do (game/graphics.js).
+let gfxChosen = false;
+try { gfxChosen = localStorage.getItem('tyreroll.gfxChosen') === '1'; } catch (e) {}
+const gfxPinned = () => lowSpec || params.has('gfx') || !!navigator.webdriver || gfxChosen;
+try {
+  const stored = localStorage.getItem('tyreroll.gfx');
+  if (params.has('gfx')) gfx = Math.max(0, Math.min(2, params.get('gfx') | 0));
+  else if (!lowSpec && stored !== null) gfx = Math.max(0, Math.min(2, stored | 0));
+  else if (!lowSpec && !navigator.webdriver) {
+    const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
+    gfx = firstGfx({ cores: navigator.hardwareConcurrency || 0, memoryGB: navigator.deviceMemory || 0, pixels: (screen.width || 0) * (screen.height || 0) * dpr * dpr });
+  }
+} catch (e) {}
 const dprFor = (level) => Math.min(window.devicePixelRatio || 1, lowSpec ? 1 : level >= 2 ? 1.3 : maxDpr);
 renderer.setPixelRatio(dprFor(gfx));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -178,6 +193,7 @@ const pvSun = new THREE.DirectionalLight(0xffffff, 2.2); pvSun.position.set(2, 3
 let pvWheel = null, pvRect = null, pvSpin = 0;
 
 function resize() {
+  if (settings) applySetting('textSize');
   const w = window.innerWidth, h = window.innerHeight;
   renderer.setSize(w, h, false);
   camera.aspect = w / h; camera.updateProjectionMatrix();
@@ -189,17 +205,18 @@ let terrain, props, particles, rig, grass, tracks, targets, mayhem;
 let settings = null;
 let reducedMotion = false;      // the phone asks for less motion (the result card's bursts, and the shake's default)
 // (reading localStorage can itself throw in a locked-down WebView: the settings code expects that)
-const safeStore = { getItem(k) { return localStorage.getItem(k); }, setItem(k, v) { localStorage.setItem(k, v); } };
+const safeStore = { getItem(k) { return localStorage.getItem(k); }, setItem(k, v) { localStorage.setItem(k, v); }, removeItem(k) { localStorage.removeItem(k); } };
 let haptics = null, settingsPanel = null, pauseSheet = null, about = null;
+const overlays = new OverlayStack();     // the pause sheet, Settings and About: only the top one shows (rule 6)
 let audioFocus = true;          // false while another Android app has the sound (window.tyreAudioFocus)
 // a run stopped in its tracks (the pause sheet, Back, or the app going to the background); single-player only
 const pauser = new PauseControl({
   allowed: () => canPause({ state, twoPlayer: mpOn() }),
-  onPause: () => { sfx.silence(); sfx.ui('pop'); if (pauseSheet) pauseSheet.show(); },
-  onResume: () => { if (pauseSheet) pauseSheet.hide(); sfx.ui('pop'); },
+  onPause: () => { sfx.silence(); sfx.ui('pop'); if (pauseSheet) overlays.open(pauseSheet); },
+  onResume: () => { overlays.clear(); sfx.ui('pop'); },       // (everything open was opened from the pause sheet)
 });
 /** The run is gone (restart, quit, finished): no longer paused, sheet away. */
-function unpause() { pauser.clear(); if (pauseSheet) pauseSheet.hide(); }
+function unpause() { const was = pauser.paused; pauser.clear(); if (was) overlays.clear(); }
 const timeFx = new TimeFx();     // hit-stop and slow motion (game/timeFx.js): they scale the time the physics is handed
 let bigAirSlow = false;          // (one slow motion for big air a throw)
 const comboOut = {};             // (the combo ring's view, written into each frame: game/combo.js)
@@ -216,6 +233,12 @@ function applySetting(name) {
   else if (name === 'motion') {
     rig.motionScale = v >= 0.5 ? 1 : 0;      // (the camera's dip and kick; hit-stop reads it each frame)
     document.documentElement.classList.toggle('tr-calm', v < 0.5);       // (the page's own movement: the combo punch and the like)
+  }
+  else if (name === 'textSize') {
+    // (the whole interface, buttons and all, drawn bigger: the 3D picture is not, so it is a smaller screen's worth of UI)
+    // (capped at what this screen can hold; resize() asks again when the phone turns)
+    const ui = document.getElementById('ui'), z = textZoom(v, innerWidth, innerHeight);
+    if (ui) ui.style.zoom = z > 1.01 ? z.toFixed(3) : '';
   }
 }
 /** The player changed a setting: store it, put it in force, and let them see, hear or feel what they chose (rule 15). */
@@ -297,7 +320,7 @@ async function boot() {
   mayhem.haptics = haptics; mayhem.timeFx = timeFx;
   { const sl = document.createElement('div'); sl.className = 'tr-speedlines'; sl.setAttribute('aria-hidden', 'true'); document.body.appendChild(sl); speedLines = new SpeedLines(sl); }
   for (const k of Object.keys(FIELDS)) applySetting(k);
-  if (params.has('settings')) settingsPanel.show();       // (for checks: open on the settings screen)
+  if (params.has('settings')) overlays.open(settingsPanel);       // (for checks: open on the settings screen)
   resize();
   window.addEventListener('resize', resize);
   goShortcut();            // (after everything a throw needs exists: it used to run inside setupUi and ?go=run threw)
@@ -427,6 +450,47 @@ function setWatch(v) { watch = v; if (props) props.puppet = v === 'run'; }      
 const ghostAt = { x: 0, z: 0, vx: 0, vz: 0, k: NaN, trail: new Trail() };
 const sideBySide = () => mpOn() && !mpTurns;
 
+// ---------- keyboard and game controller ----------
+// A controller's buttons become keys (A = Enter, B = Escape, Start = P, d-pad = arrows); then one handler for both.
+const pads = new PadReader();
+let padsOn = false;
+function pollPads(now) {
+  let list = null;
+  try { list = navigator.getGamepads ? navigator.getGamepads() : null; } catch (_) { list = null; }
+  const keys = pads.poll(list, now);
+  for (let i = 0; i < keys.length; i++) window.dispatchEvent(new KeyboardEvent('keydown', { key: keys[i] }));
+}
+const FOCUSABLE = 'button, [tabindex]:not([tabindex="-1"])';
+function focusables() {
+  const top = overlays.top, box = top && top.panel ? top.panel : document.getElementById('ui');
+  if (!box) return [];
+  return [...box.querySelectorAll(FOCUSABLE)].filter((b) => !b.disabled && !b.hidden && b.offsetParent && b.getClientRects().length);
+}
+function onGameKey(e) {
+  if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey) return;
+  const tag = e.target && e.target.tagName;
+  const overlay = !!overlays.top || !!(diag && diag.visible);
+  const act = keyAction(e.key, { state, paused: pauser.paused, overlay, typing: /input|textarea|select/i.test(tag || '') });
+  if (!act || act === 'throw') return;            // (throwing: the aiming controls take Enter and Space themselves)
+  if (act === 'back') { e.preventDefault(); window.tyreBack(); return; }
+  if (act === 'pause') { e.preventDefault(); pauser.request('key'); return; }
+  if (act === 'resume') { e.preventDefault(); pauser.resume(); return; }
+  const list = focusables();
+  if (!list.length) return;
+  const cur = list.indexOf(document.activeElement);
+  if (act === 'press') {
+    if (cur < 0) { e.preventDefault(); list[0].focus(); sfx.ui('pop'); return; }      // nothing chosen yet: choose the first
+    if (!e.isTrusted) { e.preventDefault(); list[cur].click(); }                      // (a controller's A: the browser does a key's)
+    return;
+  }
+  // act === 'focus': the nearest button in the arrow's direction
+  const rects = list.map((b) => { const r = b.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
+  const next = nearestInDirection(rects, cur, e.key);
+  if (next >= 0) { e.preventDefault(); list[next].focus(); try { list[next].scrollIntoView({ block: 'nearest' }); } catch (_) {} sfx.ui('pop'); }
+}
+window.addEventListener('keydown', onGameKey);
+window.addEventListener('gamepadconnected', () => { padsOn = true; });
+
 function siteById(id) { return terrain.launchSites.find(s => s.id === id) || terrain.launchSites[0]; }
 
 function setupUi() {
@@ -435,7 +499,10 @@ function setupUi() {
   try { muted = localStorage.getItem('tyreroll.muted') === '1'; } catch (e) {}
   sfx.setMuted(muted);
   // Every sign that the player is here asks for the audio back: Android pauses it without telling the game.
-  for (const ev of ['pointerdown', 'pointerup', 'touchend', 'keydown']) window.addEventListener(ev, () => sfx.unlock(), { passive: true });
+  // (Android: tell the app whether the game wants the sound at all, and on a tap ask for it again if another app took it)
+  const nativeAudio = () => { try { if (window.TyreAudio) window.TyreAudio.want(!sfx.muted); } catch (_) {} };
+  nativeAudio();
+  for (const ev of ['pointerdown', 'pointerup', 'touchend', 'keydown']) window.addEventListener(ev, () => { sfx.unlock(); if (!audioFocus && ev !== 'pointerup') nativeAudio(); }, { passive: true });
   // (Android: another app can take the sound while the game is still on screen, a call say; MainActivity tells us)
   const seen = () => { const shown = document.visibilityState !== 'hidden', v = shown && audioFocus; sfx.setVisible(v); music.setVisible(v); if (!v) pauser.request('background'); };
   window.tyreAudioFocus = (has) => { audioFocus = has !== false; if (!audioFocus) sfx.silence(); sfx.setHeld(!audioFocus); seen(); };
@@ -446,8 +513,8 @@ function setupUi() {
   menu = new Menu({
     root, tyres: TYRES, rims: RIMS, rimsFor, sites: terrain.launchSites, buildWheelSpec,
     muted,
-    onSound: (m) => { sfx.setMuted(m); try { localStorage.setItem('tyreroll.muted', m ? '1' : '0'); } catch (e) {} },
-    onSettings: () => { settingsPanel.show(); sfx.ui('pop'); },
+    onSound: (m) => { sfx.setMuted(m); nativeAudio(); try { localStorage.setItem('tyreroll.muted', m ? '1' : '0'); } catch (e) {} },
+    onSettings: () => { overlays.open(settingsPanel); sfx.ui('pop'); },
     onDiag: () => diag.show(),
     onPreview: (p) => {
       const lk = p.look || {};
@@ -517,20 +584,24 @@ function setupUi() {
     onUnlock: () => sfx.ui('record'),
   });
   flick.disable();
+  flick.keysBlocked = () => !!overlays.top || !!(diag && diag.visible);      // (a panel open over the hill has the keys)
 
   // what the game knows about itself, readable on the phone (?diag opens it; it is also on the title screen)
-  settingsPanel = new SettingsPanel({ root, rows: SETTING_ROWS, get: (k) => settings[k], onChange: changeSetting,
-    note: (k) => (k === 'vibration' && !haptics.supported ? 'Not on this phone (the Android app can vibrate)' : ''),
-    onClose: () => { if (pauser.paused) pauseSheet.show(); },
-    onAbout: () => { settingsPanel.hide(); about.show(); sfx.ui('pop'); } });
-  about = new AboutPanel({ root, version: VERSION, build: BUILD, credits: CREDITS, ownWork: OWN_WORK, store: localStorage,
-    onReload: () => setTimeout(() => location.reload(), 600), onSound: () => sfx.ui('pop') });
-  if (params.has('about')) about.show();          // (for checks: open on the About screen)
+  settingsPanel = new SettingsPanel({ root, rows: [...SETTING_ROWS, GFX_ROW], get: (k) => (k === 'graphics' ? gfx : settings[k]), onChange: (k, v) => (k === 'graphics' ? chooseGfx(v) : changeSetting(k, v)),
+    note: (k) => (k === 'vibration' && !haptics.supported ? 'Not on this phone (the Android app can vibrate)'
+      : k === 'textSize' && textZoom(settings.textSize, innerWidth, innerHeight) < settings.textSize - 0.01
+        ? `This screen has room for ${Math.round(textZoom(settings.textSize, innerWidth, innerHeight) * 100)}%` : ''),
+    onClose: () => overlays.closed(settingsPanel),
+    onAbout: () => { overlays.open(about); sfx.ui('pop'); } });
+  about = new AboutPanel({ root, version: VERSION, build: BUILD, credits: CREDITS, ownWork: OWN_WORK, store: safeStore,
+    onReload: () => setTimeout(() => location.reload(), 600), onSound: () => sfx.ui('pop'), onClose: () => overlays.closed(about) });
+  if (params.has('about')) overlays.open(about);          // (for checks: open on the About screen)
   pauseSheet = new PauseSheet({ root,
     onResume: () => pauser.resume(),
     onRestart: () => { unpause(); flick.disable(); hud.hide(); cleanupRun(); startAim({ ...selection, seed: 0 }); sfx.ui('pop'); },
-    onSettings: () => { pauseSheet.hide(); settingsPanel.show(); sfx.ui('pop'); },
-    onQuit: () => { unpause(); flick.disable(); hud.hide(); cleanupRun(); menu.show('sites'); sfx.ui('pop'); } });
+    onSettings: () => { overlays.open(settingsPanel); sfx.ui('pop'); },
+    onQuit: () => { unpause(); flick.disable(); hud.hide(); cleanupRun(); menu.show('sites'); sfx.ui('pop'); },
+    onClose: () => overlays.closed(pauseSheet) });
   diag = new Diag({ root, getSnapshot: snapshot, onTestSound: () => { sfx.unlock(); sfx.ding(1); setTimeout(() => sfx.thud(0.9), 350); } });
   if (params.has('diag')) { if (params.get('diag') === 'live') diag.setLive(true); else diag.show(); }
 
@@ -1616,6 +1687,14 @@ function trackAndDeform(dt) {
   wasOnGround = onGround;
 }
 
+/** The player picked a graphics level in Settings: theirs from now on (it no longer steps down by itself). */
+function chooseGfx(v) {
+  gfxChosen = true;
+  try { localStorage.setItem('tyreroll.gfxChosen', '1'); } catch (e) {}
+  setGfx(v);
+  sfx.ui('pop');
+  if (settingsPanel) settingsPanel.refresh();
+}
 /** Set the detail level (0 = everything .. 2 = least). */
 function setGfx(level, remember = true) {
   level = Math.max(0, Math.min(2, level | 0));
@@ -1630,7 +1709,7 @@ function setGfx(level, remember = true) {
 // A phone that cannot hold about 25 frames a second with everything on gets a step less, once, a few seconds in.
 let slowFor = 0, frameAvg = 1 / 60;
 function watchFrameRate(rawDt) {
-  if (gfxPinned || gfx >= 2 || document.hidden || !(rawDt > 0) || rawDt > 0.5) { slowFor = 0; return; }
+  if (gfxPinned() || gfx >= 2 || document.hidden || !(rawDt > 0) || rawDt > 0.5) { slowFor = 0; return; }
   if (state !== 'run' && state !== 'aim') return;
   frameAvg += (rawDt - frameAvg) * 0.08;
   slowFor = frameAvg > 1 / 25 ? slowFor + rawDt : 0;
@@ -1638,7 +1717,8 @@ function watchFrameRate(rawDt) {
 }
 
 // ---------- frame loop ----------
-let last = 0, elapsed = 0, dustAcc = 0;
+let last = 0, elapsed = 0, dustAcc = 0, lastDrawn = -1e9;
+const PLAY_STATES = new Set(['aim', 'run', 'mpwatch', 'mpwait']);     // (drawn as often as the screen can)
 // running averages of what a frame costs on the CPU (milliseconds), and what the last frame drew
 const perf = { frameMs: 16.7, updateMs: 0, renderMs: 0, calls: 0, triangles: 0, gl: '', fps: 0, worstMs: 0, _n: 0, _t: 0, _worst: 0 };
 try {
@@ -1649,8 +1729,13 @@ const shadowTarget = new THREE.Vector3();
 
 function frame(now) {
   requestAnimationFrame(frame);
+  if (padsOn) pollPads(now);
   // (between frames, like the news it held back: my turn, the scores)
   if (gate.holding) gate.update(ghost.wheel ? ghost.po.where() : NaN, performance.now());
+  // menus, the result card and the pause sheet: 30 frames a second is plenty for a hill that barely moves, and the
+  // phone runs cooler (the skipped time is simply part of the next frame's step)
+  if ((pauser.paused || !PLAY_STATES.has(state)) && !bestBit.on && !drawDue(now, lastDrawn, MENU_FPS)) return;
+  lastDrawn = now;
   const tFrame0 = performance.now();
   let dt = (now - last) / 1000; last = now;
   if (!(dt > 0)) dt = 0.016;
@@ -1667,6 +1752,7 @@ function frame(now) {
       musicSig.speed = tyreState.speed; musicSig.fire = tyreState.onFire;
       musicSig.air = !!(body && body.stats.airborne);
       musicSig.water = !!body && (body.waterState === 'floating' || !!body.submerged);
+      if (pauser.paused) { musicSig.speed = 0; musicSig.air = false; }     // (paused: the tune settles to its quiet layers)
     } else if (sc === 'roll') {
       // the music follows the tyre being watched (both at once, tyreState still holds my own, which has stopped)
       musicSig.speed = ghost.speed || 0; musicSig.fire = !!ghost.fire; musicSig.air = !!ghost.air; musicSig.water = !!ghost.wet;
@@ -1711,8 +1797,11 @@ function frame(now) {
     const gid = body.ground && body.ground.id || '';
     if (gid !== lastGroundId) { lastGroundId = gid; }
     sfx.tyreAt(body.position.x, body.position.y, body.position.z);
-    sfx.rolling(st.speed, gid, st.airborne || body.waterState === 'floating', spec.outerRadius);
-    sfx.wind(st.airborne ? st.speed : 0);
+    if (pauser.paused) sfx.silence();     // (the tyre stands still mid-roll: its last speed must not start the loops again)
+    else {
+      sfx.rolling(st.speed, gid, st.airborne || body.waterState === 'floating', spec.outerRadius);
+      sfx.wind(st.airborne ? st.speed : 0);
+    }
     // a little dust/grass while rolling fast on the ground
     if (!st.airborne && st.speed > 4 && !body.submerged) {
       dustAcc += dt * st.speed * 0.6;
@@ -1895,7 +1984,7 @@ function snapshot() {
       programs: renderer.info.programs ? renderer.info.programs.length : 0,
       dpr: renderer.getPixelRatio(), canvas: [canvas.width, canvas.height], gl: perf.gl,
     },
-    perf: { fps: +perf.fps.toFixed(1), worstMs: +perf.worstMs.toFixed(1), frameMs: +perf.frameMs.toFixed(2), updateMs: +perf.updateMs.toFixed(2), renderMs: +perf.renderMs.toFixed(2), gfxAuto: !gfxPinned },
+    perf: { fps: +perf.fps.toFixed(1), worstMs: +perf.worstMs.toFixed(1), frameMs: +perf.frameMs.toFixed(2), updateMs: +perf.updateMs.toFixed(2), renderMs: +perf.renderMs.toFixed(2), gfxAuto: !gfxPinned() },
     audio: sfx ? sfx.report() : null,
     music: music ? music.report() : null,
     mp: mp ? {

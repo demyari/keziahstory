@@ -1029,7 +1029,7 @@ html, body { overscroll-behavior: none; }
 }
 .tr-set-label { font-size: 16px; font-weight: 800; color: var(--tr-text); }
 .tr-set-opts { display: flex; gap: 6px; }
-.tr-set-opt { min-height: 48px; min-width: 64px; padding: 0 12px; font-size: 15px; font-weight: 800; background: var(--tr-glass-2); color: var(--tr-text); border: 2px solid transparent; }
+.tr-set-opt { min-height: 48px; min-width: 64px; padding: 4px 10px; line-height: 1.1; white-space: normal; font-size: 15px; font-weight: 800; background: var(--tr-glass-2); color: var(--tr-text); border: 2px solid transparent; }
 .tr-set-opt.is-on { background: var(--tr-accent); color: var(--tr-accent-ink); border-color: #fff; }
 .tr-set-opt.is-on::before { content: "✓ "; }
 .tr-set-opt:disabled { opacity: 0.45; }

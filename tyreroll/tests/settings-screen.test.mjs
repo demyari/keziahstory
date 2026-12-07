@@ -104,3 +104,17 @@ test('screen flashes: no more than three a second, and the setting softens or st
   assert.equal(g.level(5, 1, 2000), 1, 'never past white');
   assert.equal(g.level(NaN, 1, 3000), 0);
 });
+
+test('text size: never bigger than the screen can hold (the layouts need 640 x 360 CSS px)', async () => {
+  const { textZoom, UI_MIN_W, UI_MIN_H } = await import('../js/game/settings.js');
+  assert.deepEqual([UI_MIN_W, UI_MIN_H], [640, 360]);
+  assert.equal(textZoom(1, 915, 412), 1);
+  const z = textZoom(1.5, 915, 412);
+  assert.ok(z > 1 && z <= 412 / 360 + 1e-9, 'a common phone: as big as fits, not 1.5');
+  assert.ok(915 / z >= 640 && 412 / z >= 360);
+  assert.equal(textZoom(1.5, 1280, 720), 1.5, 'a tablet: the full size');
+  assert.equal(textZoom(1.25, 640, 360), 1, 'the smallest phone: no room, normal size');
+  assert.equal(textZoom(1.5, 412, 915), Math.min(1.5, 412 / 360), 'portrait: the short side counts as the width');
+  for (const bad of [NaN, -1, 0, 9]) { const v = textZoom(bad, 915, 412); assert.ok(v >= 1 && v <= 1.5, String(bad)); }
+  assert.equal(textZoom(1.5, 0, 0), 1, 'no size known yet: normal');
+});

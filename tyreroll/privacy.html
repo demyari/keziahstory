@@ -39,8 +39,9 @@ you paste it.</p>
   <li><b>Over the internet:</b> both phones connect to public message services (HiveMQ, EMQX and the Eclipse
   Mosquitto test server) to find each other, and to address-finding (STUN) services run by Google and Cloudflare.
   The address the host shares, normally their internet (IP) address, is how the two phones find each other.
-  Everything the game sends through a message service is encrypted with a key made from that shared address, so the
-  service cannot read it. Where possible the phones then connect directly to each other.</li>
+  Everything the game sends through a message service is encrypted with a key made from that shared address, so other
+  people using the same service cannot read it. The key is not secret from the service itself, so treat chat messages as
+  you would any message sent over the internet. Where possible the phones then connect directly to each other.</li>
 </ul>
 <p>What is sent is only what the game needs: the throws, the tyre and look each player chose, what got knocked over,
 the scores, and any chat messages you type. Like any internet connection, those services and the other player's

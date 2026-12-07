@@ -11,8 +11,22 @@ import { makeCode, readCode, applyCode, resetProgress } from '../game/progressCo
 
 const ARMED_MS = 4000;      // a button that erases something must be pressed twice within this long
 
+const PLAIN = new Set(['H1', 'H2', 'H3', 'P', 'UL', 'OL', 'LI', 'B', 'STRONG', 'EM', 'I', 'BR']);
+// a copy of a node keeping only its text and the tags above (an unknown tag keeps its text, without the tag)
+function plainCopy(n) {
+  if (n.nodeType === 3) return document.createTextNode(n.nodeValue);
+  if (n.nodeType !== 1 || /^(SCRIPT|STYLE|TEMPLATE|NOSCRIPT)$/.test(n.tagName)) return null;
+  const kids = [...n.childNodes].map(plainCopy).filter(Boolean);
+  if (!PLAIN.has(n.tagName)) { const f = document.createDocumentFragment(); f.append(...kids); return f; }
+  const e = document.createElement(n.tagName.toLowerCase());
+  if (n.tagName === 'P' && n.classList.contains('dim')) e.className = 'dim';
+  e.append(...kids);
+  return e;
+}
+
 export class AboutPanel {
-  constructor({ root = null, version = '', build = 0, credits = [], ownWork = '', store = null, fetchText = null, onReload = () => {}, onSound = () => {} } = {}) {
+  constructor({ root = null, version = '', build = 0, credits = [], ownWork = '', store = null, fetchText = null, onReload = () => {}, onSound = () => {}, onClose = null } = {}) {
+    this.onClose = onClose;        // (once, each time it closes)
     this.root = root || ensureUiRoot();
     this.store = store; this.fetchText = fetchText || ((p) => fetch(p).then((r) => { if (!r.ok) throw new Error(r.status); return r.text(); }));
     this.onReload = onReload; this.onSound = onSound;
@@ -60,7 +74,11 @@ export class AboutPanel {
   }
 
   show() { this.visible = true; this.panel.hidden = false; this._disarm(); try { this.closeBtn.focus({ preventScroll: true }); } catch (_) {} }
-  hide() { this.visible = false; this.panel.hidden = true; this._disarm(); }
+  hide() {
+    const was = this.visible;
+    this.visible = false; this.panel.hidden = true; this._disarm();
+    if (was && this.onClose) { try { this.onClose(); } catch (e) { console.error(e); } }
+  }
   handleBack() { if (!this.visible) return false; this.hide(); return true; }
 
   _disarm() {
@@ -82,12 +100,12 @@ export class AboutPanel {
     if (!box.hidden) { box.hidden = true; this.privacyBtn.textContent = 'Read the privacy policy'; return; }
     box.hidden = false; box.textContent = 'Loading…'; this.privacyBtn.textContent = 'Hide the privacy policy';
     try {
-      // (the game's own page: its <main> as it is, minus the scripts and styles it does not have)
+      // (the game's own page: the text of its <main>, rebuilt from plain headings, paragraphs and lists only, with no
+      // attributes: nothing in that file can run or load anything here)
       const doc = new DOMParser().parseFromString(await this.fetchText('privacy.html'), 'text/html');
       const main = doc.querySelector('main');
       if (!main) throw new Error('no main');
-      main.querySelectorAll('script, style, link, iframe').forEach((n) => n.remove());
-      box.replaceChildren(...[...main.childNodes].map((n) => document.importNode(n, true)));
+      box.replaceChildren(...[...main.childNodes].map(plainCopy).filter(Boolean));
     } catch (e) { box.textContent = 'Could not open the privacy policy here.'; }
   }
 

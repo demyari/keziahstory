@@ -8,7 +8,8 @@
 import { el, ensureUiRoot } from './dom.js';
 
 export class PauseSheet {
-  constructor({ root = null, onResume = () => {}, onRestart = () => {}, onSettings = () => {}, onQuit = () => {} } = {}) {
+  constructor({ root = null, onResume = () => {}, onRestart = () => {}, onSettings = () => {}, onQuit = () => {}, onClose = null } = {}) {
+    this.onClose = onClose;        // (once, each time it closes)
     this.root = root || ensureUiRoot();
     this.visible = false;
     const act = (fn) => () => { try { fn(); } catch (e) { console.error(e); } };
@@ -25,6 +26,10 @@ export class PauseSheet {
   }
 
   show() { this.visible = true; this.panel.hidden = false; try { this.resumeBtn.focus({ preventScroll: true }); } catch (_) {} }
-  hide() { this.visible = false; this.panel.hidden = true; }
+  hide() {
+    const was = this.visible;
+    this.visible = false; this.panel.hidden = true;
+    if (was && this.onClose) { try { this.onClose(); } catch (e) { console.error(e); } }
+  }
   handleBack() { if (!this.visible) return false; try { this.onResume(); } catch (e) { console.error(e); } return true; }
 }

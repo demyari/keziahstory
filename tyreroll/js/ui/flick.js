@@ -586,14 +586,15 @@ export class FlickInput {
   }
 
   _onKey(e) {
-    if (!this.enabled || this._thrown) return;
+    if (!this.enabled || this._thrown || e.defaultPrevented) return;
+    if (this.keysBlocked && this.keysBlocked()) return;      // (a panel is open over the hill: the keys are its)
     const tag = e.target && e.target.tagName;
     if (/input|textarea|select/i.test(tag || '')) return;
     if (e.key === 'ArrowLeft') { this.setAim(this.params.aimYaw + 2 * DEG, true); this._flashArrow(); e.preventDefault(); }
     else if (e.key === 'ArrowRight') { this.setAim(this.params.aimYaw - 2 * DEG, true); this._flashArrow(); e.preventDefault(); }
     else if (e.key === 'ArrowUp') { this.powerSlider.set(this.params.power + 0.05, true); e.preventDefault(); }
     else if (e.key === 'ArrowDown') { this.powerSlider.set(this.params.power - 0.05, true); e.preventDefault(); }
-    else if (e.key === 'Enter' && !/button/i.test(tag || '')) { e.preventDefault(); this._manualSend(); }
+    else if ((e.key === 'Enter' || e.key === ' ') && !/button/i.test(tag || '')) { e.preventDefault(); this._manualSend(); }
   }
 
   _manualSend() {

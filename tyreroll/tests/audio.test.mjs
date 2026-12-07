@@ -375,3 +375,13 @@ test('slow motion pitches the world\'s sounds down while it lasts; the card, the
   sfx.ctx.currentTime += 1; sfx.ui('record'); const ui = sfx.ctx.takeStarted(); assert.ok(ui.length && ui.every((s) => s.playbackRate.value === 1), 'the card\'s sounds are not slowed');
   for (const bad of [NaN, 0, -1, 5]) { sfx.timePitch = bad; sfx.ctx.currentTime += 1; sfx.thud(0.8); const r = sfx.ctx.takeStarted()[0].playbackRate.value; assert.ok(r >= 0.5 * r1 - 1e-9 && r <= r1 + 1e-9, `timePitch ${bad} gives ${r}`); }
 });
+
+test('held silent (another Android app has the sound) stays silent when the context has to be made again', () => {
+  const sfx = make();
+  sfx.setHeld(true);
+  sfx.ctx.state = 'closed';
+  sfx.ensureRunning('test');
+  assert.equal(sfx.master.gain.value, 0, 'the new engine starts silent while held');
+  sfx.setHeld(false);
+  assert.ok(sfx.held === false);
+});

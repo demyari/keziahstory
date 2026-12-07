@@ -138,7 +138,9 @@ export class Props {
       case 'sphere': c._minx = c.cx - c.r; c._maxx = c.cx + c.r; c._minz = c.cz - c.r; c._maxz = c.cz + c.r; break;
       case 'box': {
         const cs = Math.abs(Math.cos(c.yaw || 0)), sn = Math.abs(Math.sin(c.yaw || 0));
-        const ex = c.hx * cs + c.hz * sn, ez = c.hx * sn + c.hz * cs;
+        // (a tipped box (a car on a hill) reaches out by up to its half height more: a little generous, never short)
+        const tip = c.pitch || c.roll ? c.hy * (Math.abs(Math.sin(c.pitch || 0)) + Math.abs(Math.sin(c.roll || 0))) : 0;
+        const ex = c.hx * cs + c.hz * sn + tip, ez = c.hx * sn + c.hz * cs + tip;
         c._minx = c.cx - ex; c._maxx = c.cx + ex; c._minz = c.cz - ez; c._maxz = c.cz + ez; break;
       }
       case 'wire': c._minx = Math.min(c.ax, c.bx); c._maxx = Math.max(c.ax, c.bx); c._minz = Math.min(c.az, c.bz); c._maxz = Math.max(c.az, c.bz); break;

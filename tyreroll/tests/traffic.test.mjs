@@ -103,7 +103,12 @@ test('two minutes of driving: on the road, in a lane, clear of anything solid, a
   assert.ok(moved >= T.list.length - 1, `they move (${moved} of ${T.list.length})`);
   assert.ok(turned > 0 && hid > 0, `some turned round (${turned}) and some went off the map (${hid})`);
   // the collider goes where the vehicle is drawn
-  for (const v of T.list) { assert.equal(v.collider.cx, v.x); assert.equal(v.collider.cz, v.z); assert.equal(v.mesh.position.x, v.x); }
+  // (its middle sits S.y up the body's own up axis, so a tipped vehicle's is a little off its wheels' point: exactly where is
+  // checked by 'a vehicle tipped on a hill is solid where it is drawn')
+  for (const v of T.list) {
+    const off = v.S.y * (Math.abs(Math.sin(v.pitch || 0)) + Math.abs(Math.sin(v.roll || 0))) + 1e-9;
+    assert.ok(Math.hypot(v.collider.cx - v.x, v.collider.cz - v.z) <= off); assert.equal(v.mesh.position.x, v.x);
+  }
 });
 
 test('where they are is a sum of the roll and the clock: the same on two phones, different on another roll', () => {
@@ -423,4 +428,30 @@ test('road vehicles stand on all four wheels on a hill: tipped and leaned with t
   }
   assert.ok(Math.abs(worst) < 0.12, worstWhat);
   assert.ok(steep > 0.05, `the roads do go up and down (steepest pitch ${steep.toFixed(3)} rad)`);
+});
+
+test('a vehicle tipped on a hill is solid where it is drawn: its collider tips with it', () => {
+  fresh();
+  let steepest = null, worst = 0;
+  for (let t = 0; t < 240; t += 0.7) {
+    T.t = t;
+    for (const v of T.list) {
+      if (!land(v)) continue;
+      T._place(v, t); T._write(v);
+      if (v.away) continue;
+      v.mesh.updateMatrixWorld(true);
+      const S = v.S, c = v.collider;
+      // the collider box's eight corners against the drawn body's: box centre S.y up the body, half sizes hx hy hz
+      for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) {
+        const drawn = v.mesh.localToWorld(v.mesh.position.clone().set(sx * S.hx, S.y + sy * S.hy, sz * S.hz));
+        // the same corner from the collider's own numbers (YXZ: yaw, roll, pitch)
+        const e = new v.mesh.rotation.constructor(c.roll || 0, c.yaw, c.pitch || 0, 'YXZ');
+        const solid = drawn.clone().set(sx * S.hx, sy * S.hy, sz * S.hz).applyEuler(e).add(drawn.clone().set(c.cx, c.cy, c.cz));
+        worst = Math.max(worst, drawn.distanceTo(solid));
+      }
+      if (!steepest || Math.abs(v.pitch) > Math.abs(steepest)) steepest = v.pitch;
+    }
+  }
+  assert.ok(Math.abs(steepest) > 0.05, 'there are slopes');
+  assert.ok(worst < 0.02, `collider corner ${worst.toFixed(2)} m from the drawn body's`);
 });

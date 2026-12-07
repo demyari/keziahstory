@@ -15,8 +15,9 @@
 
 export const PROGRESS_KEYS = ['tyreroll.best.v1', 'tyreroll.wallet.v1', 'tyreroll.lineBests', 'tyreroll.selection.v1',
   'tyreroll.throws', 'tyreroll.thrownOnce', 'tyreroll.learn', 'tyreroll.throw.v1'];
-export const SETTING_KEYS = ['tyreroll.settings', 'tyreroll.muted', 'tyreroll.gfx', 'tyreroll.flickMode', 'tyreroll.mp.turns'];
-export const LOCAL_KEYS = ['tyreroll.mp.lastIp', 'tyreroll.diag.live'];
+export const SETTING_KEYS = ['tyreroll.settings', 'tyreroll.muted', 'tyreroll.flickMode', 'tyreroll.mp.turns'];
+// (the graphics level belongs to this phone's hardware: a fast phone's level would crash a slow one)
+export const LOCAL_KEYS = ['tyreroll.mp.lastIp', 'tyreroll.diag.live', 'tyreroll.gfx', 'tyreroll.gfxChosen'];
 export const MAX_CODE = 400000;
 const CARRIED = new Set([...PROGRESS_KEYS, ...SETTING_KEYS]);
 const PREFIX = 'TR1-';
@@ -73,10 +74,18 @@ export function readCode(text) {
   return { ok: true, data };
 }
 
+// All or nothing: if a write fails (storage full), what was there is put back and the error is passed on.
 export function applyCode(store, data) {
-  for (const k of CARRIED) {
-    if (Object.prototype.hasOwnProperty.call(data, k)) store.setItem(k, data[k]);
-    else store.removeItem(k);
+  const old = new Map();
+  for (const k of CARRIED) old.set(k, store.getItem(k));
+  try {
+    for (const k of CARRIED) {
+      if (Object.prototype.hasOwnProperty.call(data, k)) store.setItem(k, data[k]);
+      else store.removeItem(k);
+    }
+  } catch (e) {
+    for (const [k, v] of old) { try { if (v === null) store.removeItem(k); else store.setItem(k, v); } catch (_) {} }
+    throw e;
   }
 }
 

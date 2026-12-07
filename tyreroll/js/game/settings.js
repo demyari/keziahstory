@@ -16,6 +16,7 @@ export const FIELDS = {
   flashes: { def: 1, min: 0, max: 1, calm: 0.5 },   // how strong a screen flash is (0: none)
   vibration: { def: 1, min: 0, max: 1 },            // how strong the phone's vibration is (0: none)
   motion: { def: 1, min: 0, max: 1, calm: 0 },      // 0: reduced (things appear rather than fly in), 1: full
+  textSize: { def: 1, min: 1, max: 1.5 },           // how big the words and buttons are drawn (1, 1.25, 1.5)
 };
 
 /**
@@ -29,6 +30,7 @@ export const SETTING_ROWS = [
   { field: 'flashes', label: 'Screen flashes', choices: [['Off', 0], ['Soft', 0.5], ['Full', 1]] },
   { field: 'vibration', label: 'Vibration', choices: [['Off', 0], ['Light', 0.6], ['Full', 1]] },
   { field: 'motion', label: 'Motion', choices: [['Reduced', 0], ['Full', 1]] },
+  { field: 'textSize', label: 'Text size', choices: [['Normal', 1], ['Large', 1.25], ['Largest', 1.5]] },
 ];
 
 /** Which of a row's choices a value shows as: the nearest. */
@@ -106,4 +108,16 @@ export function saveSettings(storage, fields) {
 export function settingFromText(name, text) {
   if (!Object.hasOwn(FIELDS, name) || typeof text !== 'string' || text.trim() === '') return undefined;
   return clean(name, Number(text), undefined);
+}
+
+// How much the interface can really be enlarged on this screen. The layouts are made for at least 640 x 360 CSS px
+// (the smallest phone the game is checked on), so a 915 x 412 phone has room for about 1.14, not 1.5: bigger, and
+// the result card's rows land on each other. (The short side is the height in landscape, the width in portrait.)
+export const UI_MIN_W = 640, UI_MIN_H = 360;
+export function textZoom(want, w, h) {
+  const f = FIELDS.textSize;
+  const v = Number.isFinite(want) ? Math.max(f.min, Math.min(f.max, want)) : f.def;
+  const short = Math.min(w, h), long = Math.max(w, h);
+  if (!(short > 0)) return 1;
+  return Math.max(1, Math.min(v, short / UI_MIN_H, long / UI_MIN_W));
 }
