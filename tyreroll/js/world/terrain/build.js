@@ -750,7 +750,7 @@ export function rasterPaddocks(paddocks, res) {
 // ---------- launch sites ----------
 // Six more spots away from the hilltop, each with its own mess to make at the bottom (world/props/layout.js dresses
 // them by theme). Their places are fixed: each was picked by hand, well clear of the paddock fences.
-const EXTRA_SITES = [
+export const EXTRA_SITES = [
   { id: 'hamiltonsGap', name: 'Hamiltons Gap', difficulty: 4, theme: 'beach', position: { x: -430, y: 0, z: 850 }, heading: Math.PI / 2,
     description: 'Off the western bluff, down 170 m of escarpment, through the dunes and onto the black sand. Mind the sunbathers\u2019 umbrellas.' },
   { id: 'campChaos', name: 'Camp Chaos', difficulty: 1, theme: 'camp', position: { x: -800, y: 0, z: -480 }, heading: -Math.PI / 2,
@@ -766,7 +766,7 @@ const EXTRA_SITES = [
     description: 'After dark, off the west spur. The tyre is lit before it goes: it is the only light there is, and every possum on the hill stops to stare at it.' },
 ];
 
-const SITE_DEFS = [
+export const SITE_DEFS = [
   { id: 'trig', name: 'Trig Hill above Matakawau', x: 0, z: 690, aim: { x: 0, z: 400 }, difficulty: 1,
     description: 'The top of the farm. A long, steady roll straight down the spine, over the woolshed bench and on toward the flats.' },
   { id: 'woolshedRidge', name: 'Woolshed Ridge', x: 190, z: 672, aim: { x: 290, z: 470 }, difficulty: 2,

@@ -412,6 +412,19 @@ html, body { overscroll-behavior: none; }
 /* site picker */
 .tr-site-window { justify-content: flex-start; }
 .tr-sitelist { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+/* the places: one row of chips over the spots (picking one builds that hill) */
+.tr-arearow { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 6px; margin-bottom: 10px; }
+.tr-arearow[hidden] { display: none; }
+.tr-area {
+  appearance: none; text-align: left; display: flex; flex-direction: column; justify-content: center; gap: 2px;
+  min-width: 0; min-height: 52px; padding: 5px 10px; border-radius: 14px;
+  border: 2px solid var(--tr-line); background: var(--tr-glass-2); color: var(--tr-text);
+  cursor: pointer; touch-action: manipulation;
+}
+.tr-area.is-on { border-color: var(--tr-accent); background: rgba(255, 194, 26, 0.18); box-shadow: 0 0 0 3px rgba(255, 194, 26, 0.25); }
+.tr-area.is-on .tr-area-name::before { content: "\2713\00a0"; }
+.tr-area-name { font-weight: 900; font-size: 15px; line-height: 1.15; }
+.tr-area-place { font-size: 11px; opacity: 0.85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tr-split.tr-sites { grid-template-rows: 30% minmax(0, 1fr); }
 .tr-site {
   appearance: none;

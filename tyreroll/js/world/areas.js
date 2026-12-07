@@ -5,6 +5,7 @@
 //   areaById(id)               the area (Awhitu for anything unknown)
 //   areaOfSite(siteId)         the id of the area a launch spot is in ('' when no area has it)
 //   ALL_SITE_IDS               every launch spot in every area (fixed: known without building any hill)
+//   siteName(id)               its name ('' for none)
 //
 // look (all optional; Awhitu's own values are the defaults, in terrain/mesh.js, terrain/surface.js and render/sky.js):
 //   palette { slot: 0xrrggbb }   the ground shader's colours (surface.js PALETTE slots)
@@ -16,6 +17,7 @@
 //   sky { top, horizon, fog, near, far, sunDir, sun, sunI, hemiSky, hemiGround, hemiI }
 //   tint { high: [from, to] }    heights over which the grass pales toward the tops
 import { buildKumano, SITES as KM_SITES } from './terrain/kumano.js';
+import { SITE_DEFS, EXTRA_SITES } from './terrain/build.js';
 
 const AWHITU_SITE_IDS = ['trig', 'woolshedRidge', 'gully', 'teHihi', 'harbourView', 'lighthouse', 'damPaddock', 'switchback',
   'hamiltonsGap', 'campChaos', 'showDay', 'homestead', 'wreckers', 'possumRun', 'bigAir'];
@@ -63,6 +65,10 @@ export const AREAS = [
 ];
 
 export const ALL_SITE_IDS = AREAS.flatMap((a) => a.siteIds);
+
+// every spot's name, without building any hill (the daily challenge's button names a spot that may be in another area)
+const NAMES = new Map([...SITE_DEFS, ...EXTRA_SITES, { id: 'bigAir', name: 'Big Air' }, ...KM_SITES].map((s) => [s.id, s.name]));
+export function siteName(id) { return NAMES.get(id) || ''; }
 
 export function areaById(id) {
   return AREAS.find((a) => a.id === id) || AREAS[0];

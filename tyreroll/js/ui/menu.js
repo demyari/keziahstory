@@ -80,12 +80,16 @@ export class Menu {
     onStart = () => {}, onPreview = () => {}, initial = null,
     onScreenChange = null, onSitePreview = null, onSound = null, muted = false, onShake = null, shake = 1, onMusic = null, music = 1, onDiag = null, onSettings = null, onMultiplayer = null, onRamps = null, onPlay = null, spotBest = null,
     wallet = null, onShop = null, onDaily = null, daily = null, onGoals = null, goalsLabel = null,
+    areas = [], area = null, onArea = null,
   } = {}) {
     this.root = root || ensureUiRoot();
     this.tyres = tyres || [];
     this.rims = rims || [];
     this.rimsForFn = rimsFor;
     this.sites = sites || [];
+    // the places (world/areas.js): [{ id, name, place }]; the one whose spots are in this.sites; onArea(id) swaps the hill
+    // (main.js builds it, then calls setSites and setArea)
+    this.areas = areas || []; this.area = area; this.onArea = onArea;
     this.buildWheelSpec = buildWheelSpec;
     this.onStart = onStart;
     this.onPreview = onPreview;
@@ -300,7 +304,7 @@ export class Menu {
 
   setSites(sites) {
     this.sites = sites || [];
-    if (!this.sites.find((s) => s.id === this.sel.siteId)) this.sel.siteId = this.sites[0] ? this.sites[0].id : null;
+    if (!this.sites.find((s) => s.id === this.sel.siteId)) { this.sel.siteId = this.sites[0] ? this.sites[0].id : null; this._save(); }
     if (this.screen === 'sites') this._renderSites();
   }
 
@@ -759,6 +763,7 @@ export class Menu {
   // ---------------- sites ----------------
   _buildSites() {
     this.siteList = el('div.tr-sitelist', { role: 'radiogroup', 'aria-label': 'Launch spot' });
+    this.areaRow = el('div.tr-arearow', { role: 'radiogroup', 'aria-label': 'Place', hidden: this.areas.length < 2 });
     const go = el('button.tr-btn.tr-btn-primary.tr-btn-wide', { type: 'button', onclick: () => this._start() }, 'Let’s roll!');
     this.sitesGoBtn = go;
     // the picture is the live view of the spot behind this window; over it, what is special there and its medals
@@ -773,7 +778,7 @@ export class Menu {
       type: 'button', role: 'switch', 'aria-label': 'Ramps',
       onclick: () => { this.sel.ramps = !this.sel.ramps; this._save(); this._renderRampToggle(); this._emitRamps(); },
     }, el('span.tr-toggle-label', { text: 'Ramps' }), el('span.tr-toggle-track', {}, el('span.tr-toggle-knob')));
-    this.siteBody = this._scroller('', this.siteList);
+    this.siteBody = this._scroller('', this.areaRow, this.siteList);
     // two players: one at a time, or both together
     this.turnsToggle = el('button.tr-toggle.tr-turns-toggle', {
       type: 'button', role: 'switch', 'aria-label': 'Take turns',
@@ -807,7 +812,22 @@ export class Menu {
     if (this.onRamps) try { this.onRamps(!!this.sel.ramps, this.sites.find((x) => x.id === this.sel.siteId) || null); } catch (e) { console.error(e); }
   }
 
+  _renderAreas() {
+    if (this.areas.length < 2) return;
+    this._sync(this.areaRow, this.areas.map((a) => a.id).join(), () => this.areas.map((a) => this._opt('tr-area', a.id, () => {
+      if (this.area === a.id || !this.onArea) return;
+      try { this.onArea(a.id); } catch (e) { console.error(e); }
+    }, el('span.tr-area-name', { text: a.name }), el('span.tr-area-place', { text: a.place || '' }))), (id) => id === this.area);
+  }
+
+  /** Which area's spots are showing (after main.js has built its hill). */
+  setArea(id) {
+    this.area = id;
+    if (this.screen === 'sites') this._renderAreas();
+  }
+
   _renderSites() {
+    this._renderAreas();
     this._renderRampToggle();
     this._renderTurns();
     const tyre = this._tyre();

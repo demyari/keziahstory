@@ -4,6 +4,9 @@ import { TYRES, RIMS, rimsFor, buildWheelSpec } from './data/tyres.js';
 import { TyreBody } from './physics/tyreBody.js';
 import { throwLimits, throwPose } from './physics/throw.js';
 import { Terrain } from './world/terrain.js';
+import { AREAS, areaById, areaOfSite, ALL_SITE_IDS, siteName } from './world/areas.js';
+// (the daily challenge picks from every spot in every area, so every phone gets the same one whichever hill it is on)
+const DAILY_SITES = ALL_SITE_IDS.map((id) => ({ id }));
 import { Props } from './world/props.js';
 import { buildWheelMesh, disposeWheel, updateWheelDeform } from './render/wheelMesh.js';
 import { Grass } from './render/grass.js';
@@ -284,19 +287,38 @@ const tyreState = { x: 0, y: 0, z: 0, r: 0.4, vx: 0, vz: 0, speed: 0, onFire: fa
 let state = 'boot';
 let menu, hud, flick, sfx, lobby, chat, diag;
 
-async function boot() {
-  bootText.textContent = 'Shaping the hills…';
+// ---------- the places (world/areas.js) ----------
+// One hill at a time. Picking a spot in another area swaps the whole world in place (the page, the settings, the sound and
+// a two-player game all carry on): the old hill is taken out of the scene and freed, and the new one built where it was.
+let areaId = 'awhitu', worldBusy = false;
+/** Which area to open on: ?area= for checks, else the area of ?site= or of the spot the player last picked. */
+function startArea() {
+  if (params.has('area')) return areaById(params.get('area')).id;
+  if (params.has('site') && areaOfSite(params.get('site'))) return areaOfSite(params.get('site'));
+  try {
+    const o = JSON.parse(localStorage.getItem('tyreroll.selection.v1'));
+    if (o && typeof o.siteId === 'string' && areaOfSite(o.siteId)) return areaOfSite(o.siteId);
+  } catch (e) {}
+  return 'awhitu';
+}
+
+/** Build the hill and everything on it for area id; say(text) tells the player what it is doing. */
+async function buildWorld(id, say) {
+  say('Shaping the hills\u2026');
   await nextFrame();
   // the exact-detail patch carries the close-up ground, so the far land can be coarser (keeps the scene near 250k triangles)
-  terrain = new Terrain(undefined, { triangleBudget: lowSpec ? 70000 : 88000 });
+  terrain = new Terrain(undefined, { triangleBudget: lowSpec ? 70000 : 88000, area: id });
+  areaId = terrain.area.id;
+  sky.setLook(terrain.look && terrain.look.sky);
   scene.add(terrain.mesh);
   terrain.mesh.traverse(o => { if (o.isMesh) o.receiveShadow = true; });
-  bootText.textContent = 'Strainin\' the fences…';
+  terrain.setSunDirection(sky.sunDir);
+  say(terrain.area.kit === 'nz' ? 'Strainin\' the fences\u2026' : 'Putting things on the hill\u2026');
   await nextFrame();
   props = new Props(terrain);
   scene.add(props.mesh);
   setupShadows();
-  bootText.textContent = 'Growing the grass…';
+  say('Growing the grass\u2026');
   await nextFrame();
   grass = new Grass(terrain, lowSpec ? { density: 0.55 } : {});
   scene.add(grass.mesh);
@@ -304,6 +326,55 @@ async function boot() {
   scene.add(tracks.mesh);
   targets = new Targets(terrain);
   scene.add(targets.mesh);
+}
+
+/** Free a mesh tree's geometry, materials and their textures (shared ones are simply uploaded again when next drawn). */
+function disposeTree(root) {
+  root.traverse((o) => {
+    if (o.geometry) o.geometry.dispose();
+    const ms = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
+    for (const m of ms) { for (const v of Object.values(m)) if (v && v.isTexture) v.dispose(); m.dispose(); }
+    if (o.isInstancedMesh && o.dispose) o.dispose();
+  });
+}
+
+/**
+ * Swap to another area, in place. Resolves true once the new hill is up (false: already there, or a swap is under way).
+ * Everything that held the old hill is pointed at the new one.
+ */
+async function loadArea(id) {
+  id = areaById(id).id;
+  if (worldBusy || id === areaId || !terrain) return false;
+  worldBusy = true;
+  const el = document.getElementById('boot');
+  el.style.transition = 'none'; el.classList.add('swap'); el.classList.remove('gone');
+  void el.offsetWidth;
+  el.style.transition = '';
+  try {
+    cleanupRun();
+    setNight(false);
+    if (mayhem) mayhem.end();
+    if (aimPath) aimPath.hide();
+    if (rampSet) { scene.remove(rampSet.mesh); rampSet.dispose(); rampSet = null; }
+    rampKey = ''; stands.length = 0; previewSite = null;
+    for (const o of [terrain.mesh, props.mesh, grass.mesh, tracks.mesh, targets.mesh]) { scene.remove(o); disposeTree(o); }
+    grass.dispose();
+    terrain = props = grass = tracks = targets = null;
+    await buildWorld(id, (t) => { bootText.textContent = t; });
+    rig.terrain = terrain;
+    if (aimPath) aimPath.terrain = terrain;
+    if (mayhem) { mayhem.terrain = terrain; mayhem.props = props; }
+    if (menu) { menu.setArea(areaId); menu.setSites(terrain.launchSites); }
+    snapAmbience();
+  } finally {
+    worldBusy = false;
+    el.classList.add('gone'); el.classList.remove('swap');
+  }
+  return true;
+}
+
+async function boot() {
+  await buildWorld(startArea(), (t) => { bootText.textContent = t; });
   particles = new Particles(scene);
   rig = new CameraRig(camera, terrain);
   // The player's settings. A phone that asks for reduced motion starts with the shake off; ?shake=0..1 is for checks
@@ -517,6 +588,8 @@ function setupUi() {
 
   menu = new Menu({
     root, tyres: TYRES, rims: RIMS, rimsFor, sites: terrain.launchSites, buildWheelSpec,
+    areas: AREAS.map((a) => ({ id: a.id, name: a.name, place: a.place })), area: areaId,
+    onArea: (id) => { sfx.ui('pop'); loadArea(id); },
     muted,
     onSound: (m) => { sfx.setMuted(m); nativeAudio(); try { localStorage.setItem('tyreroll.muted', m ? '1' : '0'); } catch (e) {} },
     onSettings: () => { overlays.open(settingsPanel); sfx.ui('pop'); },
@@ -657,7 +730,7 @@ function goShortcut() {
     const t = TYRES.find((x) => x.id === params.get('tyre')) || TYRES.find((x) => x.id === 'car');
     const sizeIndex = Math.max(0, Math.min(t.sizes.length - 1, params.get('size') | 0));
     const rimId = RIMS.some((r) => r.id === params.get('rim')) ? params.get('rim') : t.preferredRim;
-    startAim({ tyreId: t.id, sizeIndex, rimId, siteId: params.get('site') || 'trig', seed: (params.get('seed') | 0) || 20251, ramps: params.has('ramps'), look });
+    startAim({ tyreId: t.id, sizeIndex, rimId, siteId: params.get('site') || terrain.launchSites[0].id, seed: (params.get('seed') | 0) || 20251, ramps: params.has('ramps'), look });
     if (go === 'run') launch({ power: 0.8, aimYaw: 0, loft: 0.1, tilt: 0, yawOffset: 0, spin: 0.3 });
   }
 }
@@ -740,7 +813,7 @@ const newSeed = () => 1 + Math.floor(Math.random() * 0x7ffffffe);
 // one throw a day, the same for everyone: the spot, tyre, size, ramps and the hill's deal all come from the date
 let daily = null;           // today's plan while playing it (Again plays it again; changing tyre or spot leaves it)
 function startDaily(key = dayKey()) {
-  const plan = dailyPlan(key, terrain.launchSites, TYRES);
+  const plan = dailyPlan(key, DAILY_SITES, TYRES);
   const t = plan && TYRES.find((x) => x.id === plan.tyreId);
   if (!plan || !t || mpOn()) return false;
   daily = plan;
@@ -752,14 +825,33 @@ function startDaily(key = dayKey()) {
 }
 function dailyButton() {
   if (mpOn() || throwCount() < LEARN_THROWS) return null;      // (after the first few throws, like the full controls)
-  const key = dayKey(), plan = dailyPlan(key, terrain.launchSites, TYRES);
+  const key = dayKey(), plan = dailyPlan(key, DAILY_SITES, TYRES);
   if (!plan) return null;
-  const d = loadDaily(safeStore, key), siteName = siteById(plan.siteId).name, t = TYRES.find((x) => x.id === plan.tyreId);
-  const sub = d.tries ? `Best today ${d.best}${d.streak > 1 ? ` · ${d.streak} days in a row` : ''}` : `${t ? t.name : ''} at ${siteName}`;
+  const d = loadDaily(safeStore, key), sName = siteName(plan.siteId), t = TYRES.find((x) => x.id === plan.tyreId);
+  const sub = d.tries ? `Best today ${d.best}${d.streak > 1 ? ` · ${d.streak} days in a row` : ''}` : `${t ? t.name : ''} at ${sName}`;
   return { label: `Daily challenge · ${dayLabel(key)}`, sub };
 }
 
+/** Two players: the round starts (Session onStartAim), on this phone's hill. */
+function mpStartAim({ siteId, ramps, mine, theirs, turns, myTurn, seed }) {
+  daily = null;
+  lobby.hide(); hud.hideToast && hud.hideToast();
+  menu.hide();
+  mpTurns = !!turns;
+  mpLink();
+  mpSel = { ...mine, siteId, ramps, seed };
+  if (!mpTurns || myTurn) startAim(mpSel);
+  else { prepareRound(mpSel); state = 'mpwatch'; }
+  setGhost(theirs, siteId);
+  lobby.status(null);
+  if (mpTurns) { if (myTurn) hud.toast('You go first', 1800); else startWatch('They go first'); }
+}
+
 function startAim(sel, keep = false) {
+  // a spot in another area: build that hill first (the throw starts once it is up; a promise for __tyre)
+  const want = sel && areaOfSite(sel.siteId);
+  if (want && want !== areaId) return loadArea(want).then(() => { if (areaId === want) startAim(sel, false); });
+  if (worldBusy) return;
   prepareRound(sel, keep);
   snapAmbience();
   veil();
@@ -1305,18 +1397,11 @@ async function mpSession() {
     },
     onSite: () => { if (lobby.screen === 'wait') lobby.showWait('Host is picking a tyre…'); },
     onPeerReady: (sel) => { if (sel && lobby.screen === 'wait' && mp.isHost) lobby.showWait('Starting…', { leave: false }); },
-    onStartAim: gated(({ siteId, ramps, mine, theirs, turns, myTurn, seed }) => {
-      daily = null;
-      lobby.hide(); hud.hideToast && hud.hideToast();
-      menu.hide();
-      mpTurns = !!turns;
-      mpLink();
-      mpSel = { ...mine, siteId, ramps, seed };
-      if (!mpTurns || myTurn) startAim(mpSel);
-      else { prepareRound(mpSel); state = 'mpwatch'; }
-      setGhost(theirs, siteId);
-      lobby.status(null);
-      if (mpTurns) { if (myTurn) hud.toast('You go first', 1800); else startWatch('They go first'); }
+    onStartAim: gated((args) => {
+      // (the spot may be in another area: both phones build that hill first; an id no area has stays on this hill)
+      const a = areaOfSite(args.siteId);
+      if (a && a !== areaId) { lobby.hide(); menu.hide(); loadArea(a).then(() => { if (mpOn() && areaId === a) mpStartAim(args); }); }
+      else mpStartAim(args);
     }),
     onPeerThrown: () => {
       if (mpTurns) {
@@ -1841,6 +1926,7 @@ const shadowTarget = new THREE.Vector3();
 
 function frame(now) {
   requestAnimationFrame(frame);
+  if (worldBusy || !terrain) { last = now; return; }      // (a hill is being swapped: nothing to draw or step)
   if (padsOn) pollPads(now);
   // (between frames, like the news it held back: my turn, the scores)
   if (gate.holding) gate.update(ghost.wheel ? ghost.po.where() : NaN, performance.now());
@@ -2160,7 +2246,7 @@ function demoResult({ records = 2, feat = FEAT_TABLE[0] && FEAT_TABLE[0].id, pb 
     for (const [k, v] of keep) { try { if (v === null) localStorage.removeItem(k); else safeStore.setItem(k, v); } catch (_) {} }
   }
 }
-window.__tyre = { hill() { return { colliders: props.colliders.length, puppet: props.puppet, broken: brokenOn(props) }; }, get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, get myLook() { return myLook; }, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, setRamps, swivelRamp, get stands() { return stands; }, get rampSet() { return rampSet; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get settings() { return settings; }, setShake, setMusic, changeSetting, get settingsPanel() { return settingsPanel; }, get haptics() { return haptics; }, get timeFx() { return timeFx; }, get speedLines() { return speedLines; }, get throws() { return throwCount(); }, overrideThrows, get music() { return music; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, startDaily, get daily() { return daily; }, launch, finishRun, pause: () => pauser.request('test'), resume: () => pauser.resume(), get paused() { return pauser.paused; }, get pauseSheet() { return pauseSheet; }, get about() { return about; }, playOut, bestBit: () => startBestBit(), stopBestBit, get bestBitInfo() { return { on: bestBit.on, t: bestBit.t, moment: bestBit.m, taped: tape.n, calm: !!bestBit.calm }; }, snapshot, demoResult, shareThrow, hold(on = true) { holdSim = !!on; }, get veil() { return veilEl ? veilEl.className : ''; }, get ambience() { return { sea: seaK, wait: sheepCalls.wait, on: !pauser.paused }; }, snapAmbience, get perf() { return perf; }, get particles() { return particles; }, get sfx() { return sfx; }, get wheel() { return wheel; }, get diag() { return diag; } };
+window.__tyre = { loadArea, get area() { return areaId; }, get worldBusy() { return worldBusy; }, hill() { return { colliders: props.colliders.length, puppet: props.puppet, broken: brokenOn(props) }; }, get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, get myLook() { return myLook; }, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, setRamps, swivelRamp, get stands() { return stands; }, get rampSet() { return rampSet; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get settings() { return settings; }, setShake, setMusic, changeSetting, get settingsPanel() { return settingsPanel; }, get haptics() { return haptics; }, get timeFx() { return timeFx; }, get speedLines() { return speedLines; }, get throws() { return throwCount(); }, overrideThrows, get music() { return music; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, startDaily, get daily() { return daily; }, launch, finishRun, pause: () => pauser.request('test'), resume: () => pauser.resume(), get paused() { return pauser.paused; }, get pauseSheet() { return pauseSheet; }, get about() { return about; }, playOut, bestBit: () => startBestBit(), stopBestBit, get bestBitInfo() { return { on: bestBit.on, t: bestBit.t, moment: bestBit.m, taped: tape.n, calm: !!bestBit.calm }; }, snapshot, demoResult, shareThrow, hold(on = true) { holdSim = !!on; }, get veil() { return veilEl ? veilEl.className : ''; }, get ambience() { return { sea: seaK, wait: sheepCalls.wait, on: !pauser.paused }; }, snapAmbience, get perf() { return perf; }, get particles() { return particles; }, get sfx() { return sfx; }, get wheel() { return wheel; }, get diag() { return diag; } };
 
 boot().catch(err => {
   console.error(err);
