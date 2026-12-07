@@ -397,5 +397,17 @@ export function layoutMore(L) {
       near('scarecrow', ...sideOf(a, 2.5), { steep: 0.6 }, 3);
     }
   });
+  // ------------------------------------------------------------------ the homestead's own mess, where throws go now (1.22)
+  // (since tyres turn down the hill they take the line down past the house rather than out across the paddock: bins, the
+  // washing line, a trampoline and the gnomes are put out along it. Last, so nothing laid out before moves.)
+  // (a row across the line each time, 18 m wide: a tyre runs a few metres to one side of the line or the other)
+  for (const [s, things] of [[110, ['gnome', 'wheelieBin', 'gnome', 'wheelieBin', 'gnome', 'wheelieBin', 'gnome']],
+    [160, ['wheelieBin', 'gnome', 'washingLine', 'gnome', 'wheelieBin', 'gnome', 'wheelieBin']],
+    [220, ['gnome', 'trampoline', 'gnome', 'wheelieBin', 'gnome', 'wheelieBin', 'gnome']],
+    [280, ['wheelieBin', 'gnome', 'wheelieBin', 'washingLine', 'gnome', 'wheelieBin', 'gnome']]]) {
+    const a = line('homestead', s);
+    if (!a) continue;
+    things.forEach((kind, k) => near(kind, ...sideOf(a, (k - 3) * 3 + rng.range(-0.5, 0.5)), { steep: 0.6 }, 2));
+  }
   P.placed = placed;
 }

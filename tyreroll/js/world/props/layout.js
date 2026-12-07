@@ -242,10 +242,10 @@ export function moreFlora(P, feats, budget) {
 const WALL_GAP = 1.1;      // every row of things across a line, everywhere, is this much looser than first drawn
 export const VENUES = {
   home: { x: 305, z: -290, fx: -0.2, fz: -0.98 },
-  show: { x: 650, z: 190, fx: 0.95, fz: 0.3, spread: 1.3 },
+  show: { x: 598, z: 272, fx: 0.74, fz: 0.67, spread: 1.3 },      // (1.22: where the throws go now they turn down the hill; was 650, 190)
   camp: { x: -672, z: -478, fx: 1, fz: 0.04, spread: 1.25 },
   beach: { x: -832, z: 842, fx: -1, fz: -0.06, spread: 1.25 },
-  wreck: { x: -705, z: 303, fx: -0.96, fz: -0.28, spread: 1.3 },
+  wreck: { x: -705, z: 258, fx: -0.9, fz: -0.44, spread: 1.3 },     // (1.22: where the throws go now they turn down the hill; was -705, 303)
 };
 
 // ====================================================================================================== animals
