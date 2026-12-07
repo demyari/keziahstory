@@ -71,6 +71,23 @@ test('kenepuru: every spot (but the road) has 300 m of downhill along its headin
   }
 });
 
+test('kenepuru: the road spot starts on a straight, so the gravel stays under the tyre for 90 m (it used to leave the road at about 60 m)', () => {
+  const s = d.launchSites.find((q) => q.id === 'msRoad');
+  const road = d.features.find((f) => f.type === 'road' && f.name === 'Kenepuru Road').points.map((p) => (Array.isArray(p) ? { x: p[0], z: p[p.length - 1] } : p));
+  const fx = -Math.sin(s.heading), fz = -Math.cos(s.heading);
+  // the furthest point straight ahead that the road still runs within 3 m of
+  let k0 = 0;
+  for (let k = 1; k < road.length; k++) if (Math.hypot(road[k].x - s.position.x, road[k].z - s.position.z) < Math.hypot(road[k0].x - s.position.x, road[k0].z - s.position.z)) k0 = k;
+  let straight = 0;
+  for (let k = k0; k < road.length; k++) {
+    const rx = road[k].x - s.position.x, rz = road[k].z - s.position.z, along = rx * fx + rz * fz;
+    if (Math.abs(rx * fz - rz * fx) > 3 || along < straight - 1) break;
+    straight = along;
+  }
+  assert.ok(straight >= 90, `the road runs straight for only ${straight.toFixed(0)} m ahead of the spot`);
+  assert.ok(s.position.y - H(s.position.x + fx * 300, s.position.z + fz * 300) > 30, 'the road spot does not run downhill');
+});
+
 test('kenepuru: the sea fills the -Z end; big hills at the +Z end', () => {
   let wet = 0, tot = 0, hi = -Infinity;
   for (let j = 0; j < N; j += 4) {

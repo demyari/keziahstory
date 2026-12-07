@@ -433,14 +433,23 @@ export function buildKenepuru(seed) {
   const sites = [];
   for (const d of SITES) {
     if (d.road) {
-      // the point on the road's upper switchbacks, well up, already heading down, with the longest straight ahead
+      // the point on the road's upper switchbacks, well up, already heading down, with the longest straight ahead: how far
+      // the road really runs within 3 m of the line the tyre leaves on (a chord across a bend is not a straight: the
+      // first pick here left the gravel after ~60 m and stopped in the scrub)
       let best = -Infinity, pick = null;
       for (let q = 40; q < mainRoad.n - 12; q++) {
         const y = heightAtGrid(h, mainRoad.x[q], mainRoad.z[q]);
         if (y < 180 || y > 290) continue;
         if (heightAtGrid(h, mainRoad.x[q + 12], mainRoad.z[q + 12]) > y - 4) continue;
         if (SITES.some((o) => !o.road && Math.hypot(o.x - mainRoad.x[q], o.z - mainRoad.z[q]) < 90)) continue;
-        const sc = y * 0.005 + Math.hypot(mainRoad.x[q + 15] - mainRoad.x[q], mainRoad.z[q + 15] - mainRoad.z[q]) * 0.03;
+        const hx = mainRoad.x[q + 3] - mainRoad.x[q], hz = mainRoad.z[q + 3] - mainRoad.z[q], hl = Math.hypot(hx, hz) || 1;
+        let straight = 0;
+        for (let k = q + 1; k < mainRoad.n; k++) {
+          const rx = mainRoad.x[k] - mainRoad.x[q], rz = mainRoad.z[k] - mainRoad.z[q], along = (rx * hx + rz * hz) / hl;
+          if (Math.abs(rx * hz - rz * hx) / hl > 3 || along < straight - 1) break;
+          straight = along;
+        }
+        const sc = y * 0.005 + straight * 0.03;
         if (sc > best) { best = sc; pick = q; }
       }
       const q = pick || 60;
