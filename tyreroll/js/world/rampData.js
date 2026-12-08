@@ -1982,7 +1982,18 @@ export const RAMP_DATA = {
    "lip": 0.3
   }
  ],
- "msBach": [],
+ "msBach": [
+  {
+   "kind": "ski",
+   "x": -211.5,
+   "z": -355.6,
+   "dx": -0.431,
+   "dz": -0.902,
+   "L": 14,
+   "W": 9,
+   "lip": 0.33
+  }
+ ],
  "msRidge": [
   {
    "kind": "ski",
