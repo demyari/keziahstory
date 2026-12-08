@@ -3,7 +3,7 @@
 // 162-throw comparison gives about 34 s). Numbers: RUN_END.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { RunEnd, RUN_END } from '../js/game/runEnd.js';
+import { RunEnd, RUN_END, END_SAY } from '../js/game/runEnd.js';
 
 /** Drive a RunEnd at 60 steps a second with speed(t). The time it calls, or null. */
 function drive(seconds, speed) {
@@ -68,8 +68,25 @@ test('main.js: every run end but the water settles the tyre, and an end while st
   const fin = src.match(/\nfunction finishRun\(\) \{\n([\s\S]*?)\n\}\n/);
   assert.ok(fin, 'finishRun is there');
   assert.match(fin[1], /if \(body && !body\.waterState\) body\.settle\(\);/, 'finishRun settles the tyre (Skip, Back)');
-  for (const why of ['Out of puff', 'Adrift', "Time\\'s up"]) assert.ok(body.includes(why), `says "${why}"`);
-  assert.match(body, /hud\.toast\([^;]+;\s*sfx\.ding\(\);/, 'with a sound');
+  // (what it says is END_SAY in game/runEnd.js, by number, so the other phone can be told the same: next test)
+  assert.match(body, /if \(!stopped && !drifted\) \{[^}]*endSay\(w\)/, 'says why while the tyre is still moving');
+  const say = src.match(/\nfunction endSay\(w\) \{([^\n]*)\}\n/);
+  assert.ok(say, 'endSay is there');
+  assert.match(say[1], /hud\.toast\(END_SAY\[w\][^;]*;\s*sfx\.ding\(\);/, 'in words, with a sound');
+});
+
+test('what a run that is called over says: out of puff, adrift, time\'s up, by number', () => {
+  assert.deepEqual(END_SAY, ['Out of puff', 'Adrift', "Time's up"]);
+});
+
+test('main.js: two-player, the watcher is told why the run ended, and sees and hears it as the thrower did', () => {
+  // (1.25 final review: the thrower got a toast and a ding, the watcher saw the tyre stop with no word why)
+  const src = readFileSync(MAIN, 'utf8');
+  const body = src.match(/\nfunction runEnds\(dt\) \{\n([\s\S]*?)\n\}\n/)[1];
+  assert.match(body, /endSay\(w\);\s*mpEvent\(\{ e: 'd', w \}\);/, 'the reason goes to the other phone with the rest of the run\'s events');
+  const play = src.match(/\nfunction ghostPlayEvent\(ev, lateMs = 0\) \{\n([\s\S]*?)\n\}\n/);
+  assert.ok(play, 'ghostPlayEvent is there');
+  assert.match(play[1], /else if \(ev\.e === 'd'\) endSay\(ev\.w\);/, 'played when the picture reaches it, the same words and sound');
 });
 
 test('main.js: after the result, a tyre still in the water when the pause ended is settled once it is out', () => {

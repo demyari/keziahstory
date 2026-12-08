@@ -19,6 +19,10 @@
 
 export const RUN_END = { after: 20, slow: 4, slowFor: 4 };
 
+/** What the player is told when a run is called over while the tyre still moves, by number: the number is what
+ *  goes to the other phone in two-player (event 'd', w), so the watcher is told the same. */
+export const END_SAY = ['Out of puff', 'Adrift', "Time's up"];
+
 export class RunEnd {
   constructor(opts = RUN_END) {
     this.o = { ...RUN_END, ...opts };

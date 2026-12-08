@@ -411,8 +411,9 @@ export class Playout {
 // (which runs a little behind) reaches that moment: the thud is heard as the tyre is seen to land.
 
 // bounce, splash, rim strike, award, hoop taken; and what the tyre did to the hill (propSync.js):
-// contacts, outcomes (what broke), where the animals near it are, where the plane is
-const isEventKind = (e) => e === 'b' || e === 's' || e === 'r' || e === 'a' || e === 'h' || e === 'c' || e === 'o' || e === 'n' || e === 'f' || e === 'v';
+// contacts, outcomes (what broke), where the animals near it are, where the plane is; why the run was called over
+// (d, 1.25: game/runEnd.js END_SAY, by number)
+const isEventKind = (e) => e === 'b' || e === 's' || e === 'r' || e === 'a' || e === 'h' || e === 'c' || e === 'o' || e === 'n' || e === 'f' || e === 'v' || e === 'd';
 const mustHappen = (e) => e === 'h' || e === 'c' || e === 'o';       // these change the game, so they are acted on however late
 const word = (v, max) => (typeof v === 'string' ? v.slice(0, max).replace(/[^\w]/g, '') : '');
 const range = (v, lo, hi, or) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : or);
@@ -426,6 +427,7 @@ export function cleanEvent(m) {
   if (m.e === 'o') { const o = cleanOutcome(m); if (!o) return null; ev.ty = o.ty; ev.id = o.id; ev.w = o.w; ev.a = o.a; return ev; }
   if (m.e === 'n') { const a = cleanAnimals(m.a); if (!a) return null; ev.a = a; return ev; }
   if (m.e === 'f') { if (typeof m.s !== 'number' || !(m.s >= 0 && m.s <= 1)) return null; ev.s = m.s; return ev; }
+  if (m.e === 'd') { if (m.w !== 0 && m.w !== 1 && m.w !== 2) return null; ev.w = m.w; return ev; }
   if (m.e === 'v') { if (typeof m.t !== 'number' || !(m.t >= 0 && m.t <= 36000)) return null; ev.t = m.t; return ev; }
   if (m.e === 'h') {
     if (typeof m.id !== 'string' || !/^[\w-]{1,24}$/.test(m.id)) return null;      // (hoop ids look like "trig-t1")

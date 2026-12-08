@@ -23,6 +23,8 @@
 //   --mayhem on the thrower's page: at 2 s the nearest thing that can burn is set alight, at 3 s the plane is brought
 //            down, at 4 s the balloon is popped (through the game's own code, as if the tyre had done it). Reports
 //            how far apart the two pages had the plane just before, and the hills are compared as usual
+//   --puff   at 2 s the thrower's run is called over as out of puff while the tyre is still rolling (1.25): the
+//            watcher must be told the same, in words (res.ends: the run-end toasts each page showed, and the verdict)
 //   --warp   move the thrower's tyre 85 m in one step at 3 s (what a cave does), and report where the watcher's camera looked
 //   --trace  FILE: one line per watcher frame (ms since the throw, frame ms, picture ms, speed, lurch m, off path m)
 //   --raw    FILE: every frame both pages wrote down (wall-clock ms, x, y, z[, speed]), as JSON
@@ -52,7 +54,7 @@ const path = require('path');
 
 const args = process.argv.slice(2);
 const opt = { link: '80,60,5', secs: '12', mode: 'direct', hitch: '0', stall: '0', root: path.resolve(__dirname, '..'), shots: '', tyre: 'car', rim: 'none', size: '1', site: 'trig', yaw: '0', power: '0.92' };
-for (let i = 0; i < args.length; i++) if (args[i] === '--json') opt.json = true; else if (args[i] === '--warp') opt.warp = true; else if (args[i] === '--boost') opt.boost = true; else if (args[i] === '--turn2') opt.turn2 = true; else if (args[i] === '--again') { opt.again = true; opt.turn2 = true; } else if (args[i] === '--mayhem') opt.mayhem = true; else if (args[i].startsWith('--')) opt[args[i].slice(2)] = args[++i];
+for (let i = 0; i < args.length; i++) if (args[i] === '--json') opt.json = true; else if (args[i] === '--warp') opt.warp = true; else if (args[i] === '--puff') opt.puff = true; else if (args[i] === '--boost') opt.boost = true; else if (args[i] === '--turn2') opt.turn2 = true; else if (args[i] === '--again') { opt.again = true; opt.turn2 = true; } else if (args[i] === '--mayhem') opt.mayhem = true; else if (args[i].startsWith('--')) opt[args[i].slice(2)] = args[++i];
 const ROOT = path.resolve(opt.root);
 const LINK = opt.link.split(',').map(Number);
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg' };
@@ -209,6 +211,9 @@ const p95 = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s
     const rampOf = (p) => p.evaluate(() => { const T = window.__tyre, r = T.rampSet && T.rampSet.ramps[0]; return { level: T.stands[0] ? T.stands[0].level : null, top: r ? Math.round(r.yTop * 100) / 100 : null }; });
     rampRes = { asked: +opt.ramp, thrower: await rampOf(A), watcher: await rampOf(B) };
   }
+  // every toast each page shows from the throw on (what a run that is called over says: END_SAY)
+  const toasts = (p) => p.evaluate(() => { const e = document.querySelector('.tr-toast'), log = window.__toasts = [], t0 = performance.now(); if (!e) return; new MutationObserver(() => { const t = e.textContent.trim(); if (t && log[log.length - 1]?.text !== t) log.push({ text: t, ms: Math.round(performance.now() - t0) }); }).observe(e, { childList: true, characterData: true, subtree: true }); });
+  await toasts(A); await toasts(B);
   await A.evaluate((o) => window.__tyre.launch({ power: +o.power, aimYaw: +o.yaw, loft: 0.2 }), opt);
   const secs = +opt.secs;
   const mayhemLog = {}, stallLog = {};
@@ -234,6 +239,7 @@ const p95 = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s
     });
     if (opt.boost && s === 2) await A.evaluate(() => { const t = window.__tyre; t.wallet.earn(50); t.wallet.buy && t.wallet.buy('hop'); window.__boosted = t.useBoost('hop'); });
     // --warp: at 3 s the thrower's tyre is moved 85 m in one step, the way a cave does it
+    if (opt.puff && s === 2) await A.evaluate(() => { const e = window.__tyre.runEnd; e.step = () => 'slow'; });
     if (opt.warp && s === 3) await A.evaluate(() => { const t = window.__tyre, b = t.body; if (!b) return; const x = b.position.x + 60, z = b.position.z - 60; b.warp(x, t.terrain.heightAt(x, z) + 1, z, 0, -1, 12); t.mayhem.warped = true; });
     if (opt.mayhem && s === 2) mayhemLog.fire = await A.evaluate(() => {
       const t = window.__tyre, P = t.props, b = t.body; if (!b) return null;
@@ -286,6 +292,10 @@ const p95 = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s
     handover = await B.evaluate(() => { const t = window.__tyre, s = t.snapshot().mp; return { state: t.state, gate: s.gate, eventsWaiting: s.eventsWaiting, events: { ...s.events }, playout: s.playout }; });
     handover.throwerRolledOnMs = stoppedAt - t0; handover.watcherTurnCameAfterMs = Date.now() - stoppedAt;
   }
+  // what each page said when the run was called over still rolling (out of puff, adrift, time's up), to the first turn's end
+  const SAY = /^(Out of puff|Adrift|Time's up)$/;
+  const endsOf = async (p) => ((await p.evaluate(() => window.__toasts || [])) || []).filter((t) => SAY.test(t.text));
+  const ends = { thrower: await endsOf(A), watcher: await endsOf(B) };
   // --turn2: now the other player throws over the wreckage and the first watches
   let hill2 = null, turn2 = null;
   if (opt.turn2) {
@@ -394,7 +404,7 @@ const p95 = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s
     playout: snapB.snap && snapB.snap.mp ? snapB.snap.mp.playout : null, events: snapB.snap && snapB.snap.mp ? snapB.snap.mp.events : null,
     mayhem: opt.mayhem ? mayhemLog : undefined,
     handover, stall: +opt.stall > 0 ? stallLog : undefined, hill, propSync: snapB.snap && snapB.snap.mp ? snapB.snap.mp.props : undefined, hill2, turn2, rounds,
-    timed, three, errors: errs,
+    ends, timed, three, errors: errs,
   };
   if (opt.trace) fs.writeFileSync(opt.trace, r.trace.map((x) => x.join('\t')).join('\n'));
   // ---- the verdict (taking turns: the picture is a recording, and a recording has rules it can be held to)
@@ -402,6 +412,9 @@ const p95 = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s
   if (errs.length) failed.push(`${errs.length} page errors`);
   if (r.frames < 20) failed.push('too few frames measured');
   if (rampRes) res.ramp = rampRes;
+  if (opt.puff && !ends.thrower.some((t) => t.text === 'Out of puff')) failed.push(`--puff: the thrower never said "Out of puff" (${JSON.stringify(ends.thrower)})`);
+  for (const t of ends.thrower) if (!ends.watcher.some((w) => w.text === t.text)) failed.push(`the thrower said "${t.text}" and the watcher was not told (${JSON.stringify(ends.watcher)})`);
+  if (ends.watcher.length > ends.thrower.length) failed.push(`the watcher was told more than the thrower said (${JSON.stringify(ends)})`);
   if (res.ramp && (res.ramp.thrower.level !== res.ramp.asked || res.ramp.watcher.level !== res.ramp.asked || res.ramp.thrower.top !== res.ramp.watcher.top)) failed.push(`the watcher's launch ramp is not the thrower's (${JSON.stringify(res.ramp)})`);
   const po = res.playout;
   if (po && po.recording) {

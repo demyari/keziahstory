@@ -476,7 +476,7 @@ export class Menu {
     this.garageNextBtn = next;
 
     const panel = el('div.tr-panel.tr-garage-panel', {},
-      el('header.tr-panel-head.tr-garage-head', {}, this._backBtn(() => this._garageBack()), tabBar),
+      el('header.tr-panel-head.tr-garage-head', {}, this._backBtn(() => this._garageBack()), tabBar, this._settingsBtn()),
       ...this.tabs.map(([id]) => {
         const box = scrollBox(this.pages[id]);
         box.setAttribute('role', 'tabpanel');
@@ -761,6 +761,14 @@ export class Menu {
   }
 
   // ---------------- sites ----------------
+  /** Settings from the garage and the spot picker (1.25: the aim mode and the launch ramp's steepness live in
+   *  Settings, off the aim screen; one of these two is the last stop before every throw, for one player or either
+   *  of two). Null if this menu was given no onSettings. */
+  _settingsBtn() {
+    if (!this.onSettings) return null;
+    return el('button.tr-btn.tr-btn-ghost.tr-btn-sm.tr-menu-settings', { type: 'button', 'aria-label': 'Settings', title: 'Settings', onclick: () => { try { this.onSettings(); } catch (e) { console.error(e); } } }, '⚙');
+  }
+
   _buildSites() {
     this.siteList = el('div.tr-sitelist', { role: 'radiogroup', 'aria-label': 'Launch spot' });
     this.areaRow = el('div.tr-arearow', { role: 'radiogroup', 'aria-label': 'Place', hidden: this.areas.length < 2 });
@@ -787,7 +795,8 @@ export class Menu {
     this.turnsNote = el('span.tr-turns-note');
     this.turnsRow = el('div.tr-turns-row', { hidden: true }, this.turnsNote, this.turnsToggle);
     const panel = el('div.tr-panel.tr-sites-panel', {},
-      el('header.tr-panel-head', {}, this._backBtn(() => this._sitesBack()), el('h2.tr-panel-title', { text: 'Launch spot' }), this.rampToggle),
+      el('header.tr-panel-head', {}, this._backBtn(() => this._sitesBack()), el('h2.tr-panel-title', { text: 'Launch spot' }), this.rampToggle,
+        this._settingsBtn()),
       this.turnsRow,
       scrollBox(this.siteBody),
       el('footer.tr-panel-foot', {}, go));

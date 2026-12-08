@@ -189,6 +189,11 @@ test('what a broken or hostile sender can do is bounded', () => {
   assert.equal(between, 0, 'a jump is a jump: no frames part-way across');
 });
 
+test('events: why a run ended (d) is a number 0-2 and nothing else (1.25)', () => {
+  for (const w of [0, 1, 2]) assert.deepEqual(cleanEvent({ e: 'd', k: 5, w, junk: 1 }), { e: 'd', k: 5, w });
+  for (const w of [3, -1, 1.5, NaN, Infinity, '1', null, undefined, [1], { w: 1 }]) assert.equal(cleanEvent({ e: 'd', k: 5, w }), null, String(w));
+});
+
 test('events: only the known kinds, as plain text; a queue full of far-future events does not shut out real ones', () => {
   for (const e of ['constructor', 'toString', '__proto__', 'hasOwnProperty', ['b'], ['a'], { b: 1 }, 1, null, undefined, 'bb', '']) assert.equal(cleanEvent({ e, k: 5 }), null, String(e));
   for (const e of ['b', 's', 'r', 'a']) assert.equal(cleanEvent({ e, k: 5 }).e, e);

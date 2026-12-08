@@ -964,6 +964,7 @@ html, body { overscroll-behavior: none; }
 .tr-range { width: 100%; height: 48px; margin: 0; background: transparent; accent-color: var(--tr-accent); touch-action: pan-y; }
 .tr-range-ends { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em; color: var(--tr-text-dim); margin-top: -4px; }
 .tr-ramp-toggle:disabled { opacity: 0.75; }
+.tr-menu-settings { min-width: 48px; padding: 0; font-size: 22px; flex: 0 0 auto; }
 
 /* ---- two-player chat: a round button, a line that pops up beside it, and a small box ---- */
 .tr-chat { position: absolute; inset: 0; pointer-events: none; z-index: 6; --ct: var(--tr-sat); --cs: var(--tr-sal); }
