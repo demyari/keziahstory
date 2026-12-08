@@ -17,3 +17,15 @@ test('the spot picker and the garage both have a Settings button in their header
   assert.match(fn[1], /tr-btn-sm/, 'a 48 px button');
   assert.match(fn[1], /this\.onSettings\(\)/);
 });
+
+test('the result card has a Settings button too: two-player "Again!" goes straight to aiming, past both menus', () => {
+  // (review of 1f20ddf: pause is off in two-player, so between Again rounds neither phone could reach Settings.
+  // Seen on screen with a headless two-tab check: the card's cog opens Settings and a ramp chosen there is the next
+  // round's ramp on both phones.)
+  const hud = readFileSync(new URL('../js/ui/hud.js', import.meta.url), 'utf8');
+  assert.match(hud, /this\.resTools = el\('div\.tr-res-tools', \{\}, [^\n]*this\.resSettings\)/, 'in the card\'s row of tools');
+  assert.match(hud, /this\.resSettings = el\('button[^\n]*'aria-label': 'Settings'[^\n]*this\.onSettings\(\)/, 'a named button that opens Settings');
+  assert.match(hud, /this\.resSettings\.hidden = typeof this\.onSettings !== 'function';/, 'there whenever the game gives it somewhere to go');
+  const main = readFileSync(new URL('../js/main.js', import.meta.url), 'utf8');
+  assert.match(main, /hud\.onSettings = \(\) => \{ overlays\.open\(settingsPanel\); sfx\.ui\('pop'\); \};/, 'and main.js gives it Settings');
+});

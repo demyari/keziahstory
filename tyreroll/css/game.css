@@ -275,8 +275,9 @@ html, body { overscroll-behavior: none; }
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
   touch-action: manipulation;
 }
-.tr-tabs[data-n="3"] { grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr) minmax(0, 1fr); }      /* (Tune says the most) */
-.tr-tabs[data-n="2"] { grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr); }
+/* (Tune says the most, and is the one that gives way on a narrow phone: the others keep their 48 px, 1.25) */
+.tr-tabs[data-n="3"] { grid-template-columns: minmax(48px, 1fr) minmax(0, 1.7fr) minmax(48px, 1fr); }
+.tr-tabs[data-n="2"] { grid-template-columns: minmax(48px, 1fr) minmax(0, 1.7fr); }
 .tr-tabs[data-n="5"] { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; }
 .tr-tabs[data-n="5"] .tr-tab { padding: 3px 2px; }
 .tr-tabs[data-n="5"] .tr-tab-k { font-size: 13px; }
@@ -738,6 +739,8 @@ html, body { overscroll-behavior: none; }
 .tr-res-tools > .tr-btn { flex: 1 1 0; min-width: 0; min-height: 48px; font-size: 15px; padding-left: 8px; padding-right: 8px; }
 .tr-res-share[hidden] { display: none; }
 .tr-res-bestbit[hidden] { display: none; }
+.tr-res-tools > .tr-res-settings { flex: 0 0 48px; padding: 0; font-size: 22px; }
+.tr-res-settings[hidden] { display: none; }
 /* the best bit playing: the card steps aside (opacity only, rule 21), a tag and a way back stay on screen */
 .tr-result { transition: opacity 0.2s ease-out; }
 .tr-result.is-replay { opacity: 0; pointer-events: none; }
@@ -965,6 +968,10 @@ html, body { overscroll-behavior: none; }
 .tr-range-ends { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em; color: var(--tr-text-dim); margin-top: -4px; }
 .tr-ramp-toggle:disabled { opacity: 0.75; }
 .tr-menu-settings { min-width: 48px; padding: 0; font-size: 22px; flex: 0 0 auto; }
+/* (the spot picker's header holds back, title, the Ramps switch and Settings: on a narrow phone the title may take two
+   lines rather than push Settings off the panel, 1.25) */
+.tr-sites-panel .tr-panel-title { min-width: 0; flex: 0 1 auto; white-space: normal; line-height: 1.05; }
+@media (max-width: 400px) { .tr-sites-panel .tr-panel-title { font-size: 17px; margin-right: 6px; } }
 
 /* ---- two-player chat: a round button, a line that pops up beside it, and a small box ---- */
 .tr-chat { position: absolute; inset: 0; pointer-events: none; z-index: 6; --ct: var(--tr-sat); --cs: var(--tr-sal); }

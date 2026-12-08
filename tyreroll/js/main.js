@@ -773,6 +773,7 @@ function setupUi() {
     onPause: () => pauser.request('button'),
   });
   hud.onShare = shareThrow;
+  hud.onSettings = () => { overlays.open(settingsPanel); sfx.ui('pop'); };
   hud.onBestBit = () => startBestBit();
   hud.onBestBitDone = () => stopBestBit();
 

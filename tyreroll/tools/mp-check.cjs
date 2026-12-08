@@ -239,7 +239,8 @@ const p95 = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s
     });
     if (opt.boost && s === 2) await A.evaluate(() => { const t = window.__tyre; t.wallet.earn(50); t.wallet.buy && t.wallet.buy('hop'); window.__boosted = t.useBoost('hop'); });
     // --warp: at 3 s the thrower's tyre is moved 85 m in one step, the way a cave does it
-    if (opt.puff && s === 2) await A.evaluate(() => { const e = window.__tyre.runEnd; e.step = () => 'slow'; });
+    // (once: the override removes itself, so later throws (--turn2, --again) end by the game's own rule)
+    if (opt.puff && s === 2) await A.evaluate(() => { const e = window.__tyre.runEnd; e.step = () => { delete e.step; return 'slow'; }; });
     if (opt.warp && s === 3) await A.evaluate(() => { const t = window.__tyre, b = t.body; if (!b) return; const x = b.position.x + 60, z = b.position.z - 60; b.warp(x, t.terrain.heightAt(x, z) + 1, z, 0, -1, 12); t.mayhem.warped = true; });
     if (opt.mayhem && s === 2) mayhemLog.fire = await A.evaluate(() => {
       const t = window.__tyre, P = t.props, b = t.body; if (!b) return null;

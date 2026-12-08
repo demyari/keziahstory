@@ -111,7 +111,10 @@ export class Hud {
     this.resShare = el('button.tr-btn.tr-btn-ghost.tr-res-share', { type: 'button', hidden: true, onclick: () => this._share() }, 'Share picture');
     // the run's best moment, played again (main.js: hud.onBestBit; hud.setBestBit says whether there is one)
     this.resBestBit = el('button.tr-btn.tr-btn-ghost.tr-res-bestbit', { type: 'button', hidden: true, onclick: () => this._bestBit() }, '▶ Best bit');
-    this.resTools = el('div.tr-res-tools', {}, this.resBestBit, this.resToggle, this.resShare);
+    // Settings (1.25: how you aim and the ramp's steepness live there; two-player "Again!" goes straight to aiming, past
+    // the garage and the spot picker, and two-player has no pause, so this card is the way there between rounds)
+    this.resSettings = el('button.tr-btn.tr-btn-ghost.tr-menu-settings.tr-res-settings', { type: 'button', hidden: true, 'aria-label': 'Settings', title: 'Settings', onclick: () => { if (typeof this.onSettings === 'function') try { this.onSettings(); } catch (e) { console.error(e); } } }, '⚙');
+    this.resTools = el('div.tr-res-tools', {}, this.resBestBit, this.resToggle, this.resShare, this.resSettings);
     this.resMedals = el('div.tr-res-medals');
     this.resFeats = el('div.tr-res-feats');
     this.resBest = el('div.tr-res-best');
@@ -384,6 +387,7 @@ export class Hud {
     const stampText = overallBest && prevOverall > 0 ? 'New all-time record!' : 'Personal best!';
     this._shareInfo = shareData(r, ctx, top, records, { stamp: personalBest ? stampText : '', medal });
     this.resShare.hidden = typeof this.onShare !== 'function';
+    this.resSettings.hidden = typeof this.onSettings !== 'function';
     this.resBestBit.hidden = true;                 // (main.js offers it, setBestBit, once it knows there is one)
     this.resShare.disabled = false;
     this.resShare.textContent = 'Share picture';
