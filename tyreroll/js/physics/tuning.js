@@ -36,8 +36,10 @@ export const TUNING = {
   loadFilterTime: 0.05,      // s, load low-pass for the sinkage
   // Vegetation drag F = W (eb + 1/2 mA v^2) (dynamics.md 5): mA fresh mass flattened per m^2, eb work per m^2
   // Grazed pasture carries about 2000 kg of dry matter per hectare, roughly 1 kg of fresh grass per m^2, of which a
-  // rolling tyre throws about half forward; rank grass is two to three times that.
-  VEG: { pasture: { mA: 0.22, eb: 1.2 }, longGrass: { mA: 1.2, eb: 8 }, scrub: { mA: 6, eb: 300 } },
+  // rolling tyre throws about half forward; rank grass is two to three times that. Long grass and scrub were halved and
+  // more in 1.26 ("the tall grasses, it's too aggressive"): a car tyre at 12 m/s on flat long grass now has 8.1 m/s after
+  // 4 s against 8.8 on pasture (it had 7.1).
+  VEG: { pasture: { mA: 0.22, eb: 1.2 }, longGrass: { mA: 0.4, eb: 3 }, scrub: { mA: 3, eb: 150 } },
   // The sward: pasture is not bare soil but a springy, lossy mat of grass and thatch that a tyre rides IN. Without a
   // car on top a pumped tyre is far stiffer than that mat, so the mat is what keeps a rolling wheel in touch with the
   // ground over small bumps (and soaks up their kicks). d = depth (m) it compresses before the tyre meets firm

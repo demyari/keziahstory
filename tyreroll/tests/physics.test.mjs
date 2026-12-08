@@ -556,7 +556,8 @@ test('T14: long grass slows small wheels far more than big ones', () => {
     return b.stats.speed;
   };
   const bike = vEnd(['roadBike', 'bikeSpoked', 0]), truck = vEnd(['truck', 'truckSteel', 1]);
-  assert.ok(truck >= 2.0 * bike, `truck ${(truck * 3.6).toFixed(0)} km/h vs bike ${(bike * 3.6).toFixed(0)} km/h`);
+  // (1.6: long grass was made much softer in 1.26 at the user's request, and the user chose this bar; it had been 2.0)
+  assert.ok(truck >= 1.6 * bike, `truck ${(truck * 3.6).toFixed(0)} km/h vs bike ${(bike * 3.6).toFixed(0)} km/h`);
   assert.ok(truck * 3.6 >= 60, `truck ${(truck * 3.6).toFixed(0)} km/h`);
 });
 
