@@ -280,3 +280,53 @@ test("Ghandruk: a tyre hits the stupa's stepped base, not only its dome (review 
   const big = st.filter((c) => c.type === 'box' && c.hx >= 4.4 && c.hz >= 4.4);
   assert.ok(big.length >= 1, 'the 9 m base has no collider of its own');
 });
+
+// (user, after 1.25: "I hate the steps on the Nepal and Japan maps, they are boring, the tyre bounces constantly and misses
+// every object". 1.26 took the terraces out and put a set piece every 45-70 m down each run.)
+const lineAt = (fl, s) => {
+  for (let k = 1; k < fl.length; k++) if (fl[k].s >= s) { const a = fl[k - 1], b = fl[k], t = (s - a.s) / ((b.s - a.s) || 1); return [a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t]; }
+  return null;
+};
+test('Japan and Nepal: no terrace steps down any run (the ground bends no more sharply than on Awhitu)', () => {
+  // A kink: the height 1 m before and after a point, against the point itself (|h(s-1) - 2h(s) + h(s+1)|) over 0.3 m.
+  // 1.25's terraced runs had 100-154 of them in 40-400 m and bends of up to 1.8 m; Awhitu's busiest run has 40, its sharpest 0.97.
+  for (const id of ['kumano', 'ghandruk']) {
+    const { T, P } = world(id);
+    P.fallLines.forEach((fl, si) => {
+      if (!fl || fl.length < 2) return;
+      const end = Math.min(fl[fl.length - 1].s, 400);
+      let worst = 0, kinks = 0;
+      for (let s = 40; s + 1 < end; s += 0.5) {
+        const a = lineAt(fl, s - 1), b = lineAt(fl, s), c = lineAt(fl, s + 1);
+        if (!a || !c) break;
+        const k = Math.abs(T.heightAt(a[0], a[1]) - 2 * T.heightAt(b[0], b[1]) + T.heightAt(c[0], c[1]));
+        worst = Math.max(worst, k); if (k > 0.3) kinks++;
+      }
+      const sid = T.launchSites[si].id;
+      assert.ok(kinks <= 30, `${sid}: ${kinks} kinks`);
+      assert.ok(worst < 0.8, `${sid}: a ${worst.toFixed(2)} m bend`);
+    });
+  }
+});
+
+test('Japan and Nepal: something to hit on every run, not only the walls (30 things or more within 6 m of each line, 30-400 m down)', () => {
+  // (1.25: 3-19 on most of them; Awhitu's runs have 7-92)
+  for (const id of ['kumano', 'ghandruk']) {
+    const { T, P } = world(id);
+    P.fallLines.forEach((fl, si) => {
+      if (!fl || fl.length < 2 || T.launchSites[si].road) return;       // (the road spots run down a road: nothing stands on it)
+      let near = 0;
+      for (const o of P.stuff.list) {
+        if (/Wall|Fence/.test(o.type)) continue;
+        let d = 1e9, s = 0;
+        for (const q of fl) { const e = Math.hypot(q.x - o.x, q.z - o.z); if (e < d) { d = e; s = q.s; } }
+        if (d < 6 && s > 30 && s < 400) near++;
+      }
+      assert.ok(near >= 30, `${T.launchSites[si].id}: ${near} things by the run`);
+    });
+  }
+});
+
+test('Japan and Nepal: a wall gives way to a rolling tyre about as an Awhitu fence does (a stronger one ended most runs at the second wall)', () => {
+  for (const k of ['stoneWall', 'dryStoneWall', 'fieldWall', 'bambooFence']) assert.ok(STUFF[k].smash.J <= 30, `${k} J ${STUFF[k].smash.J}`);
+});

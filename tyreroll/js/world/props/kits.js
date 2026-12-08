@@ -266,7 +266,7 @@ function contourFences(P, K, spec) {
 
 /** Lay out a place that is not Awhitu's farm. */
 /**
- * Set pieces ON the runs: a fall line has one every 45-70 m from 35 m down to ~560 m, each a row across the line 8-14 m
+ * Set pieces ON the runs: a fall line has one every 45-70 m from just below the launch lane (46-54 m; the lane keeps its 45 m clear) to ~560 m, each a row across the line 8-14 m
  * wide, so a tyre going down the hill meets one every few seconds whatever it is (Awhitu's runs have their fire pits,
  * hay walls and pumpkin rows; these hills had only the walls, every 120-150 m, and a throw rolled a long way between
  * hits). menu: [(x, z, ax, az, fx, fz, n) => void], taken in turn along each line (a different start on each), where
@@ -288,7 +288,7 @@ function runPieces(P, K, menu, skip = new Set()) {
     if (!fl || fl.length < 2 || (site && (site.bigAir || skip.has(site.id)))) return;
     const end = Math.min(fl[fl.length - 1].s - 10, 560);
     let pick = si * 3;
-    for (let s = 35 + rng.range(0, 10), n = 0; s < end; s += rng.range(45, 70), n++) {
+    for (let s = 46 + rng.range(0, 8), n = 0; s < end; s += rng.range(45, 70), n++) {
       const p = at(fl, s);
       if (!p) break;
       const off = rng.range(-2.5, 2.5), ax = -p.fz, az = p.fx;
