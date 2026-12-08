@@ -26,8 +26,9 @@ export function layoutHighway(P, f, K, sb) {
   if (!f || !f.pts || f.pts.length < 4) return null;
   const T = P.terrain, pts = f.pts, HW = f.hw, TW = f.tubeHW, TH = f.tubeH;
   const lamps = new GeoBuilder();
+  // (the tube is glazed tile, slippery: a tyre thrown off the middle slides along the wall and keeps going)
   const wallCol = (cx, cy, cz, hx, hy, hz, yaw, pitch, name) => P.addCollider({
-    type: 'box', cx, cy, cz, hx, hy, hz, yaw, pitch, mass: Infinity, material: { ...CONCRETE }, stiffness: CONCRETE.stiffness, damping: CONCRETE.damping,
+    type: 'box', cx, cy, cz, hx, hy, hz, yaw, pitch, mass: Infinity, material: { ...CONCRETE, mu: 0.08 }, stiffness: CONCRETE.stiffness, damping: CONCRETE.damping,
     kind: 'tunnel', name, broken: false,
   });
 
