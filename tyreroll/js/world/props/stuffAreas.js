@@ -192,10 +192,10 @@ export const AREA_STUFF = {
   // would let it through for a little more anyway)
   tollBooth: {
     // (giveFrac: a booth is a shed of glass and tin; the tyre bursts through it keeping most of its way)
-    name: 'Toll booth', body: ['box', 1.4, 1.35, 0.8], smash: { J: 30, bits: [18, [WHITE, 0x9ac8d8, 0x2a6ac8, STEEL], 0.25, 5] }, snd: 'crunch', giveFrac: 0.08,
-    parts: [B(0x8a8a86, 0, 0.1, 0, 2.8, 0.2, 1.6), B(WHITE, 0, 0.7, 0, 2.7, 1.0, 1.5), B(0x9ac8d8, 0, 1.65, 0, 2.72, 0.9, 1.52),
-      B(0x2a6ac8, 0, 1.15, 0, 2.74, 0.12, 1.54), B(0xe0dcd2, 0, 2.25, 0, 3.0, 0.22, 1.8), B(0x1e6a3a, 0, 2.58, 0, 1.6, 0.42, 0.06),
-      B(WHITE, 0, 2.58, 0.035, 1.1, 0.12, 0.01), B(0x5a5a60, 1.36, 0.95, 0, 0.04, 1.6, 0.7), B(0xe8c21a, -1.36, 1.15, 0, 0.04, 0.3, 1.0)],
+    name: 'Toll booth', body: ['box', 1.4, 1.35, 1.2], smash: { J: 30, bits: [18, [WHITE, 0x9ac8d8, 0x2a6ac8, STEEL], 0.25, 5] }, snd: 'crunch', giveFrac: 0.08,
+    parts: [B(0x8a8a86, 0, 0.1, 0, 2.8, 0.2, 2.4), B(WHITE, 0, 0.7, 0, 2.7, 1.0, 2.25), B(0x9ac8d8, 0, 1.65, 0, 2.72, 0.9, 2.28),
+      B(0x2a6ac8, 0, 1.15, 0, 2.74, 0.12, 2.31), B(0xe0dcd2, 0, 2.25, 0, 3.0, 0.22, 2.7), B(0x1e6a3a, 0, 2.58, 0, 1.6, 0.42, 0.06),
+      B(WHITE, 0, 2.58, 0.035, 1.1, 0.12, 0.01), B(0x5a5a60, 1.36, 0.95, 0, 0.04, 1.6, 1.05), B(0xe8c21a, -1.36, 1.15, 0, 0.04, 0.3, 1.5)],
     award: aw('tollBooth', 600, 'SMASHED THROUGH THE TOLL BOOTH!', 'Toll booths smashed', true),
   },
   guardRail: {

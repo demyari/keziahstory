@@ -137,16 +137,18 @@ export function layoutHighway(P, f, K, sb) {
   const yaw0 = F.yaw;
   for (const lz of [0, -(HW + 1.1), HW + 1.1]) {
     // the island (drawn only: a kerb this low is a bump the hill under it already gives), striped at its nose
-    sb.box(F, 0, 0.09, lz, 11, 0.18, 1.7, 0xb8b4aa);
-    for (const s of [-1, 1]) for (let k = 0; k < 3; k++) sb.box(F, s * (5.6 + k * 0.01) - s * k * 0.5, 0.2, lz, 0.5, 0.06, 1.72, k % 2 ? BLACK : YELLOW);
+    sb.box(F, 0, 0.09, lz, 11, 0.18, 2.6, 0xb8b4aa);
+    for (const s of [-1, 1]) for (let k = 0; k < 3; k++) sb.box(F, s * (5.6 + k * 0.01) - s * k * 0.5, 0.2, lz, 0.5, 0.06, 2.62, k % 2 ? BLACK : YELLOW);
     const p = K.local(pz.x, pz.z, yaw0, 0, lz);
     K.put('tollBooth', p.x, p.z, yaw0, { force: true, r: 1.6 });
   }
-  // the toll collector, at the far end of the middle island; a funnel of cones up the middle line in front of it
+  // the toll collector, at the far end of the middle island; a funnel of cones in front of it, either side of the
+  // middle line and narrowing to the booth (the middle line itself clear: cones on it knocked a straight throw aside,
+  // between the booths)
   const man = K.local(pz.x, pz.z, yaw0, 2.4, 0.3);
   P.animals.add('person', man.x, man.z, yaw0 + Math.PI, { x: man.x, z: man.z, r: 3 }, null, { look: 'villager', name: 'Toll collector' });
-  for (let k = 0; k < 5; k++) {
-    const p = K.local(pz.x, pz.z, yaw0, -9 - k * 3.2, (k % 2 ? 1 : -1) * 0.5);
+  for (let k = 0; k < 4; k++) for (const s of [-1, 1]) {
+    const p = K.local(pz.x, pz.z, yaw0, -8 - k * 4, s * (1.7 + k * 0.45));
     K.put('roadCone', p.x, p.z, 0, { force: true, r: 0.3 });
   }
   for (const lz of [0, -(HW + 1.1), HW + 1.1]) { const p = K.local(pz.x, pz.z, yaw0, 0, lz); P.footprints.push({ x: p.x, z: p.z, r: 6 }); }
