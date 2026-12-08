@@ -2,7 +2,7 @@
 // stupas, the gompa, the mani walls, the baches and boatsheds) is drawn into the one merged static mesh (scenery.js
 // StaticBuilder) like before, but each one's stretch of that mesh and its colliders are remembered here as a piece.
 // A tyre that pushes on a piece hard enough (its J, from how big it is: a shed ~110 N·s, a house ~220, the biggest 260;
-// a car tyre at 15 m/s carries ~270) caves it in: its colliders let the tyre through in that very physics step, and in
+// a car tyre at 15 m/s carries ~270), or a fast one that has pushed as much as a building gives (TUNING.give), caves it in: its colliders let the tyre through in that very physics step, and in
 // the next frame the building is pushed down into a heap of its own walls and roof, a cloud of dust and a shower of
 // bits go up, and it scores. Hit less hard, it holds and clangs as it always did. reset() stands everything back up.
 //
@@ -20,6 +20,8 @@ const LEAN = 0.35;              // how far (per metre of height) it falls over t
 const WINDOW = 0.3;             // s: pushes this close together add up
 
 function wreckOnContact(info) { this._sys.contact(this, info); }
+// (physics/tyreBody.js: a fast tyre has pushed on it as much as a building gives: TUNING.give. Down it comes.)
+function wreckOnGive(c) { const S = c._sys; if (S.props.puppet || c._wk.down) return false; S._fall(c._wk); return true; }
 const hash = (n) => { const v = Math.sin(n * 12.9898 + 78.233) * 43758.5453; return v - Math.floor(v); };
 
 /** How hard a building must be hit to fall (N·s), from the volume of its colliders (m³). */
@@ -51,7 +53,7 @@ export class WreckSystem {
     let vol = 0;
     for (const c of w.colliders) {
       vol += c.type === 'box' ? 8 * c.hx * c.hy * c.hz : c.type === 'cylinder' ? Math.PI * c.r * c.r * (c.y1 - c.y0) : 0;
-      c.onContact = wreckOnContact; c._sys = this; c._wk = w;
+      c.onContact = wreckOnContact; c.onGive = wreckOnGive; c._sys = this; c._wk = w;
     }
     const c0 = w.colliders.reduce((a, c) => (c.type === 'box' && (!a || c.hx * c.hz > a.hx * a.hz) ? c : a), null) || w.colliders[0];
     w.name = c0.name || 'Building'; w.kind = c0.kind || 'building';

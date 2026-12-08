@@ -100,6 +100,12 @@ export const TUNING = {
   // It only picks what the tyre goes through: a loose thing up to massRatio times the tyre's mass, or a fixed one no
   // stiffer than softStiff (N/m: a pumpkin, a telly, a drum; not a caravan or a stack of pallets).
   // objects: false since 1.24 (the player's call: it felt like a magnet). Only a spot the player picked is steered for.
+  // Giving way (1.26, user: "reduce the slow down of the tyre when hitting buildings and large objects"): a tyre faster than
+  // minSpeed m/s that hits anything that can break, fall, burst or be knocked away (a building, a caravan, a car, a
+  // lantern pole) goes through once the thing has taken frac of its speed plus add m/s, and the thing goes down. Before
+  // this a house took ~220 N s (a car tyre at 12 m/s carries ~220) and a heavy thing bounced the tyre back. Trees,
+  // rocks, the edge walls and the unbreakable scenery have no give and stop it as before.
+  give: { minSpeed: 4, frac: 0.25, add: 0.5 },
   hitAssist: { objects: false, rate: 0.4, near: 3, range: 20, cone: 0.5236, gain: 1.6, minSpeed: 2.5, massRatio: 3, softStiff: 50000,
     hop: 0.6,                                      // m above the ground it still works at (a fast tyre skips along in little hops)
     goalNear: 5, goalCone: 1.2, onTheWay: 3.5 },  // a spot aimed at: left alone within goalNear m, not chased past goalCone rad, things within onTheWay m of the line to it

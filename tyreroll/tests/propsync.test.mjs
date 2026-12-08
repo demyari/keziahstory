@@ -60,6 +60,8 @@ const ROLLS = [
   ['switchback', 'earthmover', 'tractorSteel', 7, 0.64], // a dead tree felled (1.25: in place of a show-day roll that only broke wire)
   ['harbourView', 'earthmover', 'tractorSteel', 3, 0],   // an explosion, a zone
   ['harbourView', 'earthmover', 'tractorSteel', 3, -0.2], // something you roll onto (a zone; 1.25 re-plan: in place of switchback's)
+  ['harbourView', 'earthmover', 'tractorSteel', 7, 0.1], // crates smashed (1.26: the trig roll's one smash moved when Japan's ramps
+                                                         // stopped keeping people off Awhitu's paddocks)
   // (1.23 and again 1.24: the launch, the fences and the re-planned hoops and ramps changed where throws go, so the rolls
   // are picked again to cover every kind of thing broken. 1.25: the weaker slope steer moved them again, and the camp
   // roll no longer reaches its tree; after the re-plan of

@@ -33,6 +33,8 @@ const HARD = { mu: 0.5, restitution: 0.3, stiffness: 4.0e5, damping: 4.0e3 };
 const LIGHT = { mu: 0.4, restitution: 0.3, stiffness: 8.0e4, damping: 1.5e3 };
 
 function stuffOnContact(info) { this._sys._contact(this, info); }
+// (physics/tyreBody.js: a fast tyre has pushed on it as much as it gives: TUNING.give)
+function stuffOnGive(c, nx, nz, v) { return c._sys._give(c._o, nx, nz, v); }
 
 const SHAPES = {
   box: () => new THREE.BoxGeometry(1, 1, 1),
@@ -108,7 +110,7 @@ export class StuffSystem {
       const material = { ...m, ...(T.mat || {}) };
       const common = {
         mass: Number.isFinite(T.mass) ? T.mass : Infinity, material, stiffness: material.stiffness, damping: material.damping,
-        kind: T.kind || type, name: T.name, broken: false, onContact: stuffOnContact, _sys: this, _o: o, award: false,
+        kind: T.kind || type, name: T.name, broken: false, onContact: stuffOnContact, onGive: stuffOnGive, _sys: this, _o: o, award: false,
       };
       const c0 = b[0] === 'box' ? { type: 'box', cx: x, cy: o.y0, cz: z, hx: b[1] * o.sx, hy: b[2], hz: b[3], yaw }
         : b[0] === 'cyl' ? { type: 'cylinder', x, z, y0: base + (T.lift || 0), y1: base + (T.lift || 0) + b[2], r: b[1] }
@@ -339,6 +341,31 @@ export class StuffSystem {
     const [n, colors, size, life] = spec;
     if (P.debris) P.debris.spawn(n, o.x, o.y, o.z, o.vx * 0.5 + o.Jx * 0.002, 2.2, o.vz * 0.5 + o.Jz * 0.002, 3 + o.hy * 2, colors, size || 0.12, life || 3.5);
     if (T.fx) P.fx(T.fx, o.x, o.y, o.z, n0 || 20, T.fxColor ?? o.tint, o.hy + 0.4);
+  }
+
+  /**
+   * A fast tyre has pushed on it as hard as it gives way (TUNING.give): it goes the way it goes when hit hard enough
+   * (bursts, goes bang, topples, jack-knifes, is squashed, bends or spins) or, a thing that moves, is bowled out of the
+   * way at most of the tyre's speed. (nx, nz): the way it was pushed; v the tyre's speed. false: it does not give (a
+   * bouncy thing, a fixed one with no way to break), and the tyre meets it as before. Inside the physics step:
+   * no allocation.
+   */
+  _give(o, nx, nz, v) {
+    const T = o.T;
+    if (o.gone || this.props.puppet) return false;
+    if (T.smash) { this._smash(o); return true; }
+    if (T.boom) { this._boom(o); return true; }
+    if (T.topple) { if (!o.fell) this._fall(o, nx, nz); return true; }
+    if (T.jack) { if (!o.jk) this._jack(o); return true; }
+    if (T.squash) { if (!o.sqTo) this._squash(o); return true; }
+    if (T.bend || T.spin) return true;                  // (the pole bends over, the wheel spins: the tyre goes by)
+    if (Number.isFinite(T.mass) && !T.bounce) {
+      const dv = 0.7 * v + 1, M = T.mass;
+      o.Jx += nx * M * dv; o.Jz += nz * M * dv; o.Jy += M * 1.5; o.jAge = 0;
+      this._wake(o);
+      return true;
+    }
+    return false;
   }
 
   _smash(o, told = false) {

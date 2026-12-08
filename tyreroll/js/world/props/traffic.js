@@ -249,6 +249,16 @@ function trafficContact(info) {
   if (ok) { v.hnx = n.x; v.hnz = n.z; }
 }
 
+// (physics/tyreBody.js: a fast tyre has pushed on it as much as a vehicle gives, TUNING.give: it is wrecked as by a hard
+// hit, next frame, and lets the tyre through now)
+function trafficOnGive(c) {
+  const v = c._veh, P = v && v.sys && v.sys.props;
+  if (!v || v.state !== 'drive' || !P || P.puppet) return false;
+  v.hit = true; if (v.hitSpeed < TRAFFIC_HARD) v.hitSpeed = TRAFFIC_HARD;
+  c.broken = true;
+  return true;
+}
+
 export class TrafficSystem {
   constructor(props) {
     this.props = props;
@@ -276,7 +286,7 @@ export class TrafficSystem {
       const v = {
         kind, S, route, lane: opts.lane || 0, speed: opts.speed || S.speed, state: 'drive', idx: this.list.length,
         x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, dx: 1, dz: 0, vx: 0, vz: 0, hit: false, hitSpeed: 0, tyreIn: 0, hnx: 0, hnz: 0, cool: 0, honks: 0,
-        wx: 0, wy: 0, wz: 0, wt: 0, ns: false, bob: opts.bob || 0,
+        wx: 0, wy: 0, wz: 0, wt: 0, ns: false, bob: opts.bob || 0, sys: this,
         driver: null, dState: 'in', dx0: 0, dy: 0, dz0: 0, dvx: 0, dvy: 0, dvz: 0, dspin: 0, dt: 0,
       };
       v.mesh = new THREE.Mesh(geo(kind + paint, () => ({ car: carGeo, ute: uteGeo, quad: quadGeo, tinny: tinnyGeo, launch: launchGeo, yacht: yachtGeo })[kind](paint)), M.lambert);
@@ -296,7 +306,7 @@ export class TrafficSystem {
       v.collider = P.addCollider({
         type: 'box', cx: 0, cy: 0, cz: 0, hx: S.hx, hy: S.hy, hz: S.hz, yaw: 0, mass: Infinity,
         material: { ...SOFT }, stiffness: SOFT.stiffness, damping: SOFT.damping,
-        kind: 'traffic', name: S.name, award: false, onContact: trafficContact, _veh: v,
+        kind: 'traffic', name: S.name, award: false, onContact: trafficContact, onGive: trafficOnGive, _veh: v, giveFrac: opts.giveFrac,
       }, true);
       this.list.push(v);
       return v;

@@ -181,7 +181,7 @@ export class TyreBody {
     };
     this._recs = [];
     for (let i = 0; i < NREC; i++) {
-      this._recs.push({ col: null, active: false, nx: 0, ny: 0, nz: 0, last: -1, start: 0, J: 0, Jcap: Infinity, speed0: 0, reported: true, lastImpact: -10 });
+      this._recs.push({ col: null, active: false, nx: 0, ny: 0, nz: 0, last: -1, start: 0, J: 0, Jcap: Infinity, Jgive: Infinity, gave: false, speed0: 0, reported: true, lastImpact: -10 });
     }
     this._tmpSticky = { active: false, nx: 0, ny: 0, nz: 0 };
     this._heldOn = new Array(NREC).fill(null); this._heldN = 0;     // (settle(): the props it was held against)
@@ -1437,12 +1437,22 @@ export class TyreBody {
         rec.active = true; rec.start = now; rec.J = 0; rec.speed0 = Math.max(0, penRate);
         const e = clamp(mat.restitution ?? 0.3, 0, 1);
         rec.Jcap = finite ? (1 + e) * mRed * Math.max(0.5, penRate) + mRed * G * 0.5 : Infinity;
+        // things that give way (TUNING.give): above a walking pace, a building, a big thing or anything that breaks or
+        // moves lets the tyre through once it has taken this much of its push, instead of all of it
+        const GV = TUNING.give;
+        rec.gave = false;
+        rec.Jgive = c.onGive && penRate >= GV.minSpeed ? m * ((c.giveFrac ?? GV.frac) * penRate + GV.add) : Infinity;
         if (now - rec.lastImpact > 0.3) { rec.reported = false; rec.lastImpact = now; }
         if (c.type === 'wire') { rec.nx = nX; rec.ny = nY; rec.nz = nZ; }
       }
       rec.last = now;
       // finite-mass colliders: stop pushing once a momentum-conserving collision impulse has been delivered
       if (finite && rec.J >= rec.Jcap) F = 0;
+      if (rec.gave) F = 0;
+      else if (rec.J >= rec.Jgive) {
+        // (what it does when it gives: falls, bursts, is bowled away; false: it cannot, and holds as before)
+        if (c.onGive(c, -nX, -nZ, Math.hypot(this.vx, this.vz))) { rec.gave = true; F = 0; } else rec.Jgive = Infinity;
+      }
       const muc = (mat.mu ?? c.mu ?? 0.5) * this.muT;
       let tx = pvx - vn * nX, ty = pvy - vn * nY, tz = pvz - vn * nZ;
       const vt = Math.sqrt(tx * tx + ty * ty + tz * tz);

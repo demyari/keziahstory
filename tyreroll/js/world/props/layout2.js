@@ -12,8 +12,9 @@ import { RAMP_DATA } from '../rampData.js';
 
 const TAU = Math.PI * 2;
 const PASTEL = [0xf2a0a8, 0xa8c8f2, 0xf2e0a0, 0xb8e8b8, 0xe0b8f0, 0xf2c8a0, 0xa0e0e0, 0xf0f0f0];
-// (the ramps of every stage, when Ramps is on: nothing new stands where one goes)
-const RAMPS = Object.values(RAMP_DATA).flat();
+// (the ramps of this area's stages, when Ramps is on: nothing new stands where one goes. Only this area's: every area
+// has its own ground with its own coordinates, so a Japanese ramp must not keep the wedding off an Awhitu paddock)
+let RAMPS = [];
 function onRamp(x, z, pad = 1) {
   for (const d of RAMPS) {
     const l = Math.hypot(d.dx, d.dz) || 1, dx = d.dx / l, dz = d.dz / l, rx = x - d.x, rz = z - d.z;
@@ -27,6 +28,7 @@ const A = (key, pts, hit, line) => ({ key, pts, hit, line, group: 'animal' });
 
 export function layoutMore(L) {
   const { P, T, S, rng, occ, can, put, near, scatter, stack, frame, lineAt, slopeAt, yawAlong, yawAcross, VENUES } = L;
+  RAMPS = P.sites.flatMap((s) => RAMP_DATA[s.id] || []);
   const AN = P.animals, X = P.extras;
   const fallOf = (id) => { const i = P.sites.findIndex((s) => s.id === id); return i < 0 ? null : P.fallLines[i]; };
   const line = (id, s) => { const fl = fallOf(id); const a = fl && fl.length > 2 ? lineAt(fl, s) : null; return a && !a.end ? a : null; };
