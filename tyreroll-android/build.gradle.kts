@@ -20,8 +20,8 @@ android {
         applicationId = "nz.storystars.tyreroll"
         minSdk = 26
         targetSdk = 36
-        versionCode = 30
-        versionName = "1.24"
+        versionCode = 31
+        versionName = "1.25"
     }
 
     // Same sideloading key as the other apps, so updates install over the last build.
