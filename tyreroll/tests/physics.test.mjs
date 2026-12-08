@@ -628,7 +628,7 @@ test('a fast tyre rolled across a steep slope turns toward the fall line, gently
 // When a run is called over with the tyre still moving (out of puff, or the two-minute cap), the tyre is brought to
 // rest and stays there: behind the result card it must not roll on, speed up downhill and break things nobody
 // scores, and in two-player the hill must not go on changing on one phone after the run is over (1.25 review).
-test('a tyre told to settle comes to rest within the run-end pause and then stays put, touching nothing', () => {
+test('a tyre told to settle comes to rest within a few metres and then stays put, touching nothing', () => {
   const ter = incline(14, G.pasture);                   // rises toward +z: downhill is -z
   let queried = 0;
   const props = { queryColliders: () => { queried++; return 0; } };
@@ -637,8 +637,11 @@ test('a tyre told to settle comes to rest within the run-end pause and then stay
   run(b, ter, 2, props);
   assert.ok(b.stats.speed > 3, `rolling downhill before it is told to settle (${b.stats.speed.toFixed(1)} m/s)`);
   b.settle();
-  run(b, ter, 1.5, props);
-  assert.equal(b.state, 'stopped', `at rest 1.5 s after being told (state ${b.state}, ${b.stats.speed.toFixed(2)} m/s)`);
+  const z0 = b.position.z;
+  run(b, ter, 3, props);
+  // (about 2 s: braked only while it touches the ground, so it comes to rest about when the result card is up)
+  assert.equal(b.state, 'stopped', `at rest 3 s after being told (state ${b.state}, ${b.stats.speed.toFixed(2)} m/s)`);
+  assert.ok(Math.abs(b.position.z - z0) < 3, `it stopped within a few metres (${Math.abs(b.position.z - z0).toFixed(1)} m)`);
   const p = { x: b.position.x, y: b.position.y, z: b.position.z }, q = b.quaternion.w;
   queried = 0;
   b.kick(3, 2, -5);                                     // (a trampoline or a turbine still in the tail must not wake it)
@@ -652,6 +655,45 @@ test('a tyre told to settle comes to rest within the run-end pause and then stay
   b.applyLaunch({ speed: 7, position: { x: 0, y: 0, z: 0 }, heading: 0, terrain: ter });
   run(b, ter, 1, props);
   assert.ok(b.stats.speed > 3 && queried > 0, `a new launch rolls again (${b.stats.speed.toFixed(1)} m/s)`);
+});
+
+// (review of the first settle(): it took the spin away with the speed, so a tyre lost its balance and was held for good
+// half fallen over, 40-70 degrees, on a rough hill; and it slowed a fall too, holding a tyre in mid-air)
+test('a settling tyre on a rough hill is never held half fallen over, nor in the air, and does not wander off', () => {
+  const t = Math.tan(14 * Math.PI / 180);
+  const ter = makeTerrain((x, z) => z * t + 0.35 * Math.sin(x / 1.7) * Math.sin(z / 2.1) + 0.25 * Math.sin((x - z) / 1.3), () => G.pasture);
+  const bad = [];
+  for (const [tyre, rim, si] of [['car', 'steel', 1], ['roadBike', 'bikeSpoked', 0], ['truck', 'steel', 0]]) {
+    for (const after of [1, 2, 3, 4]) for (const heading of [0, 0.5, -0.9]) {
+      const b = new TyreBody(buildWheelSpec(tyre, rim, si));
+      b.applyLaunch({ speed: 5, position: { x: 0, y: 0, z: 0 }, heading, terrain: ter });
+      run(b, ter, after);
+      b.settle();
+      const p0 = { x: b.position.x, z: b.position.z };
+      let held = -1;
+      run(b, ter, 12, null, (bb, s) => { if (held < 0 && bb._settle === Infinity) held = s; });
+      const lean = b.lean * 180 / Math.PI, gap = b.position.y - ter.heightAt(b.position.x, b.position.z);
+      const went = Math.hypot(b.position.x - p0.x, b.position.z - p0.z);
+      const tag = `${tyre} settled after ${after} s heading ${heading}`;
+      if (held < 0) bad.push(`${tag}: never came to rest in 12 s`);
+      else if (lean > 15 && lean < 75) bad.push(`${tag}: held leaning ${lean.toFixed(0)} degrees`);
+      if (gap > b.R + 0.4) bad.push(`${tag}: held ${gap.toFixed(1)} m up`);
+      if (went > 12) bad.push(`${tag}: went on ${went.toFixed(0)} m`);
+    }
+  }
+  assert.deepEqual(bad, []);
+});
+
+test('a tyre told to settle as it rolls off a drop lands before it is held', () => {
+  const ter = makeTerrain((x, z) => (z > -8 ? 30 : 0), () => G.pasture);       // (it goes over the edge at about 1.1 s)
+  const b = new TyreBody(carSpec());
+  b.applyLaunch({ speed: 7, position: { x: 0, y: 30, z: 0 }, heading: 0, terrain: ter });
+  run(b, ter, 1.2);
+  b.settle();
+  run(b, ter, 12);
+  const gap = b.position.y - ter.heightAt(b.position.x, b.position.z);
+  assert.ok(b.position.z < -8 && gap < b.R + 0.4, `held ${gap.toFixed(1)} m above the ground at z ${b.position.z.toFixed(1)}`);
+  assert.equal(b.state, 'stopped');
 });
 
 // The same on a rough steep hill, where a fast tyre spends most of its time in the air between short, hard landings

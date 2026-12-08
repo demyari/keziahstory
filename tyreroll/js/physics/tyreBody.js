@@ -46,9 +46,10 @@ const G = 9.81;
 const H = TUNING.substep;          // substep (s)
 const H0 = H;
 const MAX_FRAME = TUNING.maxFrame; // s per step() call
-// settle() (run over, wheel still moving): rate (1/s) speed and spin die away at; held after SETTLE_MAX s on the ground
-// at the latest (within main.js's 1.6 s pause before the result), or SETTLE_AIR s if it is still in the air then
-const SETTLE_RATE = 6, SETTLE_MAX = 1.2, SETTLE_AIR = 5;
+// settle() (run over, wheel still moving): the rate (1/s) its speed along the ground dies away at, and how long it must
+// have been settling before a wheel still creeping on its tread (upright) or lying flat is held where it is
+const SETTLE_RATE = 6, SETTLE_UPRIGHT = 2;
+const SETTLE_UP = Math.sin(10 * Math.PI / 180), SETTLE_FLAT = Math.sin(75 * Math.PI / 180);
 
 // Crown scan: SCAN_MAX samples either side of the filtered-normal "down" direction (see _substep).
 const SCAN_MAX = 14;
@@ -445,42 +446,36 @@ export class TyreBody {
   }
 
   // ------------------------------------------------------------------------------------------------
-  /** Advance by one frame (dt seconds, capped at 0.05) in fixed 1 ms substeps. */
   /**
-   * The run is over while the wheel is still moving (out of puff, or the time cap): bring it to rest, gently, over
-   * about a second, and then hold it there. It keeps meeting the ground while it slows (so it does not float), but
-   * nothing sets it going again (kick, standUp and warp do nothing), and once at rest it is not simulated at all:
-   * behind the result card it does not roll on downhill breaking things nobody scores, and in two-player the hill
-   * does not go on changing on one phone after the run is over. Cleared by reset() (every launch).
+   * The run is over while the wheel is still moving (out of puff, or the time cap): it is braked until it comes to
+   * rest, and then held there. Only its speed along the ground and its spin are taken away, and only while it touches
+   * the ground: a fall stays a fall, and a wheel that slows too much to stay up topples and lies down as any slowing
+   * wheel does. It is held once it is at rest (the ordinary
+   * 'stopped'), or once it is barely creeping and either upright or lying flat, never in mid-air or half fallen.
+   * Nothing sets it going again (kick, standUp and warp do nothing), and once held it is not simulated at all:
+   * behind the result card it does not roll on breaking things nobody scores, and in two-player the hill does not go
+   * on changing on one phone after the run is over. Cleared by reset() (every launch).
    */
   settle() {
     if (this._settle < 0) this._settle = 0;
   }
 
+  /** True from settle() until the next launch. */
+  get settling() { return this._settle >= 0; }
+
+  /** Advance by one frame (dt seconds, capped at 0.05) in fixed 1 ms substeps. */
   step(dt, terrain, props) {
-    if (!(dt > 0)) return;
+    if (!(dt > 0) || this._settle === Infinity) return;              // (held at rest for good: nothing changes)
     if (this._settle >= 0) {
-      if (this._settle === Infinity) return;                     // at rest for good: nothing changes
-      if (dt > MAX_FRAME) dt = MAX_FRAME;
-      this._settle += dt;
-      // speed and spin die away (smoothed by exp(-rate dt): the same at any frame rate)
-      const k = Math.exp(-SETTLE_RATE * dt);
-      this.vx *= k; this.vy *= k; this.vz *= k;
-      this.Lx *= k; this.Ly *= k; this.Lz *= k;
-      this._omega();
-      const sp = Math.hypot(this.vx, this.vy, this.vz);
-      if ((sp < 0.15 && this._settle > 0.3) || (this._settle > SETTLE_MAX && this.groundContact) || this._settle > SETTLE_AIR) {
-        this.vx = 0; this.vy = 0; this.vz = 0; this.Lx = 0; this.Ly = 0; this.Lz = 0; this._omega();
-        this._settle = Infinity;
-        this.acc = 0;
-        this.stats.speed = 0;
-        if (!this._stoppedFired) {
-          this._stoppedFired = true;
-          this._emit('stopped', { position: { x: this.px, y: this.py, z: this.pz }, distance: this.stats.distance, state: this.state });
-        }
-        this.state = 'stopped';
-        this._sync();
-        return;
+      const h = Math.min(dt, MAX_FRAME);
+      this._settle += h;
+      if (this.groundContact) {
+        // brake along the ground (smoothed by exp(-rate dt): the same at any frame rate); never across it
+        const k = 1 - Math.exp(-SETTLE_RATE * h), vn = this.vx * this.nX + this.vy * this.nY + this.vz * this.nZ;
+        this.vx -= k * (this.vx - vn * this.nX); this.vy -= k * (this.vy - vn * this.nY); this.vz -= k * (this.vz - vn * this.nZ);
+        // and its spin (a wheel spinning on its edge like a coin would go on for ever); it may topple as it slows
+        this.Lx -= k * this.Lx; this.Ly -= k * this.Ly; this.Lz -= k * this.Lz;
+        this._omega();
       }
     }
     // the real terrain offers the surface as a tyre feels it (small soft bumps flattened); stand-ins are used as they are
@@ -517,6 +512,22 @@ export class TyreBody {
     }
     if (steps >= 60) this.acc = 0;
     this._postFrame(dt, terrain);
+    this._sync();
+    if (this._settle >= 0 && (this._stoppedFired || (this.groundContact && this._settle > SETTLE_UPRIGHT
+      && this.stats.speed < 0.5 && (Math.sin(this.lean) < SETTLE_UP || Math.sin(this.lean) > SETTLE_FLAT)))) this._hold();
+  }
+
+  /** settle(): at rest now; held exactly here from now on. */
+  _hold() {
+    this.vx = 0; this.vy = 0; this.vz = 0; this.Lx = 0; this.Ly = 0; this.Lz = 0;
+    this._settle = Infinity;
+    this.acc = 0;
+    this.stats.speed = 0;
+    if (!this._stoppedFired) {
+      this._stoppedFired = true;
+      this._emit('stopped', { position: { x: this.px, y: this.py, z: this.pz }, distance: this.stats.distance, state: this.state });
+    }
+    this.state = 'stopped';
     this._sync();
   }
 

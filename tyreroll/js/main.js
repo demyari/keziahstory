@@ -2512,14 +2512,15 @@ function snapshot() {
 function runEnds(dt) {
   const stopped = body.state === 'stopped' || body.state === 'sunk';
   const why = runEnd.step(dt, runTime, body.stats.speed);
-  const over = stopped || runTime > 120 || (body.waterState === 'floating' && runTime > 8 && body.stats.speed < 0.4);
-  if ((over || why) && endTimer < 0) {
+  const capped = runTime > 120, drifted = body.waterState === 'floating' && runTime > 8 && body.stats.speed < 0.4;
+  if ((stopped || capped || drifted || why) && endTimer < 0) {
     endTimer = 1.6;
-    if (!over) { hud.toast(body.waterState ? 'Adrift' : 'Out of puff', 1500); sfx.ding(); }    // (still moving: say why)
-    // called over while it still rolls (out of puff, or the two-minute cap): it slows to a stop and stays there, so
-    // it does not roll on behind the result card breaking things nobody scores (nor, in two-player, change the hill
-    // on one phone after the run is over). Not on the water (it floats) and not off the map.
-    if (!stopped && !body.waterState) body.settle();
+    // still moving: say why (out of puff, adrift on the water, or two minutes up)
+    if (!stopped && !drifted) { hud.toast(capped ? 'Time\'s up' : body.waterState ? 'Adrift' : 'Out of puff', 1500); sfx.ding(); }
+    // the run is over: the tyre is braked to a stop and held there (TyreBody.settle), so it does not roll on behind
+    // the result card breaking things nobody scores, nothing wakes it again, and in two-player the hill does not go
+    // on changing on one phone after the run is over. Not on the water (it floats) and not off the map.
+    if (!body.waterState) body.settle();
   }
   if (body.position.y < -50 || Math.abs(body.position.x) > 1100 || Math.abs(body.position.z) > 1100) if (endTimer < 0) endTimer = 0.5;
   if (endTimer >= 0) { endTimer -= dt; if (endTimer < 0) finishRun(); }

@@ -232,7 +232,8 @@ export class Mayhem {
 
   // ------------------------------------------------------------------ events from the hill
   onEvent(type, d, mine = true) {
-    const sfx = this.sfx, rig = this.rig, b = mine ? this.body : null;
+    // (once the run is over and the tyre is settling, nothing shoves it any more, nor says it did: TyreBody.settle)
+    const sfx = this.sfx, rig = this.rig, b = mine && !(this.body && this.body.settling) ? this.body : null;
     switch (type) {
       case 'stuff': {
         const w = d.what;
@@ -372,7 +373,7 @@ export class Mayhem {
   /** Hooked onto the flying fox: carried down the wire until it runs out. z: { x0, y0, z0, x1, y1, z1, sag, L } */
   zipOn(z) {
     const b = this.body;
-    if (!b || this.zip || !z) return;
+    if (!b || this.zip || !z || b.settling) return;
     const sp = Math.hypot(b.velocity.x, b.velocity.z);
     this.zip = { z, u: 0.02, v: Math.min(16, Math.max(7, sp)), t: 0, fx: b.position.x, fy: b.position.y, fz: b.position.z };
     this.sfx.play('zip', 1);
@@ -381,6 +382,7 @@ export class Mayhem {
 
   _zip(dt) {
     const K = this.zip, Z = K.z, b = this.body;
+    if (b.settling) { this.zip = null; return; }          // (the run is over on the wire: it lets go and drops off)
     const R = this.spec ? this.spec.outerRadius : 0.4;
     const hyp = Math.hypot(Z.L, Z.y0 - Z.y1) || 1, dx = (Z.x1 - Z.x0) / Z.L, dz = (Z.z1 - Z.z0) / Z.L;
     // the wire's own slope where the tyre is (steeper at the top, because it sags)
