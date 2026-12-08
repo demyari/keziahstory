@@ -154,6 +154,9 @@ a heavy rimmed truck wheel sinks), and believable responses to fences/posts/tree
 - `js/game/scoring.js`: `class Scoring` — consumes body events/stats + impacts → points: distance, max height, longest air, bounces,
   things hit (fence wire twang, post snapped, sheep bowled, woolshed, ute, letterbox…), splash into harbour bonus,
   multipliers for heavier/odd choices. Pure logic, unit-testable in Node.
+- `js/game/runEnd.js`: `class RunEnd` (1.25) — after the first 20 s, a tyre slower than 4 m/s for 4 s has run out of puff
+  and the run is called ('Out of puff' and a bell). `runEnds` in main.js (shared by the frame loop and `playOut`) and the
+  planners' `tools/lib/throws.mjs` both use it, so what the planners plan for is where runs end in the game.
 - `js/audio/sfx.js`: WebAudio-synthesised sounds only (no files). Two kinds:
   - *Loops* (rolling, tread, wind) are real-time: `rolling(speed, groundId, airborne, radius)` and `wind(speed)` each frame,
     placed by `tyreAt(x, y, z)`.
