@@ -265,6 +265,50 @@ function contourFences(P, K, spec) {
 }
 
 /** Lay out a place that is not Awhitu's farm. */
+/**
+ * Set pieces ON the runs: a fall line has one every 45-70 m from 35 m down to ~560 m, each a row across the line 8-14 m
+ * wide, so a tyre going down the hill meets one every few seconds whatever it is (Awhitu's runs have their fire pits,
+ * hay walls and pumpkin rows; these hills had only the walls, every 120-150 m, and a throw rolled a long way between
+ * hits). menu: [(x, z, ax, az, fx, fz, n) => void], taken in turn along each line (a different start on each), where
+ * (fx, fz) is down the line, (ax, az) across it, and n counts the pieces on that line. A piece that has no room (a wall,
+ * a road, a building, the lane, water) is left out. Spot ids in skip get none (their runs are roads).
+ */
+function runPieces(P, K, menu, skip = new Set()) {
+  const { rng } = K;
+  const at = (fl, s) => {
+    for (let k = 1; k < fl.length; k++) if (fl[k].s >= s) {
+      const a = fl[k - 1], b = fl[k], t = (s - a.s) / ((b.s - a.s) || 1), l = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+      return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, fx: (b.x - a.x) / l, fz: (b.z - a.z) / l };
+    }
+    return null;
+  };
+  let made = 0;
+  P.fallLines.forEach((fl, si) => {
+    const site = P.sites[si];
+    if (!fl || fl.length < 2 || (site && (site.bigAir || skip.has(site.id)))) return;
+    const end = Math.min(fl[fl.length - 1].s - 10, 560);
+    let pick = si * 3;
+    for (let s = 35 + rng.range(0, 10), n = 0; s < end; s += rng.range(45, 70), n++) {
+      const p = at(fl, s);
+      if (!p) break;
+      const off = rng.range(-2.5, 2.5), ax = -p.fz, az = p.fx;
+      menu[pick++ % menu.length](p.x + ax * off, p.z + az * off, ax, az, p.fx, p.fz, n);
+      made++;
+    }
+  });
+  return made;
+}
+
+/** A row of `count` things across (ax, az), `gap` apart, centred on (x, z). */
+function rowAcross(K, type, x, z, ax, az, count, gap, o = {}) {
+  let n = 0;
+  for (let i = 0; i < count; i++) {
+    const d = (i - (count - 1) / 2) * gap;
+    if (K.put(type, x + ax * d, z + az * d, o.yaw ?? K.rng.range(0, TAU), { r: o.r ?? 0.35, maxSlope: o.maxSlope ?? 0.6 })) n++;
+  }
+  return n;
+}
+
 export function layoutKit(P, feats, kit) {
   P.footprints = [];
   P.paddocks = [];
@@ -331,6 +375,19 @@ function layoutKumano(P, feats, K, B) {
   // and terrace edges, and bamboo fences (yotsume-gaki) down the sides of the fields. They smash: stuffAreas.js
   contourFences(P, K, { kinds: [{ wall: 'stoneWall', name: 'Stone wall' }], gap: [120, 150], half: 90, side: [35, 55], sideKind: { wall: 'bambooFence', name: 'Bamboo fence' },
     stop: new Set(['water', 'paddy', 'scrub', 'sand', 'shell']) });
+  // ---------- on the runs, between the walls: a harvest set piece every 45-70 m (runPieces). Only things a tyre goes
+  // through or knocks flying (pumpkins and melons burst at a touch; sheaves, crates and scarecrows are light): a rice rack,
+  // a lantern pole or a sake barrel stood across the line stopped a car tyre dead, measured.
+  runPieces(P, K, [
+    // kabocha laid out to ripen
+    (x, z, ax, az, fx, fz) => { rowAcross(K, 'pumpkin', x, z, ax, az, 7, 1.8); rowAcross(K, 'pumpkin', x + fx * 2.5, z + fz * 2.5, ax, az, 6, 1.8); },
+    // sheaves stood up to dry, in two staggered rows
+    (x, z, ax, az, fx, fz) => { rowAcross(K, 'riceStook', x, z, ax, az, 6, 2.2, { r: 0.32 }); rowAcross(K, 'riceStook', x + fx * 3, z + fz * 3, ax, az, 5, 2.2, { r: 0.32 }); },
+    // persimmon crates off the trees
+    (x, z, ax, az, fx, fz) => { rowAcross(K, 'kakiCrate', x, z, ax, az, 6, 2.0, { r: 0.31 }); rowAcross(K, 'pumpkin', x + fx * 3, z + fz * 3, ax, az, 4, 2.4); },
+    // a scarecrow minding the melons
+    (x, z, ax, az, fx, fz) => { put('scarecrow', x, z, Math.atan2(-az, ax), { r: 0.6 }); rowAcross(K, 'watermelon', x - fx * 3, z - fz * 3, ax, az, 7, 1.7); },
+  ]);
 
   // ---------- the shrine: lanterns, the sake barrels offered there, a row of Jizo, the drum
   if (shrine) {
@@ -588,6 +645,19 @@ function layoutGhandruk(P, feats, K, B) {
   // walls down the sides of the fields (the village keeps its goats and buffalo out of the millet). They smash: stuffAreas.js
   contourFences(P, K, { kinds: [{ wall: 'dryStoneWall', name: 'Dry stone wall' }], gap: [120, 150], half: 90, side: [35, 55], sideKind: { wall: 'fieldWall', name: 'Field wall' },
     stop: new Set(['water', 'scrub', 'sand', 'shell']) });
+  // ---------- on the runs, between the walls: a set piece every 45-70 m (runPieces). Only things a tyre goes through or
+  // knocks flying (pumpkins burst at a touch; baskets, packs and drums are light): a prayer wheel or a millet stack stood
+  // across the line stopped a car tyre dead, measured on Kumano's equivalents.
+  runPieces(P, K, [
+    // pumpkins left out on the terrace edge
+    (x, z, ax, az, fx, fz) => { rowAcross(K, 'pumpkin', x, z, ax, az, 7, 1.8); rowAcross(K, 'pumpkin', x + fx * 2.5, z + fz * 2.5, ax, az, 6, 1.8); },
+    // porters resting: their doko and the trekkers' packs
+    (x, z, ax, az, fx, fz) => { rowAcross(K, 'doko', x, z, ax, az, 5, 2.2, { r: 0.4 }); rowAcross(K, 'trekkerPack', x + fx * 3, z + fz * 3, ax, az, 4, 2.4, { r: 0.3 }); },
+    // the water drums carried up for the lodge
+    (x, z, ax, az, fx, fz) => { rowAcross(K, 'waterDrum', x, z, ax, az, 6, 2.0, { r: 0.3 }); rowAcross(K, 'pumpkin', x + fx * 3, z + fz * 3, ax, az, 4, 2.4); },
+    // the kitchen's gas, waiting to be carried up, with the baskets it came in
+    (x, z, ax, az, fx, fz) => { rowAcross(K, 'gasCylinder', x, z, ax, az, 2, 3.0, { r: 0.2 }); rowAcross(K, 'doko', x - fx * 3, z - fz * 3, ax, az, 5, 2.2, { r: 0.4 }); },
+  ]);
 
   // ---------- the gompa: a row of prayer wheels along its front, butter-lamp drums, monks' doko
   if (gompa) {
