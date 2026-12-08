@@ -813,6 +813,73 @@ test('a tyre told to settle as it rolls off a drop lands before it is held', () 
   assert.equal(b.state, 'stopped');
 });
 
+// Fifth review of settle() (2026-12-08): a short hop on a bumpy hill counted as a fall, and the next touch cut 70% of
+// the speed in one frame (50-70 g, where the same throw not settled peaks at 5-16 g); a pole brushed in mid-air counted
+// as a landing; a tyre held leaning on a bale stayed leaning on nothing once the bale went.
+test('a settling tyre landing from a short hop on a bumpy hill is not jolted to a stop in one frame', () => {
+  const t = Math.tan(14 * Math.PI / 180);
+  const rough = makeTerrain((x, z) => z * t + 0.35 * Math.sin(x / 1.7) * Math.sin(z / 2.1) + 0.25 * Math.sin((x - z) / 1.3), () => G.pasture);
+  const bad = [];
+  for (const [name, ter] of [['rough', rough], ['bumpy', bumpy(G.pasture)]]) {
+    for (const [tyre, rim, si, V] of [['car', 'steel', 1, 14], ['roadBike', 'bikeSpoked', 0, 12], ['truck', 'steel', 0, 15], ['car', 'steel', 1, 20]]) {
+      const b = new TyreBody(buildWheelSpec(tyre, rim, si));
+      b.applyLaunch({ speed: V, position: { x: 0, y: 0, z: 0 }, heading: 0.2, terrain: ter });
+      run(b, ter, 1.5);
+      b.settle();
+      let peak = 0, at = '', prev = b.stats.speed;
+      run(b, ter, 3, null, (bb) => {
+        const g = (prev - bb.stats.speed) * 60 / 9.81;
+        if (g > peak) { peak = g; at = `${prev.toFixed(1)} -> ${bb.stats.speed.toFixed(1)} m/s`; }
+        prev = bb.stats.speed;
+      });
+      if (peak > 35) bad.push(`${tyre} at ${V} m/s on ${name}: ${peak.toFixed(0)} g in one frame (${at})`);
+    }
+  }
+  assert.deepEqual(bad, []);
+});
+
+test('a settling tyre that brushes a pole in mid-air flies on as it would (a pole is not a floor)', () => {
+  const ter = flat(G.pasture);
+  const pole = { type: 'box', cx: 0.14, cy: 5, cz: -12, hx: 0.08, hy: 5, hz: 0.08, yaw: 0, material: { mu: 0.5, restitution: 0.3, stiffness: 5e6, damping: 1e4 }, mass: Infinity, kind: 'pole', name: 'power pole', onContact() {} };
+  const props = makeProps([pole]);
+  const lost = [];
+  for (const settle of [false, true]) {
+    const b = new TyreBody(carSpec());
+    b.reset({ x: 0, y: 5, z: 0 }, undefined, { x: 0, y: 2, z: -16 }, { x: 16 / 0.32, y: 0, z: 0 });
+    if (settle) b.settle();
+    let touched = -1, before = 16, after = 16, prev = 16;
+    run(b, ter, 0.9, props, (bb, s) => {
+      if (touched < 0 && bb.simTime - bb._propT < 0.03) { touched = s; before = prev; }
+      if (touched >= 0 && s - touched < 0.1) after = bb.stats.speed;
+      prev = bb.stats.speed;
+    });
+    assert.ok(touched >= 0, 'it brushes the pole');
+    lost.push(before - after);
+  }
+  assert.ok(lost[1] < lost[0] + 1, `speed lost brushing the pole: ${lost[1].toFixed(1)} m/s settling, ${lost[0].toFixed(1)} m/s not`);
+});
+
+test('a tyre held leaning on a prop is let go when the prop goes, and falls and settles again', () => {
+  const ter = flat(G.pasture);
+  for (const [tyre, rim, si] of [['van', 'steel', 0], ['roadBike', 'bikeSpoked', 0]]) for (const how of ['gone', 'broken', 'moved']) {
+    const spec = buildWheelSpec(tyre, rim, si), R = spec.outerRadius;
+    const bale = { type: 'box', cx: -1.1 * R - 0.5, cy: 0.6, cz: 0, hx: 0.5, hy: 0.6, hz: 2, yaw: 0, material: { mu: 0.6, restitution: 0.1, stiffness: 5e6, damping: 1e4 }, mass: Infinity, kind: 'bale', name: 'bale', onContact() {} };
+    const list = [bale], props = makeProps(list);
+    const a = (-90 + 6) * Math.PI / 360;
+    const b = new TyreBody(spec);
+    b.reset({ x: 0, y: R + 0.005, z: 0 }, { x: 0, y: 0, z: Math.sin(a), w: Math.cos(a) });
+    b.settle();
+    run(b, ter, 8, props, (bb) => bb._settle !== Infinity);
+    const lean0 = b.lean * 180 / Math.PI;
+    assert.ok(b._settle === Infinity && lean0 > 15 && lean0 < 75, `${tyre}: held leaning on the bale (${lean0.toFixed(0)} degrees)`);
+    // the bale goes: taken away, broken, or moved off (an animal walking on, a bale the other tyre knocked)
+    if (how === 'gone') list.length = 0; else if (how === 'broken') bale.broken = true; else bale.cx -= 1;
+    run(b, ter, 4, props);
+    const lean1 = b.lean * 180 / Math.PI;
+    assert.ok(b._settle === Infinity && lean1 > 75, `${tyre}: the bale ${how}, it fell and was held lying flat (${lean1.toFixed(0)} degrees, ${b.state})`);
+  }
+});
+
 // The same on a rough steep hill, where a fast tyre spends most of its time in the air between short, hard landings
 // (measured on the real hills, 2026-12-07: a car tyre from the gully 75% airborne, still 45-50 degrees off the fall
 // line of a 33 degree slope after 8 s; it should turn down it the way a tyre on smooth ground does). Over a bounce

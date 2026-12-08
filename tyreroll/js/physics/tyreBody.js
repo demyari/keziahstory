@@ -50,11 +50,19 @@ const MAX_FRAME = TUNING.maxFrame; // s per step() call
 // rolling is braked: by SETTLE_RATE (1/s) times its speed, at most SETTLE_MAX (m/s^2, a hard but believable stop for a
 // fast tyre at the time cap), plus SETTLE_BRAKE (m/s^2) beyond gravity's pull down the slope under it, so it stops on
 // any slope without a jolt on gentle ground (the rate alone only matched gravity on ground steeper than about 30
-// degrees, and wide tyres crept on for ever). In the air nothing changes: it falls and flies on as it would, but it
-// lands dead, keeping SETTLE_LAND of its speed along the surface and of its spin (so a tyre bouncing down a rock face stops in a bounce or
-// two, where braking only while touching let it tumble on for 30-90 m). Held after SETTLE_UPRIGHT s at the soonest, once
-// barely moving and barely turning for a quarter of a second, upright or lying flat; or at rest (the ordinary 'stopped'), however it leans.
-const SETTLE_RATE = 1.5, SETTLE_MAX = 10, SETTLE_BRAKE = 2, SETTLE_LAND = 0.3, SETTLE_UPRIGHT = 2;
+// degrees, and wide tyres crept on for ever). All told about 1.2 g beyond the slope's pull at most. A prop only counts
+// when its face is the floor under the tyre (a deck, a roof), not a wall or a pole it brushes. In the air nothing
+// changes: it falls and flies on as it would, but it lands dead. A landing skids off its speed along the surface: up to
+// SETTLE_SKID times the speed it came down into the surface (so a small hop loses a little, a hard landing a lot), and
+// after real air (SETTLE_AIR s or more, a fall) all of it down to SETTLE_LAND; spread over the next moments on the
+// ground at SETTLE_SKIDRATE (m/s^2: a skid, about as sharp as a hard landing itself, never 70% gone in one frame as
+// before). Between bounces (off the ground for under SETTLE_GRACE s) it is braked as if it still touched. So a tyre
+// bouncing down a rock face stops in a bounce or two, where braking only while touching let it tumble on for 30-90 m.
+// Held after SETTLE_UPRIGHT s at the soonest, once barely moving and barely turning for a quarter of a second, upright
+// or lying flat; or at rest (the ordinary 'stopped'), however it leans. Held against a prop, it is let go again when
+// that prop goes (broken, taken away, or moved off, as an animal walking on): it falls, and settles again.
+const SETTLE_RATE = 1.5, SETTLE_MAX = 10, SETTLE_BRAKE = 2, SETTLE_LAND = 0.3, SETTLE_SKID = 3, SETTLE_SKIDRATE = 200, SETTLE_AIR = 0.3, SETTLE_GRACE = 0.1, SETTLE_UPRIGHT = 2;
+const SETTLE_FLOOR = 0.5;           // a prop face whose normal's y is above this is a floor (up to 60 degrees)
 const SETTLE_UP = Math.sin(10 * Math.PI / 180), SETTLE_FLAT = Math.sin(75 * Math.PI / 180);
 
 // Crown scan: SCAN_MAX samples either side of the filtered-normal "down" direction (see _substep).
@@ -176,6 +184,7 @@ export class TyreBody {
       this._recs.push({ col: null, active: false, nx: 0, ny: 0, nz: 0, last: -1, start: 0, J: 0, Jcap: Infinity, speed0: 0, reported: true, lastImpact: -10 });
     }
     this._tmpSticky = { active: false, nx: 0, ny: 0, nz: 0 };
+    this._heldOn = new Array(NREC).fill(null); this._heldN = 0;     // (settle(): the props it was held against)
     // crown scan resolution: about scanArc metres of tread per step (big tyres sample more finely), always
     // covering +-scanSpan
     this.scanStep = Math.min(TUNING.scanStep, TUNING.scanArc / this.a);
@@ -238,6 +247,14 @@ export class TyreBody {
     this.acc = 0;
   }
 
+  /** The flying fox carrying it on after the run is over (settle()): as warp, but allowed while settling, until it is
+   * held. Nothing else may move it then. */
+  carry(x, y, z, dx, dz, speed) {
+    if (this._settle === Infinity || ![x, y, z, dx, dz, speed].every(Number.isFinite)) return;
+    const was = this._settle;
+    this._settle = -1; this.warp(x, y, z, dx, dz, speed); this._settle = was;
+  }
+
   /** Place the body. quaternion default: upright, axle along +X (rolling toward -Z). */
   reset(position, quaternion, linearVelocity, angularVelocity) {
     const p = position || { x: 0, y: this.R, z: 0 };
@@ -269,6 +286,7 @@ export class TyreBody {
     this._stoppedTimer = 0; this._stoppedFired = false;
     this._settle = -1;                         // not settling (see settle())
     this._propT = -10; this._pnX = 0; this._pnY = 1; this._pnZ = 0; this._settleAir = false; this._quietT = 0; this._restT = 0;
+    this._avX = 0; this._avY = 0; this._avZ = 0; this._skid = 0; this._airT = 1e9; this._heldN = 0;
     this._apex = 0; this._lastH = p.y - this.R; this._wasAirborne = false;
     this._lastSplash = -10; this._wasWet = false;
     this._slipMax = 0; this._nTread = 0; this._nSide = 0; this._sinceContact = 1;
@@ -480,12 +498,16 @@ export class TyreBody {
 
   /** Advance by one frame (dt seconds, capped at 0.05) in fixed 1 ms substeps. */
   step(dt, terrain, props) {
-    if (!(dt > 0) || this._settle === Infinity) return;              // (held at rest for good: nothing changes)
+    if (this._settle === Infinity && this._heldN > 0 && dt > 0) this._heldCheck(props);
+    if (!(dt > 0) || this._settle === Infinity) return;              // (held at rest: nothing changes)
     if (this._settle >= 0) {
       const h = Math.min(dt, MAX_FRAME);
       this._settle += h;
-      const onProp = this.simTime - this._propT < 0.03;
-      if (this.groundContact || onProp) {
+      const onProp = this._onFloorProp();
+      const touch = this.groundContact || onProp;
+      // (and between bounces: a moment off the ground, SETTLE_GRACE, is braked as if it touched, so a tyre bouncing
+      // down a rock face is not braked only in the odd frame it touches; a real flight is not)
+      if (touch || this._airT < SETTLE_GRACE) {
         // brake its rolling (the same at any frame rate); never across the surface under it, and only in the wheel's
         // plane: sideways along the axle is how a tipping wheel's middle moves, and braking that would turn a fall into
         // a slow-motion creep
@@ -493,9 +515,23 @@ export class TyreBody {
         const nz = onProp && !this.groundContact ? this._pnZ : this.nZ;
         const vn = this.vx * nx + this.vy * ny + this.vz * nz;
         let tx = this.vx - vn * nx, ty = this.vy - vn * ny, tz = this.vz - vn * nz;
-        const land = this._settleAir ? SETTLE_LAND : 1;
-        this._settleAir = false;
-        if (land < 1) { this.vx -= (1 - land) * tx; this.vy -= (1 - land) * ty; this.vz -= (1 - land) * tz; tx *= land; ty *= land; tz *= land; }
+        // landing: skid off as much as it came down with (its speed into this surface in its last moment in the air,
+        // before the landing bounced it), keeping at least SETTLE_LAND
+        if (touch && this._settleAir) {
+          const t0 = Math.hypot(tx, ty, tz), into = -(this._avX * nx + this._avY * ny + this._avZ * nz);
+          if (into > 0) this._skid = Math.max(this._skid, Math.min((1 - SETTLE_LAND) * t0, this._airT >= SETTLE_AIR ? Infinity : SETTLE_SKID * into));
+          this._settleAir = false;
+        }
+        if (touch) this._airT = 0;
+        else { this._airT += h; if (this._settle > 0.1) { this._settleAir = true; this._avX = this.vx; this._avY = this.vy; this._avZ = this.vz; } }
+        // (the skid is spread over the next moments on the ground, at most SETTLE_SKIDRATE: never a jolt in one frame)
+        // and it is the whole of its speed along the surface that skids, sideways too (as v4's dead landing)
+        const skid = Math.min(this._skid, SETTLE_SKIDRATE * h);
+        this._skid -= skid;
+        if (skid > 0) {
+          const t0 = Math.hypot(tx, ty, tz), f = t0 > 1e-9 ? Math.max(0, t0 - skid) / t0 : 0;
+          this.vx -= (1 - f) * tx; this.vy -= (1 - f) * ty; this.vz -= (1 - f) * tz; tx *= f; ty *= f; tz *= f;
+        }
         const va = tx * this.ux + ty * this.uy + tz * this.uz;
         tx -= va * this.ux; ty -= va * this.uy; tz -= va * this.uz;
         const vt = Math.hypot(tx, ty, tz), down = G * Math.sqrt(Math.max(0, 1 - ny * ny));
@@ -509,10 +545,15 @@ export class TyreBody {
         let Lt = 0;
         if (pl > 0.05) { px /= pl; py /= pl; pz /= pl; Lt = this.Lx * px + this.Ly * py + this.Lz * pz; } else { px = 0; py = 0; pz = 0; }
         const ws = Math.hypot(this.wx, this.wy, this.wz) * this.R;
-        const fw = ws > 1e-9 ? Math.max(0, ws * land - (Math.min(SETTLE_MAX, SETTLE_RATE * ws) + SETTLE_BRAKE + down) * h) / ws : 0;
+        const fw = ws > 1e-9 ? Math.max(0, ws - skid - (Math.min(SETTLE_MAX, SETTLE_RATE * ws) + SETTLE_BRAKE + down) * h) / ws : 0;
         this.Lx = (this.Lx - Lt * px) * fw + Lt * px; this.Ly = (this.Ly - Lt * py) * fw + Lt * py; this.Lz = (this.Lz - Lt * pz) * fw + Lt * pz;
         this._omega();
-      } else if (this._settle > 0.1) this._settleAir = true;            // (in the air: it will land dead)
+      } else {
+        // in the air: it will land dead, by as much as it comes down into whatever it lands on (not if it was told to
+        // settle in mid-air a moment ago: that landing is its own)
+        this._airT += h;
+        if (this._settle > 0.1) { this._settleAir = true; this._avX = this.vx; this._avY = this.vy; this._avZ = this.vz; }
+      }
     }
     // the real terrain offers the surface as a tyre feels it (small soft bumps flattened); stand-ins are used as they are
     if (terrain && terrain.tyreSurface) terrain = terrain.tyreSurface;
@@ -553,20 +594,30 @@ export class TyreBody {
       // quiet: barely moving and barely turning, touching something, upright or lying flat (a quarter of a second of
       // it, so it is not held in the frame it slams down flat)
       const quiet = this.stats.speed < 0.3 && this.wx * this.wx + this.wy * this.wy + this.wz * this.wz < 1
-        && (this.groundContact || this.simTime - this._propT < 0.03) && (Math.sin(this.lean) < SETTLE_UP || Math.sin(this.lean) > SETTLE_FLAT);
+        && (this.groundContact || this._onFloorProp()) && (Math.sin(this.lean) < SETTLE_UP || Math.sin(this.lean) > SETTLE_FLAT);
       this._quietT = quiet ? this._quietT + dt : 0;
       // resting however it leans (a wide tyre on its shoulder): hardly moving or turning at all for half a second
       // (a wheel starting to fall turns faster than this well within that)
       const w2 = this.wx * this.wx + this.wy * this.wy + this.wz * this.wz;
-      this._restT = this.stats.speed < 0.15 && w2 < 0.09 && (this.groundContact || this.simTime - this._propT < 0.03) ? this._restT + dt : 0;
+      this._restT = this.stats.speed < 0.15 && w2 < 0.09 && (this.groundContact || this._onFloorProp()) ? this._restT + dt : 0;
       if (this._stoppedFired || (this._settle > SETTLE_UPRIGHT && (this._quietT > 0.25 || this._restT > 0.5))) this._hold();
     }
   }
 
-  /** settle(): at rest now; held exactly here from now on. */
+  /** settle(): touching a prop whose face is a floor under it, just now. */
+  _onFloorProp() { return this.simTime - this._propT < 0.03 && this._pnY > SETTLE_FLOOR; }
+
+  /** settle(): at rest now; held exactly here from now on (unless a prop it rests on goes: _heldCheck). */
   _hold() {
     this.vx = 0; this.vy = 0; this.vz = 0; this.Lx = 0; this.Ly = 0; this.Lz = 0;
     this._settle = Infinity;
+    // the props it is touching now (any face: leaning on a bale counts): if one goes, it is let go
+    const held = this._heldOn;
+    this._heldN = 0;
+    for (let i = 0; i < NREC; i++) {
+      const r = this._recs[i];
+      if (r.col && r.active && this.simTime - r.last < 0.03) held[this._heldN++] = r.col;
+    }
     this.acc = 0;
     this.stats.speed = 0;
     if (!this._stoppedFired) {
@@ -575,6 +626,33 @@ export class TyreBody {
     }
     this.state = 'stopped';
     this._sync();
+  }
+
+  /** Held, resting on or against props: still there? A prop broken, gone, or moved away (an animal walking off, a
+   * bale knocked away by the other tyre) lets it go: it falls, and settles again. No allocation. */
+  _heldCheck(props) {
+    const g = this._geom, hit = this._hit;
+    g.cx = this.px; g.cy = this.py; g.cz = this.pz; g.ux = this.ux; g.uy = this.uy; g.uz = this.uz;
+    // (still in the world: what the broad phase finds here now)
+    let n = -1;
+    if (props && props.queryColliders) {
+      this._colliders.length = 0;
+      const k = props.queryColliders(this.px, this.pz, this.R + this.W + 0.5, this._colliders);
+      n = typeof k === 'number' ? Math.min(k, this._colliders.length) : this._colliders.length;
+    }
+    for (let i = 0; i < this._heldN; i++) {
+      const c = this._heldOn[i];
+      let there = n < 0;
+      for (let j = 0; j < n && !there; j++) there = this._colliders[j] === c;
+      if (c && there && !c.broken && collideTyre(g, c, hit, c.type === 'wire' ? this._tmpSticky : null)) continue;
+      // let go: settling again, the hold allowed as soon as it is quiet again
+      for (let j = 0; j < this._heldN; j++) this._heldOn[j] = null;
+      this._heldN = 0;
+      this._settle = SETTLE_UPRIGHT; this._quietT = 0; this._restT = 0;
+      this._stoppedTimer = 0; this._stoppedFired = false;
+      this.state = 'flying';
+      return;
+    }
   }
 
   /**

@@ -192,9 +192,19 @@ test('a settling tyre: no shoves, no new fire, no more points for burning, and t
   assert.ok(mayhem.zip, 'on the wire');
   b.settle();
   played.length = 0;
-  run(b, 1 / 60);
-  assert.equal(mayhem.zip, null, 'lets go');
-  assert.ok(Math.hypot(b.velocity.x, b.velocity.z) < 0.5, `dropped, not thrown (${Math.hypot(b.velocity.x, b.velocity.z).toFixed(1)} m/s)`);
+  // the carriage brakes along the wire, as hard as a settling tyre on the ground (never stopped dead in mid-air at
+  // speed: the fifth review of settle()), and once all but stopped the tyre lets go
+  const v0 = mayhem.zip.v;
+  const across = () => Math.hypot(b.velocity.x, b.velocity.z);
+  let t = 0, peak = 0, prev = across();
+  while (mayhem.zip && t < 5) {
+    run(b, 1 / 60); t += 1 / 60;
+    peak = Math.max(peak, (prev - across()) * 60 / 9.81); prev = across();
+  }
+  assert.equal(mayhem.zip, null, `lets go (${t.toFixed(1)} s after the run ended, from ${v0.toFixed(0)} m/s)`);
+  assert.ok(t < v0 / 9 + 0.2, `within a second or two, not running on to the end of the wire (${t.toFixed(1)} s)`);
+  assert.ok(peak < 1.5, `braked believably (${peak.toFixed(2)} g)`);
+  assert.ok(Math.hypot(b.velocity.x, b.velocity.z) < 1, `dropped, not thrown (${Math.hypot(b.velocity.x, b.velocity.z).toFixed(1)} m/s)`);
   assert.ok(!played.includes('ting'), 'no end-of-wire flick');
   const p = { x: b.position.x, z: b.position.z };
   run(b, 6);

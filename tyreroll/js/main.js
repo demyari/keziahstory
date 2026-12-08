@@ -2329,6 +2329,7 @@ function frame(now) {
   } else if (watch && ghost.wheel && (state === 'mpwatch' || state === 'mpwait')) {
     // taking turns, and it is theirs: my own tyre (if it has had its go) settles where it is
     if (body) {
+      if (!body.settling && !body.waterState) body.settle();
       body.step(dt, terrain, props);
       wheel.position.copy(body.position); wheel.quaternion.copy(body.quaternion);
       trackAndDeform(dt);
@@ -2337,7 +2338,8 @@ function frame(now) {
     ghostUpdate(dt); ghostMoved = true;
     watchUpdate(dt);
   } else if ((state === 'result' || state === 'mpwait') && body) {
-    // keep simulating so it settles naturally behind the result card
+    // keep simulating so it settles behind the result card (one still in the water at the end: once it is out)
+    if (!body.settling && !body.waterState) body.settle();
     body.step(dt, terrain, props);
     wheel.position.copy(body.position); wheel.quaternion.copy(body.quaternion);
     trackAndDeform(dt);

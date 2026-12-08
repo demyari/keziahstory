@@ -71,3 +71,10 @@ test('main.js: every run end but the water settles the tyre, and an end while st
   for (const why of ['Out of puff', 'Adrift', "Time\\'s up"]) assert.ok(body.includes(why), `says "${why}"`);
   assert.match(body, /hud\.toast\([^;]+;\s*sfx\.ding\(\);/, 'with a sound');
 });
+
+test('main.js: after the result, a tyre still in the water when the pause ended is settled once it is out', () => {
+  // (finishRun does not settle a tyre in the water; the result and watching branches step it on: fifth review)
+  const src = readFileSync(MAIN, 'utf8');
+  const n = (src.match(/if \(!body\.settling && !body\.waterState\) body\.settle\(\);\s*\n\s*body\.step\(dt, terrain, props\);/g) || []).length;
+  assert.equal(n, 2, 'both places that step my tyre after the run (the result card, watching the other phone) settle it first');
+});

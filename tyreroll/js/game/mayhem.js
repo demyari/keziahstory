@@ -23,6 +23,7 @@ const ANIMAL_SND = { pig: 'oink', goat: 'bleat', alpaca: 'hum', dog: 'bark', chi
 // ground a burning tyre does not set alight
 const NO_BURN = /water|sand|road|rock|ramp|mud|seal|gravel|beach|shell/i;
 const TRAIL_MAX = 64;
+const ZIP_BRAKE = 12, ZIP_LETGO = 0.2;   // m/s^2, m/s: the flying fox once the run is over (see _zip)
 const PARTY = [0xe84a3a, 0x3a7ae8, 0xe8c21a, 0x3aa85a, 0xe87ab0, 0xf28a1a, 0xffffff];
 const SPLATS = 110;
 
@@ -382,12 +383,15 @@ export class Mayhem {
 
   _zip(dt) {
     const K = this.zip, Z = K.z, b = this.body;
-    if (b.settling) { this.zip = null; b.letGo(); return; }     // (the run is over on the wire: it lets go and drops)
+    // the run is over on the wire: the carriage brakes (as hard as a settling tyre on the ground, ZIP_BRAKE), and once
+    // all but stopped the tyre lets go and drops (never stopped dead in mid-air at speed)
+    if (b.settling && K.v <= ZIP_LETGO) { this.zip = null; b.letGo(); return; }
     const R = this.spec ? this.spec.outerRadius : 0.4;
     const hyp = Math.hypot(Z.L, Z.y0 - Z.y1) || 1, dx = (Z.x1 - Z.x0) / Z.L, dz = (Z.z1 - Z.z0) / Z.L;
     // the wire's own slope where the tyre is (steeper at the top, because it sags)
     const slope = ((Z.y0 - Z.y1) + 4 * Z.sag * (1 - 2 * K.u)) / Z.L;
-    K.v = Math.max(5, Math.min(27, K.v + (9.81 * slope / Math.hypot(1, slope) - 0.012 * K.v * K.v) * dt));
+    if (b.settling) K.v = Math.max(0, K.v - ZIP_BRAKE * dt);
+    else K.v = Math.max(5, Math.min(27, K.v + (9.81 * slope / Math.hypot(1, slope) - 0.012 * K.v * K.v) * dt));
     K.u += K.v * dt / hyp; K.t += dt;
     const u = Math.min(1, K.u);
     let x = Z.x0 + (Z.x1 - Z.x0) * u, z = Z.z0 + (Z.z1 - Z.z0) * u, y = Z.y0 + (Z.y1 - Z.y0) * u - 4 * Z.sag * u * (1 - u) - R - 0.75;
@@ -395,7 +399,7 @@ export class Mayhem {
     // (swung up onto it over the first half second, not snapped)
     const k = Math.min(1, K.t / 0.5);
     if (k < 1) { x = K.fx + (x - K.fx) * k; y = K.fy + (y - K.fy) * k; z = K.fz + (z - K.fz) * k; }
-    b.warp(x, y, z, dx, dz, K.v);
+    if (b.settling) b.carry(x, y, z, dx, dz, K.v); else b.warp(x, y, z, dx, dz, K.v);
     if (Math.random() < dt * 30) this.particles.emit(1, x, y + R + 0.75, z, 0, 0.5, 0, 2, 0xffe060, 0.3, 1, 0.4);
     if (K.u >= 0.975) {
       // the stop at the bottom: off it comes, with a flick
