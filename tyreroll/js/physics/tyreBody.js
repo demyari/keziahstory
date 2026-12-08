@@ -46,15 +46,15 @@ const G = 9.81;
 const H = TUNING.substep;          // substep (s)
 const H0 = H;
 const MAX_FRAME = TUNING.maxFrame; // s per step() call
-// settle() (run over, wheel still moving): the rate (1/s) its speed along the ground dies away at (SETTLE_AIR: its
-// speed across the ground while in the air, bouncing down a rock face or off an edge), and how long it must
-// have been settling before a wheel still creeping on its tread (upright) or lying flat is held where it is
-// SETTLE_BRAKE (m/s^2) is a steady braking on top, that much more than gravity's pull down the slope under it, so it
-// stops on any slope (on its own the rate only matched gravity on ground steeper than about 30 degrees, and wide tyres
-// crept on for ever) without a jolt on gentle ground. SETTLE_STILL: a
-// wheel this long settling, and barely moving and barely turning for half a second, is held however it leans (it is
-// resting, not starting to fall).
-const SETTLE_RATE = 1.5, SETTLE_BRAKE = 2, SETTLE_AIR = 6, SETTLE_UPRIGHT = 2, SETTLE_STILL = 4;
+// settle() (the run is over, the wheel still moving). While it touches something (the ground, a deck, a roof), its
+// rolling is braked: by SETTLE_RATE (1/s) times its speed, at most SETTLE_MAX (m/s^2, a hard but believable stop for a
+// fast tyre at the time cap), plus SETTLE_BRAKE (m/s^2) beyond gravity's pull down the slope under it, so it stops on
+// any slope without a jolt on gentle ground (the rate alone only matched gravity on ground steeper than about 30
+// degrees, and wide tyres crept on for ever). In the air nothing changes: it falls and flies on as it would, but it
+// lands dead, keeping SETTLE_LAND of its speed along the surface and of its spin (so a tyre bouncing down a rock face stops in a bounce or
+// two, where braking only while touching let it tumble on for 30-90 m). Held after SETTLE_UPRIGHT s at the soonest, once
+// barely moving and barely turning for a quarter of a second, upright or lying flat; or at rest (the ordinary 'stopped'), however it leans.
+const SETTLE_RATE = 1.5, SETTLE_MAX = 10, SETTLE_BRAKE = 2, SETTLE_LAND = 0.3, SETTLE_UPRIGHT = 2;
 const SETTLE_UP = Math.sin(10 * Math.PI / 180), SETTLE_FLAT = Math.sin(75 * Math.PI / 180);
 
 // Crown scan: SCAN_MAX samples either side of the filtered-normal "down" direction (see _substep).
@@ -267,7 +267,8 @@ export class TyreBody {
     this.ground = null; this._groundReported = null;
     this.state = 'flying';
     this._stoppedTimer = 0; this._stoppedFired = false;
-    this._settle = -1; this._stillT = 0;       // not settling (see settle())
+    this._settle = -1;                         // not settling (see settle())
+    this._propT = -10; this._pnX = 0; this._pnY = 1; this._pnZ = 0; this._settleAir = false; this._quietT = 0; this._restT = 0;
     this._apex = 0; this._lastH = p.y - this.R; this._wasAirborne = false;
     this._lastSplash = -10; this._wasWet = false;
     this._slipMax = 0; this._nTread = 0; this._nSide = 0; this._sinceContact = 1;
@@ -453,11 +454,11 @@ export class TyreBody {
 
   // ------------------------------------------------------------------------------------------------
   /**
-   * The run is over while the wheel is still moving (out of puff, or the time cap): it is braked until it comes to
-   * rest, and then held there. Only its speed along the ground and its spin are taken away, and only while it touches
-   * the ground: a fall stays a fall, and a wheel that slows too much to stay up topples and lies down as any slowing
-   * wheel does. It is held once it is at rest (the ordinary
-   * 'stopped'), or once it is barely creeping and either upright or lying flat, never in mid-air or half fallen.
+   * The run is over (out of puff, the time cap, skipped, or already at rest): it is braked until it comes to rest,
+   * and then held there. Only its rolling and its spin are braked, and only while it touches something: a fall stays
+   * a fall, and a wheel that slows too much to stay up topples and lies down as any slowing wheel does. It is held
+   * once at rest (the ordinary 'stopped'), or once barely moving and barely turning, upright or lying flat; never in
+   * mid-air, never half fallen.
    * Nothing sets it going again (kick, standUp and warp do nothing), and once held it is not simulated at all:
    * behind the result card it does not roll on breaking things nobody scores, and in two-player the hill does not go
    * on changing on one phone after the run is over. Cleared by reset() (every launch).
@@ -483,38 +484,35 @@ export class TyreBody {
     if (this._settle >= 0) {
       const h = Math.min(dt, MAX_FRAME);
       this._settle += h;
-      if (this.groundContact) {
-        // brake along the ground (exp(-rate dt) and a steady braking: the same at any frame rate); never across it
-        // (only the rolling, in the wheel's plane: sideways along the axle is how a tipping wheel's middle moves, and
-        // braking that would turn a fall into a slow-motion creep)
-        const e = Math.exp(-SETTLE_RATE * h), vn = this.vx * this.nX + this.vy * this.nY + this.vz * this.nZ;
-        let tx = this.vx - vn * this.nX, ty = this.vy - vn * this.nY, tz = this.vz - vn * this.nZ;
+      const onProp = this.simTime - this._propT < 0.03;
+      if (this.groundContact || onProp) {
+        // brake its rolling (the same at any frame rate); never across the surface under it, and only in the wheel's
+        // plane: sideways along the axle is how a tipping wheel's middle moves, and braking that would turn a fall into
+        // a slow-motion creep
+        const nx = onProp && !this.groundContact ? this._pnX : this.nX, ny = onProp && !this.groundContact ? this._pnY : this.nY;
+        const nz = onProp && !this.groundContact ? this._pnZ : this.nZ;
+        const vn = this.vx * nx + this.vy * ny + this.vz * nz;
+        let tx = this.vx - vn * nx, ty = this.vy - vn * ny, tz = this.vz - vn * nz;
+        const land = this._settleAir ? SETTLE_LAND : 1;
+        this._settleAir = false;
+        if (land < 1) { this.vx -= (1 - land) * tx; this.vy -= (1 - land) * ty; this.vz -= (1 - land) * tz; tx *= land; ty *= land; tz *= land; }
         const va = tx * this.ux + ty * this.uy + tz * this.uz;
         tx -= va * this.ux; ty -= va * this.uy; tz -= va * this.uz;
-        const vt = Math.hypot(tx, ty, tz);
-        const brake = (SETTLE_BRAKE + G * Math.sqrt(Math.max(0, 1 - this.nY * this.nY))) * h;
-        const fv = vt > 1e-9 ? Math.max(0, vt * e - brake) / vt : 0;
+        const vt = Math.hypot(tx, ty, tz), down = G * Math.sqrt(Math.max(0, 1 - ny * ny));
+        const fv = vt > 1e-9 ? Math.max(0, vt - (Math.min(SETTLE_MAX, SETTLE_RATE * vt) + SETTLE_BRAKE + down) * h) / vt : 0;
         this.vx -= (1 - fv) * tx; this.vy -= (1 - fv) * ty; this.vz -= (1 - fv) * tz;
         // and its spin, by the same measure at the rim (a wheel spinning on its edge like a coin would go on for ever),
-        // but not its tipping over (about the axis across the axle and the ground's normal): braked, that would prop it
+        // but not its tipping over (about the axis across the axle and the surface's normal): braked, that would prop it
         // up half fallen; free, a wheel that slows too much to stay up falls flat as any slowing wheel does
-        let px = this.uy * this.nZ - this.uz * this.nY, py = this.uz * this.nX - this.ux * this.nZ, pz = this.ux * this.nY - this.uy * this.nX;
+        let px = this.uy * nz - this.uz * ny, py = this.uz * nx - this.ux * nz, pz = this.ux * ny - this.uy * nx;
         const pl = Math.hypot(px, py, pz);
         let Lt = 0;
         if (pl > 0.05) { px /= pl; py /= pl; pz /= pl; Lt = this.Lx * px + this.Ly * py + this.Lz * pz; } else { px = 0; py = 0; pz = 0; }
         const ws = Math.hypot(this.wx, this.wy, this.wz) * this.R;
-        const fw = ws > 1e-9 ? Math.max(0, ws * e - brake) / ws : 0;
+        const fw = ws > 1e-9 ? Math.max(0, ws * land - (Math.min(SETTLE_MAX, SETTLE_RATE * ws) + SETTLE_BRAKE + down) * h) / ws : 0;
         this.Lx = (this.Lx - Lt * px) * fw + Lt * px; this.Ly = (this.Ly - Lt * py) * fw + Lt * py; this.Lz = (this.Lz - Lt * pz) * fw + Lt * pz;
         this._omega();
-      } else {
-        // in the air (bouncing down a rock face, or off an edge): only the speed across the ground dies away, as by
-        // air drag; the fall is a fall
-        const e = Math.exp(-SETTLE_AIR * h);
-        this.vx *= e; this.vz *= e;
-      }
-      // still: barely moving, barely turning, on the ground (see SETTLE_STILL)
-      const w2 = this.wx * this.wx + this.wy * this.wy + this.wz * this.wz;
-      this._stillT = this.groundContact && this.stats.speed < 0.3 && w2 < 1 ? this._stillT + h : 0;
+      } else if (this._settle > 0.1) this._settleAir = true;            // (in the air: it will land dead)
     }
     // the real terrain offers the surface as a tyre feels it (small soft bumps flattened); stand-ins are used as they are
     if (terrain && terrain.tyreSurface) terrain = terrain.tyreSurface;
@@ -551,9 +549,18 @@ export class TyreBody {
     if (steps >= 60) this.acc = 0;
     this._postFrame(dt, terrain);
     this._sync();
-    if (this._settle >= 0 && (this._stoppedFired || (this.groundContact && this._settle > SETTLE_UPRIGHT
-      && this.stats.speed < 0.5 && (Math.sin(this.lean) < SETTLE_UP || Math.sin(this.lean) > SETTLE_FLAT))
-      || (this._settle > SETTLE_STILL && this._stillT > 0.5))) this._hold();
+    if (this._settle >= 0) {
+      // quiet: barely moving and barely turning, touching something, upright or lying flat (a quarter of a second of
+      // it, so it is not held in the frame it slams down flat)
+      const quiet = this.stats.speed < 0.3 && this.wx * this.wx + this.wy * this.wy + this.wz * this.wz < 1
+        && (this.groundContact || this.simTime - this._propT < 0.03) && (Math.sin(this.lean) < SETTLE_UP || Math.sin(this.lean) > SETTLE_FLAT);
+      this._quietT = quiet ? this._quietT + dt : 0;
+      // resting however it leans (a wide tyre on its shoulder): hardly moving or turning at all for half a second
+      // (a wheel starting to fall turns faster than this well within that)
+      const w2 = this.wx * this.wx + this.wy * this.wy + this.wz * this.wz;
+      this._restT = this.stats.speed < 0.15 && w2 < 0.09 && (this.groundContact || this.simTime - this._propT < 0.03) ? this._restT + dt : 0;
+      if (this._stoppedFired || (this._settle > SETTLE_UPRIGHT && (this._quietT > 0.25 || this._restT > 0.5))) this._hold();
+    }
   }
 
   /** settle(): at rest now; held exactly here from now on. */
@@ -1371,6 +1378,7 @@ export class TyreBody {
       Fx += fx; Fy += fy; Fz += fz;
       Tx += ry * fz - rz * fy; Ty += rz * fx - rx * fz; Tz += rx * fy - ry * fx;
       rec.J += F * this._h;
+      this._propT = this.simTime; this._pnX = nX; this._pnY = nY; this._pnZ = nZ;     // (settle(): touching a prop counts)
       if (c.onContact) {
         const info = this._info;
         info.force = F; info.impulse = F * this._h; info.dt = this._h; info.relSpeed = penRate;

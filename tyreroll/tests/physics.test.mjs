@@ -688,7 +688,8 @@ test('a settling tyre on a rough hill is never held half fallen over, nor in the
 // tyres crept on upright at 0.5-0.6 m/s for ever, and on 45 degree rock some ran away tumbling, 90 m)
 test('a settling tyre is held within a few seconds even on very steep ground, every tyre', () => {
   const bad = [];
-  for (const [name, ter] of [['35 degree pasture', incline(35, G.pasture)], ['45 degree rock', incline(45, G.rock)]]) {
+  // (bare 45 degree rock, where a tyre bounces down: allowed a little longer than steep grass)
+  for (const [name, ter, by, on] of [['35 degree pasture', incline(35, G.pasture), 6, 4], ['45 degree rock', incline(45, G.rock), 8, 6]]) {
     for (const t of TYRES) {
       const r = rimsFor(t.id)[0];
       for (const [after, heading] of [[0.5, 0], [1.5, 0.7], [3, 0]]) {
@@ -702,13 +703,102 @@ test('a settling tyre is held within a few seconds even on very steep ground, ev
         run(b, ter, 12, null, (bb, s) => { if (s <= 1.6) gone = Math.hypot(bb.position.x - p0.x, bb.position.z - p0.z); if (bb._settle === Infinity) { held = s; return false; } });
         const went = Math.hypot(b.position.x - p0.x, b.position.z - p0.z), lean = b.lean * 180 / Math.PI;
         const tag = `${t.id} on ${name}, settled after ${after} s`;
-        if (held < 0 || held > 6) bad.push(`${tag}: ${held < 0 ? 'not held in 12 s' : `held only after ${held.toFixed(1)} s`} (${b.stats.speed.toFixed(2)} m/s, ${went.toFixed(0)} m)`);
-        else if (went - gone > 4) bad.push(`${tag}: went on ${(went - gone).toFixed(1)} m after the result card was up`);
+        if (held < 0 || held > by) bad.push(`${tag}: ${held < 0 ? 'not held in 12 s' : `held only after ${held.toFixed(1)} s`} (${b.stats.speed.toFixed(2)} m/s, ${went.toFixed(0)} m)`);
+        else if (went - gone > on) bad.push(`${tag}: went on ${(went - gone).toFixed(1)} m after the result card was up`);
         else if (lean > 15 && lean < 75 && !b._stoppedFired) bad.push(`${tag}: held leaning ${lean.toFixed(0)} degrees, still moving`);
       }
     }
   }
   assert.deepEqual(bad, []);
+});
+
+// (fourth review: held while still tipping or moving fast; braked tipping not caught; never held on a deck; a fast
+// tyre stopped as if glued; a tyre off a cliff lost its speed in mid-air)
+/** Settle b and run until held (or `secs`): the moment it was held, and how it was moving the frame before. */
+function settleAndWatch(b, ter, props, secs = 12) {
+  b.settle();
+  const r = { held: -1, w: 0, v: 0, lean: 0, peak: 0, start: { x: b.position.x, y: b.position.y, z: b.position.z } };
+  let pvx = b.velocity.x, pvy = b.velocity.y, pvz = b.velocity.z;
+  run(b, ter, secs, props, (bb, s) => {
+    if (bb._settle === Infinity) { r.held = s; return false; }
+    r.peak = Math.max(r.peak, Math.hypot(bb.velocity.x - pvx, bb.velocity.y - pvy, bb.velocity.z - pvz) * 60 / 9.81);
+    pvx = bb.velocity.x; pvy = bb.velocity.y; pvz = bb.velocity.z;
+    r.w = Math.hypot(bb.angularVelocity.x, bb.angularVelocity.y, bb.angularVelocity.z); r.v = bb.stats.speed; r.lean = bb.lean * 180 / Math.PI;
+  });
+  return r;
+}
+
+test('a settling tyre is held only once it is barely moving and barely turning, never while it falls', () => {
+  const t = Math.tan(14 * Math.PI / 180);
+  const rough = makeTerrain((x, z) => z * t + 0.35 * Math.sin(x / 1.7) * Math.sin(z / 2.1) + 0.25 * Math.sin((x - z) / 1.3), () => G.pasture);
+  const bad = [];
+  for (const [ter, deg] of [[rough, 'rough'], [incline(25, G.pasture), 25], [incline(10, G.pasture), 10]]) {
+    for (const t2 of TYRES) {
+      const r0 = rimsFor(t2.id)[0];
+      for (const [after, heading] of [[0.5, 0.7], [2, 0]]) {
+        const b = new TyreBody(buildWheelSpec(t2.id, r0.id || r0, 0));
+        b.applyLaunch({ speed: 8, position: { x: 0, y: 0, z: 0 }, heading, terrain: ter });
+        run(b, ter, after);
+        if (b.state === 'stopped') continue;
+        const r = settleAndWatch(b, ter, null);
+        if (r.held >= 0 && (r.w > 1.5 || r.v > 0.5)) bad.push(`${t2.id} on ${deg}: held while still moving (${r.v.toFixed(2)} m/s, ${r.w.toFixed(1)} rad/s, leaning ${r.lean.toFixed(0)})`);
+      }
+    }
+  }
+  assert.deepEqual(bad, []);
+});
+
+test('a slowing wheel that cannot stay up falls flat in a second or two, as any wheel does (its tipping is not braked)', () => {
+  const ter = incline(25, G.pasture);
+  for (const id of ['van', 'aircraft', 'tractorFront']) {
+    const r0 = rimsFor(id)[0];
+    const b = new TyreBody(buildWheelSpec(id, r0.id || r0, 0));
+    b.applyLaunch({ speed: 8, position: { x: 0, y: 0, z: 0 }, heading: 0.7, terrain: ter });
+    run(b, ter, 0.5);
+    const r = settleAndWatch(b, ter, null, 6);
+    assert.ok(r.held >= 0 && r.held < 4 && b.lean * 180 / Math.PI > 75, `${id}: held at ${r.held.toFixed(1)} s leaning ${(b.lean * 180 / Math.PI).toFixed(0)} degrees (want lying flat within 4 s)`);
+  }
+});
+
+test('a tyre settling on a deck (a bridge, a roof) is braked and held there like on the ground', () => {
+  const ter = flat(G.pasture);
+  const deck = { type: 'box', cx: 0, cy: 2.8, cz: -100, hx: 2, hy: 0.2, hz: 100, yaw: 0, material: { mu: 0.6, restitution: 0.2, stiffness: 5e6 }, mass: Infinity, kind: 'bridge', name: 'deck', onContact() {} };
+  let touches = 0;
+  const props = { queryColliders(x, z, r, out) { out[0] = deck; out.length = 1; return 1; } };
+  deck.onContact = () => { touches++; };
+  for (const V of [3, 10]) {
+    const b = new TyreBody(carSpec());
+    b.applyLaunch({ speed: V, position: { x: 0, y: 3, z: -2 }, heading: 0, terrain: ter });
+    run(b, ter, 1, props);
+    const r = settleAndWatch(b, ter, props, 10);
+    assert.ok(r.held >= 0 && r.held < 5, `${V} m/s on the deck: held at ${r.held.toFixed(1)} s (${b.stats.speed.toFixed(2)} m/s, lean ${(b.lean * 57.3).toFixed(0)})`);
+    assert.ok(b.position.y > 2.9, 'still on the deck');
+    assert.ok(r.peak < 2, `no jolt (peak ${r.peak.toFixed(1)} g)`);
+    touches = 0; run(b, ter, 2, props);
+    assert.equal(touches, 0, 'held: no more contact with the deck');
+  }
+});
+
+test('a fast tyre at the time cap slows hard but believably, not as if glued', () => {
+  const ter = flat(G.pasture);
+  for (const V of [20, 30]) {
+    const b = new TyreBody(carSpec());
+    b.applyLaunch({ speed: V, position: { x: 0, y: 0, z: 0 }, heading: 0, terrain: ter });
+    run(b, ter, 0.5);
+    const r = settleAndWatch(b, ter, null);
+    assert.ok(r.peak < 1.6, `${V} m/s: peak braking ${r.peak.toFixed(1)} g`);
+    assert.ok(r.held >= 0, `${V} m/s: held`);
+  }
+});
+
+test('a tyre going off a cliff as the run ends flies on and lands, then stops', () => {
+  const ter = makeTerrain((x, z) => (z > -8 ? 40 : 0), () => G.pasture);
+  const b = new TyreBody(carSpec());
+  b.applyLaunch({ speed: 18, position: { x: 0, y: 40, z: 0 }, heading: 0, terrain: ter });
+  run(b, ter, 8 / 18 - 0.05);
+  const r = settleAndWatch(b, ter, null);
+  assert.ok(b.position.z < -8 - 25, `flew on off the edge: landed and stopped at z ${b.position.z.toFixed(0)} (the edge is at -8)`);
+  assert.ok(r.held >= 0 && b.position.y < 1, `held on the ground below (${r.held.toFixed(1)} s, y ${b.position.y.toFixed(1)})`);
 });
 
 test('a tyre told to settle as it rolls off a drop lands before it is held', () => {

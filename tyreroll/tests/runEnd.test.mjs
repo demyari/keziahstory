@@ -62,7 +62,12 @@ test('main.js: every run end but the water settles the tyre, and an end while st
   const m = src.match(/\nfunction runEnds\(dt\) \{\n([\s\S]*?)\n\}\n/);
   assert.ok(m, 'runEnds is there');
   const body = m[1];
-  assert.match(body, /if \(!body\.waterState\) body\.settle\(\);/, 'settled at every end but on the water (an already stopped tyre too)');
+  // (every frame of the pause before the result, so a tyre that was wading at the end is settled once it is out)
+  assert.match(body, /if \(endTimer >= 0 && !body\.waterState\) body\.settle\(\);/, 'settled at every end but on the water, until the result (an already stopped tyre too)');
+  // and however the run ends (Skip, Android's Back, a tool's playOut): finishRun settles it too
+  const fin = src.match(/\nfunction finishRun\(\) \{\n([\s\S]*?)\n\}\n/);
+  assert.ok(fin, 'finishRun is there');
+  assert.match(fin[1], /if \(body && !body\.waterState\) body\.settle\(\);/, 'finishRun settles the tyre (Skip, Back)');
   for (const why of ['Out of puff', 'Adrift', "Time\\'s up"]) assert.ok(body.includes(why), `says "${why}"`);
   assert.match(body, /hud\.toast\([^;]+;\s*sfx\.ding\(\);/, 'with a sound');
 });

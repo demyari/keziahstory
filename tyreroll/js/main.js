@@ -1617,6 +1617,8 @@ function finishRun() {
   unpause();
   finished = true;
   state = 'result';
+  // (however it ended: Skip and Android's Back come straight here; see runEnds)
+  if (body && !body.waterState) body.settle();
   hud.settle();
   sfx.rolling(0, '', true); sfx.wind(0);
   const result = scoring.finish(body.stats);
@@ -2517,11 +2519,12 @@ function runEnds(dt) {
     endTimer = 1.6;
     // still moving: say why (out of puff, adrift on the water, or two minutes up)
     if (!stopped && !drifted) { hud.toast(capped ? 'Time\'s up' : body.waterState ? 'Adrift' : 'Out of puff', 1500); sfx.ding(); }
-    // the run is over: the tyre is braked to a stop and held there (TyreBody.settle), so it does not roll on behind
-    // the result card breaking things nobody scores, nothing wakes it again, and in two-player the hill does not go
-    // on changing on one phone after the run is over. Not on the water (it floats) and not off the map.
-    if (!body.waterState) body.settle();
   }
+  // the run is over: the tyre is braked to a stop and held there (TyreBody.settle), so it does not roll on behind
+  // the result card breaking things nobody scores, nothing wakes it again, and in two-player the hill does not go on
+  // changing on one phone after the run is over. Not while it is in the water (it floats); tried every frame of the
+  // pause, so a tyre wading out at the end is settled once it is out.
+  if (endTimer >= 0 && !body.waterState) body.settle();
   if (body.position.y < -50 || Math.abs(body.position.x) > 1100 || Math.abs(body.position.z) > 1100) if (endTimer < 0) endTimer = 0.5;
   if (endTimer >= 0) { endTimer -= dt; if (endTimer < 0) finishRun(); }
 }

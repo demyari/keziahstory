@@ -198,6 +198,6 @@ test('a settling tyre: no shoves, no new fire, no more points for burning, and t
   assert.ok(!played.includes('ting'), 'no end-of-wire flick');
   const p = { x: b.position.x, z: b.position.z };
   run(b, 6);
-  assert.ok(Math.hypot(b.position.x - p.x, b.position.z - p.z) < 3, 'and comes to rest below the wire');
+  assert.ok(Math.hypot(b.position.x - p.x, b.position.z - p.z) < 6, `and comes to rest below the wire, after a fall of over 12 m (${Math.hypot(b.position.x - p.x, b.position.z - p.z).toFixed(1)} m, ${b.state}, ${b.stats.speed.toFixed(1)} m/s)`);
   mayhem.end();
 });
