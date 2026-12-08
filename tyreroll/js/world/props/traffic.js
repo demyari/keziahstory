@@ -219,6 +219,12 @@ function seaLoop(T, cx, cz, rx, rz, rot) {
   return pts;
 }
 
+/** Distance from (x, z) to the segment a-b. */
+function segDist(x, z, ax, az, bx, bz) {
+  const vx = bx - ax, vz = bz - az, L2 = vx * vx + vz * vz || 1, t = clamp(((x - ax) * vx + (z - az) * vz) / L2, 0, 1);
+  return Math.hypot(x - ax - vx * t, z - az - vz * t);
+}
+
 const _at = { x: 0, z: 0, dx: 0, dz: 1 };
 const _pa = { x: 0, z: 0, dx: 0, dz: 1 }, _pb = { x: 0, z: 0, dx: 0, dz: 1 };
 /** routeAt, with the heading taken across 8 m either side so that it turns smoothly through the corners of the route. */
@@ -317,10 +323,11 @@ export class TrafficSystem {
       if (r.len < 200) continue;
       if (road.sealed) {
         this.routes.push(r);
-        const lane = Math.min(road.hw - 1.4, 1.9);
+        const lane = road.lane ?? Math.min(road.hw - 1.4, 1.9);
+        if (road.hide) r.hide = road.hide;
         this._swerves(r, lane);
         this._noMeet(r);
-        for (let k = 0; k < 4; k++) add(k === 2 ? 'ute' : 'car', r, { lane, paint: CAR_PAINT[(k * 3 + 1) % CAR_PAINT.length], speed: VEHICLE.car.speed, driver: 'car', dOff: k === 2 ? UTE_SEAT : CAR_SEAT });
+        for (let k = 0; k < (road.cars ?? 4); k++) add(k % 4 === 2 ? 'ute' : 'car', r, { lane, paint: CAR_PAINT[(k * 3 + 1) % CAR_PAINT.length], speed: VEHICLE.car.speed, driver: 'car', dOff: k % 4 === 2 ? UTE_SEAT : CAR_SEAT, giveFrac: road.giveFrac });
       } else {
         // the farm track has gates across it: the farmer works the two longest stretches between them
         const parts = this._between(r, road.pts).sort((a, b) => b.len - a.len);
@@ -527,6 +534,8 @@ export class TrafficSystem {
     }
     // past the edge of the map (where the sealed road runs on out of the district) it is out of sight and out of reach
     v.away = Math.abs(v.x) > EDGE || Math.abs(v.z) > EDGE;
+    // (gone into a tunnel where it turns round, out of sight: the road's hide boxes)
+    if (r.hide) for (let k = 0; k < r.hide.length && !v.away; k++) { const q = r.hide[k]; if (segDist(v.x, v.z, q.x0, q.z0, q.x1, q.z1) < q.hw) v.away = true; }
     const c = v.collider;
     // (tipped with the body it stands for: its middle is S.y up the body's own up axis, not straight up)
     const tp = v.pitch || 0, tr = v.roll || 0, cy = Math.cos(v.yaw), sy = Math.sin(v.yaw), cr = Math.cos(tr), sr = Math.sin(tr), cp = Math.cos(tp), sp = Math.sin(tp);

@@ -13,6 +13,10 @@
 //   valley floor .. the village and the valley road (z ~ -480), a persimmon farm on the west side, the river
 //                   (z ~ -650) under a red bridge, and the forested hills beyond it to the -Z edge.
 //   mountain road . climbs the east side in switchbacks from the village to the ridge.
+//   expressway .... (1.26) comes over the top of the map through a long tunnel under the cedar ridge (x ~ 200), runs
+//                   down to a toll plaza, then bends east into a second tunnel under the spur. Straight on from the
+//                   plaza, past the guard rail, is a cliff above the paddy bowl: the Toll Road spot starts in the
+//                   tunnel (HIGHWAY below).
 import { resampleSpline, stampPolyline, stampDisc, polyToPoints, round1 } from './geom.js';
 import { smoothstep, lerp, clamp, mulberry32, hashSeed } from './noise.js';
 import { startArea, finishArea, flattenPad, flattenRect, site, edgeRim, F, G, N, CELL, X0, heightAtGrid, road } from './areaKit.js';
@@ -34,7 +38,16 @@ export const SITES = [
     description: 'Down the west side into the persimmon trees, the drying racks and the farmhouse yard.' },
   { id: 'kmRoad', name: 'Mountain Road', difficulty: 3, theme: 'road', road: true, x: 0, z: 0,
     description: 'Start on the mountain road and see how many hairpins she can follow before the fields take her.' },
+  // (1.26, the user's idea: start in a highway tunnel, through the traffic, smash the toll booth, off the cliff, down the hill)
+  { id: 'kmHighway', name: 'Toll Road', difficulty: 2, theme: 'highway', highway: true, x: 200, z: 900, heading: 0,
+    launch: { H: 2.5, L: 12, W: 4 },
+    description: 'In the expressway tunnel. Out into the traffic, straight through the toll booth, and over the edge.' },
 ];
+
+// The expressway (1.26): x of the straight down from the top edge; z of the tunnel mouth, the toll plaza and where the
+// road starts to bend east; the road's half width and where the cars drive either side of the middle (the Toll Road
+// tyre starts on the middle line, between them); the second tunnel's mouth (x). The road falls 5 % to the plaza.
+export const HIGHWAY = { x: 200, top: 1022, portalZ: 780, plazaZ: 664, bendZ: 640, hw: 7.5, lane: 3.6, portal2X: 412, tubeHW: 8.5, tubeH: 8.5 };
 
 // downhill profile of the north hill along s = z + bowl(x): [s, height]
 const PROFILE = [
@@ -135,6 +148,8 @@ export function buildKumano(seed) {
   // a farm path down the west of the bowl
   const path1 = road(A, [{ x: -330, z: 545 }, { x: -300, z: 380 }, { x: -260, z: 220 }, { x: -230, z: 60 }, { x: -210, z: -120 }, { x: -200, z: -300 }, { x: -190, z: valley[17].z + 6 }], false, resampleSpline);
   features.push({ type: 'road', name: 'Shrine path', surface: 'gravel', points: polyToPoints(path1, 2), width: 4.2 });
+  // the expressway: built to its own grades (a road() follows the hill)
+  buildHighway(A);
   // ---------- 5. places ----------
   // the shrine on the west shoulder; the pagoda on the east spur; the farmhouse on the west side of the floor
   const shrine = { x: -320, z: 600 };
@@ -186,6 +201,7 @@ export function buildKumano(seed) {
   // ---------- 6. launch spots ----------
   const sites = [];
   for (const d of SITES) {
+    if (d.highway) { sites.push(site(h, d)); continue; }        // (in the tunnel, on the road: nothing to flatten)
     if (d.road) {
       // the point on the mountain road, well up, with the longest clear view along it, already going down
       let best = -Infinity, pick = null;
@@ -221,4 +237,85 @@ export function buildKumano(seed) {
   });
   out.areaData = { tmask, riverZ: null };
   return out;
+}
+
+/**
+ * The expressway and its two tunnels, cut into the hill (h) after the other roads. The road's height is designed, not
+ * taken from the hill: 5 % down from the top edge through the tunnel to the plaza, nearly flat through the plaza, then
+ * 2.5 % down round the bend into the second tunnel. In a tunnel the ground is cut to the road across the tube's width
+ * and left as it was beside it (the tube is drawn over the cut, and a lid at the old ground's height over that:
+ * props/highway.js); in the open the sides blend back to the hill as a road's do. Straight on from the bend the ground
+ * falls away in a cliff. Pushes the road (sealed, for the cars) and a 'highway' feature with what props/highway.js
+ * needs to draw it.
+ */
+function buildHighway(A) {
+  const { h, grid, flags, features } = A;
+  const W = HIGHWAY, X = W.x;
+  const ctrl = [
+    { x: X, z: W.top }, { x: X, z: 960 }, { x: X, z: 900 }, { x: X, z: 840 }, { x: X, z: W.portalZ }, { x: X, z: 720 }, { x: X, z: W.plazaZ },
+    { x: X + 1, z: W.bendZ }, { x: X + 6, z: 622 }, { x: X + 20, z: 608 }, { x: X + 44, z: 600 }, { x: X + 80, z: 597 }, { x: X + 120, z: 597 },
+    { x: X + 160, z: 597 }, { x: W.portal2X, z: 597 }, { x: W.portal2X + 30, z: 597 }, { x: W.portal2X + 70, z: 597 },
+  ];
+  const pl = resampleSpline(ctrl, 4);
+  const n = pl.n;
+  // the designed height at each sample: by z down the straight, then by distance along the road from the bend
+  let sBend = 0;
+  for (let k = 0; k < n; k++) if (pl.z[k] >= W.bendZ) sBend = pl.s[k];
+  const yAt = new Float32Array(n);
+  for (let k = 0; k < n; k++) {
+    const z = pl.z[k];
+    yAt[k] = pl.s[k] <= sBend ? (z >= 690 ? 239.5 + 0.05 * (z - 690) : 239.5 - 0.01 * (690 - Math.max(W.bendZ, z))) : 239 - 0.025 * (pl.s[k] - sBend);
+  }
+  const step = pl.length / (n - 1);
+  const yOf = (t) => { const q = clamp(t / step, 0, n - 1.001), k = q | 0; return lerp(yAt[k], yAt[k + 1], q - k); };
+  const inTube = (x, z, t) => (t <= sBend && z > W.portalZ) || (t > sBend && x > W.portal2X);
+  // the old ground along it, for the lids over the tunnels (before anything is cut)
+  const pts = [];
+  for (let k = 0; k < n; k += 2) {
+    const x = pl.x[k], z = pl.z[k], k1 = Math.min(n - 1, k + 1), dx = pl.x[k1] - pl.x[Math.max(0, k - 1)], dz = pl.z[k1] - pl.z[Math.max(0, k - 1)], L = Math.hypot(dx, dz) || 1;
+    const nx = -dz / L, nz = dx / L, e = W.tubeHW + 3;
+    pts.push({ x: round1(x), z: round1(z), y: round1(yAt[k]), t: inTube(x, z, pl.s[k]) ? 1 : 0, s: round1(pl.s[k]),
+      top: [round1(heightAtGrid(h, x + nx * e, z + nz * e)), round1(heightAtGrid(h, x, z)), round1(heightAtGrid(h, x - nx * e, z - nz * e))] });
+  }
+  const end2 = W.portal2X + 28;                  // (past this the second tunnel is only a hole the cars go into: no cut)
+  const HW = W.hw, SH = 10;
+  stampPolyline(grid, pl, W.tubeHW + SH, (idx, d, t) => {
+    const x = X0 + (idx % N) * CELL, z = X0 + Math.floor(idx / N) * CELL, y = yOf(t);
+    if (inTube(x, z, t)) {
+      if (t > sBend && x > end2) return;
+      if (d < W.tubeHW) { h[idx] = y; if (d < HW) flags[idx] |= F.SEALED; }
+      return;
+    }
+    if (d < HW + 0.5) { h[idx] = y + 0.06 * (1 - Math.min(1, (d / HW) ** 2)); if (d < HW) flags[idx] |= F.SEALED; }
+    else h[idx] = lerp(y, h[idx], smoothstep(HW + 0.5, HW + SH, d));
+  });
+  pl.heights = yAt;
+  A.roads.sealed.push(pl);
+  // the cliff: on the outside of the bend, past a strip for the guard rail, the ground drops away 18 m and comes back
+  // to the hill 40 m out
+  const RAIL = HW + 2.2;
+  const c0 = sBend - 8, c1 = sBend + 70;
+  const k0 = pl.s.findIndex((s) => s >= c0), k1 = pl.s.findIndex((s) => s >= c1);
+  // (measured from the whole road, so that only the outside of the bend itself is cut, not the road on past it)
+  stampPolyline(grid, pl, RAIL + 44, (idx, d, t, side) => {
+    if (side !== 1 || t < c0 || t > c1 || d < RAIL + 0.6) return;
+    const y = yOf(t) - 18;
+    h[idx] = Math.min(h[idx], lerp(y, h[idx], smoothstep(RAIL + 0.6, RAIL + 44, d)));
+  });
+  // the guard rail along the cliff edge, every 4 m (props/highway.js puts the rail sections and the chevrons there)
+  const rail = [];
+  for (let k = k0; k <= k1; k += 1) {
+    const k2 = Math.min(n - 1, k + 1), dx = pl.x[k2] - pl.x[k - 1], dz = pl.z[k2] - pl.z[k - 1], L = Math.hypot(dx, dz) || 1;
+    // (the right of the way the road goes: (dz, -dx) / L)
+    rail.push({ x: round1(pl.x[k] + (dz / L) * (HW + 1.4)), z: round1(pl.z[k] - (dx / L) * (HW + 1.4)), y: round1(yOf(pl.s[k])), yaw: Math.round(Math.atan2(-dz, dx) * 1000) / 1000 });
+  }
+  features.push({ type: 'road', name: 'Kumano Expressway', surface: 'sealed', points: polyToPoints(pl, 2), width: HW * 2,
+    lane: W.lane, cars: 8, giveFrac: 0.04,
+    // (the cars go out of sight just inside the second tunnel, where they turn: traffic.js)
+    hide: [{ x0: W.portal2X + 6, z0: 597, x1: W.portal2X + 90, z1: 597, hw: 12 }] });
+  const at = (z) => { let k = 0; while (k < n - 1 && pl.z[k] > z) k++; return k; };
+  const kp = at(W.plazaZ);
+  features.push({ type: 'highway', name: 'Kumano Expressway', hw: HW, lane: W.lane, tubeHW: W.tubeHW, tubeH: W.tubeH, pts, rail,
+    portal: { x: X, z: W.portalZ, y: round1(yOf(pl.s[at(W.portalZ)])) }, portal2: { x: W.portal2X, z: 597, y: round1(yOf(pl.s[pl.x.findIndex((x) => x >= W.portal2X)])) },
+    plaza: { x: X, z: W.plazaZ, y: round1(yAt[kp]) }, end2 });
 }

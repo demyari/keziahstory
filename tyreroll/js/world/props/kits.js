@@ -8,6 +8,7 @@
 //
 // All of it from the props' own seeded generator: the same seed lays out the same hill on both phones.
 import { featurePoints, mat, THREE } from './util.js';
+import { layoutHighway } from './highway.js';
 import { FenceSystem } from './fences.js';
 import { STUFF } from './stuffData.js';
 import { AnimalSystem } from './animals.js';
@@ -323,6 +324,7 @@ export function layoutKit(P, feats, kit) {
   const lay = LAYOUTS[kit];
   if (!lay) throw new Error('no layout for kit ' + kit);
   P.wallLines = [];
+  P.kitMeshes = [];                 // (meshes of its own a layout adds, besides the static one: props.js puts them in)
   lay(P, feats, K, B);
   // the fence lines and walls were added along the way; nothing crosses a road, a building or a clear zone
   const blocked = (x, z) => P._inWater(x, z, 0.4) || P._inClear(x, z, 0.5) || P._inLaneStart(x, z, 0) || P._inBuilding(x, z, 0) || P._roadClear(x, z) < 0.6;
@@ -354,6 +356,9 @@ function layoutKumano(P, feats, K, B) {
   if (shrine) B.shrine(shrine.x, shrine.z, shrine.yaw || 0);
   if (pagoda) B.pagoda(pagoda.x, pagoda.z, pagoda.yaw || 0, 5);
   if (farm) B.thatchHouse(farm.x, farm.z, farm.yaw || 0, farm.w || 14, farm.d || 10);
+  // the expressway: its tunnels, the toll plaza and the guard rail along the cliff (props/highway.js)
+  const lampMesh = layoutHighway(P, f('highway'), K, B.sb);
+  if (lampMesh) P.kitMeshes.push(lampMesh);
   const houses = village ? village.houses || [] : [];
   for (const h of houses) (h.kind === 'thatch' ? B.thatchHouse : B.tileHouse).call(B, h.x, h.z, h.yaw, h.w, h.d);
   // the torii down the shrine path (the posts either side of it, the beams across)

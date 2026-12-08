@@ -487,6 +487,12 @@ export class Props {
       const sealed = f.surface === 'sealed' || (hasType(f, 'road') && f.surface !== 'gravel' && !/track/i.test(f.name || ''));
       const hw = (f.width || (sealed ? 7 : 4.5)) / 2 + (f.shoulder || 0);
       const road = { pts, hw, sealed, name: f.name || (sealed ? 'Road' : 'Farm track') };
+      // (traffic.js: where the cars drive either side of the middle, how many, how easily a tyre goes through them,
+      // and where they go out of sight: the Kumano Expressway's)
+      if (Number.isFinite(f.lane)) road.lane = f.lane;
+      if (Number.isFinite(f.cars)) road.cars = f.cars;
+      if (Number.isFinite(f.giveFrac)) road.giveFrac = f.giveFrac;
+      if (Array.isArray(f.hide)) road.hide = f.hide.filter((q) => q && [q.x0, q.z0, q.x1, q.z1, q.hw].every(Number.isFinite));
       this.roads.push(road);
       for (let i = 0; i < pts.length - 1; i++) this.roadIndex.add(pts[i].x, pts[i].z, pts[i + 1].x, pts[i + 1].z, { hw, sealed });
     }
@@ -539,7 +545,7 @@ export class Props {
     this.edgeWall = buildEdgeWall(this);          // (the wall round the edge: added last, so nothing laid out before moves)
 
     // assemble
-    for (const g of [this.fences.group, this.trees.group, this.powerGroup, this.troughMesh, this.rockMesh, this.staticMesh, this.loose.group, this.animals.group, this.stuff.group, this.extras.group, this.traffic.group, this.shade.mesh, this.debris.mesh, this.edgeWall.mesh]) {
+    for (const g of [this.fences.group, this.trees.group, this.powerGroup, this.troughMesh, this.rockMesh, this.staticMesh, this.loose.group, this.animals.group, this.stuff.group, this.extras.group, this.traffic.group, this.shade.mesh, this.debris.mesh, this.edgeWall.mesh, ...(this.kitMeshes || [])]) {
       if (g) this.mesh.add(g);
     }
     this._rebuildDynamic();

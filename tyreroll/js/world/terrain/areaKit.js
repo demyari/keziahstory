@@ -106,6 +106,7 @@ export function site(h, d) {
   const out = { id: d.id, name: d.name, description: d.description, difficulty: d.difficulty, theme: d.theme,
     position: { x: round1(d.x), y: Math.round(heightAtGrid(h, round1(d.x), round1(d.z)) * 1000) / 1000, z: round1(d.z) }, heading: round3(heading) };
   if (d.road) out.road = true;
+  if (d.launch) out.launch = { ...d.launch };          // (its own launch ramp: the Toll Road's, under a tunnel roof)
   return out;
 }
 
