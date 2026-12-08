@@ -5,21 +5,19 @@
 //   +Z ............ a rhododendron ridge, crest ~445 m at z ~ 950, with a steep forested face below it
 //   the shelf ..... the village, ~250-268 m, z ~ 150-430: stone houses, lodges and tin sheds along a stone trail,
 //                   the gompa above it at the foot of the ridge face
-//   terraces ...... millet and mustard terraces on the shelf and down the slope below it, to ~140 m
-//   the gorge ..... a steepening fall with cliff bands to the Modi Khola (z ~ -700): grey glacial water between
+//   the fields .... millet and mustard in bands round the slope below the shelf, to ~140 m (1.26: no steps. They were
+//                   3.2 m terraces and the gorge had 11 m cliff steps, and a tyre bounced down them one at a time, in
+//                   the air past everything; the player hated it. The ground is smooth; the bands and the crags are colour.)
+//   the gorge ..... a steepening fall with grey crags to the Modi Khola (z ~ -700): grey glacial water between
 //                   boulder banks, a suspension bridge at the foot of the zig-zag trail
 //   the far side .. a steep forested wall rising ~270 m to the -Z edge
 //   flanks ........ a stream gully cut down the west side (x ~ -560); a spur on the east (x ~ 520-600) with the stupa
 import { resampleSpline, stampPolyline, stampDisc, polyToPoints, round1, distToSegment } from './geom.js';
 import { GridNoise, smoothstep, lerp, clamp, mulberry32, hashSeed } from './noise.js';
-import { startArea, finishArea, terrace, flattenPad, flattenRect, site, edgeRim, F, G, N, CELL, X0, heightAtGrid, road } from './areaKit.js';
+import { startArea, finishArea, flattenPad, flattenRect, site, edgeRim, F, G, N, CELL, X0, heightAtGrid, road } from './areaKit.js';
 import { monotoneTable } from './build.js';
 
-export const STEP = 3.2;          // m: one terrace (big enough for the 2 m ground grid to show the walls)
-const RISER = 2.0;                // m: how wide (across) the dry stone wall between two treads is
-// (the treads keep at least this share of the hill's own slope, and at least a fall of 1 in 12, so a tyre keeps
-// rolling across them instead of stopping on each one: on the steep parts the wall is ~2.3 m and each tread falls the rest)
-const KEEP = 0.28;
+export const STEP = 3.2;          // m: the height between two bands of the fields (colour only: the ground is smooth)
 
 // The river's line (fixed, so the spots below can be placed without building the hill).
 export const riverZ = (x) => -700 + 24 * Math.sin(x / 230 + 0.4) + 10 * Math.sin(x / 97 + 1.3);
@@ -30,9 +28,9 @@ export const SITES = [
   { id: 'npRidge', name: 'Rhododendron Ridge', difficulty: 4, theme: 'ridge', x: -170, z: 700, aim: { x: -150, z: -600 },
     description: 'Off the top of the ridge through the rhododendrons, down the face, over the village roofs and all the way to the river. Longest drop in the hills.' },
   { id: 'npVillage', name: 'Ghandruk Village', difficulty: 2, theme: 'village', x: 40, z: 66, aim: { x: 20, z: -620 },
-    description: 'Out of the village square, past the lodges and straight down the millet terraces. Mind the washing and the buffalo.' },
-  { id: 'npTerraces', name: 'Millet Steps', difficulty: 1, theme: 'terraces', x: -300, z: 40, aim: { x: -310, z: -620 },
-    description: 'A gentle one. Bump down the terrace staircase one dry stone wall at a time. Every step a little bounce.' },
+    description: 'Out of the village square, past the lodges and straight down the millet fields. Mind the washing and the buffalo.' },
+  { id: 'npTerraces', name: 'Millet Fields', difficulty: 1, theme: 'terraces', x: -300, z: 40, aim: { x: -310, z: -620 },
+    description: 'A gentle one. Down through the millet and mustard, over the dry stone walls and on to the river.' },
   { id: 'npStupa', name: 'White Stupa', difficulty: 3, theme: 'stupa', x: 490, z: 40, aim: { x: 575, z: -600 },
     description: 'From beside the white stupa, down the crest of the spur under the prayer flags. Spin her clockwise for luck.' },
   { id: 'npBridge', name: 'Suspension Bridge', difficulty: 3, theme: 'bridge', x: 290, z: 50, aim: { x: BRIDGE_X, z: -700 },
@@ -73,7 +71,7 @@ export function buildGhandruk(seed) {
   const Q = (s) => { const q = clamp(s - PF, 0, PT - PF - 1.001), k = q | 0; return flank[k] + (flank[k + 1] - flank[k]) * (q - k); };
   const W = field([[140, 1], [70, 0.45]], A.S(2));                 // warp of the contours
   const D = field([[80, 1], [40, 0.5], [20, 0.25]], A.S(3));       // landform detail
-  const M = field([[60, 1], [28, 0.4]], A.S(4));                   // patch edges (terraces, scrub)
+  const M = field([[60, 1], [28, 0.4]], A.S(4));                   // patch edges (fields, scrub)
   const C = field([[45, 1], [22, 0.45]], A.S(5));                  // cliff bands
   const FS = field([[90, 1], [45, 0.4]], A.S(6));                  // spurs and gullies of the far wall
   const RIDGE = SITES[0];
@@ -86,8 +84,8 @@ export function buildGhandruk(seed) {
   const gullyX = (z) => -560 + 50 * Math.sin(z / 190 + 0.5);
   // ---------- 1. the smooth hill ----------
   const H0 = new Float32Array(N * N);
-  const tmask = new Float32Array(N * N);   // where terraces are cut, 0..1
-  const cmask = new Float32Array(N * N);   // where cliff bands are, 0..1
+  const tmask = new Float32Array(N * N);   // where the millet fields are, 0..1
+  const cmask = new Float32Array(N * N);   // where the grey crags are (colour only), 0..1
   for (let j = 0; j < N; j++) {
     const z = X0 + j * CELL;
     const sx = spurX(z), gxz = gullyX(z);
@@ -106,7 +104,7 @@ export function buildGhandruk(seed) {
       north += spur;
       north += (2.5 + 9 * smoothstep(270, 420, north) + 5 * smoothstep(140, 60, north) * smoothstep(8, 30, north)) * D[k];
       // spurs and gullies running down the fall line: deep in the gorge and on the ridge face, gentle where the
-      // terraces follow them round, none on the shelf
+      // fields follow them round, none on the shelf
       const dis = 36 * smoothstep(20, 50, north) * (1 - smoothstep(130, 175, north)) + 9 * smoothstep(150, 175, north) * (1 - smoothstep(232, 248, north))
         + 20 * smoothstep(285, 315, north) * (1 - smoothstep(405, 432, north));
       const disAll = dis + 34 * wq * smoothstep(30, 60, north) * (1 - smoothstep(400, 430, north));
@@ -134,13 +132,13 @@ export function buildGhandruk(seed) {
         hh = lerp(Math.max(1.2, south), north, smoothstep(-10, 60, up));
       }
       H0[k] = hh;
-      // terraces: on the shelf and the slope under it, not up the ridge face, not in the gully or on the spur crest
+      // the fields: on the shelf and the slope under it, not up the ridge face, not in the gully or on the spur crest
       const edge = 8 * M[k];
       const band = smoothstep(126, 146, hh + edge) * (1 - smoothstep(266, 274, hh + edge));
-      // (one terraced hillside, round the Terraces spot: the rest of the shelf is open grazing)
+      // (one hillside of fields, round the Millet spot: the rest of the shelf is open grazing)
       const sides = smoothstep(-540, -470, x + 40 * M[k]) * (1 - smoothstep(-150, -80, x + 40 * M[k])) * smoothstep(0.35, 0.6, tg) * (1 - spur / 34 * smoothstep(0.5, 0.2, Math.abs(ds)));
       tmask[k] = band * sides * smoothstep(40, 90, up);              // (none on the far side of the river)
-      // cliff bands: in the gorge, on the far wall and in patches on the ridge face
+      // crags: in the gorge, on the far wall and in patches on the ridge face
       const cm = smoothstep(0.08, 0.32, C[k]);
       if (cm > 0) {
         const gorge = up > 50 ? smoothstep(22, 40, hh) * (1 - smoothstep(110, 128, hh)) : 0;
@@ -151,20 +149,8 @@ export function buildGhandruk(seed) {
       }
     }
   }
-  // ---------- 2. cliff bands and terraces ----------
-  for (let j = 1; j < N - 1; j++) {
-    for (let i = 1; i < N - 1; i++) {
-      const k = j * N + i, m = tmask[k], c = cmask[k];
-      if (m <= 0.001 && c <= 0.001) { h[k] = H0[k]; continue; }
-      const gx = (H0[k + 1] - H0[k - 1]) / (2 * CELL), gz = (H0[k + N] - H0[k - N]) / (2 * CELL);
-      const sl = Math.sqrt(gx * gx + gz * gz);
-      let v = H0[k];
-      if (c > 0.001) v = lerp(v, terrace(v, 11, 3.5, Math.max(sl, 0.05)), 0.7 * c);
-      if (m > 0.001) v = lerp(v, lerp(terrace(v, STEP, RISER, Math.max(sl, 0.05)), v, clamp(0.085 / Math.max(sl, 0.01), KEEP, 0.6)), smoothstep(0.2, 0.8, m));
-      h[k] = v;
-    }
-  }
-  for (let i = 0; i < N; i++) { h[i] = H0[i]; h[(N - 1) * N + i] = H0[(N - 1) * N + i]; h[i * N] = H0[i * N]; h[i * N + N - 1] = H0[i * N + N - 1]; }
+  // ---------- 2. the ground as it is: no terraces or cliff steps cut into it ----------
+  h.set(H0);
   // hills round the edge of the map (the Modi Khola leaves through its own gorge)
   edgeRim(A, { keep: (x, z) => smoothstep(40, 110, Math.abs(z - riverZ(x))) });
   // ---------- 3. the Modi Khola and the gully stream ----------
@@ -350,12 +336,14 @@ export function buildGhandruk(seed) {
     sites, roads: A.roads, waters: [stream], paddocks: [],
     classify(idx, x, z, hh, sl) {
       const m = tmask[idx];
-      if (m > 0.5) return sl > 0.45 ? G.rock : G.pasture;      // dry stone walls; millet and mustard on the treads
+      // the fields: millet in long bands along the contours with a strip of rough grass between each two (the look
+      // of the terraces, without the steps; the walls across the runs are real walls, laid out by the props)
+      if (m > 0.5) { const f = hh / STEP - Math.floor(hh / STEP); return f > 0.72 ? G.longGrass : G.pasture; }
       const rz = RZ[idx % N];
       if (hh < 3.2 && z < rz + 60 && z > rz - 60) return G.sand;   // glacial silt by the river
       if (z < rz - 30) return sl > 1.15 ? G.rock : M[idx] > -0.3 ? G.scrub : G.longGrass;   // the far wall: forest, a few crags
-      if (sl > 0.92) return G.rock;                            // cliff bands and crags
-      if (sl > 0.7 && cmask[idx] > 0.3) return G.rock;
+      if (sl > 0.92) return G.rock;                            // crags
+      if (sl > 0.55 && cmask[idx] > 0.3) return G.rock;
       // rhododendron undergrowth in patches up on the ridge (not in the ridge spot's lane)
       if (hh > 365 && M[idx] > 0.2 && distToSegment(x, z, RIDGE.x, RIDGE.z, RIDGE.aim.x, RIDGE.aim.z) > 34) return G.scrub;
       return G.longGrass;                                      // hill grass, bracken and forest floor
