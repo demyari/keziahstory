@@ -1074,6 +1074,8 @@ html, body { overscroll-behavior: none; }
 .tr-set-opt.is-on::before { content: "✓ "; }
 .tr-set-opt:disabled { opacity: 0.45; }
 .tr-set-note { grid-column: 1 / -1; font-size: 13px; color: var(--tr-text-dim); }
+.tr-set-row.is-wide { grid-column: 1 / -1; }
+.tr-set-row.is-wide .tr-set-opts { flex-wrap: wrap; }
 @media (max-width: 520px) { .tr-set-row { grid-template-columns: 1fr; } .tr-set-opts .tr-set-opt { flex: 1 1 0; } }
 @media (min-width: 600px) and (max-height: 400px) {
   .tr-settings { padding-top: 8px; padding-bottom: 8px; }

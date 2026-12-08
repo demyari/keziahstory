@@ -87,7 +87,8 @@ export const TUNING = {
   tanStiffFrac: 0.7, tanZeta: 0.7, staticMuHard: 1.1,
   rrSizeRef: 0.35,           // ground rollRes scaled by sqrt(rrSizeRef / R), clamped:
   rrSizeMin: 0.45, rrSizeMax: 1.6,
-  slopeSteer: 1.5,           // share of the torque gravity would have on a tyre held square to a side slope (turns it downhill)
+  slopeSteer: 0.375,         // share of the torque gravity would have on a tyre held square to a side slope (turns it downhill;
+                             // 1.5 in 1.22-1.24, a quarter since 1.25, the player's call: throws drifted off the line aimed)
   slopeSteerPeak: 8,         // (30 until 1.23: aims ran together down the fall line) the most load (times the tyre's weight) a landing counts for in slope steer
   // Hit assist (1.23): a tyre rolling on the ground turns gently toward the nearest thing worth hitting a little ahead,
   // so a throw roughly at something reaches it. Turning is a yaw of the whole tyre (velocity, spin and pose together),

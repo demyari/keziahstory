@@ -63,6 +63,7 @@ import { GoalsPanel } from './ui/goals.js';
 import { AboutPanel } from './ui/about.js';
 import { GFX_ROW, firstGfx, MENU_FPS, drawDue } from './game/graphics.js';
 import { VERSION, BUILD } from './version.js';
+import { RunEnd } from './game/runEnd.js';
 import { CREDITS, OWN_WORK } from './data/credits.js';
 import { Music } from './audio/music.js';
 import { musicScene as sceneFor, musicBump } from './audio/musicScene.js';
@@ -446,6 +447,7 @@ async function boot() {
 let selection = null;        // { tyreId, sizeIndex, rimId, siteId }
 let spec = null, body = null, wheel = null, site = null, scoring = null;
 let aimYaw = 0, runTime = 0, endTimer = -1, lastGroundId = '', finished = false;
+const runEnd = new RunEnd();     // calls a run over that is still trundling along, out of puff (1.25: shorter runs)
 let edgeToldThisRun = false;   // (the edge wall said so once this run)
 // credits, and the looks bought with them (the Shop tab); the look of this throw's tyre, and its trail
 const wallet = new Wallet();
@@ -483,7 +485,7 @@ let wasOnGround = false;
 // In the ramp set the launch ramps come first: mine, then the other player's in a two-player game.
 let rampSet = null, rampKey = '', lastRampIndex = -1, grassStale = 0;
 const stands = [];             // [{ site, aim, level }] for each launch ramp in the set
-// how steep I like my launch ramp (RAMP_LEVELS, chosen on the aim screen and kept); ?ramp=0..4 or a level's id sets it
+// how steep I like my launch ramp (RAMP_LEVELS, chosen in Settings and kept); ?ramp=0..4 or a level's id sets it
 const RAMP_KEY = 'tyreroll.rampLevel';
 let rampChoice = rampLevel(params.has('ramp') ? params.get('ramp') : (() => { try { return safeStore.getItem(RAMP_KEY); } catch (_) { return null; } })());
 let runRampLevel = RAMP_NORMAL;     // the steepness this throw left from (medals and records go by it)
@@ -543,10 +545,31 @@ function standOnRamp() {
   if (site) site.position.y = terrain.heightAt(site.position.x, site.position.z);
 }
 
-/** Make my launch ramp steeper or shallower (the aim screen's buttons, __tyre.setRampLevel). Returns the level it is at. */
+/** Settings rows for how you aim and the launch ramp (stored apart from the settings record: see chooseAim, chooseRamp). */
+const AIM_ROW = { field: 'aimSpot', label: 'Aim', choices: [['Drag', 0], ['Pick a spot', 1]] };
+const RAMP_ROW = { field: 'ramp', label: 'Launch ramp', wide: true, choices: RAMP_LEVELS.map((L, i) => [L.name, i]) };
+/** Settings: drag to aim (0) or pick a spot (1). Heard at once; the aim screen changes with it if it is up. */
+function chooseAim(v) {
+  flick.setAimMode(Number(v) >= 0.5 ? 'spot' : 'free');
+  if (settingsPanel) settingsPanel.refresh();
+}
+/** Settings: the launch ramp's steepness. Heard at once (a clunk if the ramp is up and moves, a pop if not). */
+function chooseRamp(v) {
+  const was = state === 'aim' && !mpThrow && site && stands[0] ? stands[0].level : null;
+  const lv = setRampLevel(v);
+  if (was === null || (stands[0] && stands[0].level === was)) sfx.ui('pop');
+  if (settingsPanel) settingsPanel.refresh();
+  return lv;
+}
+/** Make my launch ramp steeper or shallower (Settings, __tyre.setRampLevel). Returns the level it is at. */
 function setRampLevel(v, save = true) {
-  if (daily) { flick.setRamp(RAMP_NORMAL, true); return RAMP_NORMAL; }     // (the daily is on the normal ramp for everyone)
   const lv = rampLevel(v);
+  if (daily) {             // (the daily is on the normal ramp for everyone; the choice is kept for afterwards)
+    rampChoice = lv;
+    if (save) { try { safeStore.setItem(RAMP_KEY, String(lv)); } catch (_) {} }
+    flick.setRamp(RAMP_NORMAL, true);
+    return RAMP_NORMAL;
+  }
   const was = rampChoice;
   rampChoice = lv;
   if (save) { try { safeStore.setItem(RAMP_KEY, String(lv)); } catch (_) {} }
@@ -756,7 +779,6 @@ function setupUi() {
     onTarget: (fx, fy, done) => pickSpot(fx, fy, done),
     onAimMode: (m) => { sfx.ui('pop'); if (m === 'free') { clearSpot(); flick.say('Aiming freely: drag sideways', 1800); } else flick.say('Touch the hill where you want it to go', 2000); },
     onThrow: (f) => launch(f),
-    onRamp: (lv) => setRampLevel(lv),
     onUnlock: () => sfx.ui('record'),
   });
   flick.disable();
@@ -764,8 +786,14 @@ function setupUi() {
   flick.keysBlocked = () => !!overlays.top || !!(diag && diag.visible);      // (a panel open over the hill has the keys)
 
   // what the game knows about itself, readable on the phone (?diag opens it; it is also on the title screen)
-  settingsPanel = new SettingsPanel({ root, rows: [...SETTING_ROWS, GFX_ROW], get: (k) => (k === 'graphics' ? gfx : settings[k]), onChange: (k, v) => (k === 'graphics' ? chooseGfx(v) : changeSetting(k, v)),
+  // (how you aim and the launch ramp's steepness were buttons on the aim screen in 1.23-1.24; since 1.25 they are here,
+  // kept in their own stores, and the aim screen is 1.20's again)
+  settingsPanel = new SettingsPanel({ root, rows: [...SETTING_ROWS, AIM_ROW, GFX_ROW, RAMP_ROW],
+    get: (k) => (k === 'graphics' ? gfx : k === 'aimSpot' ? (flick.aimMode === 'spot' ? 1 : 0) : k === 'ramp' ? rampChoice : settings[k]),
+    onChange: (k, v) => (k === 'graphics' ? chooseGfx(v) : k === 'aimSpot' ? chooseAim(v) : k === 'ramp' ? chooseRamp(v) : changeSetting(k, v)),
     note: (k) => (k === 'vibration' && !haptics.supported ? 'Not on this phone (the Android app can vibrate)'
+      : k === 'ramp' ? (rampChoice > RAMP_NORMAL ? 'Steeper than Normal is for fun: no medals. The daily is always Normal.' : 'The daily is always Normal.')
+      : k === 'aimSpot' ? (flick.aimMode === 'spot' ? 'Touch the hill where you want it to go; the game aims for it.' : 'Drag sideways to aim the yellow path.')
       : k === 'textSize' && textZoom(settings.textSize, innerWidth, innerHeight) < settings.textSize - 0.01
         ? `This screen has room for ${Math.round(textZoom(settings.textSize, innerWidth, innerHeight) * 100)}%` : ''),
     onClose: () => overlays.closed(settingsPanel),
@@ -1225,7 +1253,7 @@ function release(params) {
   if (scoring.setThrow) scoring.setThrow(params, info);
   body.onEvent = onBodyEvent;
   props.onEvent = onPropEvent;
-  runTime = 0; endTimer = -1; finished = false; edgeToldThisRun = false; lastGroundId = ''; wasOnGround = false;
+  runTime = 0; endTimer = -1; finished = false; runEnd.reset(); edgeToldThisRun = false; lastGroundId = ''; wasOnGround = false;
   trailAcc.mine = 0;
   mayhem.begin(body, spec, myLook);
   if (site.night) mayhem.ignite('night', true);          // (somebody has put a match to it: it is the only light there is)
@@ -2474,10 +2502,16 @@ function snapshot() {
   };
 }
 // test hook: advance the run without rendering (software GL in CI is far slower than real time)
-/** When a run is over: stopped (or sunk, or floating still, or two minutes gone), then a short tail; off the map, sooner. */
+/** When a run is over: stopped (or sunk, or floating still, or two minutes gone), then a short tail; off the map, sooner.
+ *  Since 1.25 also when it has run out of puff (game/runEnd.js), said and heard at once. */
 function runEnds(dt) {
   const stopped = body.state === 'stopped' || body.state === 'sunk';
-  if ((stopped || runTime > 120 || (body.waterState === 'floating' && runTime > 8 && body.stats.speed < 0.4)) && endTimer < 0) endTimer = 1.6;
+  const why = runEnd.step(dt, runTime, body.stats.speed);
+  const over = stopped || runTime > 120 || (body.waterState === 'floating' && runTime > 8 && body.stats.speed < 0.4);
+  if ((over || why) && endTimer < 0) {
+    endTimer = 1.6;
+    if (!over) { hud.toast('Out of puff', 1500); sfx.ding(); }    // (still moving: say why)
+  }
   if (body.position.y < -50 || Math.abs(body.position.x) > 1100 || Math.abs(body.position.z) > 1100) if (endTimer < 0) endTimer = 0.5;
   if (endTimer >= 0) { endTimer -= dt; if (endTimer < 0) finishRun(); }
 }

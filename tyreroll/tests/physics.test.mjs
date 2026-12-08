@@ -606,14 +606,18 @@ test('a tyre rolled across a side slope curves downhill', () => {
 // A tyre crossing a steep slope turns down it (the user watched a fast tyre run across a hill "and just drift down
 // without following the curve": the rigid shape balanced plumb on its uphill shoulder and its spin held it straight)
 // ---------------------------------------------------------------------------------------------------
-test('a fast tyre rolled across a steep slope turns down the fall line within seconds, without falling over', () => {
+// Since 1.25 the turning is a quarter of what 1.22-1.24 had (the player's call: throws drifted off the line aimed), so a
+// fast tyre turns down gently rather than snapping onto the fall line. Measured 2026-12-08, launched 70 deg off the fall
+// line: 8 m/s ends about 11 deg off it after 7 s, 18 m/s about 28 deg off.
+test('a fast tyre rolled across a steep slope turns toward the fall line, gently, without falling over', () => {
   const ter = incline(27, G.pasture);                   // rises toward +z: the fall line is heading 0
-  for (const V of [8, 18]) {
+  for (const [V, lo, hi] of [[8, 0, 25], [18, 15, 45]]) {
     const b = new TyreBody(buildWheelSpec('car', 'steel', 1));
     b.applyLaunch({ speed: V, position: { x: 0, y: 0, z: 0 }, heading: 70 * Math.PI / 180, terrain: ter });
     run(b, ter, 7);
     const h = Math.atan2(-b.velocity.x, -b.velocity.z) * 180 / Math.PI;
-    assert.ok(Math.abs(h) < 25, `${V} m/s across a 27 degree slope: still heading ${h.toFixed(0)} degrees off the fall line after 7 s`);
+    assert.ok(Math.abs(h) < hi, `${V} m/s across a 27 degree slope: still heading ${h.toFixed(0)} degrees off the fall line after 7 s (want under ${hi})`);
+    assert.ok(Math.abs(h) >= lo, `${V} m/s across a 27 degree slope: snapped to ${h.toFixed(0)} degrees off the fall line in 7 s (want a gentle turn, at least ${lo} off)`);
     assert.ok(Math.abs(b.uy) < 0.5, `${V} m/s: it fell over (axle ${b.uy.toFixed(2)} up)`);
   }
 });
@@ -622,7 +626,7 @@ test('a fast tyre rolled across a steep slope turns down the fall line within se
 // (measured on the real hills, 2026-12-07: a car tyre from the gully 75% airborne, still 45-50 degrees off the fall
 // line of a 33 degree slope after 8 s; it should turn down it the way a tyre on smooth ground does). Over a bounce
 // the ground still carries the tyre's whole weight on average, so the turning must not be lost with the bouncing.
-test('a tyre bouncing across a rough steep slope still turns down the fall line', () => {
+test('a tyre bouncing across a rough steep slope still turns toward the fall line', () => {
   const t = Math.tan(30 * Math.PI / 180);
   // rises toward +z (fall line heading 0), with bumps that throw a fast tyre into the air
   const ter = makeTerrain((x, z) => z * t + 0.35 * Math.sin(x / 1.7) * Math.sin(z / 2.1) + 0.25 * Math.sin((x - z) / 1.3), () => G.pasture);
@@ -640,7 +644,9 @@ test('a tyre bouncing across a rough steep slope still turns down the fall line'
     assert.ok(finite(b));
     assert.ok(Emax < E0 + 0.02 * Math.abs(E0) + 5, `${tyre}: energy rose from ${E0.toFixed(0)} J to ${Emax.toFixed(0)} J`);
     assert.ok(air / n > 0.3, `${tyre}: the bumps should make it bounce (in the air ${(100 * air / n).toFixed(0)}% of the time)`);
-    assert.ok(Math.abs(h) < 30, `${tyre} at ${V} m/s across a bumpy 30 degree slope, ${(100 * air / n).toFixed(0)}% in the air: still heading ${h.toFixed(0)} degrees off the fall line after 6 s`);
+    // (1.25, a quarter of the old turning: measured 2026-12-08, car about 25 deg and bike about 39 deg off after 6 s,
+    // from 60; still turning, so the bouncing has not lost it)
+    assert.ok(Math.abs(h) < 50, `${tyre} at ${V} m/s across a bumpy 30 degree slope, ${(100 * air / n).toFixed(0)}% in the air: still heading ${h.toFixed(0)} degrees off the fall line after 6 s`);
   }
 });
 

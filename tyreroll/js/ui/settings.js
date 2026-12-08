@@ -22,7 +22,7 @@ export class SettingsPanel {
         onclick: () => this._press(row, value),
       }, label));
       const noteEl = el('div.tr-set-note', { hidden: true });
-      const node = el('div.tr-set-row', {},
+      const node = el(row.wide ? 'div.tr-set-row.is-wide' : 'div.tr-set-row', {},       // (wide: five choices, across both columns)
         el('div.tr-set-label', { id, text: row.label }),
         el('div.tr-set-opts', { role: 'radiogroup', 'aria-labelledby': id }, ...btns),
         noteEl);

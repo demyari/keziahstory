@@ -4,6 +4,7 @@ import { buildWheelSpec } from '../../js/data/tyres.js';
 import { TyreBody } from '../../js/physics/tyreBody.js';
 import { throwLimits } from '../../js/physics/throw.js';
 import { RampSet, launchRampDef } from '../../js/world/ramps.js';
+import { RunEnd } from '../../js/game/runEnd.js';
 
 export const WHEELS = [['car', 'steel', 1], ['car', 'none', 1], ['roadBike', 'bikeSpoked', 0], ['mtb', 'bikeSpoked', 0], ['truck', 'truckSteel', 1],
   ['motoDirt', 'motoWire', 0], ['tractorRear', 'tractorSteel', 0], ['dragSlick', 'steel', 1], ['aircraft', 'aircraftAlloy', 1]];
@@ -25,9 +26,11 @@ export function simulateThrows(terrain, props, site, { wheels = WHEELS, aims = [
       const b = new TyreBody(spec);
       b.applyThrow({ power, aimYaw: aim, loft: lim.canLift ? 0.08 : 0, tilt: 0, yawOffset: 0, spin: 0.8, position: stand, heading: site.heading, terrain });
       let stopped = false; b.onEvent = (t) => { if (t === 'stopped') stopped = true; };
+      const end = new RunEnd();     // (1.25: the game also calls a run over once it is out of puff, game/runEnd.js)
       const path = [];
       for (let i = 0; i < 60 * seconds && !stopped; i++) {
         b.step(1 / 60, terrain, props); props.update(1 / 60);
+        if (end.step(1 / 60, (i + 1) / 60, b.stats.speed)) stopped = true;
         const g = b.contact && b.contact.active ? b.ground : null;
         path.push([b.position.x, b.position.y, b.position.z, b.velocity.x, b.velocity.z, g ? 0 : 1, b.stats.speed, g && g.id === 'ramp' ? g.rampIndex : -1]);
       }

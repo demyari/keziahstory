@@ -15,9 +15,11 @@
 // held: while the finger is down on the tyre, { fx, fy } is the finger in layer fractions (same space as setTarget), clamped to
 //       a box around the target so the tyre can't leave its spot, and pull 0..1 is how far it has been dragged back (wind-up).
 //
-// Aim, two ways (aimMode): 'spot' (the default): touch or drag the hill above to put a marker where you want the tyre
-// to go; onTarget(fx, fy, done) is told where the finger is (layer fractions) and the game works out the aim (the power stays the player's, 1.24).
-// 'free': drag the upper background sideways = aim, as before.
+// Aim, two ways (aimMode): 'free' (the default again since 1.25, as in 1.20): drag the upper background sideways = aim.
+// 'spot' (chosen in Settings): touch or drag the hill above to put a marker where you want the tyre to go;
+// onTarget(fx, fy, done) is told where the finger is (layer fractions) and the game works out the aim (the power stays
+// the player's, 1.24). The launch ramp's steepness is chosen in Settings too; the aim screen only notes it when it is
+// not Normal (setRamp).
 // Gesture (free aim): drag the upper background sideways = aim. Touch the tyre (or the lower part of the screen), optionally pull back,
 // and fling upward = throw. Release speed over the last ~120 ms -> power, release direction -> small aim nudge.
 
@@ -29,7 +31,8 @@ import { RAMP_LEVELS, RAMP_NORMAL } from '../world/ramps.js';
 const DEG = Math.PI / 180;
 const WINDOW_MS = 120;
 const MODE_KEY = 'tyreroll.flickMode';
-const AIM_KEY = 'tyreroll.aimMode';           // 'spot' (pick a spot on the hill, 1.23) or 'free' (drag the path round)
+const AIM_KEY = 'tyreroll.aim';               // 'free' (drag the path round) or 'spot' (pick a spot, chosen in Settings). A new
+                                               // key in 1.25: 1.23-1.24 started everyone on 'spot' and the player asked for 1.20's aim back
 const PARAMS_KEY = 'tyreroll.throw.v1';
 const THROWN_KEY = 'tyreroll.thrownOnce';      // (older builds: '1' after the first throw)
 const THROWS_KEY = 'tyreroll.throws';          // how many throws so far: the how-to hints show for the first HINT_THROWS
@@ -89,7 +92,7 @@ function storageSetSession(key, v) {
 
 export class FlickInput {
   constructor(element, {
-    onAim = () => {}, onPose = () => {}, onThrow = null, onFlick = null, onModeChange = null, onUnlock = null, onRamp = null,
+    onAim = () => {}, onPose = () => {}, onThrow = null, onFlick = null, onModeChange = null, onUnlock = null,
     onTarget = () => {}, onAimMode = null,
     target = null, maxAim = 35 * DEG, limits = null, spec = null,
   } = {}) {
@@ -99,14 +102,13 @@ export class FlickInput {
     this.onThrow = onThrow || onFlick || (() => {});
     this.onFlick = onFlick;
     this.onModeChange = onModeChange;
-    this.onRamp = onRamp;                // onRamp(level): the − / + buttons by the aim readout (the launch ramp's steepness)
     this.rampLevel = RAMP_NORMAL; this.rampLocked = false;
     this.onUnlock = onUnlock;            // the full controls have just appeared (after the first few throws)
     this._unlockDue = false;
     this.maxAim = maxAim;
     this.enabled = false;
     this.mode = storeGet(MODE_KEY, 'swipe') === 'manual' ? 'manual' : 'swipe';
-    this.aimMode = storeGet(AIM_KEY, 'spot') === 'free' ? 'free' : 'spot';
+    this.aimMode = storeGet(AIM_KEY, 'free') === 'spot' ? 'spot' : 'free';
     this.onTarget = onTarget; this.onAimMode = onAimMode;
     this.target = target || { x: 0.5, y: 0.8, r: 0 };
     this.gesture = null;
@@ -148,21 +150,16 @@ export class FlickInput {
     this.hint = el('div.tr-flick-hint', {},
       el('span.tr-flick-hint-a', { text: 'Drag sideways: aim the yellow path' }),
       el('span.tr-flick-hint-b', { text: 'Flick up: throw' }));
-    // how steep the launch ramp is: lower / higher, with its name and a little wedge that grows (not colour alone)
-    this.rampDown = el('button.tr-btn.tr-btn-ghost.tr-ramp-btn.tr-ctl', { type: 'button', 'aria-label': 'Lower, gentler launch ramp', onclick: () => this._ramp(-1) }, '−');
-    this.rampUp = el('button.tr-btn.tr-btn-ghost.tr-ramp-btn.tr-ctl', { type: 'button', 'aria-label': 'Higher, steeper launch ramp', onclick: () => this._ramp(1) }, '+');
+    // the launch ramp's steepness, when it is not Normal (chosen in Settings): its name, a wedge (not colour alone) and why no medal
     this.rampGlyph = document.createElementNS(NS, 'svg');
     this.rampGlyph.setAttribute('class', 'tr-ramp-glyph'); this.rampGlyph.setAttribute('viewBox', '0 0 28 18'); this.rampGlyph.setAttribute('aria-hidden', 'true');
     this.rampGlyph.innerHTML = '<path d=""/>';
-    this.rampName = el('span.tr-ramp-v');
-    this.rampNote = el('small.tr-ramp-note');
-    this.rampRow = el('div.tr-ramp.tr-ctl', { role: 'group', 'aria-label': 'Launch ramp steepness' },
-      this.rampDown, el('div.tr-ramp-text', {}, el('span.tr-ramp-k', {}, this.rampGlyph, 'Ramp'), this.rampName, this.rampNote), this.rampUp);
+    this.rampText = el('span.tr-ramp-v');
+    this.rampRow = el('div.tr-ramp', { hidden: true }, this.rampGlyph, this.rampText);
     this.top = el('div.tr-throw-top', {}, this.aimLabel, this.rampRow, this.hint);
     this.powerLabel = el('div.tr-flick-power');
 
     this.modeBtn = el('button.tr-btn.tr-btn-ghost.tr-btn-sm.tr-flick-mode.tr-ctl', { type: 'button', onclick: () => this.setMode(this.mode === 'swipe' ? 'manual' : 'swipe') });
-    this.aimModeBtn = el('button.tr-btn.tr-btn-ghost.tr-btn-sm.tr-flick-aimmode.tr-ctl', { type: 'button', onclick: () => this.setAimMode(this.aimMode === 'spot' ? 'free' : 'spot') });
 
     // controls
     this.loftSlider = new VSlider({
@@ -191,7 +188,7 @@ export class FlickInput {
       el('div.tr-throw-padcol', {}, this.pad.el, this.sendBtn));
     this.presetRow = el('div.tr-throw-presets.tr-chips.tr-ctl', { role: 'radiogroup', 'aria-label': 'How you hold it' });
 
-    this.layer = el('div.tr-flick.tr-throw', {}, svg, this.top, this.powerLabel, this.modeBtn, this.aimModeBtn, this.left, this.right, this.presetRow);
+    this.layer = el('div.tr-flick.tr-throw', {}, svg, this.top, this.powerLabel, this.modeBtn, this.left, this.right, this.presetRow);
     this.host.appendChild(this.layer);
 
     this._down = (e) => this._onDown(e);
@@ -352,27 +349,19 @@ export class FlickInput {
     if (emit) try { this.onAim(this.params.aimYaw); } catch (e) { console.error(e); }
   }
 
-  /** Show the launch ramp's steepness (0..4, world/ramps.js RAMP_LEVELS); locked: the daily, where it stays normal. */
+  /** Note the launch ramp's steepness (0..4, world/ramps.js RAMP_LEVELS) on the aim screen, only when it is not Normal;
+   *  locked: the daily, where it is always Normal. Chosen in Settings (1.25; on the aim screen in 1.23-1.24). */
   setRamp(level, locked = false) {
     const n = RAMP_LEVELS.length;
     this.rampLevel = Math.max(0, Math.min(n - 1, level | 0));
     this.rampLocked = !!locked;
     const L = RAMP_LEVELS[this.rampLevel];
-    this.rampName.textContent = L.name;
-    this.rampNote.textContent = locked ? 'daily: same for all' : this.rampLevel > RAMP_NORMAL ? 'for fun: no medals' : '';
-    this.rampNote.hidden = !this.rampNote.textContent;
-    this.rampDown.disabled = locked || this.rampLevel <= 0;
-    this.rampUp.disabled = locked || this.rampLevel >= n - 1;
+    const off = !locked && this.rampLevel !== RAMP_NORMAL;
+    this.rampRow.hidden = !off;
+    this.rampText.textContent = !off ? '' : this.rampLevel > RAMP_NORMAL ? `${L.name} ramp: for fun, no medals` : `${L.name} ramp`;
     this.rampRow.classList.toggle('is-steep', this.rampLevel > RAMP_NORMAL);
     const h = 3 + this.rampLevel * 3.2;      // the wedge: higher for steeper
     this.rampGlyph.firstChild.setAttribute('d', `M2 16 L26 16 L26 ${16 - h} Z`);
-  }
-
-  _ramp(d) {
-    if (!this.enabled || this._thrown || this.rampLocked) return;
-    const want = this.rampLevel + d;
-    if (want < 0 || want >= RAMP_LEVELS.length) return;
-    if (this.onRamp) try { this.onRamp(want); } catch (e) { console.error(e); }
   }
 
   getAim() {
@@ -396,15 +385,13 @@ export class FlickInput {
     if (!silent && this.onModeChange) try { this.onModeChange(this.mode); } catch (e) { console.error(e); }
   }
 
-  /** 'spot': pick a spot on the hill and the game aims for it (the power is still the player's); 'free': drag the path round yourself. */
+  /** 'free': drag the path round yourself; 'spot': pick a spot on the hill and the game aims for it (the power is still the player's). */
   setAimMode(mode, silent = false, save = true) {
-    this.aimMode = mode === 'free' ? 'free' : 'spot';
+    this.aimMode = mode === 'spot' ? 'spot' : 'free';
     if (save) storeSet(AIM_KEY, this.aimMode);
     const spot = this.aimMode === 'spot';
     this.layer.classList.toggle('is-spot', spot);
     this.powerSlider.el.hidden = this.mode !== 'manual';                  // (1.24: the power is the player's, spot or not)
-    this.aimModeBtn.textContent = spot ? '◎ Aim: spot' : '↔ Aim: free';
-    this.aimModeBtn.setAttribute('aria-label', spot ? 'Aiming at a spot you pick. Switch to aiming freely' : 'Aiming freely. Switch to picking a spot to aim at');
     const a = this.hint.querySelector('.tr-flick-hint-a');
     if (a) a.textContent = spot ? 'Touch the hill: pick a spot to hit' : 'Drag sideways: aim the yellow path';
     this._draw();
@@ -679,8 +666,6 @@ export class FlickInput {
     else if (e.key === 'ArrowRight') { this.setAim(this.params.aimYaw - 2 * DEG, true); this._flashArrow(); e.preventDefault(); }
     else if (e.key === 'ArrowUp') { this.powerSlider.set(this.params.power + 0.05, true); e.preventDefault(); }
     else if (e.key === 'ArrowDown') { this.powerSlider.set(this.params.power - 0.05, true); e.preventDefault(); }
-    else if (e.key === '+' || e.key === '=' || e.key === ']') { this._ramp(1); e.preventDefault(); }
-    else if (e.key === '-' || e.key === '_' || e.key === '[') { this._ramp(-1); e.preventDefault(); }
     else if ((e.key === 'Enter' || e.key === ' ') && !/button/i.test(tag || '')) { e.preventDefault(); this._manualSend(); }
   }
 
