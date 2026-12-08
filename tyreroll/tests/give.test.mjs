@@ -88,3 +88,37 @@ test('a slow tyre does not get the give-way: under 4 m/s a house is a wall', () 
   assert.equal(w.down, false);
   P.reset();
 });
+
+test('trees give way like buildings: a car tyre at 13 m/s that reaches a big tree fells it and keeps most of its speed', () => {
+  // (1.26, the user: "trees need to be the same as buildings. The game's supposed to be fun." Before: a car tyre at
+  // 14 m/s lost up to 6 m/s into a nikau or a macrocarpa and bounced off; only the smallest trees ever fell)
+  P.reset();
+  const big = P.trees.trees.filter((t) => !t.S.bush && t.fellJ).sort((a, b) => b.fellJ - a.fellJ).slice(0, 4);
+  assert.ok(big.length >= 3);
+  const loss = [], notes = [];
+  let felled = 0;
+  for (const t of big) for (const ang of [0, 2.1, 4.2]) {
+    const ax = Math.sin(ang), az = Math.cos(ang), sx = t.x - ax * (t.r + 9), sz = t.z - az * (t.r + 9);
+    const one = (off) => {
+      P.reset(); t.collider.broken = off;
+      const b = new TyreBody(buildWheelSpec('car', 'carAlloy', 1));
+      b.applyThrow({ power: 0.5, aimYaw: 0, loft: 0, tilt: 0, yawOffset: 0, spin: 0, position: { x: sx, y: T.heightAt(sx, sz), z: sz }, heading: Math.atan2(ax, az), terrain: T });
+      b.kick(ax * 13 - b.velocity.x, 0, az * 13 - b.velocity.z);
+      let touched = false;
+      for (let i = 0; i < 96; i++) { b.step(1 / 60, T, P); P.update(1 / 60); if (Math.hypot(b.position.x - t.x, b.position.z - t.z) < t.r + 0.6) touched = true; }
+      return { v: Math.hypot(b.vx, b.vz), touched, felled: t.felled };
+    };
+    const clear = one(true), hit = one(false);
+    if (!hit.touched) continue;
+    loss.push(clear.v - hit.v);
+    notes.push(`${t.species}${hit.felled ? '' : ' STOOD'} ${(clear.v - hit.v).toFixed(1)}`);
+    if (hit.felled) felled++;
+  }
+  assert.ok(loss.length >= 4, `the tyre reached a tree in only ${loss.length} throws`);
+  // (a glancing brush, under 4 m/s into the trunk, is not a hit hard enough to fell it, as with a building)
+  assert.ok(felled >= loss.length * 0.75, `felled in ${felled} of ${loss.length}: ${notes.join(', ')}`);
+  assert.ok(mean(loss) < 2.5, `speed lost into a big tree: ${notes.join(', ')}`);
+  P.puppet = true;
+  try { const t = big[0]; P.reset(); assert.equal(t.collider.onGive ? t.collider.onGive(t.collider, 1, 0, 12) : false, false, 'watching: the thrower says what fell'); assert.equal(t.felled, false); }
+  finally { P.puppet = false; P.reset(); }
+});

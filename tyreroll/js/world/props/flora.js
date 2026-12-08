@@ -55,6 +55,15 @@ export const AWARD_FELLED = { key: 'treeFelled', pts: 200, hit: 'Timber!', line:
 export const AWARD_POSSUM = { key: 'possum', pts: 120, hit: 'Possum evicted!', line: 'Possums evicted', group: 'animal' };
 
 function treeOnContact(info) { this._sys._treeHit(this, info); }
+/** A fast tyre goes through a tree as through a building (1.26, physics/tyreBody.js TUNING.give): it comes down, the
+ *  way the tyre was going. Not on the watching phone: the thrower's phone says what fell. */
+// (giveFrac 0.12 on the trunk, half a building's: snapping a trunk takes less than flattening a house)
+function treeOnGive(c, dx, dz) {
+  const S = c._sys, t = c._t;
+  if (S.props.puppet || !t || t.felled || !t.fellJ) return false;
+  t.Jx = dx || 1e-3; t.Jz = dz; S._wake(t); S._fell(t);
+  return true;
+}
 
 // ---------------------------------------------------------------- how they are drawn
 // Every species is one small mesh, one unit tall (scaled by the tree's height), base at the ground. The look comes
@@ -692,7 +701,7 @@ export class TreeSystem {
       t.fellJ = S.fell * k * k;
       t.collider = this.props.addCollider({
         type: 'cylinder', x, z, y0: gy - 0.3, y1: gy + H * S.trunkFrac, r, mass: Infinity, material: { ...WOODY }, stiffness: WOODY.stiffness, damping: WOODY.damping,
-        kind: 'tree', name: label ? `${S.name} (${label})` : S.name, broken: false, onContact: treeOnContact, _sys: this, _t: t,
+        kind: 'tree', name: label ? `${S.name} (${label})` : S.name, broken: false, onContact: treeOnContact, onGive: treeOnGive, giveFrac: 0.12, _sys: this, _t: t,
       });
     }
     if (S.flam && this.props.fire) {
