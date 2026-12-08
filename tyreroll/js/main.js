@@ -550,7 +550,11 @@ const AIM_ROW = { field: 'aimSpot', label: 'Aim', choices: [['Drag', 0], ['Pick 
 const RAMP_ROW = { field: 'ramp', label: 'Launch ramp', wide: true, choices: RAMP_LEVELS.map((L, i) => [L.name, i]) };
 /** Settings: drag to aim (0) or pick a spot (1). Heard at once; the aim screen changes with it if it is up. */
 function chooseAim(v) {
-  flick.setAimMode(Number(v) >= 0.5 ? 'spot' : 'free');
+  // (on the aim screen the change says itself; from the pause sheet mid-run it only takes effect at the next throw,
+  // and must not touch the throw in flight)
+  const live = state === 'aim' && !mpThrow;
+  flick.setAimMode(Number(v) >= 0.5 ? 'spot' : 'free', !live);
+  if (!live) sfx.ui('pop');
   if (settingsPanel) settingsPanel.refresh();
 }
 /** Settings: the launch ramp's steepness. Heard at once (a clunk if the ramp is up and moves, a pop if not). */
@@ -793,6 +797,7 @@ function setupUi() {
     onChange: (k, v) => (k === 'graphics' ? chooseGfx(v) : k === 'aimSpot' ? chooseAim(v) : k === 'ramp' ? chooseRamp(v) : changeSetting(k, v)),
     note: (k) => (k === 'vibration' && !haptics.supported ? 'Not on this phone (the Android app can vibrate)'
       : k === 'ramp' ? (rampChoice > RAMP_NORMAL ? 'Steeper than Normal is for fun: no medals. The daily is always Normal.' : 'The daily is always Normal.')
+        + (state === 'aim' && mpThrow && stands[0] && stands[0].level !== rampChoice ? ' This throw is already set: from the next one.' : '')
       : k === 'aimSpot' ? (flick.aimMode === 'spot' ? 'Touch the hill where you want it to go; the game aims for it.' : 'Drag sideways to aim the yellow path.')
       : k === 'textSize' && textZoom(settings.textSize, innerWidth, innerHeight) < settings.textSize - 0.01
         ? `This screen has room for ${Math.round(textZoom(settings.textSize, innerWidth, innerHeight) * 100)}%` : ''),
@@ -2510,7 +2515,11 @@ function runEnds(dt) {
   const over = stopped || runTime > 120 || (body.waterState === 'floating' && runTime > 8 && body.stats.speed < 0.4);
   if ((over || why) && endTimer < 0) {
     endTimer = 1.6;
-    if (!over) { hud.toast('Out of puff', 1500); sfx.ding(); }    // (still moving: say why)
+    if (!over) { hud.toast(body.waterState ? 'Adrift' : 'Out of puff', 1500); sfx.ding(); }    // (still moving: say why)
+    // called over while it still rolls (out of puff, or the two-minute cap): it slows to a stop and stays there, so
+    // it does not roll on behind the result card breaking things nobody scores (nor, in two-player, change the hill
+    // on one phone after the run is over). Not on the water (it floats) and not off the map.
+    if (!stopped && !body.waterState) body.settle();
   }
   if (body.position.y < -50 || Math.abs(body.position.x) > 1100 || Math.abs(body.position.z) > 1100) if (endTimer < 0) endTimer = 0.5;
   if (endTimer >= 0) { endTimer -= dt; if (endTimer < 0) finishRun(); }

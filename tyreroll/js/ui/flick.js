@@ -376,7 +376,7 @@ export class FlickInput {
     this.mode = mode === 'manual' ? 'manual' : 'swipe';
     if (save) storeSet(MODE_KEY, this.mode);
     this.layer.classList.toggle('is-manual', this.mode === 'manual');
-    this.powerSlider.el.hidden = this.mode !== 'manual';                  // (1.24: shown in 'Aim: spot' too: the power is the player's)
+    this.powerSlider.el.hidden = this.mode !== 'manual';                  // (shown when aiming at a spot too: the power is the player's)
     this.sendBtn.hidden = this.mode !== 'manual';
     this.modeBtn.textContent = this.mode === 'manual' ? '⇄ Button' : '⇄ Swipe';     // shows how you throw now; tap to swap
     this.modeBtn.setAttribute('aria-label', this.mode === 'manual' ? 'Switch to swipe throwing' : 'Switch to power slider and Send it button');

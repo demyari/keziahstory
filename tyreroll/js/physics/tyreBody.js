@@ -46,6 +46,9 @@ const G = 9.81;
 const H = TUNING.substep;          // substep (s)
 const H0 = H;
 const MAX_FRAME = TUNING.maxFrame; // s per step() call
+// settle() (run over, wheel still moving): rate (1/s) speed and spin die away at; held after SETTLE_MAX s on the ground
+// at the latest (within main.js's 1.6 s pause before the result), or SETTLE_AIR s if it is still in the air then
+const SETTLE_RATE = 6, SETTLE_MAX = 1.2, SETTLE_AIR = 5;
 
 // Crown scan: SCAN_MAX samples either side of the filtered-normal "down" direction (see _substep).
 const SCAN_MAX = 14;
@@ -187,6 +190,7 @@ export class TyreBody {
   // ------------------------------------------------------------------------------------------------
   /** A sudden change of velocity (m/s), as from a shove or a hop. Wakes a wheel that had stopped. */
   kick(dvx, dvy, dvz) {
+    if (this._settle >= 0) return;          // (the run is over: nothing sets it going again)
     this.vx += dvx; this.vy += dvy; this.vz += dvz;
     this._stoppedTimer = 0; this._stoppedFired = false;
     if (this.state === 'stopped') this.state = 'rolling';
@@ -198,6 +202,7 @@ export class TyreBody {
    * groundY = terrain height under it. Keeps the run's stats and origin (unlike reset).
    */
   standUp(dx, dz, speed, groundY) {
+    if (this._settle >= 0) return;
     const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
     const yaw = Math.atan2(-dx, -dz);
     const th = -Math.PI / 2, qz = Math.sin(th / 2), qwz = Math.cos(th / 2), sy = Math.sin(yaw / 2), cy = Math.cos(yaw / 2);
@@ -220,7 +225,7 @@ export class TyreBody {
 
   /** Move the wheel somewhere else in one go (down a cave, out the other end), standing up and rolling along (dx, dz). */
   warp(x, y, z, dx, dz, speed) {
-    if (![x, y, z, dx, dz, speed].every(Number.isFinite)) return;
+    if (this._settle >= 0 || ![x, y, z, dx, dz, speed].every(Number.isFinite)) return;
     this.px = x; this.py = y; this.pz = z; this.vy = 0;
     this.standUp(dx, dz, speed, y - this.R - 0.03);
     this.acc = 0;
@@ -255,6 +260,7 @@ export class TyreBody {
     this.ground = null; this._groundReported = null;
     this.state = 'flying';
     this._stoppedTimer = 0; this._stoppedFired = false;
+    this._settle = -1;                         // not settling (see settle())
     this._apex = 0; this._lastH = p.y - this.R; this._wasAirborne = false;
     this._lastSplash = -10; this._wasWet = false;
     this._slipMax = 0; this._nTread = 0; this._nSide = 0; this._sinceContact = 1;
@@ -440,8 +446,43 @@ export class TyreBody {
 
   // ------------------------------------------------------------------------------------------------
   /** Advance by one frame (dt seconds, capped at 0.05) in fixed 1 ms substeps. */
+  /**
+   * The run is over while the wheel is still moving (out of puff, or the time cap): bring it to rest, gently, over
+   * about a second, and then hold it there. It keeps meeting the ground while it slows (so it does not float), but
+   * nothing sets it going again (kick, standUp and warp do nothing), and once at rest it is not simulated at all:
+   * behind the result card it does not roll on downhill breaking things nobody scores, and in two-player the hill
+   * does not go on changing on one phone after the run is over. Cleared by reset() (every launch).
+   */
+  settle() {
+    if (this._settle < 0) this._settle = 0;
+  }
+
   step(dt, terrain, props) {
     if (!(dt > 0)) return;
+    if (this._settle >= 0) {
+      if (this._settle === Infinity) return;                     // at rest for good: nothing changes
+      if (dt > MAX_FRAME) dt = MAX_FRAME;
+      this._settle += dt;
+      // speed and spin die away (smoothed by exp(-rate dt): the same at any frame rate)
+      const k = Math.exp(-SETTLE_RATE * dt);
+      this.vx *= k; this.vy *= k; this.vz *= k;
+      this.Lx *= k; this.Ly *= k; this.Lz *= k;
+      this._omega();
+      const sp = Math.hypot(this.vx, this.vy, this.vz);
+      if ((sp < 0.15 && this._settle > 0.3) || (this._settle > SETTLE_MAX && this.groundContact) || this._settle > SETTLE_AIR) {
+        this.vx = 0; this.vy = 0; this.vz = 0; this.Lx = 0; this.Ly = 0; this.Lz = 0; this._omega();
+        this._settle = Infinity;
+        this.acc = 0;
+        this.stats.speed = 0;
+        if (!this._stoppedFired) {
+          this._stoppedFired = true;
+          this._emit('stopped', { position: { x: this.px, y: this.py, z: this.pz }, distance: this.stats.distance, state: this.state });
+        }
+        this.state = 'stopped';
+        this._sync();
+        return;
+      }
+    }
     // the real terrain offers the surface as a tyre feels it (small soft bumps flattened); stand-ins are used as they are
     if (terrain && terrain.tyreSurface) terrain = terrain.tyreSurface;
     if (dt > MAX_FRAME) dt = MAX_FRAME;

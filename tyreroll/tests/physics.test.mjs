@@ -611,7 +611,7 @@ test('a tyre rolled across a side slope curves downhill', () => {
 // line: 8 m/s ends about 11 deg off it after 7 s, 18 m/s about 28 deg off.
 test('a fast tyre rolled across a steep slope turns toward the fall line, gently, without falling over', () => {
   const ter = incline(27, G.pasture);                   // rises toward +z: the fall line is heading 0
-  for (const [V, lo, hi] of [[8, 0, 25], [18, 15, 45]]) {
+  for (const [V, lo, hi] of [[8, 0, 15], [18, 15, 35]]) {
     const b = new TyreBody(buildWheelSpec('car', 'steel', 1));
     b.applyLaunch({ speed: V, position: { x: 0, y: 0, z: 0 }, heading: 70 * Math.PI / 180, terrain: ter });
     run(b, ter, 7);
@@ -620,6 +620,38 @@ test('a fast tyre rolled across a steep slope turns toward the fall line, gently
     assert.ok(Math.abs(h) >= lo, `${V} m/s across a 27 degree slope: snapped to ${h.toFixed(0)} degrees off the fall line in 7 s (want a gentle turn, at least ${lo} off)`);
     assert.ok(Math.abs(b.uy) < 0.5, `${V} m/s: it fell over (axle ${b.uy.toFixed(2)} up)`);
   }
+});
+
+// (1.25 review: the bars are tight enough that no turning at all fails them. Measured headings after 7 s, at 8 and
+// 18 m/s: slopeSteer 0 gives 18 and 41 degrees, 0.375 (now) 11 and 28, 1.5 (1.22-1.24) 2 and 10.)
+
+// When a run is called over with the tyre still moving (out of puff, or the two-minute cap), the tyre is brought to
+// rest and stays there: behind the result card it must not roll on, speed up downhill and break things nobody
+// scores, and in two-player the hill must not go on changing on one phone after the run is over (1.25 review).
+test('a tyre told to settle comes to rest within the run-end pause and then stays put, touching nothing', () => {
+  const ter = incline(14, G.pasture);                   // rises toward +z: downhill is -z
+  let queried = 0;
+  const props = { queryColliders: () => { queried++; return 0; } };
+  const b = new TyreBody(carSpec());
+  b.applyLaunch({ speed: 7, position: { x: 0, y: 0, z: 0 }, heading: 0, terrain: ter });
+  run(b, ter, 2, props);
+  assert.ok(b.stats.speed > 3, `rolling downhill before it is told to settle (${b.stats.speed.toFixed(1)} m/s)`);
+  b.settle();
+  run(b, ter, 1.5, props);
+  assert.equal(b.state, 'stopped', `at rest 1.5 s after being told (state ${b.state}, ${b.stats.speed.toFixed(2)} m/s)`);
+  const p = { x: b.position.x, y: b.position.y, z: b.position.z }, q = b.quaternion.w;
+  queried = 0;
+  b.kick(3, 2, -5);                                     // (a trampoline or a turbine still in the tail must not wake it)
+  run(b, ter, 6, props);
+  const moved = Math.hypot(b.position.x - p.x, b.position.y - p.y, b.position.z - p.z);
+  assert.ok(moved < 1e-6 && b.quaternion.w === q, `stayed put (moved ${moved.toFixed(4)} m)`);
+  assert.equal(b.stats.speed, 0);
+  assert.equal(queried, 0, 'looked for nothing to hit once at rest');
+  assert.ok(finite(b));
+  // the next throw is an ordinary one again
+  b.applyLaunch({ speed: 7, position: { x: 0, y: 0, z: 0 }, heading: 0, terrain: ter });
+  run(b, ter, 1, props);
+  assert.ok(b.stats.speed > 3 && queried > 0, `a new launch rolls again (${b.stats.speed.toFixed(1)} m/s)`);
 });
 
 // The same on a rough steep hill, where a fast tyre spends most of its time in the air between short, hard landings
