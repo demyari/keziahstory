@@ -39,14 +39,15 @@ export const SITES = [
   { id: 'kmRoad', name: 'Mountain Road', difficulty: 3, theme: 'road', road: true, x: 0, z: 0,
     description: 'Start on the mountain road and see how many hairpins she can follow before the fields take her.' },
   // (1.26, the user's idea: start in a highway tunnel, through the traffic, smash the toll booth, off the cliff, down the hill)
-  { id: 'kmHighway', name: 'Toll Road', difficulty: 2, theme: 'highway', highway: true, x: 200, z: 900, heading: 0,
+  { id: 'kmHighway', name: 'Toll Road', difficulty: 2, theme: 'highway', highway: true, x: 200, z: 860, heading: 0,
     launch: { H: 2.5, L: 12, W: 4 },
     description: 'In the expressway tunnel. Out into the traffic, straight through the toll booth, and over the edge.' },
 ];
 
 // The expressway (1.26): x of the straight down from the top edge; z of the tunnel mouth, the toll plaza and where the
 // road starts to bend east; the road's half width and where the cars drive either side of the middle (the Toll Road
-// tyre starts on the middle line, between them); the second tunnel's mouth (x). The road falls 5 % to the plaza.
+// tyre starts on the middle line, between them); the second tunnel's mouth (x). The road falls 16 % through the tunnel (a
+// game's road: steep enough for a tyre to get going), easing to 4 % through the plaza.
 export const HIGHWAY = { x: 200, top: 1022, portalZ: 780, plazaZ: 664, bendZ: 640, hw: 7.5, lane: 3.6, portal2X: 412, tubeHW: 8.5, tubeH: 8.5 };
 
 // downhill profile of the north hill along s = z + bowl(x): [s, height]
@@ -241,7 +242,7 @@ export function buildKumano(seed) {
 
 /**
  * The expressway and its two tunnels, cut into the hill (h) after the other roads. The road's height is designed, not
- * taken from the hill: 5 % down from the top edge through the tunnel to the plaza, nearly flat through the plaza, then
+ * taken from the hill: 16 % down from the top edge through the tunnel, easing to 4 % through the plaza, nearly flat through the plaza, then
  * 2.5 % down round the bend into the second tunnel. In a tunnel the ground is cut to the road across the tube's width
  * and left as it was beside it (the tube is drawn over the cut, and a lid at the old ground's height over that:
  * props/highway.js); in the open the sides blend back to the hill as a road's do. Straight on from the bend the ground
@@ -264,7 +265,10 @@ function buildHighway(A) {
   const yAt = new Float32Array(n);
   for (let k = 0; k < n; k++) {
     const z = pl.z[k];
-    yAt[k] = pl.s[k] <= sBend ? (z >= 690 ? 239.5 + 0.05 * (z - 690) : 239.5 - 0.01 * (690 - Math.max(W.bendZ, z))) : 239 - 0.025 * (pl.s[k] - sBend);
+    const u = Math.min(70, z - 690);            // (4 % through the plaza, steepening over 70 m to 16 %, then 16 % on up)
+    yAt[k] = pl.s[k] > sBend ? 236.5 - 0.025 * (pl.s[k] - sBend)
+      : z < 690 ? 238.5 - 0.04 * (690 - Math.max(W.bendZ, z))
+      : 238.5 + 0.04 * u + (0.12 / 140) * u * u + 0.16 * Math.max(0, z - 760);
   }
   const step = pl.length / (n - 1);
   const yOf = (t) => { const q = clamp(t / step, 0, n - 1.001), k = q | 0; return lerp(yAt[k], yAt[k + 1], q - k); };
@@ -283,7 +287,7 @@ function buildHighway(A) {
     const x = X0 + (idx % N) * CELL, z = X0 + Math.floor(idx / N) * CELL, y = yOf(t);
     if (inTube(x, z, t)) {
       if (t > sBend && x > end2) return;
-      if (d < W.tubeHW) { h[idx] = y; if (d < HW) flags[idx] |= F.SEALED; }
+      if (d < W.tubeHW) { h[idx] = y; flags[idx] |= F.SEALED; }         // (the walkways too: no grass in a tunnel)
       return;
     }
     if (d < HW + 0.5) { h[idx] = y + 0.06 * (1 - Math.min(1, (d / HW) ** 2)); if (d < HW) flags[idx] |= F.SEALED; }
@@ -291,16 +295,18 @@ function buildHighway(A) {
   });
   pl.heights = yAt;
   A.roads.sealed.push(pl);
-  // the cliff: on the outside of the bend, past a strip for the guard rail, the ground drops away 18 m and comes back
-  // to the hill 40 m out
-  const RAIL = HW + 2.2;
+  // the cliff: on the outside of the bend, past a strip for the guard rail, the ground drops away 14 m to a steep
+  // slope (30 %) that runs on out and down into the hill below (never above the hill: the hill is lower further out,
+  // and the cut fades out at its far edge and at its two ends along the road)
+  const RAIL = HW + 2.2, CR = RAIL + 90;
   const c0 = sBend - 8, c1 = sBend + 70;
   const k0 = pl.s.findIndex((s) => s >= c0), k1 = pl.s.findIndex((s) => s >= c1);
   // (measured from the whole road, so that only the outside of the bend itself is cut, not the road on past it)
-  stampPolyline(grid, pl, RAIL + 44, (idx, d, t, side) => {
+  stampPolyline(grid, pl, CR, (idx, d, t, side) => {
     if (side !== 1 || t < c0 || t > c1 || d < RAIL + 0.6) return;
-    const y = yOf(t) - 18;
-    h[idx] = Math.min(h[idx], lerp(y, h[idx], smoothstep(RAIL + 0.6, RAIL + 44, d)));
+    const y = yOf(t) - 14 - 0.3 * (d - RAIL - 0.6);
+    const w = smoothstep(c0, c0 + 6, t) * (1 - smoothstep(c1 - 24, c1, t)) * (1 - smoothstep(CR - 24, CR, d));
+    h[idx] = Math.min(h[idx], lerp(h[idx], y, w));
   });
   // the guard rail along the cliff edge, every 4 m (props/highway.js puts the rail sections and the chevrons there)
   const rail = [];
@@ -312,7 +318,9 @@ function buildHighway(A) {
   features.push({ type: 'road', name: 'Kumano Expressway', surface: 'sealed', points: polyToPoints(pl, 2), width: HW * 2,
     lane: W.lane, cars: 8, giveFrac: 0.04,
     // (the cars go out of sight just inside the second tunnel, where they turn: traffic.js)
-    hide: [{ x0: W.portal2X + 6, z0: 597, x1: W.portal2X + 90, z1: 597, hw: 12 }] });
+    // and they start just inside the first tunnel (hidden there), so the tyre has the tunnel to itself: the run-up
+    hide: [{ x0: W.portal2X + 6, z0: 597, x1: W.portal2X + 90, z1: 597, hw: 12 }, { x0: X, z0: W.portalZ + 5, x1: X, z1: W.top + 20, hw: 12 }],
+    carsFrom: { x: X, z: W.portalZ + 24 } });
   const at = (z) => { let k = 0; while (k < n - 1 && pl.z[k] > z) k++; return k; };
   const kp = at(W.plazaZ);
   features.push({ type: 'highway', name: 'Kumano Expressway', hw: HW, lane: W.lane, tubeHW: W.tubeHW, tubeH: W.tubeH, pts, rail,

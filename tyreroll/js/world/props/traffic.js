@@ -319,7 +319,15 @@ export class TrafficSystem {
     };
     // the roads: cars on the sealed road (driving on the left), the farmer on the farm track
     for (const road of P.roads || []) {
-      const r = makeRoute(road.pts, false);
+      // (a road whose cars start part way along it: from the point nearest carsFrom on)
+      let pts = road.pts;
+      if (road.carsFrom) {
+        let k0 = 0, best = Infinity;
+        pts.forEach((p, i) => { const d = Math.hypot(p.x - road.carsFrom.x, p.z - road.carsFrom.z); if (d < best) { best = d; k0 = i; } });
+        pts = pts.slice(k0);
+      }
+      if (pts.length < 2) continue;
+      const r = makeRoute(pts, false);
       if (r.len < 200) continue;
       if (road.sealed) {
         this.routes.push(r);
@@ -330,7 +338,7 @@ export class TrafficSystem {
         for (let k = 0; k < (road.cars ?? 4); k++) add(k % 4 === 2 ? 'ute' : 'car', r, { lane, paint: CAR_PAINT[(k * 3 + 1) % CAR_PAINT.length], speed: VEHICLE.car.speed, driver: 'car', dOff: k % 4 === 2 ? UTE_SEAT : CAR_SEAT, giveFrac: road.giveFrac });
       } else {
         // the farm track has gates across it: the farmer works the two longest stretches between them
-        const parts = this._between(r, road.pts).sort((a, b) => b.len - a.len);
+        const parts = this._between(r, pts).sort((a, b) => b.len - a.len);
         if (parts[0]) { this.routes.push(parts[0]); add('quad', parts[0], { lane: 0, paint: 0xc8281e, driver: 'quad', dOff: [-0.15, 0.62, 0] }); }
         if (parts[1]) { this.routes.push(parts[1]); add('ute', parts[1], { lane: 0, paint: 0xf2f2ee, speed: 9, driver: 'car', dOff: UTE_SEAT }); }
       }
@@ -387,10 +395,12 @@ export class TrafficSystem {
       for (let i = 0; i < n; i++) {
         routeAt(r, Math.min(r.len, i * 2), _at);
         const dx = d ? -_at.dx : _at.dx, dz = d ? -_at.dz : _at.dz, x = _at.x + dz * lane, z = _at.z - dx * lane;
+        if (r.hide && r.hide.some((q) => segDist(x, z, q.x0, q.z0, q.x1, q.z1) < q.hw)) continue;     // (out of sight: nothing to go round)
         const k = P.queryColliders(x, z, 3, out);
         for (let j = 0; j < k; j++) {
           const c = out[j];
           if (c.type !== 'box' || c.kind === 'traffic' || c.broken || Math.max(c.hx, c.hz) < 1.2 || /gate/i.test(c.kind || '')) continue;
+          if (c.cy - c.hy > this.terrain.heightAt(x, z) + 2.5) continue;      // (overhead: a tunnel's roof, a sign over the road)
           // the car's middle, in the box's own frame
           const cs = Math.cos(c.yaw || 0), sn = Math.sin(c.yaw || 0), rx = x - c.cx, rz = z - c.cz;
           if (Math.abs(rx * cs - rz * sn) < c.hx + 1.2 && Math.abs(rx * sn + rz * cs) < c.hz + 1.2) { blocked[i] = 1; break; }

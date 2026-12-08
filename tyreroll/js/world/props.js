@@ -492,6 +492,7 @@ export class Props {
       if (Number.isFinite(f.lane)) road.lane = f.lane;
       if (Number.isFinite(f.cars)) road.cars = f.cars;
       if (Number.isFinite(f.giveFrac)) road.giveFrac = f.giveFrac;
+      if (f.carsFrom && Number.isFinite(f.carsFrom.x) && Number.isFinite(f.carsFrom.z)) road.carsFrom = { x: f.carsFrom.x, z: f.carsFrom.z };
       if (Array.isArray(f.hide)) road.hide = f.hide.filter((q) => q && [q.x0, q.z0, q.x1, q.z1, q.hw].every(Number.isFinite));
       this.roads.push(road);
       for (let i = 0; i < pts.length - 1; i++) this.roadIndex.add(pts[i].x, pts[i].z, pts[i + 1].x, pts[i + 1].z, { hw, sealed });
