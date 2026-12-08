@@ -639,9 +639,9 @@ test('a tyre told to settle comes to rest within a few metres and then stays put
   b.settle();
   const z0 = b.position.z;
   run(b, ter, 3, props);
-  // (about 2 s: braked only while it touches the ground, so it comes to rest about when the result card is up)
+  // (about 2 s, a few metres from 8 m/s: braked gently, so it comes to rest about when the result card is up)
   assert.equal(b.state, 'stopped', `at rest 3 s after being told (state ${b.state}, ${b.stats.speed.toFixed(2)} m/s)`);
-  assert.ok(Math.abs(b.position.z - z0) < 3, `it stopped within a few metres (${Math.abs(b.position.z - z0).toFixed(1)} m)`);
+  assert.ok(Math.abs(b.position.z - z0) < 5, `it stopped within a few metres (${Math.abs(b.position.z - z0).toFixed(1)} m)`);
   const p = { x: b.position.x, y: b.position.y, z: b.position.z }, q = b.quaternion.w;
   queried = 0;
   b.kick(3, 2, -5);                                     // (a trampoline or a turbine still in the tail must not wake it)
@@ -676,9 +676,36 @@ test('a settling tyre on a rough hill is never held half fallen over, nor in the
       const went = Math.hypot(b.position.x - p0.x, b.position.z - p0.z);
       const tag = `${tyre} settled after ${after} s heading ${heading}`;
       if (held < 0) bad.push(`${tag}: never came to rest in 12 s`);
-      else if (lean > 15 && lean < 75) bad.push(`${tag}: held leaning ${lean.toFixed(0)} degrees`);
-      if (gap > b.R + 0.4) bad.push(`${tag}: held ${gap.toFixed(1)} m up`);
+      else if (lean > 15 && lean < 75 && !b._stoppedFired) bad.push(`${tag}: held leaning ${lean.toFixed(0)} degrees, still moving`);   // (at rest against a bump is fine)
+      if (gap > b.R * 1.2 + 0.05) bad.push(`${tag}: held ${(gap - b.R).toFixed(2)} m up`);   // (an upright tyre's middle is R/cos(slope) above the ground under it)
       if (went > 12) bad.push(`${tag}: went on ${went.toFixed(0)} m`);
+    }
+  }
+  assert.deepEqual(bad, []);
+});
+
+// (third review: braking in proportion to speed only matched gravity on ground steeper than about 30 degrees, so wide
+// tyres crept on upright at 0.5-0.6 m/s for ever, and on 45 degree rock some ran away tumbling, 90 m)
+test('a settling tyre is held within a few seconds even on very steep ground, every tyre', () => {
+  const bad = [];
+  for (const [name, ter] of [['35 degree pasture', incline(35, G.pasture)], ['45 degree rock', incline(45, G.rock)]]) {
+    for (const t of TYRES) {
+      const r = rimsFor(t.id)[0];
+      for (const [after, heading] of [[0.5, 0], [1.5, 0.7], [3, 0]]) {
+        const b = new TyreBody(buildWheelSpec(t.id, r.id || r, 0));
+        b.applyLaunch({ speed: 8, position: { x: 0, y: 0, z: 0 }, heading, terrain: ter });
+        run(b, ter, after);
+        if (b.state === 'stopped') continue;
+        b.settle();
+        const p0 = { x: b.position.x, z: b.position.z };
+        let held = -1, gone = 0;
+        run(b, ter, 12, null, (bb, s) => { if (s <= 1.6) gone = Math.hypot(bb.position.x - p0.x, bb.position.z - p0.z); if (bb._settle === Infinity) { held = s; return false; } });
+        const went = Math.hypot(b.position.x - p0.x, b.position.z - p0.z), lean = b.lean * 180 / Math.PI;
+        const tag = `${t.id} on ${name}, settled after ${after} s`;
+        if (held < 0 || held > 6) bad.push(`${tag}: ${held < 0 ? 'not held in 12 s' : `held only after ${held.toFixed(1)} s`} (${b.stats.speed.toFixed(2)} m/s, ${went.toFixed(0)} m)`);
+        else if (went - gone > 4) bad.push(`${tag}: went on ${(went - gone).toFixed(1)} m after the result card was up`);
+        else if (lean > 15 && lean < 75 && !b._stoppedFired) bad.push(`${tag}: held leaning ${lean.toFixed(0)} degrees, still moving`);
+      }
     }
   }
   assert.deepEqual(bad, []);

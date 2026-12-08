@@ -155,3 +155,49 @@ test('after the hill is swapped for another place, the new hill gets the effects
   mayhem.setWorld(terrain, props);         // (back to Awhitu for the tests after this one)
   assert.equal(mayhem.trail, props.hot);
 });
+
+// Once the run is over the tyre settles (TyreBody.settle, 1.25): nothing on the hill shoves it, sets it alight or
+// carries it off any more, nor says it did; what was already happening ends quietly; water still puts it out.
+// (third review: a run ended on the flying fox threw the tyre off at wire speed, 40-90 m; a settling tyre could catch
+// fire but not be put out, and a burning one went on scoring behind the result card)
+test('a settling tyre: no shoves, no new fire, no more points for burning, and the flying fox lets it drop', () => {
+  // shoves and their words
+  let b = start(0, 520, 0, -1, 6);
+  b.settle();
+  const v = { x: b.velocity.x, y: b.velocity.y, z: b.velocity.z };
+  mayhem.onEvent('bullHit', { hx: 0, hz: 1, x: 0, y: 0, z: 520 }, true);
+  mayhem.onEvent('bat', { kx: 3, ky: 9, kz: -4 }, true);
+  mayhem.onEvent('traffic', { what: 'honk', kx: 3, ky: 2, kz: 0 }, true);
+  assert.deepEqual({ x: b.velocity.x, y: b.velocity.y, z: b.velocity.z }, v, 'not shoved');
+  assert.deepEqual(toasts, [], 'and nothing says it was');
+  // no new fire
+  mayhem.onEvent('ignite', { name: 'a haybale' }, true);
+  assert.equal(mayhem.onFire, false, 'a settling tyre does not catch');
+  mayhem.end();
+  // already burning: no more points for it once the run is over, and water still puts it out
+  b = start(0, 520, 0, -1, 6);
+  assert.ok(mayhem.ignite('test'));
+  b.settle();
+  scored.length = 0;
+  run(b, 12);
+  assert.deepEqual(scored.map((s) => s.key), [], 'nothing scored after the run is over');
+  mayhem.onEvent('stuff', { what: 'zone', douse: true, x: 0, y: 0, z: 520 }, true);
+  assert.equal(mayhem.onFire, false, 'put out');
+  mayhem.end();
+  // the flying fox: the run ends on the wire (the two-minute cap)
+  b = start(0, 520, 0, -1, 8);
+  const y0 = terrain.heightAt(0, 520) + 12;
+  mayhem.zipOn({ x0: 0, y0, z0: 520, x1: 0, y1: y0 - 20, z1: 400, sag: 2, L: 120 });
+  run(b, 2);
+  assert.ok(mayhem.zip, 'on the wire');
+  b.settle();
+  played.length = 0;
+  run(b, 1 / 60);
+  assert.equal(mayhem.zip, null, 'lets go');
+  assert.ok(Math.hypot(b.velocity.x, b.velocity.z) < 0.5, `dropped, not thrown (${Math.hypot(b.velocity.x, b.velocity.z).toFixed(1)} m/s)`);
+  assert.ok(!played.includes('ting'), 'no end-of-wire flick');
+  const p = { x: b.position.x, z: b.position.z };
+  run(b, 6);
+  assert.ok(Math.hypot(b.position.x - p.x, b.position.z - p.z) < 3, 'and comes to rest below the wire');
+  mayhem.end();
+});

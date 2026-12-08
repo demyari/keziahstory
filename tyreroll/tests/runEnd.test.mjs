@@ -53,3 +53,16 @@ test('nonsense in (not a number) neither throws nor ends the run', () => {
   assert.equal(e.step(NaN, 25, 2), null);
   assert.equal(e.slowFor, 0);
 });
+
+// The game's side (main.js runEnds, which only runs in a browser): read from the source, as tests/spotmedals does.
+import { readFileSync } from 'node:fs';
+const MAIN = process.env.TYREROLL_MAIN || new URL('../js/main.js', import.meta.url);
+test('main.js: every run end but the water settles the tyre, and an end while still moving says why with a sound', () => {
+  const src = readFileSync(MAIN, 'utf8');
+  const m = src.match(/\nfunction runEnds\(dt\) \{\n([\s\S]*?)\n\}\n/);
+  assert.ok(m, 'runEnds is there');
+  const body = m[1];
+  assert.match(body, /if \(!body\.waterState\) body\.settle\(\);/, 'settled at every end but on the water (an already stopped tyre too)');
+  for (const why of ['Out of puff', 'Adrift', "Time\\'s up"]) assert.ok(body.includes(why), `says "${why}"`);
+  assert.match(body, /hud\.toast\([^;]+;\s*sfx\.ding\(\);/, 'with a sound');
+});

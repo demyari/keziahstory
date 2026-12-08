@@ -196,7 +196,7 @@ export class Mayhem {
   // ------------------------------------------------------------------ the tyre's own fire
   ignite(from, free = false) {
     const b = this.body;
-    if (this.onFire || !b || b.submerged > 0.05) return false;
+    if (this.onFire || !b || b.submerged > 0.05 || (b.settling && !free)) return false;    // (not once the run is over)
     this.onFire = true; this.fireT = 0; this.ticks = 0; this.fires++;
     this.lamp.color.setHex(fireLamp(this.look));
     this.sfx.play('ignite', 1);
@@ -265,10 +265,10 @@ export class Mayhem {
         } else if (w === 'rocket') { sfx.whoosh(1); }
         else if (w === 'zone') {
           if (d.snd) sfx.play(d.snd, 0.9);
+          if (d.douse && mine) this.douse();          // (water puts it out, run over or not)
           if (b) {
             if (d.vy && b.velocity.y < d.vy) b.kick(0, d.vy - b.velocity.y, 0);
             if (d.slow) b.kick(b.velocity.x * (d.slow - 1), 0, b.velocity.z * (d.slow - 1));
-            if (d.douse) this.douse();
             if (d.zip) this.zipOn(d.zip);
             if (d.camera && this.hud && this.hud.toast) this.hud.toast(`📸 ${Math.round((d.speed || 0) * 3.6)} km/h in a 50 zone`, 1800);
           }
@@ -287,7 +287,7 @@ export class Mayhem {
         else {
           if (d.snd) sfx.play(d.snd, w === 'smash' ? 1 : 0.7);
           if (w === 'smash') rig.addShake(0.3);
-          if (w === 'smash' && d.douse && b) this.douse();
+          if (w === 'smash' && d.douse && mine) this.douse();
           if (w === 'smash' && d.vy && b) {
             // down the hole and back out through the roof
             if (b.velocity.y < d.vy) b.kick(0, d.vy - b.velocity.y, 0);
@@ -382,7 +382,7 @@ export class Mayhem {
 
   _zip(dt) {
     const K = this.zip, Z = K.z, b = this.body;
-    if (b.settling) { this.zip = null; return; }          // (the run is over on the wire: it lets go and drops off)
+    if (b.settling) { this.zip = null; b.letGo(); return; }     // (the run is over on the wire: it lets go and drops)
     const R = this.spec ? this.spec.outerRadius : 0.4;
     const hyp = Math.hypot(Z.L, Z.y0 - Z.y1) || 1, dx = (Z.x1 - Z.x0) / Z.L, dz = (Z.z1 - Z.z0) / Z.L;
     // the wire's own slope where the tyre is (steeper at the top, because it sags)
@@ -421,7 +421,7 @@ export class Mayhem {
           this.trail.push({ x: p.x + (rand() - 0.5) * 0.5, z: p.z + (rand() - 0.5) * 0.5, y: T.heightAt(p.x, p.z), t: 4.5 + rand() * 3.5 });
           if ((this.trailN++ & 1) === 0) this.splat(p.x, p.z, 1.0 + Math.random() * 0.5, 0x15120f);
         }
-        if (this.trailM >= 40) { this.trailM -= 40; if (this.score) this.score(AWARD_TRAIL, 'trail' + this.trailN); }
+        if (this.trailM >= 40) { this.trailM -= 40; if (this.score && !b.settling) this.score(AWARD_TRAIL, 'trail' + this.trailN); }
       }
     }
     this.lastX = p.x; this.lastZ = p.z;
@@ -478,7 +478,7 @@ export class Mayhem {
         this._trail(dt, b);
         const gid = b.ground && b.ground.id;
         if (b.submerged > 0.08 || b.waterState || gid === 'water') this.douse();
-        else if (this.score && Math.floor(this.fireT / 5) > this.ticks) { this.ticks++; this.score(AWARD_BURNING, `burn${this.fires}_${this.ticks}`); }
+        else if (this.score && !b.settling && Math.floor(this.fireT / 5) > this.ticks) { this.ticks++; this.score(AWARD_BURNING, `burn${this.fires}_${this.ticks}`); }
       } else { this.lastX = NaN; }
       if (this.bees > 0) {
         // they follow the tyre for a while
