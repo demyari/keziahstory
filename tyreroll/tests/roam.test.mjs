@@ -235,10 +235,10 @@ test('the same seed deals the same hill whatever the animals did, and whatever r
   const a = new Props(new Terrain()), b = new Props(new Terrain()), c = new Props(new Terrain());
   const dT = new Terrain(), d = new Props(dT);
   const deal = (p) => { p.shuffle(777, 'bigAir'); return p.stuff.roamers.map((o) => (o.out ? '-' : `${o.x0.toFixed(2)},${o.z0.toFixed(2)}`)).join(';'); };
-  // phone b: the animals have wandered; phone c: the last round had the homestead's ramps up (they put loose stuff away;
-  // Te Hihi's did until its ramps were planned again for the 1.23 launch)
+  // phone b: the animals have wandered; phone c: the last round had Possum Run's ramps up (they put loose stuff away;
+  // Te Hihi's did until its ramps were planned again for the 1.23 launch, the homestead's until the 1.25 re-plan)
   b.animals.list.forEach((m, i) => { m.x += 25 * Math.cos(i); m.z += 25 * Math.sin(i); });
-  c.keepOff(RAMP_DATA.homestead);
+  c.keepOff(RAMP_DATA.possumRun);
   assert.ok(c.stuff.list.some((o) => !o.roam && o.off), 'the ramps put something away (the test needs them to)');
   const A = deal(a).split(';');
   // phone d: the last round's ramps are still on its ground (the host's menu puts up the ramps of the spot it shows)
@@ -292,7 +292,7 @@ test('the big paddocks are cut up: cross fences, from fence to fence', () => {
 });
 
 test('two players: the round comes with a seed, both get the same one, and the rematch gets another', async () => {
-  assert.equal(PROTOCOL, 18);      // 18: slower launch, fences give way, the hills planned again (1.24). 17: the hills planned again for the new launch and hit assist (1.23). 16: the ramp's steepness ('rl'), walls and falling buildings (1.22). 15: more places, the area from the spot (1.21). 14: the farm filled in, the caves gone (1.18, 1.19). 13: traffic (1.17). 12: boosts gone, looks travel with the tyre (1.17). 11: taking turns, the watcher plays a recording (1.16b). 10: events carry their round; fire, the plane and the balloon are told too (v1.16)
+  assert.equal(PROTOCOL, 19);      // 19: the hills planned again, a weaker slope steer, runs end when out of puff, the tyre settles at the end (1.25). 18: slower launch, fences give way, the hills planned again (1.24). 17: the hills planned again for the new launch and hit assist (1.23). 16: the ramp's steepness ('rl'), walls and falling buildings (1.22). 15: more places, the area from the spot (1.21). 14: the farm filled in, the caves gone (1.18, 1.19). 13: traffic (1.17). 12: boosts gone, looks travel with the tyre (1.17). 11: taking turns, the watcher plays a recording (1.16b). 10: events carry their round; fire, the plane and the balloon are told too (v1.16)
   const mk = () => ({ onOpen: null, onMessage: null, onClose: null, open: false, sent: [], other: null,
     host() { return Promise.resolve({ port: 1, ips: ['10.0.0.1'] }); },
     join() { this.open = true; this.other.open = true; this.other.onOpen('peer'); this.onOpen('peer'); return Promise.resolve(); },

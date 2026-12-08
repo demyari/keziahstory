@@ -59,10 +59,11 @@ const ROLLS = [
   ['campChaos', 'earthmover', 'tractorSteel', 7, 0.3],  // a tent flattened
   ['switchback', 'earthmover', 'tractorSteel', 7, 0.64], // a dead tree felled (1.25: in place of a show-day roll that only broke wire)
   ['harbourView', 'earthmover', 'tractorSteel', 3, 0],   // an explosion, a zone
-  ['switchback', 'earthmover', 'tractorSteel', 3, 0.548], // something you roll onto (a zone)
+  ['harbourView', 'earthmover', 'tractorSteel', 3, -0.2], // something you roll onto (a zone; 1.25 re-plan: in place of switchback's)
   // (1.23 and again 1.24: the launch, the fences and the re-planned hoops and ramps changed where throws go, so the rolls
   // are picked again to cover every kind of thing broken. 1.25: the weaker slope steer moved them again, and the camp
-  // roll no longer reaches its tree. The checks below are the same.)
+  // roll no longer reaches its tree; after the re-plan of
+  // ramps and hoops, switchback's zone roll misses it. The checks below are the same.)
 ];
 
 test('after a real roll the watcher\'s hill has exactly the same things broken as the thrower\'s', () => {
