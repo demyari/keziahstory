@@ -275,9 +275,9 @@ html, body { overscroll-behavior: none; }
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
   touch-action: manipulation;
 }
-/* (Tune says the most, and is the one that gives way on a narrow phone: the others keep their 48 px, 1.25) */
-.tr-tabs[data-n="3"] { grid-template-columns: minmax(48px, 1fr) minmax(0, 1.7fr) minmax(48px, 1fr); }
-.tr-tabs[data-n="2"] { grid-template-columns: minmax(48px, 1fr) minmax(0, 1.7fr); }
+/* (Tune says the most; on a narrow phone every tab still keeps its 48 px, 1.25) */
+.tr-tabs[data-n="3"] { grid-template-columns: minmax(48px, 1fr) minmax(48px, 1.7fr) minmax(48px, 1fr); }
+.tr-tabs[data-n="2"] { grid-template-columns: minmax(48px, 1fr) minmax(48px, 1.7fr); }
 .tr-tabs[data-n="5"] { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; }
 .tr-tabs[data-n="5"] .tr-tab { padding: 3px 2px; }
 .tr-tabs[data-n="5"] .tr-tab-k { font-size: 13px; }
@@ -735,8 +735,9 @@ html, body { overscroll-behavior: none; }
 .tr-res-p { text-align: right; font-weight: 900; font-variant-numeric: tabular-nums; }
 .tr-res-best { display: grid; gap: 4px; }
 .tr-res-lines[hidden], .tr-res-toggle[hidden] { display: none; }
-.tr-res-tools { display: flex; gap: 8px; }
-.tr-res-tools > .tr-btn { flex: 1 1 0; min-width: 0; min-height: 48px; font-size: 15px; padding-left: 8px; padding-right: 8px; }
+.tr-res-tools { display: flex; flex-wrap: wrap; gap: 8px; }
+/* (a button is never narrower than its words: where the row has no room, it wraps, 1.25) */
+.tr-res-tools > .tr-btn { flex: 1 1 0; min-width: max-content; min-height: 48px; font-size: 15px; padding-left: 8px; padding-right: 8px; }
 .tr-res-share[hidden] { display: none; }
 .tr-res-bestbit[hidden] { display: none; }
 .tr-res-tools > .tr-res-settings { flex: 0 0 48px; padding: 0; font-size: 22px; }
@@ -972,6 +973,11 @@ html, body { overscroll-behavior: none; }
    lines rather than push Settings off the panel, 1.25) */
 .tr-sites-panel .tr-panel-title { min-width: 0; flex: 0 1 auto; white-space: normal; line-height: 1.05; }
 @media (max-width: 400px) { .tr-sites-panel .tr-panel-title { font-size: 17px; margin-right: 6px; } }
+/* (narrower still, a 360 dp phone at a larger display size: the Ramps switch and Settings go to a second line) */
+@media (max-width: 345px) {
+  .tr-sites-panel .tr-panel-head { flex-wrap: wrap; }
+  .tr-sites-panel .tr-panel-title { flex: 1 1 calc(100% - 64px); white-space: nowrap; }
+}
 
 /* ---- two-player chat: a round button, a line that pops up beside it, and a small box ---- */
 .tr-chat { position: absolute; inset: 0; pointer-events: none; z-index: 6; --ct: var(--tr-sat); --cs: var(--tr-sal); }

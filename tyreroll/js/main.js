@@ -915,6 +915,7 @@ function prepareRound(sel, keep = false) {
   if (keep) { stopWatch(); mpThrow = null; if (mpTurns && mpOn()) props.puppet = true; } else { cleanupRun(); props.shuffle(Number.isFinite(sel.seed) && sel.seed ? sel.seed : newSeed(), sel.siteId); }
   selection = sel;
   hud.hideResult();
+  overlays.clear();        // (Settings opened from the result card: the round starts without it, 1.25)
   menu.hide();
   spec = specFor(sel);
   myLook = lookItems(sel.look);
@@ -1919,6 +1920,7 @@ function mpEnded(reason) {
 
 function mpTidy(message) {
   gate.clear(); mpGone = '';
+  overlays.clear();
   mpBusy(false);
   removeGhost();
   chat.hide(); chat.clear(); mpTurns = false;

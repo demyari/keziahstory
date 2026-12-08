@@ -29,3 +29,15 @@ test('the result card has a Settings button too: two-player "Again!" goes straig
   const main = readFileSync(new URL('../js/main.js', import.meta.url), 'utf8');
   assert.match(main, /hud\.onSettings = \(\) => \{ overlays\.open\(settingsPanel\); sfx\.ui\('pop'\); \};/, 'and main.js gives it Settings');
 });
+
+test('Settings opened from the result card does not stay up over the next round (two-player: the other phone starts it)', () => {
+  // (second review of the result card's cog: with Settings left open over the aim screen, the throw presets and the
+  // aim layer at the screen's edges still took taps beside the panel)
+  const main = readFileSync(new URL('../js/main.js', import.meta.url), 'utf8');
+  const prep = main.match(/\nfunction prepareRound\(sel, keep = false\) \{\n([\s\S]*?)\n\}\n/);
+  assert.ok(prep, 'prepareRound is there');
+  assert.match(prep[1], /hud\.hideResult\(\);\s*\n\s*overlays\.clear\(\);/, 'every new round closes what was open over the card');
+  const tidy = main.match(/\nfunction mpTidy\(message\) \{\n([\s\S]*?)\n\}\n/);
+  assert.ok(tidy, 'mpTidy is there');
+  assert.match(tidy[1], /overlays\.clear\(\);/, 'and so does leaving a two-player game');
+});
