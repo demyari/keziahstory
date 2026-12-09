@@ -17,7 +17,7 @@
 //   sky { top, horizon, fog, near, far, sunDir, sun, sunI, hemiSky, hemiGround, hemiI }
 //   tint { high: [from, to] }    heights over which the grass pales toward the tops
 //   groundNames { groundId: label }   what the HUD calls a ground here
-import { buildKumano, SITES as KM_SITES } from './terrain/kumano.js';
+import { buildKumano, SITES as KM_SITES, fujiOuter, fujiFarColor } from './terrain/kumano.js';
 import { SITE_DEFS, EXTRA_SITES } from './terrain/build.js';
 import { buildGhandruk, SITES as NP_SITES, LOOK as NP_LOOK } from './terrain/ghandruk.js';
 import { buildKenepuru, SITES as MS_SITES, LOOK as MS_LOOK } from './terrain/kenepuru.js';
@@ -32,30 +32,30 @@ export const AREAS = [
     build: null, look: null, kit: 'nz', siteIds: AWHITU_SITE_IDS,
   },
   {
-    id: 'kumano', name: 'Kumano', place: 'Kumano hills, Japan',
-    blurb: 'A bowl of golden rice terraces under the cedars. Torii, lanterns, a pagoda and the village by the river.',
+    id: 'kumano', name: 'Fuji', place: 'Mount Fuji, Japan',
+    blurb: 'Down the north side of Fuji: snow and black ash, a ravine, old lava under the pines, tea, a pagoda, the bullet train and the lake.',
     build: buildKumano, kit: 'kumano', siteIds: KM_SITES.map((s) => s.id),
-    meshScale: 1.3,       // (the ground mesh needs more squares to show a whole bowl of terraces)
+    meshScale: 1.3,       // (the ground mesh needs more squares to show the ash ribs, the lava and the crater)
     look: {
       palette: {
-        0: 0xb29a4a,   // pasture -> harvested paddy: golden rice stubble
-        1: 0x4c5e2e,   // long grass -> terrace banks, undergrowth and the forest floor (dark: from afar it reads as the woods)
-        2: 0x5a4a36,   // mud -> paddy mud
-        3: 0x9a958a,   // sand -> river shingle
-        4: 0x8e8c86,   // rock -> stone terrace walls (granite)
+        0: 0x5d7a2c,   // pasture -> tea rows, village grass: deep green
+        1: 0x3c4a2a,   // long grass -> the forest floor under the pines (dark: from afar it reads as the woods)
+        2: 0x4e4234,   // mud -> paddy mud
+        3: 0x2e2a29,   // sand -> the ash and scoria of the mountain, and the lake's dark volcanic sand: red-black
+        4: 0x34302e,   // rock -> old lava: near black
         5: 0x46542a,   // scrub -> bamboo litter
-        6: 0xd8d2c2,   // shell -> raked shrine gravel, shingle
-        7: 0x5c5a50,   // mudflat -> river bed
-        8: 0xa8a294,   // gravel paths
+        6: 0xeef0f2,   // shell -> snow
+        7: 0x4c4a44,   // mudflat -> stream bed
+        8: 0x6a625a,   // gravel -> railway ballast, paths
         9: 0x3e4044,   // asphalt
-        10: 0x6f8a86,  // paddy and river water: grey-green, sky in it
+        10: 0x6f8a86,  // paddy water: grey-green, sky in it
         11: 0xe8e4d4,  // road paint
-        12: 0xa08a3c,  // darker stubble rows
-        13: 0x8a7a52,  // worn
+        12: 0x4f6a26,  // darker tea rows
+        13: 0x6a5a48,  // worn
       },
       sea: [0x8fb6a8, 0x4f8a84, 0x2f6670],
-      ring: { grass: 0x3c5a30, high: 0x2f4a2a, sand: 0x8a867a, shallow: 0x5e6a5c },
-      outer: (x, z, n2) => 150 + 140 * (0.5 + 0.5 * n2.fbm(x / 700, z / 700, 3)),
+      ring: { grass: 0x3c5a30, high: 0x2f4a2a, sand: 0x3a3634, shallow: 0x5e6a5c, color: fujiFarColor },
+      outer: (x, z, n2) => Math.max(150 + 140 * (0.5 + 0.5 * n2.fbm(x / 700, z / 700, 3)), fujiOuter(x, z)),   // (the mountain goes on up to the north-west)
       skyline: (sd, n2, a) => {
         const ridge = 0.5 + 0.5 * n2.fbm(a * 6, 2.3, 4);
         return { h: 220 + 380 * ridge * ridge + 120 * Math.pow(Math.abs(n2.noise(a * 24, 1.7)), 0.8) * ridge, snow: 0 };
@@ -64,7 +64,7 @@ export const AREAS = [
       sky: { top: 0x4a86c0, horizon: 0xdbe4e2, fog: 0xc8d4d2, near: 320, far: 2500, sunDir: [0.72, 0.42, 0.55],
         sun: 0xffdcae, sunI: 2.7, hemiSky: 0xd2e0ee, hemiGround: 0x6a5a3a, hemiI: 0.85 },
       tint: { high: [210, 320] },
-      groundNames: { pasture: 'Rice stubble', longGrass: 'Grass bank', rock: 'Stone wall', sand: 'River shingle' },
+      groundNames: { pasture: 'Tea field', longGrass: 'Forest floor', rock: 'Old lava', sand: 'Black sand', shell: 'Snow' },
     },
   },
   {

@@ -43,6 +43,10 @@ export const GROUNDS = {
   // A flooded rice paddy (Kumano, 1.21): a hand of water over soft, sticky mud. Not deep enough to float a tyre (it
   // rolls on the mud underneath) but it grabs and splashes. Added last so every older ground keeps its index.
   paddy: { id: 'paddy', name: 'Rice paddy', mu: 0.3, rollRes: 0.22, restitution: 0.03, stiffness: 5e4, damping: 1.3e4, sinkage: 0.1, drag: 0.9, isWater: false, color: 0x5a6a50 },
+  // Volcanic ash and scoria on the flank of Fuji (1.28): packed cinders, loose on top. Fast (the tyre rides on it rather
+  // than ploughing, as climbers run down the 'sand run'), a little loose (0.5), and dead underfoot: almost no bounce.
+  // Added last so every older ground keeps its index.
+  ash: { id: 'ash', name: 'Volcanic ash', mu: 0.5, rollRes: 0.03, restitution: 0.1, stiffness: 2.5e5, damping: 9e3, sinkage: 0.02, drag: 0, isWater: false, color: 0x3a302c },
 };
 
 // Display-only extras (do not affect physics): HUD label, a short player hint, the colour a tyre track leaves,
@@ -59,6 +63,7 @@ const DISPLAY = {
   shell: { label: 'Shell bank', hint: 'crunchy cockle shell', trackColor: 0xbdb6a5, rough: 'gentle' },
   water: { label: 'Water', hint: 'splash!', trackColor: 0x2f5c60, rough: 'flat' },
   paddy: { label: 'Rice paddy', hint: 'water over mud: it grabs', trackColor: 0x3a4436, rough: 'flat' },
+  ash: { label: 'Volcanic ash', hint: 'loose cinders, fast and dead', trackColor: 0x241c1a, rough: 'ribs and cinders' },
 };
 for (const [k, d] of Object.entries(DISPLAY)) Object.assign(GROUNDS[k], d);
 

@@ -699,7 +699,7 @@ export class Sfx {
       const g = String(groundId || '').toLowerCase();
       let bright = 1, rumble = 1, tex = 0.25;
       if (/seal|tarmac|asphalt/.test(g)) { bright = 2.2; tex = 0.18; rumble = 0.7; }
-      else if (/gravel|road|metal|rock/.test(g)) { bright = 2.8; tex = 0.55; rumble = 0.9; }
+      else if (/gravel|road|metal|rock|ash/.test(g)) { bright = 2.8; tex = 0.55; rumble = 0.9; }
       else if (/mud|swamp|sand/.test(g)) { bright = 0.45; tex = 0.35; rumble = 1.2; }
       else if (/long|scrub|gorse|bush/.test(g)) { bright = 1.4; tex = 0.45; rumble = 0.8; }
       else if (/water|paddy/.test(g)) { bright = 0.6; tex = 0.6; rumble = 0.3; }

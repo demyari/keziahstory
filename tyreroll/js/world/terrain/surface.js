@@ -42,7 +42,7 @@ const HIGH = [120, 190];
 // ground index -> layer (mud/water need the height to decide, see layerOf)
 const BASE_LAYER = GROUND_LIST.map((g) => (
   g === G.pasture || g === G.gravelRoad || g === G.sealedRoad ? 0 : g === G.longGrass ? 1 : g === G.mud ? 2 : g === G.sand ? 3
-    : g === G.rock ? 4 : g === G.scrub ? 5 : g === G.shell ? 6 : g === G.paddy ? 2 : 7));
+    : g === G.rock ? 4 : g === G.scrub ? 5 : g === G.shell ? 6 : g === G.paddy ? 2 : g === G.ash ? 3 : 7));
 const MUD = G.mud.index, WATER = G.water.index;
 
 /** Layer of grid cell k (ground index gi, height hk). */

@@ -25,7 +25,7 @@ export const G = {
   pasture: GROUNDS.pasture.index, longGrass: GROUNDS.longGrass.index, mud: GROUNDS.mud.index,
   gravel: GROUNDS.gravelRoad.index, sealed: GROUNDS.sealedRoad.index, sand: GROUNDS.sand.index,
   rock: GROUNDS.rock.index, scrub: GROUNDS.scrub.index, shell: GROUNDS.shell.index, water: GROUNDS.water.index,
-  paddy: GROUNDS.paddy.index,
+  paddy: GROUNDS.paddy.index, ash: GROUNDS.ash.index,
 };
 
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());

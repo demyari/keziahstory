@@ -380,7 +380,9 @@ function buildOuterRing(terrain, n2, levels) {
       else if (Math.abs(z) === 1024) y = edgeInterp(H, x, z, true, edgeStep(x, z));
       else y = H(x, z);
       P[k] = x; P[k + 1] = y; P[k + 2] = z;
-      if (y < 0) { c[0] = shallow[0]; c[1] = shallow[1]; c[2] = shallow[2]; }
+      const own = rc.color && !inside ? rc.color(x, z, y, n2) : null;     // (an area can colour its own far land: look.ring.color)
+      if (own !== null && own !== undefined) { const o = hex(own); c[0] = o[0]; c[1] = o[1]; c[2] = o[2]; }
+      else if (y < 0) { c[0] = shallow[0]; c[1] = shallow[1]; c[2] = shallow[2]; }
       else if (y < 3) { c[0] = sand[0]; c[1] = sand[1]; c[2] = sand[2]; }
       else { c[0] = grass[0]; c[1] = grass[1]; c[2] = grass[2]; mixIn(c, high, 0.3 + 0.3 * n2.noise(x / 400, z / 400)); }
       Cc[k] = toLin(c[0]); Cc[k + 1] = toLin(c[1]); Cc[k + 2] = toLin(c[2]);

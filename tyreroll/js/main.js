@@ -1493,7 +1493,7 @@ function ghostPlayEvent(ev, lateMs = 0) {
     if (ev.h > 0.5) rig.addShake(Math.min(0.5, ev.h * 0.04));
     if (ev.h > 0.8) rig.land(Math.min(1, ev.h / 8));       // (the view dips with a hard landing; turning only, so fine to watch)
     const p = ghost.position, g = ev.g;
-    const col = g === 'mud' ? 0x5a4630 : g === 'paddy' ? 0xb8c4b0 : g === 'sand' ? 0x2e2b2a : g === 'gravelRoad' ? 0xb8ab90 : g === 'sealedRoad' ? 0x9a9a9a : g === 'water' ? 0xe6f4ff : 0x6f9a3c;
+    const col = g === 'mud' ? 0x5a4630 : g === 'paddy' ? 0xb8c4b0 : g === 'sand' ? 0x2e2b2a : g === 'ash' ? 0x4a3e3a : g === 'gravelRoad' ? 0xb8ab90 : g === 'sealedRoad' ? 0x9a9a9a : g === 'water' ? 0xe6f4ff : 0x6f9a3c;
     particles.emit(Math.round(Math.min(40, 6 + ev.h * 8)), p.x, terrain.heightAt(p.x, p.z) + 0.05, p.z, ghost.velocity.x * 0.25, 1.2, ghost.velocity.z * 0.25, 1.6 + ghost.spec.outerRadius, col, 1.0, 0.6, 2);
     lookPuff(ghost.look, p.x, terrain.heightAt(p.x, p.z), p.z, ghost.velocity.x, ghost.velocity.z, ev.h);
   } else if (ev.e === 's') {
@@ -1656,7 +1656,7 @@ function dustBurst(n, ground) {
   const kick = Math.min(sp, 25), up = 1.0 + kick * 0.07, back = kick * 0.12;
   const id = g.id || '';
   const grassy = !id || GRASSY.test(id);
-  const col = id === 'mud' ? 0x5a4630 : id === 'paddy' ? 0xb8c4b0 : id === 'sand' ? 0x2e2b2a : id === 'gravelRoad' ? 0xb8ab90 : id === 'sealedRoad' ? 0x9a9a9a : id === 'water' ? 0xe6f4ff : grassy ? 0xb89a6a : 0x6f9a3c;
+  const col = id === 'mud' ? 0x5a4630 : id === 'paddy' ? 0xb8c4b0 : id === 'sand' ? 0x2e2b2a : id === 'ash' ? 0x4a3e3a : id === 'gravelRoad' ? 0xb8ab90 : id === 'sealedRoad' ? 0x9a9a9a : id === 'water' ? 0xe6f4ff : grassy ? 0xb89a6a : 0x6f9a3c;
   const k = Math.max(1, Math.round(n));
   particles.emit(k, x, y, z, v.x * 0.1 + bx * back, up, v.z * 0.1 + bz * back, 0.8 + R, col, 0.9, 0.8, 2);
   if (grassy) particles.emit(k + 1, x, y + 0.05, z, bx * back * 0.7, up * 1.15, bz * back * 0.7, 1 + R, 0xb4e05a, 1.2, 0.45, 1.6);
