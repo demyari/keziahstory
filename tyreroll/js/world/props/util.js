@@ -210,7 +210,23 @@ export function materials() {
     wire: wireMaterial(),
     power: new THREE.LineBasicMaterial({ color: 0x2a2a2a }),
   };
+  for (const m of Object.values(_mats)) m.userData.shared = true;
   return _mats;
+}
+
+/** Free a mesh tree's geometry, unshared materials and their textures. */
+export function disposeTree(root) {
+  if (!root) return;
+  root.traverse((o) => {
+    if (o.geometry && (!o.geometry.userData || !o.geometry.userData.shared)) o.geometry.dispose();
+    const ms = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
+    for (const m of ms) {
+      if (m.userData && m.userData.shared) continue;
+      for (const v of Object.values(m)) if (v && v.isTexture && (!v.userData || !v.userData.shared)) v.dispose();
+      m.dispose();
+    }
+    if (o.isInstancedMesh && o.dispose) o.dispose();
+  });
 }
 
 export function instanced(geometry, material, count, name) {

@@ -920,3 +920,34 @@ test('on level ground a straight throw stays straight and a leaning tyre still c
   run(l, ter, 5);
   assert.ok(l.position.x > 3, `leaning right: went ${l.position.x.toFixed(1)} m toward +x (want a carve to the right)`);
 });
+
+test('touching more than 16 props in quick succession still reports an impact for every prop, and step() caps by time not step count', () => {
+  const ter = flat(G.pasture);
+  const spec = buildWheelSpec('car', 'steel', 1), R = spec.outerRadius;
+  // 36 low wires spaced 2.5 cm apart along -z: at 25 m/s the tyre crosses one after another within 40 ms (< 50 ms window)
+  const wires = [];
+  for (let i = 0; i < 36; i++) {
+    const z = -0.4 - i * 0.025;
+    wires.push({
+      id: 100 + i, type: 'wire', kind: 'wire', name: `wire-${i}`,
+      ax: -2, ay: 0.01, az: z, bx: 2, by: 0.01, bz: z, r: 0.005,
+      stiffness: 50, damping: 1, material: { mu: 0.1, restitution: 0.1 },
+      broken: false, onContact() {},
+    });
+  }
+  const props = makeProps(wires);
+  const b = new TyreBody(spec);
+  const impacts = [];
+  b.onEvent = (t, d) => { if (t === 'impact') impacts.push(d.id); };
+  b.applyLaunch({ speed: 25, position: { x: 0, y: 0, z: 0 }, heading: 0, terrain: ter });
+  run(b, ter, 0.25, props);
+  assert.equal(impacts.length, 36, `expected all 36 wire impacts to be reported once each, got ${impacts.length}`);
+
+  // Rule 7: step() caps dt by MAX_FRAME (0.05 s), never by a step-count cap that zeros acc
+  const b2 = new TyreBody(spec);
+  b2.reset({ x: 0, y: R, z: 0 });
+  b2.acc = 0.025 + 1e-9;
+  b2.step(0.05, ter, null);
+  assert.equal(Math.round(b2.simTime * 1000), 75, 'all 75 ms of accumulated time are stepped without being dropped at 60 steps');
+});
+

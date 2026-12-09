@@ -137,6 +137,7 @@ function leafMaterials() {
     leaf: foliage(new THREE.MeshLambertMaterial({ vertexColors: true }), 0.006, 0.012, 0.45, true),
     blade: foliage(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), 0.008, 0.035, 0.6, false),
   };
+  for (const m of Object.values(_leafMats)) m.userData.shared = true;
   return _leafMats;
 }
 

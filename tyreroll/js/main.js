@@ -9,6 +9,7 @@ import { AREAS, areaById, areaOfSite, ALL_SITE_IDS, siteName } from './world/are
 // (the daily challenge picks from every spot in every area, so every phone gets the same one whichever hill it is on)
 const DAILY_SITES = ALL_SITE_IDS.map((id) => ({ id }));
 import { Props } from './world/props.js';
+import { disposeTree } from './world/props/util.js';
 import { buildWheelMesh, disposeWheel, updateWheelDeform } from './render/wheelMesh.js';
 import { Grass } from './render/grass.js';
 import { Tracks } from './render/tracks.js';
@@ -332,16 +333,6 @@ async function buildWorld(id, say) {
   scene.add(tracks.mesh);
   targets = new Targets(terrain);
   scene.add(targets.mesh);
-}
-
-/** Free a mesh tree's geometry, materials and their textures (shared ones are simply uploaded again when next drawn). */
-function disposeTree(root) {
-  root.traverse((o) => {
-    if (o.geometry) o.geometry.dispose();
-    const ms = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
-    for (const m of ms) { for (const v of Object.values(m)) if (v && v.isTexture) v.dispose(); m.dispose(); }
-    if (o.isInstancedMesh && o.dispose) o.dispose();
-  });
 }
 
 /**
@@ -2218,9 +2209,9 @@ let slowFor = 0, frameAvg = 1 / 60;
 function watchFrameRate(rawDt) {
   if (gfxPinned() || gfx >= 2 || document.hidden || !(rawDt > 0) || rawDt > 0.5) { slowFor = 0; return; }
   if (state !== 'run' && state !== 'aim') return;
-  frameAvg += (rawDt - frameAvg) * 0.08;
+  frameAvg += (rawDt - frameAvg) * (1 - Math.exp(-2 * rawDt));
   slowFor = frameAvg > 1 / 25 ? slowFor + rawDt : 0;
-  if (slowFor > 4) { slowFor = 0; frameAvg = 1 / 40; setGfx(gfx + 1); }
+  if (slowFor > 4) { slowFor = 0; frameAvg = 1 / 40; setGfx(gfx + 1, false); }
 }
 
 // ---------- frame loop ----------
@@ -2448,9 +2439,10 @@ function frame(now) {
   if (!noDraw) renderer.render(scene, camera);
   // what the frame cost on the CPU, and what the main view drew (read before the garage preview resets the counters)
   const tRender1 = performance.now();
-  perf.updateMs += ((tRender0 - tFrame0) - perf.updateMs) * 0.1;
-  perf.renderMs += ((tRender1 - tRender0) - perf.renderMs) * 0.1;
-  perf.frameMs += (dt * 1000 - perf.frameMs) * 0.1;
+  const kPerf = 1 - Math.exp(-6 * rawDt);
+  perf.updateMs += ((tRender0 - tFrame0) - perf.updateMs) * kPerf;
+  perf.renderMs += ((tRender1 - tRender0) - perf.renderMs) * kPerf;
+  perf.frameMs += (dt * 1000 - perf.frameMs) * kPerf;
   // frames counted over each whole second, and the longest one in it (a smoothed average hides a stutter)
   perf._n++; perf._t += rawDt; if (rawDt * 1000 > perf._worst) perf._worst = rawDt * 1000;
   if (perf._t >= 1) { perf.fps = perf._n / perf._t; perf.worstMs = perf._worst; perf._n = 0; perf._t = 0; perf._worst = 0; }

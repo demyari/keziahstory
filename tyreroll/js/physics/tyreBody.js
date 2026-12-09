@@ -82,7 +82,7 @@ function bekkerZ(soil, W, b, D) {
   return Math.pow((3 * W) / ((3 - n) * (soil.kc + b * soil.kphi) * Math.sqrt(D)), 2 / (2 * n + 1));
 }
 
-const NREC = 16;
+const NREC = 32;
 const ASSIST_EVERY = 16;    // substeps (ms of simulated time) between hit-assist decisions
 // what the hit assist never aims at: what holds the tyre up or stops it dead rather than breaks (fence wires and posts
 // are hit by the line of the fence; a tree, rock or the edge wall would only stop the run)
@@ -568,8 +568,7 @@ export class TyreBody {
       const n = props.queryColliders(this.px, this.pz, rad, this._colliders);
       this._nCol = typeof n === 'number' ? Math.min(n, this._colliders.length) : this._colliders.length;
     }
-    let steps = 0;
-    while (this.acc >= H && steps < 60) {
+    while (this.acc >= H) {
       // the hit assist decides every ASSIST_EVERY substeps of simulated time, never per frame (the same throw goes the
       // same way at 30 and 60 fps)
       if (--this._assistClock <= 0) { this._assistClock = ASSIST_EVERY; this._aimAssist(props, terrain); }
@@ -585,9 +584,7 @@ export class TyreBody {
         this.simTime += H;
       }
       this.acc -= H;
-      steps++;
     }
-    if (steps >= 60) this.acc = 0;
     this._postFrame(dt, terrain);
     this._sync();
     if (this._settle >= 0) {
@@ -1387,6 +1384,7 @@ export class TyreBody {
       if (oldest === null || r.last < oldest.last) oldest = r;
     }
     const r = free || oldest;
+    if (r.active) this._endContact(r);
     r.col = col; r.active = false; r.last = -1; r.lastImpact = -10; r.reported = true; r.J = 0;
     return r;
   }
