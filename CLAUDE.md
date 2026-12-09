@@ -16,6 +16,9 @@ Keep this file short. Detail lives in the skills under `.claude/skills/` and in
   stay importable in Node without three.js or a DOM.
 - Physics: `TyreBody.step(dt)` runs fixed 1 ms substeps. The frame loop is
   `requestAnimationFrame` with dt clamped to 50 ms. Both are deliberate.
+- Performance target (the user's call, 2026-12-09): a steady 60 fps on the user's own phone, a Nothing Phone (3a)
+  (mid-range: Snapdragon 7s Gen 3, Adreno 710, 1080 x 2392 screen; specs from memory, not checked). Builds after
+  1.27 are measured against that. Only the user can measure it on the phone; headless numbers are not frame rates.
 - The game exposes `window.__tyre` for scripted checks (`state`, `startAim`, `launch`,
   `fastForward`, `look`, `freeze`, `snapshot`, ...). URL parameters: `?gfx=0..2`, `?lowres`.
 - CI builds and publishes the APK on every push that is not marked `[skip ci]`.
