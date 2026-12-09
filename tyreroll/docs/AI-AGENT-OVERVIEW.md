@@ -104,17 +104,21 @@ broke the game once. A change that breaks one of these is wrong even if it looks
    packages.** The browser loads `index.html` → `js/main.js` directly.
 2. three.js **r187** is vendored as one file: `vendor/three.module.min.js`. Import it by relative
    path: `import * as THREE from '../vendor/three.module.min.js'` (adjust `../`). Do not import
-   `'three'` by bare name: there is no import map. No three.js add-ons are vendored; if one is
-   needed it must be copied from the same r187 release into `vendor/` and imported by path.
+   `'three'` by bare name: `index.html` has no import map today. No three.js add-ons are vendored
+   yet. If one is needed (for example `GLTFLoader`), copy it from the same r187 release into
+   `vendor/` and add a **local** import map to `index.html` that maps `'three'` to
+   `./vendor/three.module.min.js` (`CLAUDE.md` rule 14), because the add-ons import the bare name
+   `'three'`. Never point an import map at a CDN.
 3. **Nothing loads from the network at run time.** No CDN, no esm.sh, no unpkg, no Google Fonts,
    no analytics. The APK must run in flight mode. (Two-player networking is the only exception,
    and single-player must never depend on it.)
 4. **Stay on `WebGLRenderer`.** No WebGPU, no TSL, no node materials: they silently disable the
    game's shader patches.
 5. Simulation code (`js/physics`, `js/world` logic, `js/game`, `js/data`, `js/net` logic,
-   `js/audio/musicDirector.js`, `songs.js`) must stay **importable in Node without three.js or a
-   DOM**, because the tests run there. Some world files do import three.js for meshes; the
-   simulation parts they expose must still not need a GPU or a document.
+   `js/audio/musicDirector.js`, `songs.js`) must stay **importable in Node with no DOM, canvas
+   or WebGL**, because the tests run there. Importing the vendored three.js for its maths and
+   geometry objects is fine and common (`tyreBody.js`, `props.js`, `mayhem.js` do it; the core
+   loads in Node). No `document`, `window`, canvas or renderer in those paths.
 
 **Physics and time**
 
@@ -140,7 +144,7 @@ broke the game once. A change that breaks one of these is wrong even if it looks
     `.replace()` on shader source.
 12. Read the vendored three.js source for an API rather than memory: three.js changes monthly and
     APIs in tutorials are often removed (`THREE.Clock` is deprecated, `PCFSoftShadowMap` is
-    deprecated, `examples/js` and `three.min.js` are gone). Check `THREE.REVISION`.
+    removed in r187, `examples/js` and `three.min.js` are gone). Check `THREE.REVISION`.
 
 **Feel, sound, UI**
 
@@ -201,10 +205,10 @@ broke the game once. A change that breaks one of these is wrong even if it looks
 cd tyreroll
 python3 -m http.server 8090      # or: npm start
 # open http://localhost:8090/          (any static server works; ES modules need http, not file://)
-npm test                         # 75 test files, about 830 tests, all must pass
+npm test                         # 70 test files, about 820 tests, all must pass
 ```
 
-**Size.** About 42,000 lines of game JavaScript in 125 files, plus 75 test files. `main.js` is the
+**Size.** About 42,000 lines of game JavaScript in 122 files, plus 70 test files. `main.js` is the
 biggest (about 2,600 lines: the glue, the frame loop, the screens' wiring and the test hooks).
 
 **The frame loop** (in `main.js`): read input → `body.step(dt, terrain, props)` (1 ms substeps
@@ -218,8 +222,16 @@ and the game steps down by itself if frames are slow, until the player picks one
 - `MainActivity.kt` — a full-screen WebView loading
   `https://appassets.androidplatform.net/index.html`. Its own `shouldInterceptRequest` answers
   every request on that host from the APK's assets, so the page has a secure origin and needs no
-  network. Handles `onRenderProcessGone` (reloads at the lightest graphics, `?gfx=2&lowres`), the
-  back button (opens the pause sheet) and audio focus.
+  network. Any request to another host gets a 403 "Offline" and all navigation is blocked
+  (`shouldOverrideUrlLoading`), so a new `fetch` or `<img>` to another origin **silently fails in
+  the APK** even though it works in a desktop browser. WebSocket and WebRTC are not intercepted,
+  which is why two-player works.
+- `onRenderProcessGone`: the first crash recreates the activity at normal graphics; a second
+  within 10 minutes reloads with `?gfx=2&lowres`; a third closes the app.
+- The back button calls `window.tyreBack()` (`main.js`): it closes an open panel first (pause
+  sheet, diagnostics, chat, lobby); during a run it pauses; on the aim screen it goes back to the
+  spot list; otherwise back through the menus; in two-player, twice leaves the game. If the page
+  does not handle it, the activity finishes. Audio focus is handled too.
 - JavaScript bridges, each optional (the web build works without them):
   - `window.TyreNet` (`NetBridge.kt`) — a real TCP socket for same-Wi-Fi two-player.
   - `window.TyreHaptics` (`HapticsBridge.kt`) — vibration with strength.
@@ -280,21 +292,24 @@ and the game steps down by itself if frames are slow, until the player picks one
 | `js/world/props.js` | 1239 | the hill's objects and their collider index |
 | `js/audio/sfx.js` | 1053 | all sound effects |
 | `js/world/props/fences.js` | 1026 | fences, wires, posts, gates, stone walls |
-| `js/world/props/flora.js` | 970 | trees and plants (17 kinds) |
+| `js/world/props/flora.js` | 970 | trees and plants (27 species) |
 | `js/ui/menu.js` | 951 | title, garage, shop, spot picker |
 | `js/render/grass.js` | 933 | instanced grass that bends under the tyre |
 
 Generated data files (`rampData.js`, `targetData.js`, `props/endData.js`, `spotMedals.js`) are
-written by tools that throw tyres through the real game. Do not hand-edit them casually; rerun
-the tool (section 14).
+written by tools. `plan-ramps.mjs`, `plan-targets.mjs` and `plan-ends.mjs` throw simulated tyres
+in Node with the game's own physics (`tools/lib/throws.mjs`); `spot-scores.cjs` throws tyres
+through the real game in headless Chromium. Do not hand-edit these files; rerun the tool
+(section 14).
 
 ## 6. The simulation: tyre physics, ground, colliders
 
 ### Units and axes
 
 SI units. Y up, gravity −9.81. The world spans x, z in [−1024, 1024] m; sea level y = 0. On
-Awhitu, **downhill runs toward −Z**: launch spots are near z ≈ 600..800, y ≈ 150..190 m, and the
-harbour shore is around z ≈ −700. Heading 0 = throwing toward −Z; positive yaw turns left (−X).
+Awhitu, **downhill runs toward −Z**: the hilltop launch spots are near z ≈ 600..850,
+y ≈ 160..190 m; five spots (`campChaos`, `showDay`, `homestead`, `wreckers`, `possumRun`) start
+lower down the hill. The harbour shore is around z ≈ −730. Heading 0 = throwing toward −Z; positive yaw turns left (−X).
 
 ### Wheels — `js/data/tyres.js`
 
@@ -311,7 +326,9 @@ buildWheelSpec(tyreId, rimId, sizeIndex) -> spec
   aircraftAlloy, tractorSteel, wood`.
 - Masses, pressures and sizes are from real catalogues (sources in the file header). Sizes are
   parsed from real size codes ("205/55R16", "25-622", "18.4R38").
-- Vertical stiffness `k = 2.4 · p · sqrt(W · D) + carcass`. A bare tyre (no rim) has an
+- Vertical stiffness is an air part from pressure (a formula per construction: radial, heavy-duty
+  radial, round bike, bias, agricultural) plus a capped carcass part; see `buildWheelSpec` in
+  `tyres.js` (the file's header comment gives an older formula). A bare tyre (no rim) has an
   ovalisation mode that rings after impacts (`body.oval`).
 
 ### The body — `js/physics/tyreBody.js`
@@ -323,7 +340,7 @@ body.applyThrow({ ...params, position, heading, terrain });   // see section 8
 body.step(dt, terrain, props);     // fixed 1 ms substeps inside; at most 0.05 s per call
 body.position, body.quaternion, body.velocity, body.angularVelocity, body.axis
 body.state   // 'flying'|'rolling'|'sliding'|'wobbling'|'lying'|'floating'|'sunk'|'stopped'
-body.onEvent = (type, data) => {}   // 'bounce','impact','splash','groundChange','stopped','toppled'
+body.onEvent = (type, data) => {}   // 'bounce','impact','splash','groundChange','stopped','toppled','rimStrike'
 body.onPropContact = (collider, info) => {}   // every substep in contact (two-player uses it)
 body.stats   // distance, maxSpeed, maxHeightAboveGround, airTime, longestAir, bounces
 body.contact // { active, deflection, sink, nx,ny,nz, px,py,pz, force } (for the wheel renderer)
@@ -333,8 +350,10 @@ What it models: rolling on slopes with the right inertia, gyroscopic precession 
 curves), wobble-and-fall, sliding, rolling resistance per ground, air drag, water buoyancy (a bare
 tyre floats a while, a rimmed truck wheel sinks), soil sinkage (Bekker-style, with ruts and rate
 effects), grass/scrub "mat" drag (`TUNING.MAT`, `TUNING.VEG`), a scanned tread contact (the
-circle of the tyre is sampled against the ground every 13°), rim strikes when the tyre bottoms
-out, and a gentle "hit assist" that nudges toward breakables just ahead.
+crown is sampled ±53° either side of "down" in steps of about 13°, finer for big tyres, plus
+sidewall points), rim strikes when the tyre bottoms out, and a "hit assist" that, in spot-aim
+mode, steers the tyre back toward the spot the player picked. Since 1.24 it no longer pulls
+toward objects (`TUNING.hitAssist.objects = false`: "it felt like a magnet").
 
 All constants live in `js/physics/tuning.js` (`TUNING`, `THROW`), each with a comment saying where
 the number came from. Change numbers there, not inline.
@@ -373,8 +392,11 @@ stubble" in Kumano).
 
 ### Areas — `js/world/areas.js`
 
-One area (one hill) is built at a time: `new Terrain(seed, { area })`. Swapping area rebuilds the
-world in place.
+One area (one hill) is built at a time: `main.js` calls `new Terrain(undefined, { area })`, so
+**the hill itself is always built from the fixed `DEFAULT_SEED` (20251, `terrain.js`)** and is the
+same on every phone. The `seed` of a throw (`?seed=`, `startAim({ seed })`, the daily, the
+two-player round) only deals the loose stuff: `props.shuffle(seed, siteId)`. Swapping area
+rebuilds the world in place.
 
 | id | Name | Place | Spots |
 |---|---|---|---|
@@ -431,7 +453,7 @@ Design notes the owner gave that the terrain must respect:
 
 `new Props(terrain, seed)` builds everything standing on the hill: fences and stone walls
 (`fences.js`), trees and plants (`flora.js`), animals that wander and flee (`animals.js`,
-`roam.js`), about 110 kinds of loose breakable "stuff" from data (`stuff.js`, `stuffData.js`,
+`roam.js`), about 140 kinds of loose breakable "stuff" from data (`stuff.js`, `stuffData.js`,
 `stuffAreas.js`: drums, bales, crates, letterboxes, lanterns, prayer wheels...), buildings that
 collapse (`buildings.js`, `wrecks.js`), road traffic, boats and farmers on quads (`traffic.js`),
 fire and things that burn (`fire.js`), debris (`debris.js`), a plane and balloon (`extras.js`),
@@ -486,20 +508,25 @@ the flying fox. Screen flashes go through `FlashLimiter` (three a second at most
 
 ### Run end, progress, money
 
-- `runEnd.js`: out of puff after 20 s if slower than 4 m/s for 4 s.
+- Run end: `runEnd.js` calls "Out of puff" after 20 s if slower than 4 m/s for 4 s; `main.js`
+  also ends a run at 2 minutes, and "Adrift" when the tyre floats at under 0.4 m/s after 8 s. The
+  end message travels to the other phone (`END_SAY`).
 - `wallet.js`: credits per throw (one per 300 points, at most 20, +2 for a best, +2 for a win).
-- `data/cosmetics.js`: 131 looks in 8 slots (`tread, wall, words, rim, fire, smoke, trail,
+- `data/cosmetics.js`: 131 looks in 8 slots (8 free stock items, 123 for sale: 39 common,
+  40 uncommon, 22 rare, 16 epic, 6 legendary) (`tread, wall, words, rim, fire, smoke, trail,
   puff`), tiers common 200 / uncommon 500 / rare 1000 / epic 2000 / legendary 4000 credits.
   `cleanLook()` sanitises any look from storage or the network.
 - `goals.js`, `daily.js`, `spotMedals.js`, `progressCode.js` (export/import progress as a code).
 - `settings.js`: one versioned record `tyreroll.settings`; fields `shake, music, effects,
   ambience, flashes, vibration, motion, textSize` (+ graphics stored separately). Adding a setting
-  is one line in `FIELDS`. Only settings the player changed are stored.
+  is a line in `FIELDS` (stored, range-checked) plus a row in `SETTING_ROWS` (shown on the
+  Settings screen). Only settings the player changed are stored.
 
 **localStorage keys**: `tyreroll.settings`, `tyreroll.selection.v1`, `tyreroll.best.v1`,
 `tyreroll.gfx`, `tyreroll.gfxChosen`, `tyreroll.muted`, `tyreroll.aim`, `tyreroll.throw.v1`,
-`tyreroll.throws`, `tyreroll.learn`, `tyreroll.mp.turns`, `tyreroll.mp.lastIp`, plus wallet,
-goals and daily records. Every read is range-checked; every access is wrapped in try/catch.
+`tyreroll.throws`, `tyreroll.learn`, `tyreroll.thrownOnce`, `tyreroll.flickMode`,
+`tyreroll.rampLevel`, `tyreroll.lineBests`, `tyreroll.diag.live`, `tyreroll.mp.turns`,
+`tyreroll.mp.lastIp`, `tyreroll.wallet.v1`, `tyreroll.goals.v1`, `tyreroll.daily.v1`. Every read is range-checked; every access is wrapped in try/catch.
 
 ## 9. Rendering, camera and effects
 
@@ -579,7 +606,7 @@ API. **All of that breaks this project:**
 | AI Studio default | Why it breaks Tyre Roll | Do this instead |
 |---|---|---|
 | New React/TS app, JSX | No build step exists; the APK serves raw files | Edit the existing plain `.js` modules |
-| `import ... from "three"` or esm.sh | No import map; no network in the APK | `import * as THREE from '../vendor/three.module.min.js'` |
+| `import ... from "three"` or esm.sh | No CDN reaches the APK; game code imports by path | `import * as THREE from '../vendor/three.module.min.js'` |
 | Tailwind / Google Fonts CDN | No network | Edit `css/game.css`; system fonts |
 | Gemini API calls in the game | Offline game, no keys, privacy | Never add runtime AI calls |
 | "Rewrite main.js cleanly" | 2,600 lines of tested glue and test hooks | Small, targeted diffs |
@@ -589,7 +616,7 @@ API. **All of that breaks this project:**
 
 ### 12.2 How to give it the code
 
-- The game's own JavaScript is about 42,000 lines (roughly 0.5 M tokens). That may fit in a long
+- The game's own JavaScript is about 42,000 lines (about 2 MB of text, very roughly 0.5–0.7 M tokens). That may fit in a long
   context window, but it is better to give the agent **the files the task touches plus their
   contracts**: always `CLAUDE.md`, `tyreroll/ARCHITECTURE.md` and this file, then the modules
   named in the task and the test file for them.
@@ -651,15 +678,17 @@ Non-negotiable:
 - Plain JavaScript ES modules. No React, no TypeScript, no JSX, no bundler, no build step,
   no npm runtime packages. Do not scaffold a new project.
 - three.js r187 is vendored. Import only by relative path:
-  import * as THREE from '../vendor/three.module.min.js'  (adjust ../). No bare 'three', no CDN,
-  no esm.sh, no import maps. WebGLRenderer only: no WebGPU, TSL or node materials.
+  import * as THREE from '../vendor/three.module.min.js'  (adjust ../). No CDN, no esm.sh.
+  (A vendored r187 add-on may need a LOCAL import map in index.html mapping 'three' to
+  ./vendor/three.module.min.js; never a CDN.) WebGLRenderer only: no WebGPU, TSL or node materials.
 - Nothing may load from the network at run time (no CDNs, fonts, analytics or AI APIs). The
   Android app must work in flight mode.
 - Physics uses fixed 1 ms substeps in TyreBody.step(); never change that. No allocation in
   per-frame or per-substep code: reuse scratch objects. Gameplay randomness uses the seeded
   mulberry32 generator, never Math.random. Smooth with 1 - Math.exp(-rate * dt).
 - Shader patches must use the asserting helper in js/render/shaderPatch.js.
-- Simulation and game-logic modules must stay importable in Node without a DOM or three.js.
+- Simulation and game-logic modules must stay importable in Node: no document, window, canvas
+  or renderer in them (importing the vendored three.js for maths is fine).
 - Every network message carries the protocol version and every field read from the network is
   range-checked. Bump PROTOCOL in js/net/session.js when the hill or messages change.
 - Touch targets >= 48 CSS px, text contrast >= 4.5:1, no colour-only signals, respect safe areas
@@ -682,7 +711,7 @@ How to answer:
 
 ### Unit tests
 
-`cd tyreroll && npm test` runs every `tests/*.test.mjs` with `node:test` (75 files, about 830
+`cd tyreroll && npm test` runs every `tests/*.test.mjs` with `node:test` (70 files, about 820
 tests). They cover physics (`physics`, `feel`, `give`, `collide-box`, `launch`, `hitAssist`),
 terrain and areas (`terrain`, `areas`, `area-ghandruk`, `area-kenepuru`, `highway`), props
 (`props`, `traffic`, `wrecks`, `debris`, `roam`, `vegetation`, `edgeWall`), game logic
@@ -714,7 +743,9 @@ Every screen and feature is reachable without clicking through menus:
 `calm=1` (act as if the phone asked for reduced motion), `shake=0..1`,
 `music=0..1`, `aim=free|spot`, `ramp=...`, `throws=<n>` (pretend throw count),
 `diag` (diagnostics panel), `mp=tab` (two tabs play each other), `mplink=...`, `mpmode=...`,
-`brokers=...`.
+`brokers=...`, `nortc`, `noip` (two-player transports), `go=garage`, `ramps` (with `go`),
+`settings`, `about`, `goals` (open those screens), `nodraw`, and every setting by name
+(`effects`, `ambience`, `flashes`, `vibration`, `motion`, `textSize`).
 
 Example: `http://localhost:8090/?go=run&site=kmHighway&tyre=truck&seed=7&gfx=0`.
 
@@ -746,8 +777,9 @@ resumes. Those are checked by a person on a phone.
 
 ## 15. Build, CI and release
 
-`.github/workflows/tyreroll.yml` runs on every push touching `tyreroll/**`, `tyreroll-android/**`
-or the workflow, unless the commit message contains `[skip ci]`:
+`.github/workflows/tyreroll.yml` runs on every push touching `tyreroll/**`, `tyreroll-android/**`,
+the workflow or the root `settings.gradle.kts` / `build.gradle.kts` (and on manual
+`workflow_dispatch`), unless the commit message contains `[skip ci]`:
 
 1. **test**: Node 22, `npm test`.
 2. **internet-link** (allowed to fail): hosts and joins through the real public brokers.
@@ -758,7 +790,8 @@ or the workflow, unless the commit message contains `[skip ci]`:
 
 **Releasing a version**: bump `tyreroll/js/version.js` (version string and build number) and
 `tyreroll-android/build.gradle.kts` (`versionCode`, `versionName`) together, and push a commit
-without `[skip ci]`. Work in progress, docs and tooling commits carry `[skip ci]`.
+without `[skip ci]`. Tests (`diag.test.mjs`, `progressCode.test.mjs`) check that the two agree,
+so bumping only one fails `npm test`. Work in progress, docs and tooling commits carry `[skip ci]`.
 
 ## 16. Current state and what comes next
 
