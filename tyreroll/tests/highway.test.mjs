@@ -51,11 +51,15 @@ test('a car tyre bowls through a car on the expressway as if it were nothing', (
   P.traffic._place(v, 0);
   // freeze it where it stands (a parked car on its route) and roll a tyre into its side at 13 m/s
   const loss = [];
-  for (const side of [1, -1]) {
+  // (two ways a tyre meets a car here, both from the road: down the road into its front, and across from the middle
+  // line into its side; 1.26 review: from the cutting's rock bank on the far side it flew over the car)
+  for (const side of ['front', 'side']) {
     const one = (off) => {
       P.reset(); P.traffic.t = 0; for (const w of P.traffic.list) { w.state = 'drive'; P.traffic._place(w, 0); }
       const c = v.collider; if (off) c.cy = -1e4;
-      const nx = -v.dz * side, nz = v.dx * side, sx = v.x - nx * 8, sz = v.z - nz * 8;
+      const toMid = Math.sign(HIGHWAY.x - v.x) || 1;
+      const nx = side === 'front' ? -v.dx : -toMid, nz = side === 'front' ? -v.dz : 0;
+      const sx = v.x - nx * 8, sz = v.z - nz * 8;
       const b = new TyreBody(buildWheelSpec('car', 'carAlloy', 1));
       b.applyThrow({ power: 0.5, aimYaw: 0, loft: 0, tilt: 0, yawOffset: 0, spin: 0, position: { x: sx, y: T.heightAt(sx, sz), z: sz }, heading: Math.atan2(nx, nz), terrain: T });
       b.kick(nx * 13 - b.velocity.x, 0, nz * 13 - b.velocity.z);
@@ -63,6 +67,7 @@ test('a car tyre bowls through a car on the expressway as if it were nothing', (
       return { v: Math.hypot(b.vx, b.vz), wrecked: v.state !== 'drive' || v.hit || v.hitSpeed > 0 };
     };
     const clear = one(true), hit = one(false);
+    assert.ok(hit.wrecked, `from the ${side} the tyre never reached the car (the loss would prove nothing)`);
     loss.push(clear.v - hit.v);
   }
   P.reset();
@@ -115,3 +120,27 @@ test('the aim camera stays under the tunnel roof (1.26: it stood above the roof 
 });
 
 test("the Toll Road spot's roof height is the tunnel's", () => assert.equal(site.roof, HIGHWAY.tubeH));
+
+test('the hilltop view keeps a Toll Road throw in sight (1.26 review: from the top, inside the tunnel, the ground hid half the run)', async () => {
+  const { spotterPoint } = await import('../js/render/cameraRig.js');
+  const { launchRampDef } = await import('../js/world/ramps.js');
+  const r0 = launchRampDef(site, 0, site.launch);
+  const eye = spotterPoint(site, site.heading, r0.P ?? 0, (x, z) => T.heightAt(x, z), { x: 0, y: 0, z: 0 });
+  const hidden = (px, py, pz) => {
+    for (let k = 1; k < 240; k++) {
+      const u = k / 240, x = eye.x + (px - eye.x) * u, z = eye.z + (pz - eye.z) * u, y = eye.y + (py - eye.y) * u, g = T.heightAt(x, z);
+      if (g > y + 0.05) return true;
+      if (z > HIGHWAY.portalZ && Math.abs(x - HIGHWAY.x) < HIGHWAY.tubeHW + 30 && y > g + HIGHWAY.tubeH - 0.3) return true;     // (the roof and the hill over the tunnel)
+    }
+    return false;
+  };
+  for (const aim of [0, 0.08, -0.08]) {
+    P.reset();
+    const b = new TyreBody(buildWheelSpec('car', 'carAlloy', 1));
+    b.applyThrow({ power: 0.8, aimYaw: aim, loft: 0.04, tilt: 0, yawOffset: 0, spin: 0.8, position: site.position, heading: site.heading, terrain: T, launch: site.launch });
+    let seen = 0, n = 0;
+    for (let f = 0; f < 40 * 60; f++) { b.step(1 / 60, T, P); P.update(1 / 60); if (f % 15 === 0) { n++; if (!hidden(b.position.x, b.position.y, b.position.z)) seen++; } }
+    assert.ok(seen >= n * 0.9, `aim ${aim}: the tyre in sight ${seen} of ${n} times`);
+  }
+  P.reset();
+});

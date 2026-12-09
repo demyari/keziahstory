@@ -14,7 +14,7 @@ import { Grass } from './render/grass.js';
 import { Tracks } from './render/tracks.js';
 import { buildSky } from './render/sky.js';
 import { Particles } from './render/particles.js';
-import { CameraRig, CAMERA_LABELS } from './render/cameraRig.js';
+import { CameraRig, CAMERA_LABELS, spotterPoint } from './render/cameraRig.js';
 import { Menu } from './ui/menu.js';
 import { Hud } from './ui/hud.js';
 import { drawSharePicture, sharePicture, SHARE_W, SHARE_H } from './ui/sharePic.js';
@@ -1284,9 +1284,7 @@ function release(params) {
 /** Where the spotter stands once a tyre is away: the front edge of the launch platform, where the whole run can be seen. */
 function spotterEye(h) {
   const r0 = rampSet && rampSet.ramps[0];
-  const d = (r0 && r0.launch ? r0.P : 0) + 0.6;
-  const ex = site.position.x - Math.sin(h) * d, ez = site.position.z - Math.cos(h) * d;
-  return new THREE.Vector3(ex, terrain.heightAt(ex, ez) + 2.4, ez);
+  return spotterPoint(site, h, r0 && r0.launch ? r0.P : 0, (x, z) => terrain.heightAt(x, z), new THREE.Vector3());
 }
 
 function award(a) {

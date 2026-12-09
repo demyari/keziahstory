@@ -35,6 +35,8 @@ const LIGHT = { mu: 0.4, restitution: 0.3, stiffness: 8.0e4, damping: 1.5e3 };
 function stuffOnContact(info) { this._sys._contact(this, info); }
 // (physics/tyreBody.js: a fast tyre has pushed on it as much as it gives: TUNING.give)
 function stuffOnGive(c, nx, nz, v) { return c._sys._give(c._o, nx, nz, v); }
+// (a bowled thing's push, read once by the tyre that gave it: one shared object, no allocation)
+const GIVE_PUSH = { J: 0, nx: 0, ny: 0, nz: 0 };
 
 const SHAPES = {
   box: () => new THREE.BoxGeometry(1, 1, 1),
@@ -347,22 +349,27 @@ export class StuffSystem {
    * A fast tyre has pushed on it as hard as it gives way (TUNING.give): it goes the way it goes when hit hard enough
    * (bursts, goes bang, topples, jack-knifes, is squashed, bends or spins) or, a thing that moves, is bowled out of the
    * way at most of the tyre's speed. (nx, nz): the way it was pushed; v the tyre's speed. false: it does not give (a
-   * bouncy thing, a fixed one with no way to break), and the tyre meets it as before. Inside the physics step:
-   * no allocation.
+   * bouncy thing, a fixed one with no way to break, a tanker already jack-knifed), and the tyre meets it as before.
+   * A thing bowled away leaves its push in GIVE_PUSH for the tyre to tell the other phone (physics/tyreBody.js).
    */
   _give(o, nx, nz, v) {
     const T = o.T;
     if (o.gone || this.props.puppet) return false;
     if (T.smash) { this._smash(o); return true; }
     if (T.boom) { this._boom(o); return true; }
-    if (T.topple) { if (!o.fell) this._fall(o, nx, nz); return true; }
-    if (T.jack) { if (!o.jk) this._jack(o); return true; }
+    if (T.topple) { if (!o.fell) { const l = Math.hypot(nx, nz) || 1; this._fall(o, nx / l, nz / l); } return true; }
+    if (T.jack) { if (o.jk) return false; this._jack(o); return true; }     // (once jack-knifed it is in the way, as before)
     if (T.squash) { if (!o.sqTo) this._squash(o); return true; }
     if (T.bend || T.spin) return true;                  // (the pole bends over, the wheel spins: the tyre goes by)
     if (Number.isFinite(T.mass) && !T.bounce) {
       const dv = 0.7 * v + 1, M = T.mass;
-      o.Jx += nx * M * dv; o.Jz += nz * M * dv; o.Jy += M * 1.5; o.jAge = 0;
+      const px = nx * M * dv, py = M * 1.5, pz = nz * M * dv;
+      o.Jx += px; o.Jz += pz; o.Jy += py; o.jAge = 0;
       this._wake(o);
+      // (the push, for the tyre to tell the other phone as one more touch: physics/tyreBody.js, net/propSync.js)
+      const P = GIVE_PUSH, J = Math.hypot(px, py, pz);
+      P.J = J; P.nx = px / J; P.ny = py / J; P.nz = pz / J;
+      o.collider.givePush = P;
       return true;
     }
     return false;

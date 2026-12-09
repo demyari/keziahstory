@@ -341,3 +341,37 @@ test('an animal the thrower\'s tyre hits is hit where the thrower\'s phone has i
   assert.ok(Math.hypot(b.vx - a.vx, b.vz - a.vz) < 0.2 * Math.max(1, Math.hypot(a.vx, a.vz)), 'at about the same speed');
   B.puppet = false; A.reset(); B.reset();
 });
+
+test('a thing the tyre bowls out of its way ends up in the same place on both phones (1.26 review: 10 m apart)', async () => {
+  const { Terrain } = await import('../js/world/terrain.js');
+  const { Props } = await import('../js/world/props.js');
+  const { TyreBody } = await import('../js/physics/tyreBody.js');
+  const { buildWheelSpec } = await import('../js/data/tyres.js');
+  const { ContactTap, cleanContacts, replayContacts, outcomeOf, applyOutcome } = await import('../js/net/propSync.js');
+  const T = new Terrain(undefined, { area: 'kumano' });
+  const A = new Props(T, 1), B = new Props(T, 1);
+  const fl = A.fallLines[0], at = (s) => fl.reduce((a, p) => (Math.abs(p.s - s) < Math.abs(a.s - s) ? p : a));
+  const p0 = at(8), p1 = at(30), L = Math.hypot(p1.x - p0.x, p1.z - p0.z), ax = (p1.x - p0.x) / L, az = (p1.z - p0.z) / L;
+  const ox = p0.x + ax * 26, oz = p0.z + az * 26;
+  for (const type of ['hayBale', 'vendingMachine']) {
+    const oa = A.stuff.add(type, ox, oz, Math.atan2(ax, az)), ob = B.stuff.add(type, ox, oz, Math.atan2(ax, az));
+    A.reset(); B.reset(); B.puppet = true;
+    const tap = new ContactTap(), stats = { contacts: 0, refused: 0, skipped: 0, moved: 0, told: 0 };
+    A.onEvent = (ty, d) => { const o = outcomeOf(ty, d); if (o) applyOutcome(B, JSON.parse(JSON.stringify({ e: 'o', k: 0, ...o })), stats); };
+    const b = new TyreBody(buildWheelSpec('car', 'carAlloy', 1));
+    b.onPropContact = (c, info) => tap.add(c, info);
+    b.applyThrow({ power: 0.5, aimYaw: 0, loft: 0, tilt: 0, yawOffset: 0, spin: 0, position: { x: p0.x, y: T.heightAt(p0.x, p0.z), z: p0.z }, heading: Math.atan2(ax, az), terrain: T });
+    b.kick(ax * 13 - b.velocity.x, 0, az * 13 - b.velocity.z);
+    for (let i = 0; i < 300; i++) {
+      b.step(1 / 60, T, A); A.update(1 / 60);
+      const f = tap.take();
+      if (f) replayContacts(B, cleanContacts(JSON.parse(JSON.stringify(f))), { x: b.position.x, z: b.position.z, vx: b.vx, vz: b.vz }, stats);
+      B.update(1 / 60);
+    }
+    const moved = Math.hypot(oa.x - ox, oa.z - oz), apart = Math.hypot(oa.x - ob.x, oa.z - ob.z);
+    assert.ok(moved > 2, `${type}: the tyre did not bowl it (moved ${moved.toFixed(2)} m): the test proves nothing`);
+    assert.ok(apart < 0.5, `${type}: moved ${moved.toFixed(2)} m on the thrower's phone, ${apart.toFixed(2)} m from there on the watcher's`);
+    B.puppet = false;
+    for (const [P, o] of [[A, oa], [B, ob]]) { o.off = true; o.collider.broken = true; P.stuff.list.splice(P.stuff.list.indexOf(o), 1); }
+  }
+});

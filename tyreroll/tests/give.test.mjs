@@ -122,3 +122,12 @@ test('trees give way like buildings: a car tyre at 13 m/s that reaches a big tre
   try { const t = big[0]; P.reset(); assert.equal(t.collider.onGive ? t.collider.onGive(t.collider, 1, 0, 12) : false, false, 'watching: the thrower says what fell'); assert.equal(t.felled, false); }
   finally { P.puppet = false; P.reset(); }
 });
+
+test('a milk tanker that has already jack-knifed is in the way again: the next fast tyre does not pass through it (1.26 review)', () => {
+  const o = P.stuff.list.find((q) => q.T.jack && q.T.jack.main) || P.stuff.add('tankerTrailer', 0, 0, 0);
+  P.reset();
+  assert.equal(P.stuff._give(o, 1, 0, 12), true, 'the first fast hit jack-knifes it');
+  assert.ok(o.jk, 'jack-knifed');
+  assert.equal(P.stuff._give(o, 1, 0, 12), false, 'a second fast hit meets a solid tanker');
+  P.reset();
+});

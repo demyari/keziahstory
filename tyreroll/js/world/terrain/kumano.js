@@ -41,6 +41,7 @@ export const SITES = [
   // (1.26, the user's idea: start in a highway tunnel, through the traffic, smash the toll booth, off the cliff, down the hill)
   { id: 'kmHighway', name: 'Toll Road', difficulty: 2, theme: 'highway', highway: true, x: 200, z: 860, heading: 0,
     launch: { H: 2.5, L: 12, W: 4 }, roof: 8.5,         // (roof: HIGHWAY.tubeH, the tunnel's height over the road: the aim camera keeps under it)
+    spotter: { x: 200, z: 615, up: 11 },                // (the hilltop view: on a pole at the cliff edge, looking up the road into the tunnel)
     description: 'In the expressway tunnel. Out into the traffic, straight through the toll booth, and over the edge.' },
 ];
 

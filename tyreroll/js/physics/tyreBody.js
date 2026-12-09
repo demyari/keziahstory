@@ -1451,7 +1451,23 @@ export class TyreBody {
       if (rec.gave) F = 0;
       else if (rec.J >= rec.Jgive) {
         // (what it does when it gives: falls, bursts, is bowled away; false: it cannot, and holds as before)
-        if (c.onGive(c, -nX, -nZ, Math.hypot(this.vx, this.vz))) { rec.gave = true; F = 0; } else rec.Jgive = Infinity;
+        if (c.onGive(c, -nX, -nZ, Math.hypot(this.vx, this.vz))) {
+          rec.gave = true; F = 0;
+          // a thing bowled out of the way: its push is one more touch for the other phone to replay (net/propSync.js)
+          const gp = c.givePush;
+          if (gp && gp.J > 0) {
+            if (this.onPropContact) {
+              const info = this._info;
+              info.force = gp.J / this._h; info.impulse = gp.J; info.dt = this._h; info.relSpeed = penRate;
+              info.point.x = hit.px; info.point.y = hit.py; info.point.z = hit.pz;
+              info.normal.x = gp.nx; info.normal.y = gp.ny; info.normal.z = gp.nz;
+              info.tyreVelocity.x = this.vx; info.tyreVelocity.y = this.vy; info.tyreVelocity.z = this.vz;
+              info.penetration = hit.pen; info.collider = c;
+              this.onPropContact(c, info);
+            }
+            gp.J = 0; c.givePush = null;
+          }
+        } else rec.Jgive = Infinity;
       }
       const muc = (mat.mu ?? c.mu ?? 0.5) * this.muT;
       let tx = pvx - vn * nX, ty = pvy - vn * nY, tz = pvz - vn * nZ;

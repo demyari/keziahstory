@@ -108,6 +108,7 @@ export function site(h, d) {
   if (d.road) out.road = true;
   if (d.launch) out.launch = { ...d.launch };          // (its own launch ramp: the Toll Road's, under a tunnel roof)
   if (d.roof) out.roof = d.roof;                       // (a roof that high over the ground: the aim camera stays under it)
+  if (d.spotter) out.spotter = { ...d.spotter };       // (where the hilltop view watches from, when not the top: render/cameraRig.js spotterPoint)
   return out;
 }
 

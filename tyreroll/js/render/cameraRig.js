@@ -4,6 +4,20 @@ import * as THREE from '../../vendor/three.module.min.js';
 import { Spring } from './punch.js';
 
 export const CAMERA_MODES = ['hilltop', 'chase', 'drone'];
+
+/**
+ * Where the hilltop view watches a throw from: just behind the launch ramp (rampBack m behind the spot), 2.4 m up; or,
+ * for a spot that says where (site.spotter { x, z, up }: the Toll Road, whose top is inside a tunnel), there.
+ * Writes into out (x, y, z) and returns it.
+ */
+export function spotterPoint(site, heading, rampBack, heightAt, out) {
+  const s = site.spotter;
+  if (s && Number.isFinite(s.x) && Number.isFinite(s.z)) { out.x = s.x; out.z = s.z; out.y = heightAt(s.x, s.z) + (s.up > 0 ? s.up : 2.4); return out; }
+  const d = rampBack + 0.6;
+  out.x = site.position.x - Math.sin(heading) * d; out.z = site.position.z - Math.cos(heading) * d;
+  out.y = heightAt(out.x, out.z) + 2.4;
+  return out;
+}
 export const CAMERA_LABELS = { hilltop: 'Hilltop POV', chase: 'Chase cam', drone: 'Drone' };
 
 // How fast each part of the camera closes on where it wants to be, per second (the gap shrinks by exp(-rate * dt)).
