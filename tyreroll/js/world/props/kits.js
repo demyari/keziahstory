@@ -17,6 +17,7 @@ import { StaticBuilder } from './scenery.js';
 import { TreeSystem } from './flora.js';
 import { Buildings } from './buildings.js';
 import { N, CELL, X0 } from '../terrain/areaKit.js';
+import { GROUNDS } from '../grounds.js';
 
 const TAU = Math.PI * 2;
 const has = (f, t) => f && f.type === t;
@@ -338,67 +339,113 @@ export function layoutKit(P, feats, kit) {
   P.animals.build();
 }
 
-// ====================================================================================================== Kumano
+// ====================================================================================================== Fuji (1.28)
+// The north side of Mount Fuji (terrain/kumano.js): mountain huts up the ash, check dams in the Osawa gully, a camp in
+// the cinder cone's crater, pines over the old lava, tea on the hills, the village, the shrine and the pagoda, the lake.
+// (The kit keeps its old name, 'kumano': saved progress and two-player messages know the place by it.)
 function layoutKumano(P, feats, K, B) {
   const { T, rng, put, local, animalHerd, tree, groundId, slope } = K;
   const A = T.areaData || {};
-  const tmask = A.tmask;
-  const tm = (x, z) => {
-    if (!tmask) return 0;
+  const at = (arr, x, z) => {
+    if (!arr) return 0;
     const i = Math.round((x - X0) / CELL), j = Math.round((z - X0) / CELL);
-    return i < 0 || j < 0 || i >= N || j >= N ? 0 : tmask[j * N + i];
+    return i < 0 || j < 0 || i >= N || j >= N ? 0 : arr[j * N + i];
   };
   const f = (t) => feats.find((q) => has(q, t));
   const all = (t) => feats.filter((q) => has(q, t));
+  const CLIMBER = { look: 'trekker', name: 'Climber', award: { key: 'climber', pts: 150, hit: 'Bowled a climber! Ganbatte!', line: 'Climbers bowled', group: 'animal' } };
+  const CROW = { look: 'crow', name: 'Crow', award: { key: 'crow', pts: 150, hit: 'Got the crow!', line: 'Crows got', group: 'animal' }, roast: 'Toasted a crow!' };
 
   // ---------- buildings first (their footprints keep everything else off them)
-  const shrine = f('shrineSite'), pagoda = f('pagodaSite'), farm = f('farmhouseSite'), village = f('village');
+  const shrine = f('shrineSite'), pagoda = f('pagodaSite'), village = f('village'), hutsF = f('huts');
   if (shrine) B.shrine(shrine.x, shrine.z, shrine.yaw || 0);
   if (pagoda) B.pagoda(pagoda.x, pagoda.z, pagoda.yaw || 0, 5);
-  if (farm) B.thatchHouse(farm.x, farm.z, farm.yaw || 0, farm.w || 14, farm.d || 10);
   // the expressway: its tunnels, the toll plaza and the guard rail along the cliff (props/highway.js)
   const lampMesh = layoutHighway(P, f('highway'), K, B.sb);
   if (lampMesh) P.kitMeshes.push(lampMesh);
   const houses = village ? village.houses || [] : [];
   for (const h of houses) (h.kind === 'thatch' ? B.thatchHouse : B.tileHouse).call(B, h.x, h.z, h.yaw, h.w, h.d);
-  // the torii down the shrine path (the posts either side of it, the beams across)
+  const huts = hutsF ? hutsF.huts || [] : [];
+  for (const h of huts) B.tileHouse(h.x, h.z, h.yaw, h.w, h.d);
+  // the torii up the stairs to the pagoda (the posts either side of it, the beams across)
   const row = f('toriiRow');
   for (const g of row ? row.gates : []) {
     const dx = -Math.sin(g.yaw), dz = -Math.cos(g.yaw);
     B.torii(g.x, g.z, Math.atan2(-dz, dx), 5.6, 5.0);
     P.footprints.push({ x: g.x, z: g.z, r: 1.2 });
   }
-  // the red footbridge over the river, bank to bank
+  // the red footbridge over the Osawa stream bed, bank to bank
   const br = f('bridge');
-  if (br) {
-    let a = 10, b = 10;
-    while (a < 60 && T.heightAt(br.x, br.z - a) < 0.8) a += 2;
-    while (b < 60 && T.heightAt(br.x, br.z + b) < 0.8) b += 2;
-    B.footbridge(br.x, br.z - a - 1, br.x, br.z + b + 1);
-  }
+  if (br) B.footbridge(br.x0, br.z0, br.x1, br.z1);
   // ---------- walls across the runs, before anything else is set down: dry-laid stone walls (ishigaki) along the field
-  // and terrace edges, and bamboo fences (yotsume-gaki) down the sides of the fields. They smash: stuffAreas.js
-  contourFences(P, K, { kinds: [{ wall: 'stoneWall', name: 'Stone wall' }], gap: [120, 150], half: 90, side: [35, 55], sideKind: { wall: 'bambooFence', name: 'Bamboo fence' },
-    stop: new Set(['water', 'paddy', 'scrub', 'sand', 'shell']) });
-  // ---------- on the runs, between the walls: a harvest set piece every 45-70 m (runPieces). Only things a tyre goes
-  // through or knocks flying (pumpkins and melons burst at a touch; sheaves, crates and scarecrows are light): a rice rack,
-  // a lantern pole or a sake barrel stood across the line stopped a car tyre dead, measured.
+  // edges, bamboo fences down their sides. They smash: stuffAreas.js
+  contourFences(P, K, { kinds: [{ wall: 'stoneWall', name: 'Stone wall' }], gap: [100, 130], half: 90, side: [35, 55], sideKind: { wall: 'bambooFence', name: 'Bamboo fence' },
+    stop: new Set(['water', 'paddy', 'scrub', 'sand', 'shell', 'ash', 'rock']) });
+  // up on the ash and the snow: snow fences, bamboo screens staked across the slope (the stone walls stop where the grass does)
+  contourFences(P, K, { kinds: [{ wall: 'bambooFence', name: 'Snow fence' }], gap: [110, 140], half: 70,
+    stop: new Set(Object.keys(GROUNDS).filter((g) => g !== 'ash' && g !== 'shell')) });
+  // the check dams across the gully: concrete steps the stream falls over (stone wall pieces: they smash)
+  for (const d of all('saboDam')) {
+    const [a, b] = d.pts, n = Math.max(2, Math.round(Math.hypot(b.x - a.x, b.z - a.z) / 2.4)), pts = [];
+    for (let k = 0; k <= n; k++) pts.push({ x: a.x + (b.x - a.x) * k / n, z: a.z + (b.z - a.z) * k / n });
+    K.wall(pts, 'stoneWall', 'Sabo dam');
+  }
+  // ---------- on the runs, between the walls: a set piece every 45-70 m (runPieces). Only things a tyre goes through or
+  // knocks flying: a rice rack, a lantern pole or a sake barrel stood across the line stopped a car tyre dead, measured.
   runPieces(P, K, [
-    // kabocha laid out to ripen
-    (x, z, ax, az, fx, fz) => { rowAcross(K, 'pumpkin', x, z, ax, az, 7, 1.8); rowAcross(K, 'pumpkin', x + fx * 2.5, z + fz * 2.5, ax, az, 6, 1.8); },
-    // sheaves stood up to dry, in two staggered rows
-    (x, z, ax, az, fx, fz) => { rowAcross(K, 'riceStook', x, z, ax, az, 6, 2.2, { r: 0.32 }); rowAcross(K, 'riceStook', x + fx * 3, z + fz * 3, ax, az, 5, 2.2, { r: 0.32 }); },
-    // persimmon crates off the trees
-    (x, z, ax, az, fx, fz) => { rowAcross(K, 'kakiCrate', x, z, ax, az, 6, 2.0, { r: 0.31 }); rowAcross(K, 'pumpkin', x + fx * 3, z + fz * 3, ax, az, 4, 2.4); },
+    // the tea harvest in its crates
+    (x, z, ax, az, fx, fz) => { rowAcross(K, 'kakiCrate', x, z, ax, az, 6, 2.0, { r: 0.31 }); rowAcross(K, 'kakiCrate', x + fx * 3, z + fz * 3, ax, az, 5, 2.2, { r: 0.31 }); },
+    // trail works: cones and drums
+    (x, z, ax, az, fx, fz) => { rowAcross(K, 'roadCone', x, z, ax, az, 8, 1.6, { r: 0.25 }); rowAcross(K, 'redDrum', x + fx * 3, z + fz * 3, ax, az, 4, 2.4, { r: 0.35 }); },
+    // sheaves stood up to dry by the paddies
+    (x, z, ax, az, fx, fz) => { rowAcross(K, 'riceStook', x, z, ax, az, 6, 2.2, { r: 0.32 }); rowAcross(K, 'pumpkin', x + fx * 3, z + fz * 3, ax, az, 5, 2.0); },
     // a scarecrow minding the melons
     (x, z, ax, az, fx, fz) => { put('scarecrow', x, z, Math.atan2(-az, ax), { r: 0.6 }); rowAcross(K, 'watermelon', x - fx * 3, z - fz * 3, ax, az, 7, 1.7); },
   ]);
 
-  // ---------- the shrine: lanterns, the sake barrels offered there, a row of Jizo, the drum
+  // ---------- the mountain huts up the ash: drinks, fuel, gas, a vending machine, climbers resting on the benches
+  for (const h of huts) {
+    const y = h.yaw, hx = h.w / 2, hz = h.d / 2;
+    const yard = [[hx + 2, 1, 'vendingMachine'], [hx + 2, -1.5, 'gasBottle'], [-hx - 1.8, 1, 'oilDrum'], [-hx - 1.8, 2, 'oilDrum'], [-hx - 2.6, 1.5, 'redDrum'],
+      [0, hz + 2.5, 'picnicTable'], [3, hz + 2.6, 'sakeBarrel'], [-3, hz + 2.6, 'kakiCrate'], [-2.2, hz + 3.2, 'kakiCrate'], [hx + 2.2, hz + 2, 'paperLantern'], [-hx + 1, -hz - 2, 'gasCylinder']];
+    for (const [lx, lz, type] of yard) { const p = local(h.x, h.z, y, lx, lz); put(type, p.x, p.z, y, { r: type === 'picnicTable' ? 1.2 : 0.45, maxSlope: 0.9 }); }
+    animalHerd('person', h.x, h.z, 14, rng.int(2, 4), CLIMBER, true);
+  }
+  // climbers on the trail, and the drums and crates carried up it (a bulldozer brings the huts their stock)
+  const trail = P.roads.find((r) => /yoshida/i.test(r.name));
+  if (trail) {
+    for (let i = 6; i < trail.pts.length; i += 7) {
+      const p = trail.pts[i];
+      if (rng.chance(0.45)) animalHerd('person', p.x, p.z, 4, 1, CLIMBER, true);
+      else if (rng.chance(0.5)) put(rng.pick(['redDrum', 'kakiCrate', 'gasBottle', 'roadCone']), p.x + rng.range(-5, 5), p.z + rng.range(-5, 5), rng.range(0, TAU), { r: 0.4, maxSlope: 0.9 });
+    }
+  }
+  // the ash run itself: marker poles and drums every so often down the open slope (a tyre needs something to hit up there)
+  for (let t = 0, n = 0; t < 2500 && n < 70; t++) {
+    const x = rng.range(-1000, 0), z = rng.range(480, 1000);
+    if (groundId(x, z) !== 'ash') continue;
+    const type = rng.pick(['redDrum', 'redDrum', 'oilDrum', 'roadCone', 'gasBottle', 'kakiCrate', 'oldTyre']);
+    if (put(type, x, z, rng.range(0, TAU), { r: 0.45, maxSlope: 1.1 })) n++;
+  }
+  // ---------- the crater camp: tents round a fire on the crater's floor, their gear, and the campers
+  const camp = f('craterCamp');
+  if (camp) {
+    put('campfire', camp.x, camp.z, 0, { r: 1.0, maxSlope: 1 });
+    for (let k = 0; k < 7; k++) {
+      const a = k / 7 * TAU + 0.3, d = camp.r * (0.55 + 0.3 * (k % 2));
+      put('tent', camp.x + Math.cos(a) * d, camp.z + Math.sin(a) * d, -a + Math.PI / 2, { r: 1.6, maxSlope: 1 });
+      put(rng.pick(['campChair', 'chillyBin', 'gasBottle', 'kakiCrate']), camp.x + Math.cos(a + 0.35) * d * 0.7, camp.z + Math.sin(a + 0.35) * d * 0.7, a, { r: 0.4, maxSlope: 1 });
+    }
+    put('picnicTable', camp.x + 5, camp.z - 3, 0.4, { r: 1.2, maxSlope: 1 });
+    animalHerd('person', camp.x, camp.z, camp.r * 0.6, 4, CLIMBER, true);
+    // a ring of Jizo round the rim, watching over it
+    for (let k = 0; k < 14; k++) { const a = k / 14 * TAU, d = camp.r / 0.62 * 1.02; put('jizo', camp.x + Math.cos(a) * d, camp.z + Math.sin(a) * d, -a, { r: 0.25, maxSlope: 1.4 }); }
+  }
+
+  // ---------- the shrine at the foot of the knoll: lanterns, the sake barrels offered there, a row of Jizo, the drum
   if (shrine) {
     const y = shrine.yaw || 0;
     for (const s of [-1, 1]) for (const lz of [9, 14]) { const p = local(shrine.x, shrine.z, y, s * 3.6, lz); put('stoneLantern', p.x, p.z, y, { r: 0.5 }); }
-    // the barrels: a wall of them two high beside the hall
     for (let i = 0; i < 6; i++) {
       const p = local(shrine.x, shrine.z, y, 8.5, -3 + i * 0.7), g = T.heightAt(p.x, p.z);
       const o = put('sakeBarrel', p.x, p.z, y, { r: 0.3 });
@@ -406,59 +453,33 @@ function layoutKumano(P, feats, K, B) {
     }
     for (let i = 0; i < 6; i++) { const p = local(shrine.x, shrine.z, y, -8 - (i % 2) * 0.1, -2.5 + i * 0.6); put('jizo', p.x, p.z, y + Math.PI / 2, { r: 0.25 }); }
     const d = local(shrine.x, shrine.z, y, 6, 7); put('taiko', d.x, d.z, y, { r: 0.6 });
-    for (let k = 0; k < 2; k++) { const p = local(shrine.x, shrine.z, y, -6 + k * 12, 18); put('koiPole', p.x, p.z, 0, { r: 0.3 }); }
+    for (let k = 0; k < 2; k++) { const p = local(shrine.x, shrine.z, y, -6 + k * 12, 18); put('koiPole', p.x, p.z, 0, { r: 0.3, maxSlope: 0.9 }); }
     animalHerd('person', shrine.x, shrine.z + 12, 6, 2, { look: 'villager', name: 'Shrine visitor' });
   }
-  // lanterns down the shrine path, on alternate sides, and a stone pair at every other torii
+  // lanterns up the stairs, on alternate sides, and a stone pair at every other torii
   const path = P.roads.find((r) => /shrine/i.test(r.name));
   if (path) {
     let s = 0, side = 1;
     for (let i = 1; i < path.pts.length; i++) {
       const a = path.pts[i - 1], b = path.pts[i], L = Math.hypot(b.x - a.x, b.z - a.z) || 1;
       s += L;
-      if (s < 16) continue;
+      if (s < 12) continue;
       s = 0; side = -side;
       const nx = -(b.z - a.z) / L, nz = (b.x - a.x) / L, off = path.hw + 1.3;
-      put(i % 3 ? 'paperLantern' : 'stoneLantern', b.x + nx * off * side, b.z + nz * off * side, Math.atan2(-nz, nx), { r: 0.4 });
+      put(i % 3 ? 'paperLantern' : 'stoneLantern', b.x + nx * off * side, b.z + nz * off * side, Math.atan2(-nz, nx), { r: 0.4, maxSlope: 0.9 });
     }
   }
   for (const [k, g] of (row ? row.gates : []).entries()) {
     if (k % 2) continue;
     const dx = -Math.sin(g.yaw), dz = -Math.cos(g.yaw);
-    for (const s of [-1, 1]) put('stoneLantern', g.x + dz * 4.6 * s - dx * 2, g.z - dx * 4.6 * s - dz * 2, g.yaw, { r: 0.45 });
+    for (const s of [-1, 1]) put('stoneLantern', g.x + dz * 4.6 * s - dx * 2, g.z - dx * 4.6 * s - dz * 2, g.yaw, { r: 0.45, maxSlope: 0.9 });
   }
-
-  // ---------- the pagoda: a ring of lanterns and the maples round it
+  // ---------- the pagoda on the knoll: a ring of lanterns, cherry-red maples round it (the famous view: Fuji behind)
   if (pagoda) {
-    for (let k = 0; k < 8; k++) { const a = k / 8 * TAU + 0.2; put('stoneLantern', pagoda.x + Math.cos(a) * 10.5, pagoda.z + Math.sin(a) * 10.5, -a, { r: 0.45 }); }
-    for (let k = 0; k < 10; k++) { const a = rng.range(0, TAU), d = rng.range(14, 30); tree('momiji', pagoda.x + Math.cos(a) * d, pagoda.z + Math.sin(a) * d, 'by the pagoda', 2.5); }
-    for (let k = 0; k < 4; k++) { const a = rng.range(0, TAU); put('sakeBarrel', pagoda.x + Math.cos(a) * 13, pagoda.z + Math.sin(a) * 13, 0, { r: 0.35 }); }
-  }
-
-  // ---------- the farmhouse yard and the persimmon orchard
-  if (farm) {
-    const y = farm.yaw || 0;
-    const yard = [[10, 2, 'keiTruck'], [-10, 3, 'hasaRack'], [0, 9, 'sakeBarrel'], [1, 9.8, 'sakeBarrel'], [2, 9, 'sakeBarrel'], [-4, 9, 'kakiCrate'], [-4.8, 9.2, 'kakiCrate'], [-4.4, 9.8, 'kakiCrate'],
-      [9, -6, 'oilDrum'], [9.8, -6.4, 'redDrum'], [-9, -6, 'gasBottle'], [6, 10, 'koiPole'], [-11, -2, 'riceStook'], [-12, -3, 'riceStook'], [-11.5, -4, 'riceStook']];
-    for (const [lx, lz, type] of yard) { const p = local(farm.x, farm.z, y, lx, lz); put(type, p.x, p.z, y + (type === 'keiTruck' ? 0.3 : 0), { r: type === 'keiTruck' ? 2 : type === 'hasaRack' ? 2.6 : 0.4 }); }
-    animalHerd('chicken', farm.x - 6, farm.z + 14, 7, 8);
-    animalHerd('dog', farm.x + 8, farm.z + 12, 3, 1, { look: 'shiba', name: 'Shiba' });
-    animalHerd('person', farm.x + 4, farm.z + 14, 5, 1, { look: 'farmerJp', name: 'Farmer' });
-  }
-  for (const o of all('orchard')) {
-    // rows of persimmon trees 8.5 m apart, crates between them
-    const r = o.r || 80;
-    for (let x = o.x - r; x <= o.x + r; x += 8.5) for (let z = o.z - r; z <= o.z + r; z += 8.5) {
-      if ((x - o.x) ** 2 + (z - o.z) ** 2 > r * r) continue;
-      tree('kaki', x + rng.range(-0.8, 0.8), z + rng.range(-0.8, 0.8), 'orchard', 2.2, 0.7);
-    }
-    for (let k = 0; k < 26; k++) { const a = rng.range(0, TAU), d = Math.sqrt(rng.next()) * r; put('kakiCrate', o.x + Math.cos(a) * d, o.z + Math.sin(a) * d, rng.range(0, TAU), { r: 0.4 }); }
-    animalHerd('person', o.x, o.z, r * 0.6, 2, { look: 'farmerJp', name: 'Persimmon picker' });
-    animalHerd('magpie', o.x, o.z, r, 5, { look: 'crow', name: 'Crow', award: { key: 'crow', pts: 150, hit: 'Got the crow!', line: 'Crows got', group: 'animal' }, roast: 'Toasted a crow!' });
-    // a bamboo fence round it
-    const pts = [];
-    for (let k = 0; k <= 28; k++) { const a = k / 28 * TAU; pts.push({ x: o.x + Math.cos(a) * (r + 6), z: o.z + Math.sin(a) * (r + 6) }); }
-    K.wall(pts, 'bambooFence', 'Bamboo fence');
+    for (let k = 0; k < 8; k++) { const a = k / 8 * TAU + 0.2; put('stoneLantern', pagoda.x + Math.cos(a) * 10.5, pagoda.z + Math.sin(a) * 10.5, -a, { r: 0.45, maxSlope: 0.9 }); }
+    for (let k = 0; k < 16; k++) { const a = rng.range(0, TAU), d = rng.range(14, 40); tree('momiji', pagoda.x + Math.cos(a) * d, pagoda.z + Math.sin(a) * d, 'by the pagoda', 2.5); }
+    for (let k = 0; k < 4; k++) { const a = rng.range(0, TAU); put('sakeBarrel', pagoda.x + Math.cos(a) * 13, pagoda.z + Math.sin(a) * 13, 0, { r: 0.35, maxSlope: 0.9 }); }
+    animalHerd('person', pagoda.x, pagoda.z + 14, 6, 3, { look: 'villager', name: 'Photographer' });
   }
 
   // ---------- the village: every house with its own clutter (drums and barrels always)
@@ -466,7 +487,7 @@ function layoutKumano(P, feats, K, B) {
     const y = h.yaw, hx = h.w / 2, hz = h.d / 2;
     const spots = [[hx + 1.8, hz - 0.5], [hx + 1.8, -hz + 1], [-hx - 1.8, hz - 0.5], [-hx - 1.8, -hz + 1], [0, -hz - 2.2], [hx - 1, hz + 3.2], [-hx + 1, hz + 3.2], [hx + 3.5, 0], [-hx - 3.5, 0]];
     for (let i = spots.length - 1; i > 0; i--) { const j = rng.int(0, i); const t = spots[i]; spots[i] = spots[j]; spots[j] = t; }
-    const kinds = ['sakeBarrel', 'redDrum', rng.chance(0.5) ? 'vendingMachine' : 'oilDrum', rng.chance(0.4) ? 'keiTruck' : 'kakiCrate', 'paperLantern', rng.chance(0.3) ? 'koiPole' : 'wheelieBin', 'gasBottle', 'riceStook'];
+    const kinds = ['sakeBarrel', 'redDrum', rng.chance(0.5) ? 'vendingMachine' : 'oilDrum', rng.chance(0.4) ? 'keiTruck' : 'kakiCrate', 'paperLantern', rng.chance(0.5) ? 'koiPole' : 'wheelieBin', 'gasBottle', 'riceStook'];
     let n = 0;
     for (const [lx, lz] of spots) {
       if (n >= kinds.length) break;
@@ -474,7 +495,6 @@ function layoutKumano(P, feats, K, B) {
       const r = type === 'keiTruck' ? 2 : type === 'vendingMachine' ? 0.7 : 0.4;
       if (put(type, p.x, p.z, y + (type === 'keiTruck' ? Math.PI / 2 : 0), { r })) {
         n++;
-        // the drums and barrels come in twos and threes
         if (type === 'redDrum' || type === 'sakeBarrel') for (let k = 0; k < rng.int(1, 3); k++) { const q = local(h.x, h.z, y, lx + rng.range(-1.2, 1.2), lz + rng.range(-1.2, 1.2)); put(type, q.x, q.z, 0, { r: 0.35 }); }
       }
     }
@@ -482,49 +502,38 @@ function layoutKumano(P, feats, K, B) {
     if (rng.chance(0.35)) animalHerd('chicken', h.x, h.z, h.w, rng.int(3, 6));
     if (rng.chance(0.25)) animalHerd('dog', h.x, h.z, h.w, 1, { look: 'shiba', name: 'Shiba' });
   }
-  // vending machines and kei trucks along the valley road, out of the village too
-  const valley = P.roads.find((r) => /valley/i.test(r.name));
-  if (valley) {
-    for (let k = 0; k < 26; k++) {
-      const i = rng.int(1, valley.pts.length - 1), a = valley.pts[i - 1], b = valley.pts[i], L = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+  // vending machines, kei trucks and Jizo along the roads (the valley road, the lakeside road, the hairpins)
+  for (const rd of P.roads.filter((r) => /valley|lakeside|hairpin/i.test(r.name))) {
+    for (let k = 0; k < 14; k++) {
+      const i = rng.int(1, rd.pts.length - 1), a = rd.pts[i - 1], b = rd.pts[i], L = Math.hypot(b.x - a.x, b.z - a.z) || 1;
       const side = rng.chance(0.5) ? 1 : -1, nx = -(b.z - a.z) / L * side, nz = (b.x - a.x) / L * side;
       const type = rng.pick(['vendingMachine', 'keiTruck', 'sakeBarrel', 'redDrum', 'jizo', 'roadCone']);
-      const off = valley.hw + (type === 'keiTruck' ? 2.4 : 1.4);
-      // (the machine's front, local +Z, faces the road)
+      const off = rd.hw + (type === 'keiTruck' ? 2.4 : 1.4);
       put(type, b.x + nx * off, b.z + nz * off, Math.atan2(-nx, -nz), { r: type === 'keiTruck' ? 2 : 0.6 });
     }
   }
+  // ---------- the lake shore: boats pulled up, fishermen, the swan pedal boats' kiosk drums
+  for (let t = 0, n = 0; t < 1500 && n < 40; t++) {
+    const x = rng.range(-950, 950), z = rng.range(-800, -650);
+    if (groundId(x, z) !== 'sand') continue;
+    const type = rng.pick(['kayak', 'dinghy', 'chillyBin', 'redDrum', 'oilDrum', 'beachUmbrella']);
+    if (put(type, x, z, rng.range(0, TAU), { r: type === 'dinghy' || type === 'kayak' ? 1.6 : 0.5 })) n++;
+  }
+  for (let t = 0, n = 0; t < 600 && n < 6; t++) {
+    const x = rng.range(-900, 900), z = rng.range(-780, -680);
+    if (groundId(x, z) === 'sand' && animalHerd('person', x, z, 4, 1, { look: 'farmerJp', name: 'Fisherman' })) n++;
+  }
 
-  // ---------- the terraces: drying racks along the treads, sheaves, scarecrows, herons in the wet paddies
-  const flatAt = (x, z, yaw, hl, hd) => {
-    const g = T.heightAt(x, z);
-    for (const [lx, lz] of [[hl, hd], [hl, -hd], [-hl, hd], [-hl, -hd]]) { const p = local(x, z, yaw, lx, lz); if (Math.abs(T.heightAt(p.x, p.z) - g) > 0.3) return false; }
-    return true;
-  };
-  const contourYaw = (x, z) => {
-    const gx = T.heightAt(x + 2, z) - T.heightAt(x - 2, z), gz = T.heightAt(x, z + 2) - T.heightAt(x, z - 2);
-    const cx = -gz, cz = gx;              // along the contour
-    return Math.atan2(-cz, cx);           // (THREE yaw with local +X along it)
-  };
-  let racks = 0, sheaves = 0, crows = 0, herons = 0, farmers = 0, scare = 0;
-  for (let t = 0; t < 9000 && (racks < 150 || sheaves < 240); t++) {
-    const x = rng.range(-560, 560), z = rng.range(-480, 560);
-    if (tm(x, z) < 0.85 || groundId(x, z) !== 'pasture') continue;
-    const y = contourYaw(x, z);
-    if (racks < 150 && rng.chance(0.45)) {
-      if (!flatAt(x, z, y, 2.6, 0.7)) continue;
-      if (put('hasaRack', x, z, y, { r: 2.6, maxSlope: 0.25 })) racks++;
-      continue;
-    }
-    // a little row of sheaves standing along the tread
-    const n = rng.int(3, 6);
-    for (let k = 0; k < n && sheaves < 240; k++) { const p = local(x, z, y, k * 1.1, 0); if (Math.abs(T.heightAt(p.x, p.z) - T.heightAt(x, z)) < 0.25 && put('riceStook', p.x, p.z, rng.range(0, TAU), { r: 0.32, maxSlope: 0.25 })) sheaves++; }
-    if (scare < 24 && rng.chance(0.1) && put('scarecrow', x + 3, z, y, { r: 0.6, maxSlope: 0.25 })) scare++;
-    if (crows < 14 && rng.chance(0.06)) crows += animalHerd('magpie', x, z, 14, 2, { look: 'crow', name: 'Crow', award: { key: 'crow', pts: 150, hit: 'Got the crow!', line: 'Crows got', group: 'animal' }, roast: 'Toasted a crow!' });
-    if (farmers < 10 && rng.chance(0.05)) farmers += animalHerd('person', x, z, 6, 1, { look: 'farmerJp', name: 'Rice farmer' });
+  // ---------- the paddies: drying racks and sheaves beside them, herons in them
+  let racks = 0, sheaves = 0, herons = 0;
+  for (let t = 0; t < 6000 && (racks < 40 || sheaves < 90); t++) {
+    const x = rng.range(-900, 900), z = rng.range(-660, -560);
+    if (groundId(x, z) !== 'pasture' || slope(x, z) > 0.2) continue;
+    if (racks < 40 && rng.chance(0.4)) { if (put('hasaRack', x, z, rng.chance(0.5) ? 0 : Math.PI / 2, { r: 2.6, maxSlope: 0.2 })) racks++; continue; }
+    if (put('riceStook', x, z, rng.range(0, TAU), { r: 0.32, maxSlope: 0.25 })) sheaves++;
   }
   for (let t = 0; t < 4000 && herons < 16; t++) {
-    const x = rng.range(-520, 520), z = rng.range(-460, 300);
+    const x = rng.range(-900, 900), z = rng.range(-680, -560);
     if (groundId(x, z) !== 'paddy') continue;
     if (!P._inClear(x, z, 2) && !P._inLaneStart(x, z, 2)) {
       P.animals.add('duck', x, z, rng.range(-Math.PI, Math.PI), { x, z, r: 16 }, undefined,
@@ -533,7 +542,31 @@ function layoutKumano(P, feats, K, B) {
     }
   }
 
-  // ---------- trees: bamboo groves, then the cedar forest over everything that is not field, village or river
+  // ---------- tea: rows of clipped bushes round the hills, along the contours (pickers and their crates between)
+  const contour = (x, z) => {
+    const gx = T.heightAt(x + 2, z) - T.heightAt(x - 2, z), gz = T.heightAt(x, z + 2) - T.heightAt(x, z - 2), l = Math.hypot(gx, gz) || 1;
+    return [-gz / l, gx / l];
+  };
+  let tea = 0;
+  for (let t = 0; t < 900 && tea < 1500; t++) {
+    const x = rng.range(-950, 950), z = rng.range(-270, 30);
+    if (at(A.tea, x, z) < 0.7 || groundId(x, z) !== 'pasture' || slope(x, z) > 0.45) continue;
+    // a field: 6 rows 3.2 m apart, each followed along its contour for up to 30 m
+    for (let r = 0; r < 6; r++) {
+      let [cx, cz] = contour(x, z);
+      let px = x - cz * r * 3.2, pz = z + cx * r * 3.2;
+      for (let s = 0; s < 22 && tea < 1500; s++) {
+        if (at(A.tea, px, pz) < 0.6 || groundId(px, pz) !== 'pasture') break;
+        if (tree('tea', px, pz, 'tea field', 0.7, 0.5)) tea++;
+        [cx, cz] = contour(px, pz);
+        px += cx * 1.45; pz += cz * 1.45;
+      }
+    }
+    if (rng.chance(0.3)) animalHerd('person', x, z, 10, 1, { look: 'farmerJp', name: 'Tea picker' });
+    if (rng.chance(0.4)) put('kakiCrate', x + rng.range(-6, 6), z + rng.range(-6, 6), rng.range(0, TAU), { r: 0.35 });
+  }
+
+  // ---------- trees: bamboo groves, maples by the roads and houses, then the pine forest over the lava and the woods
   for (const g of all('bamboo')) {
     let n = 0;
     for (let t = 0; t < 600 && n < 75; t++) {
@@ -541,30 +574,24 @@ function layoutKumano(P, feats, K, B) {
       if (tree('bamboo', g.x + Math.cos(a) * d, g.z + Math.sin(a) * d, 'bamboo grove', 1.6, 1.2)) n++;
     }
   }
-  // maples along the roads and by the houses, for the autumn red; black pines on the river banks
   for (const r of P.roads) {
+    if (/yoshida/i.test(r.name)) continue;
     for (let i = 4; i < r.pts.length; i += 9) {
       const a = r.pts[i - 1], b = r.pts[i], L = Math.hypot(b.x - a.x, b.z - a.z) || 1, side = rng.chance(0.5) ? 1 : -1;
       const off = r.hw + rng.range(3, 7);
       const x = b.x - (b.z - a.z) / L * off * side, z = b.z + (b.x - a.x) / L * off * side;
-      if (tm(x, z) > 0.5) continue;
-      tree(rng.chance(0.75) ? 'momiji' : 'blackPine', x, z, 'roadside', 2.5);
+      if (groundId(x, z) === 'ash' || groundId(x, z) === 'shell') continue;
+      tree(rng.chance(0.6) ? 'momiji' : 'blackPine', x, z, 'roadside', 2.5);
     }
   }
   for (const h of houses) for (let k = 0; k < 2; k++) { const a = rng.range(0, TAU), d = rng.range(h.w * 0.8, h.w * 1.4); tree(rng.chance(0.6) ? 'momiji' : 'kaki', h.x + Math.cos(a) * d, h.z + Math.sin(a) * d, 'garden', 2.5); }
-  const river = feats.find((q) => has(q, 'river'));
-  const rpts = river ? featurePoints(river) : null;
-  if (rpts) for (let i = 0; i < rpts.length; i += 6) {
-    const p = rpts[i], s = rng.chance(0.5) ? 1 : -1, x = p.x + rng.range(-6, 6), z = p.z + s * rng.range(22, 34);
-    if (T.heightAt(x, z) > 1.2) tree('blackPine', x, z, 'river bank', 3);
-  }
-  // the forest: a jittered grid over the woods, thinned to the budget, thicker near the bowl than at the map's edge
+  // the forest (Aokigahara's kind: pines and cedars standing thick over the old lava, thinning out up toward the ash)
   const cand = [];
-  for (let x = -1000; x <= 1000; x += 13) for (let z = -1000; z <= 1000; z += 13) {
-    const px = x + rng.range(-5, 5), pz = z + rng.range(-5, 5), h = T.heightAt(px, pz);
-    if (h < 9 || tm(px, pz) > 0.3 || groundId(px, pz) !== 'longGrass') continue;
-    const near = Math.hypot(px * 0.8, (pz - 150) * 0.9);
-    cand.push(px, pz, rng.next() * (0.25 + (near / 700) ** 2));
+  for (let x = -1000; x <= 1000; x += 12) for (let z = -1000; z <= 1000; z += 12) {
+    const px = x + rng.range(-5, 5), pz = z + rng.range(-5, 5), h = T.heightAt(px, pz), g = groundId(px, pz);
+    if (h < 9 || !(g === 'longGrass' || g === 'rock' && at(A.lava, px, pz) > 0.4) || slope(px, pz) > 0.5 || Math.max(Math.abs(px), Math.abs(pz)) > 960) continue;   // (not up a cliff, nor against the edge wall)
+    const onLava = pz > 120 && pz < 420;
+    cand.push(px, pz, rng.next() * (onLava ? 0.25 : 0.6) + (g === 'rock' ? 0.2 : 0));
   }
   const order = [];
   for (let k = 0; k < cand.length; k += 3) order.push(k);
@@ -574,38 +601,33 @@ function layoutKumano(P, feats, K, B) {
   for (const k of order) {
     if (nf >= FOREST) break;
     const x = cand[k], z = cand[k + 1];
-    const sp = rng.chance(0.08) ? 'momiji' : rng.chance(0.1) ? 'blackPine' : 'sugi';
-    if (tree(sp, x, z, sp === 'sugi' ? 'cedar forest' : 'woods', 3, 1.4)) nf++;
+    const sp = T.heightAt(x, z) > 150 ? (rng.chance(0.75) ? 'blackPine' : 'sugi') : rng.chance(0.08) ? 'momiji' : rng.chance(0.45) ? 'blackPine' : 'sugi';
+    if (tree(sp, x, z, sp === 'sugi' ? 'cedar forest' : 'pine forest', 3, 1.4)) nf++;
   }
   // a few undergrowth bushes along the forest edge (rhododendron stands in for azalea)
-  for (let t = 0, n = 0; t < 1200 && n < 120; t++) {
-    const x = rng.range(-900, 900), z = rng.range(-900, 900);
-    if (tm(x, z) > 0.2 || tm(x, z) < 0.01 && rng.chance(0.7)) continue;
+  for (let t = 0, n = 0; t < 1500 && n < 120; t++) {
+    const x = rng.range(-900, 900), z = rng.range(-500, 600);
     if (groundId(x, z) === 'longGrass' && slope(x, z) < 1.0 && tree('rhododendron', x, z, 'edge of the woods', 2)) n++;
   }
 
-  // ---------- animals of the hills: macaque troops at the forest's edge, sika deer in the woods
+  // ---------- animals: macaque troops at the forest's edge, sika deer in the woods, crows on the ash
   const MAC = { look: 'macaque', name: 'Japanese macaque', award: { key: 'macaque', pts: 220, hit: 'Monkey bowled!', line: 'Macaques bowled', group: 'animal' },
     pop: { key: 'macaquePop', pts: 380, hit: 'Monkey business!', line: 'Macaques sent flying', group: 'animal' }, roast: 'Singed a monkey!' };
   const DEER = { look: 'sika', name: 'Sika deer', award: { key: 'sika', pts: 200, hit: 'Bowled a deer!', line: 'Deer bowled', group: 'animal' },
     pop: { key: 'sikaPop', pts: 360, hit: 'Oh deer!', line: 'Deer sent flying', group: 'animal' }, roast: 'Venison!' };
-  for (let t = 0, troops = 0; t < 600 && troops < 6; t++) {
-    const x = rng.range(-700, 700), z = rng.range(-300, 700), m = tm(x, z);
-    if (m < 0.02 || m > 0.4) continue;                                     // (just outside the fields)
+  for (let t = 0, troops = 0; t < 800 && troops < 6; t++) {
+    const x = rng.range(-900, 900), z = rng.range(-300, 500);
+    if (groundId(x, z) !== 'longGrass' || slope(x, z) > 0.6) continue;
     if (animalHerd('goat', x, z, 12, rng.int(5, 8), MAC, true) >= 3) troops++;
   }
-  for (let t = 0, herds = 0; t < 600 && herds < 6; t++) {
-    const x = rng.range(-950, 950), z = rng.range(-950, 950);
-    if (groundId(x, z) !== 'longGrass' || tm(x, z) > 0.1 || slope(x, z) > 0.6) continue;
+  for (let t = 0, herds = 0; t < 800 && herds < 6; t++) {
+    const x = rng.range(-950, 950), z = rng.range(-300, 700);
+    if (groundId(x, z) !== 'longGrass' || slope(x, z) > 0.6) continue;
     if (animalHerd('goat', x, z, 16, rng.int(3, 5), DEER, true) >= 2) herds++;
   }
-  // stone walls along the foot of some terraces
-  for (let t = 0, nfz = 0; t < 400 && nfz < 6; t++) {
-    const x = rng.range(-420, 420), z = rng.range(-440, -250);
-    if (tm(x, z) < 0.6) continue;
-    const y = contourYaw(x, z), pts = [];
-    for (let k = -6; k <= 6; k++) pts.push(local(x, z, y, k * 6, 0));
-    if (pts.every((p) => K.ok(p.x, p.z, 0.5, 0.5))) { K.wall(pts, 'stoneWall', 'Stone wall'); nfz++; }
+  for (let t = 0, n = 0; t < 800 && n < 12; t++) {
+    const x = rng.range(-950, 0), z = rng.range(450, 950);
+    if (groundId(x, z) === 'ash') n += animalHerd('magpie', x, z, 14, 2, CROW);
   }
 }
 

@@ -35,6 +35,7 @@ export const TREE_SPECIES = {
   flax: { name: 'Flax (harakeke)', bush: true, h: [1.5, 2.4], leaf: 0x5a7a34, flam: 8, w: 1.25 },
   toetoe: { name: 'Toetoe', bush: true, h: [1.8, 2.8], leaf: 0xe6dcb4, flam: 5, w: 1.0 },
   hebe: { name: 'Hebe', bush: true, h: [0.9, 1.5], leaf: 0x9a6ac8, flam: 7, w: 1.5 },
+  tea: { name: 'Tea bush', bush: true, h: [0.8, 1.1], leaf: 0x2f5e26, flam: 6, w: 1.7 },        // (Fuji, 1.28: clipped in rows round the hills)
   // the other places (world/areas.js). (Added after the rest: a species' place in this list seeds its shape.)
   sugi: { name: 'Sugi cedar', trunkR: 0.34, h: [20, 30], trunkFrac: 0.92, color: 0x6a4030, fell: 22000, f: 0.5, bend: 0.08, leaf: 0x24402a, w: 0.55 },
   bamboo: { name: 'Bamboo', trunkR: 0.07, h: [9, 14], trunkFrac: 0.8, color: 0x8aa04a, fell: 900, f: 1.6, bend: 0.45, leaf: 0x7a9a3a, flam: 5, w: 0.6 },
@@ -540,6 +541,13 @@ function canopyGeo(species) {
       const c = C({ col: 0x3b602f, hi: 0x74964c, y0: 0.05, y1: 0.85, C: [0, 0.05, 0], kf: 0.38, fleck: [0xa77ad6, 0.7, 0.4] });
       speckle(0.05);
       c.blob(0, 0.38, 0, 0.52, 0.42, 0.5, 0.5, 0.1, 0.6);
+      break;
+    }
+    case 'tea': {
+      // a clipped tea bush: a broad, flat-topped cushion of glossy dark leaf with bright new flush on top
+      const c = C({ col: 0x234a1e, hi: 0x7aa83e, y0: 0.05, y1: 0.95, C: [0, 0.1, 0], kf: 0.3 });
+      speckle(0.04);
+      c.blob(0, 0.45, 0, 0.52, 0.5, 0.52, 0.5, 0.08, 0.7);
       break;
     }
     case 'sugi': {

@@ -93,7 +93,10 @@ test('trees give way like buildings: a car tyre at 13 m/s that reaches a big tre
   // (1.26, the user: "trees need to be the same as buildings. The game's supposed to be fun." Before: a car tyre at
   // 14 m/s lost up to 6 m/s into a nikau or a macrocarpa and bounced off; only the smallest trees ever fell)
   P.reset();
-  const big = P.trees.trees.filter((t) => !t.S.bush && t.fellJ).sort((a, b) => b.fellJ - a.fellJ).slice(0, 4);
+  // (the biggest trees standing on level ground: 9 m up a Fuji slope a car tyre thrown at 13 m/s arrives at 2 m/s, which
+  // is the hill's doing, not the tree's; 1.28 moved Kumano onto Mount Fuji's flank, where nearly everything slopes)
+  const level = (t) => Math.hypot(T.heightAt(t.x + 6, t.z) - T.heightAt(t.x - 6, t.z), T.heightAt(t.x, t.z + 6) - T.heightAt(t.x, t.z - 6)) / 12 < 0.06;
+  const big = P.trees.trees.filter((t) => !t.S.bush && t.fellJ && level(t)).sort((a, b) => b.fellJ - a.fellJ).slice(0, 4);
   assert.ok(big.length >= 3);
   const loss = [], notes = [];
   let felled = 0;

@@ -47,15 +47,21 @@ test('cars keep to their own side of the road: a tunnel roof overhead is not som
 
 test('a car tyre bowls through a car on the expressway as if it were nothing', () => {
   P.reset();
-  const v = cars[0];
-  P.traffic._place(v, 0);
+  // (the first time a car is out on the straight between the tunnel mouth and the toll booths, clear of both: where the
+  // cars are at a given clock depends on every road on the map, and at 0 one may be hidden in the tunnel or at the booths)
+  let t0 = 0, v = null;
+  for (; t0 < 300 && !v; t0 += 0.5) v = cars.find((w) => { P.traffic._place(w, t0); return !w.away && w.z > HIGHWAY.plazaZ + 25 && w.z < HIGHWAY.portalZ - 15; }) || null;
+  t0 -= 0.5;
+  assert.ok(v, 'a car out on the road');
+  P.traffic._place(v, t0);
   // freeze it where it stands (a parked car on its route) and roll a tyre into its side at 13 m/s
   const loss = [];
   // (two ways a tyre meets a car here, both from the road: down the road into its front, and across from the middle
   // line into its side; 1.26 review: from the cutting's rock bank on the far side it flew over the car)
   for (const side of ['front', 'side']) {
     const one = (off) => {
-      P.reset(); P.traffic.t = 0; for (const w of P.traffic.list) { w.state = 'drive'; P.traffic._place(w, 0); }
+      P.reset(); P.traffic.t = t0; for (const w of P.traffic.list) { w.state = 'drive'; P.traffic._place(w, t0); }
+      P._rebuildDynamic();                 // (the cars were put where they are at t0: the collision grid must know)
       const c = v.collider; if (off) c.cy = -1e4;
       const toMid = Math.sign(HIGHWAY.x - v.x) || 1;
       const nx = side === 'front' ? -v.dx : -toMid, nz = side === 'front' ? -v.dz : 0;

@@ -17,7 +17,7 @@
 // positions; only the clock rides along with the thrower's updates.
 import { EDGE_WALL } from './edgeWall.js';
 import { nearCarGeo, nearUteGeo, farGeo, carMaterials, crumple, NEAR_M, FAR_M } from './carModels.js';
-import { THREE, GeoBuilder, materials, mat, clamp, Rng } from './util.js';
+import { THREE, GeoBuilder, materials, mat, clamp, Rng, featurePoints } from './util.js';
 
 /** How hard a hit (m/s, see trafficContact) blows a vehicle up instead of getting a honk. */
 export const TRAFFIC_HARD = 7;
@@ -49,6 +49,9 @@ export const VEHICLE = {
     award: { key: 'launchBoom', pts: 1400, hit: 'SANK THE FISHING BOAT!!', line: 'Boats sunk', group: 'farm', destructive: true, cost: 120000 } },
   yacht: { hx: 4.4, hy: 1.0, hz: 1.4, y: 0.5, speed: 3.6, name: 'Yacht', boom: 9, boat: true,
     award: { key: 'yachtBoom', pts: 1500, hit: 'SANK A YACHT!!', line: 'Boats sunk', group: 'farm', destructive: true, cost: 250000 } },
+  // (1.28, Fuji: three cars of shinkansen on the embankment. Unstoppable: a tyre that meets it is flung, the train runs on)
+  train: { hx: 37.5, hy: 1.8, hz: 1.7, y: 1.9, speed: 36, name: 'Bullet train', boom: 0, rail: true, unstoppable: true,
+    award: { key: 'trainHit', pts: 1500, hit: 'HIT BY THE BULLET TRAIN!!', line: 'Bullet train hits', group: 'farm' } },
 };
 const DRIVER_FLY = { key: 'driverFly', pts: 500, hit: 'The driver went flying! They are fine', line: 'Drivers sent flying', group: 'farm' };
 const HONK = { key: 'honked', pts: 60, hit: 'Honked at and shoved', line: 'Honked at', group: 'farm' };
@@ -124,6 +127,29 @@ function uteGeo(paint) {
   g.add(new THREE.BoxGeometry(0.1, 0.55, 1.9), mat(2.62, 0.9, 0), 0x2a2a2e);                         // bull bar
   for (const z of [1.0, -1.0]) g.add(new THREE.BoxGeometry(0.16, 0.12, 0.12), mat(1.6, 1.3, z), 0x2a2a2e);   // mirrors
   for (const x of [1.7, -1.6]) for (const z of [0.86, -0.86]) wheel(g, x, z, 0.42, 0.3);
+  return g.build();
+}
+/** The shinkansen: three cars, 75 m nose to nose (a long pointed nose at either end, so it can run either way). */
+function trainGeo() {
+  const g = new GeoBuilder();
+  const WHITE = 0xf2f3f0, BLUE = 0x1e4fa8, W = 3.3, L = 37.5;
+  // side profile: under-floor to roof, the noses tapering down to a point low at each end
+  const body = [[-L, 0.75], [L, 0.75], [L, 1.05], [L - 2.5, 1.55], [L - 5.5, 2.45], [L - 8.5, 3.25], [L - 11, 3.6], [-(L - 11), 3.6], [-(L - 8.5), 3.25], [-(L - 5.5), 2.45], [-(L - 2.5), 1.55], [-L, 1.05]];
+  prism(g, body, W, WHITE);
+  // the blue stripe under the windows and the dark window band (a little proud of the sides), along the straight part
+  for (const z of [1, -1]) {
+    g.add(new THREE.BoxGeometry(2 * (L - 9), 0.26, 0.04), mat(0, 1.45, z * (W / 2 + 0.01)), BLUE);
+    g.add(new THREE.BoxGeometry(2 * (L - 11.5), 0.5, 0.04), mat(0, 2.6, z * (W / 2 + 0.01)), GLASS);
+  }
+  // the cab windows on the noses, the gaps between the cars, the skirt and bogies, the headlamps
+  for (const sx of [1, -1]) {
+    pane(g, sx * (L - 8.5), 3.25, sx * (L - 5.5), 2.45, 1.9, GLASS, 0.02);
+    g.add(new THREE.BoxGeometry(0.06, 0.18, 0.5), mat(sx * (L - 1.2), 1.22, 0.7), HEAD);
+    g.add(new THREE.BoxGeometry(0.06, 0.18, 0.5), mat(sx * (L - 1.2), 1.22, -0.7), HEAD);
+    g.add(new THREE.BoxGeometry(0.35, 2.9, W + 0.06), mat(sx * 12.5, 2.15, 0), 0x3a3c40);
+  }
+  g.add(new THREE.BoxGeometry(2 * L - 4, 0.7, W - 0.5), mat(0, 0.45, 0), 0x2a2c30);
+  for (const x of [-31, -19, -6, 6, 19, 31]) g.add(new THREE.BoxGeometry(2.6, 0.5, W - 0.3), mat(x, 0.35, 0), DARK);
   return g.build();
 }
 function quadGeo(paint) {
@@ -260,7 +286,7 @@ function trafficContact(info) {
 // hit, next frame, and lets the tyre through now)
 function trafficOnGive(c) {
   const v = c._veh, P = v && v.sys && v.sys.props;
-  if (!v || v.state !== 'drive' || !P || P.puppet) return false;
+  if (!v || v.state !== 'drive' || !P || P.puppet || v.S.unstoppable) return false;
   v.hit = true; if (v.hitSpeed < TRAFFIC_HARD) v.hitSpeed = TRAFFIC_HARD;
   c.broken = true;
   return true;
@@ -301,7 +327,7 @@ export class TrafficSystem {
         wx: 0, wy: 0, wz: 0, wt: 0, ns: false, bob: opts.bob || 0, sys: this,
         driver: null, dState: 'in', dx0: 0, dy: 0, dz0: 0, dvx: 0, dvy: 0, dvz: 0, dspin: 0, dt: 0,
       };
-      v.mesh = new THREE.Mesh(geo(kind + paint, () => ({ car: carGeo, ute: uteGeo, quad: quadGeo, tinny: tinnyGeo, launch: launchGeo, yacht: yachtGeo })[kind](paint)), M.lambert);
+      v.mesh = new THREE.Mesh(geo(kind + paint, () => ({ car: carGeo, ute: uteGeo, quad: quadGeo, tinny: tinnyGeo, launch: launchGeo, yacht: yachtGeo, train: trainGeo })[kind](paint)), M.lambert);
       v.mesh.name = 'traffic:' + kind;
       // cars and utes: a close model and a far one beside this middle one (carModels.js); the eye picks (_lod)
       if (kind === 'car' || kind === 'ute') {
@@ -353,6 +379,17 @@ export class TrafficSystem {
         if (parts[0]) { this.routes.push(parts[0]); add('quad', parts[0], { lane: 0, paint: 0xc8281e, driver: 'quad', dOff: [-0.15, 0.62, 0] }); }
         if (parts[1]) { this.routes.push(parts[1]); add('ute', parts[1], { lane: 0, paint: 0xf2f2ee, speed: 9, driver: 'car', dOff: UTE_SEAT }); }
       }
+    }
+    // the bullet train: two along the railway embankment (one each way: each keeps to the left of the way it goes). The line
+    // runs on past the edge wall, so it turns round out of sight
+    for (const f of T.features || []) {
+      if (f.type !== 'railway') continue;
+      const pts = featurePoints(f);
+      if (!pts || pts.length < 2) continue;
+      const r = makeRoute(pts, false);
+      r.railY = Number.isFinite(f.y) ? f.y : T.heightAt(pts[0].x, pts[0].z);
+      this.routes.push(r);
+      for (let k = 0; k < 2; k++) add('train', r, { lane: 2.2 });
     }
     // boats: two out on the Tasman beyond the beach, two on the harbour
     const loops = [['launch', -960, 150, 40, 260, 0.05], ['tinny', -945, 650, 25, 140, -0.08], ['yacht', -300, -910, 200, 45, 0.05], ['yacht', 450, -945, 160, 35, -0.04], ['tinny', 100, -880, 90, 40, 0], ['launch', 820, -930, 120, 50, 0.3]];
@@ -495,7 +532,7 @@ export class TrafficSystem {
         this._place(v, this.t);
         if (v.cool > 0) v.cool -= dt;
         if (v.hit) {
-          if (v.hitSpeed >= TRAFFIC_HARD && !P.puppet) this._wreck(v, v.hnx, v.hnz);
+          if (v.hitSpeed >= TRAFFIC_HARD && !P.puppet && !v.S.unstoppable) this._wreck(v, v.hnx, v.hnz);
           else if (v.cool <= 0) this._honk(v, tyre);
         }
       } else this._tumble(v, dt);
@@ -540,6 +577,7 @@ export class TrafficSystem {
     v.yaw = Math.atan2(-dz, dx);
     const T = this.terrain;
     if (S.boat) { v.y = (this.props.waterLevel || 0) + 0.12 * Math.sin(this.t * 1.3 + v.idx * 2.1); v.pitch = 0; v.roll = 0; }
+    else if (S.rail) { v.y = r.railY; v.pitch = 0; v.roll = 0; }                 // (on the level track, on past the map's edge too)
     else {
       // standing on its wheels: the road under the front and back axles tips it nose up or down, the road under the
       // two sides leans it, and it sits on the plane through them (not on the one point under its middle, which on
@@ -554,7 +592,8 @@ export class TrafficSystem {
       v.y = Math.max(hFL - sp - sr, hFR - sp + sr, hBL + sp - sr, hBR + sp + sr) + RIDE;
     }
     // past the edge of the map (where the sealed road runs on out of the district) it is out of sight and out of reach
-    v.away = Math.abs(v.x) > EDGE || Math.abs(v.z) > EDGE;
+    // (the train: once all of it is past the wall)
+    v.away = Math.max(Math.abs(v.x), Math.abs(v.z)) - (S.rail ? S.hx : 0) > EDGE;
     // (gone into a tunnel where it turns round, out of sight: the road's hide boxes)
     if (r.hide) for (let k = 0; k < r.hide.length && !v.away; k++) { const q = r.hide[k]; if (segDist(v.x, v.z, q.x0, q.z0, q.x1, q.z1) < q.hw) v.away = true; }
     const c = v.collider;
@@ -575,13 +614,14 @@ export class TrafficSystem {
     const l = Math.hypot(nx, nz) || 1;
     nx /= l; nz /= l;
     const tvx = tyre && Number.isFinite(tyre.vx) ? tyre.vx : 0, tvz = tyre && Number.isFinite(tyre.vz) ? tyre.vz : 0;
-    const want = 6 + v.speed * 0.35;
+    const train = !!v.S.unstoppable, want = train ? 22 : 6 + v.speed * 0.35;
     // what the tyre needs added to be going away from the vehicle at `want`, plus some of the vehicle's own way
     const along = tvx * nx + tvz * nz;
     const push = Math.max(0, want - along);
     P._event('traffic', { what: 'honk', collider: v.collider, kind: 'traffic', id: 'honk' + v.collider.id + '_' + v.honks, name: v.S.name,
-      x: v.x, y: v.y + 1, z: v.z, kx: nx * push + v.vx * 0.3, ky: 3.2, kz: nz * push + v.vz * 0.3, boat: !!v.S.boat,
-      award: v.honks <= 2 && v.tyreIn >= MOVING_IN ? HONK : undefined });
+      x: v.x, y: v.y + 1, z: v.z, kx: nx * push + v.vx * 0.3, ky: train ? 9 : 3.2, kz: nz * push + v.vz * 0.3, boat: !!v.S.boat, train: train || undefined,
+      // (the train scores however it happened, the tyre into it or it into the tyre)
+      award: v.honks > 2 ? undefined : train ? v.S.award : v.tyreIn >= MOVING_IN ? HONK : undefined });
   }
 
   /** Hit hard: it blows up, goes tumbling, and the driver is thrown clear. (nx, nz): the way the hit pushed it. */

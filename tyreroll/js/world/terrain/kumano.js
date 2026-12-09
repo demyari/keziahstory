@@ -22,8 +22,10 @@ import { monotoneTable } from './build.js';
 
 // Where the spots are (fixed, so other modules can know them without building the hill).
 export const SITES = [
-  { id: 'fjAsh', name: 'Ash Run', difficulty: 1, theme: 'ash', x: -430, z: 880, aim: { x: -430, z: 200 },
-    description: 'The open black flank of the mountain. Nothing in the way for half a kilometre. Just speed.' },
+  { id: 'fjTea', name: 'Tea Fields', difficulty: 1, theme: 'tea', x: 330, z: 140, aim: { x: 250, z: -560 },
+    description: 'Over the rolling tea, through the village and off the railway embankment.' },
+  { id: 'fjAsh', name: 'Ash Run', difficulty: 2, theme: 'ash', x: -555, z: 880, aim: { x: -555, z: 200 },
+    description: 'The open black flank of the mountain. Bounce down the ash, through the snow fences and the drums. Just speed.' },
   { id: 'fjSnow', name: 'Snowline', difficulty: 3, theme: 'snow', x: -690, z: 760, aim: { x: -600, z: 200 },
     description: 'Off the last of the snow, down the ash and into the lava forest at full tilt.' },
   { id: 'fjGully', name: 'Osawa Gully', difficulty: 4, theme: 'gully', x: -265, z: 760, aim: { x: -150, z: 120 },
@@ -37,8 +39,6 @@ export const SITES = [
     description: 'Through the old lava flows under the pines. Every tongue of rock is a jump.' },
   { id: 'fjHairpins', name: 'Hairpins', difficulty: 3, theme: 'road', road: true, x: 0, z: 0,
     description: 'Start on the mountain road. See how many hairpins she takes before the forest does.' },
-  { id: 'fjTea', name: 'Tea Fields', difficulty: 2, theme: 'tea', x: 330, z: 140, aim: { x: 250, z: -560 },
-    description: 'Over the rolling tea, through the village and off the railway embankment.' },
   { id: 'fjPagoda', name: 'Chureito Pagoda', difficulty: 2, theme: 'pagoda', x: -560, z: -265, aim: { x: -520, z: -760 },
     description: 'From the pagoda on the knoll: down the stairs, over the bullet train line and into the lake.' },
 ];
@@ -225,6 +225,16 @@ export function buildKumano(seed) {
     if (d < W * 0.45 && u > 0.12 && u < 0.6) flags[idx] |= F.ROCK;              // (rubble down the floor)
   });
   features.push({ type: 'gully', name: 'Osawa Gully', points: polyToPoints(gully, 3), width: 60 });
+  // across the gully: concrete check dams (sabo dams, as down the real Osawa), and lower down a footbridge over the stream bed
+  const across = (u, half) => {
+    const q = Math.max(1, Math.min(gully.n - 2, Math.round(u * (gully.n - 1)))), dx = gully.x[q + 1] - gully.x[q - 1], dz = gully.z[q + 1] - gully.z[q - 1], L = Math.hypot(dx, dz) || 1;
+    const nx = -dz / L, nz = dx / L, x = gully.x[q], z = gully.z[q];
+    return [{ x: round1(x - nx * half), z: round1(z - nz * half) }, { x: round1(x + nx * half), z: round1(z + nz * half) }];
+  };
+  for (const u of [0.33, 0.44, 0.55]) features.push({ type: 'saboDam', name: 'Sabo dam', pts: across(u, 30 + 22 * u) });
+  { const [b0, b1] = across(0.74, 27); features.push({ type: 'bridge', name: 'Osawa footbridge', x0: b0.x, z0: b0.z, x1: b1.x, z1: b1.z }); }
+  // the crater of the cinder cone: a camp on its floor
+  features.push({ type: 'craterCamp', name: 'Crater camp', x: CINDER.x, z: CINDER.z, r: round1(CINDER.crater * 0.62) });
   // the knoll's top: a level pad for the pagoda
   const pagodaY = flattenPad(h, grid, { x: KNOLL.x, z: KNOLL.z + 6 }, 10, 12);
   features.push({ type: 'pagodaSite', name: 'Chureito Pagoda', x: KNOLL.x, z: KNOLL.z + 6, y: round1(pagodaY), yaw: 0.3 });
@@ -263,12 +273,26 @@ export function buildKumano(seed) {
   const stairs = road(A, [{ x: -600, z: valley[8].z + 6 }, { x: -592, z: -330 }, { x: -580, z: -305 }, { x: -566, z: -282 }], false, resampleSpline);
   features.push({ type: 'road', name: 'Shrine path', surface: 'gravel', points: polyToPoints(stairs, 2), width: 4.2 });
   // the expressway: built to its own grades (a road() follows the hill)
+  // the climbers' trail up the ash (the Yoshida trail), zig-zagging between the gully and the cinder cone, a mountain hut
+  // at its corners (each one a station: drinks, gas bottles, drums of fuel, a vending machine, climbers resting)
+  const trailCtrl = [{ x: -372, z: 618 }];
+  for (let k = 0, z = 640; z < 930; k++, z += 52) trailCtrl.push({ x: k % 2 ? -338 : -446, z });
+  // (a footpath marked out on the ash, not a road cut into it: a bench carved across a 30-degree slope left a 2 m bank
+  // that stopped a tyre dead and kinked every run that crossed it)
+  const trail = resampleSpline(trailCtrl, 4);
+  stampPolyline(grid, trail, 2.2, (idx) => { flags[idx] |= F.GRAVEL; });
+  A.roads.gravel.push(trail);
+  features.push({ type: 'road', name: 'Yoshida trail', surface: 'gravel', points: polyToPoints(trail, 2), width: 4 });
+  const huts = [];
+  for (let k = 1; k < trailCtrl.length - 1; k += 1) {
+    if (k % 2 === 0) continue;
+    const c = trailCtrl[k], side = c.x < -400 ? -1 : 1, hx = c.x + side * 15, hz = c.z;
+    const y = flattenRect(h, grid, { x: hx, z: hz }, 6, 4.5, 0, 7);
+    huts.push({ x: round1(hx), z: round1(hz), y: round1(y), yaw: side > 0 ? -Math.PI / 2 : Math.PI / 2, w: 9, d: 6, name: `${['6th', '7th', '8th', '9th'][huts.length] || 'Top'} station hut` });
+  }
+  features.push({ type: 'huts', name: 'Mountain huts', huts });
   const mown = buildHighway(A);           // (the slope below the cliff: mown grass, so a landing keeps its way)
   // ---------- 4. places ----------
-  const shrine = { x: -604, z: -340 };
-  const shrineY = flattenPad(h, grid, shrine, 12, 10);
-  stampDisc(grid, shrine.x, shrine.z, 11, (idx) => { flags[idx] |= F.SHELL; });
-  features.push({ type: 'shrineSite', name: 'Arakura Shrine', x: shrine.x, z: shrine.z, y: round1(shrineY), yaw: Math.PI });
   const torii = [];
   for (let k = 0; k < 4; k++) {
     const q = Math.min(stairs.n - 2, Math.round((k + 1) / 5 * (stairs.n - 1)));
@@ -276,6 +300,12 @@ export function buildKumano(seed) {
     torii.push({ x: round1(stairs.x[q]), z: round1(stairs.z[q]), yaw: Math.round(yaw * 1000) / 1000 });
   }
   features.push({ type: 'toriiRow', name: 'Torii path', gates: torii });
+  // the shrine beside the foot of the stairs, looking up its torii path to the pagoda
+  const shrine = { x: -630, z: -352 };
+  const shrineY = flattenPad(h, grid, shrine, 12, 10);
+  stampDisc(grid, shrine.x, shrine.z, 11, (idx) => { flags[idx] |= F.SHELL; });
+  const shYaw = Math.round(Math.atan2(torii[0].x - shrine.x, torii[0].z - shrine.z) * 1000) / 1000;
+  features.push({ type: 'shrineSite', name: 'Arakura Shrine', x: shrine.x, z: shrine.z, y: round1(shrineY), yaw: shYaw });
   // the village along the valley road
   const houses = [];
   const rnd = mulberry32(hashSeed(seed, 31));
