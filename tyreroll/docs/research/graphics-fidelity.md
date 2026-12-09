@@ -28,6 +28,8 @@ Those four pay for the visual items:
 2. A baked hill-and-tree shadow map, so shade reaches the horizon.
 3. A frame-time governor that keeps the frame rate steady.
 
+**Looks (section 10, added 2026-12-09).** Better lighting (sky-coloured shade, one light story per area, contact shade, reflections on cars, glass and water, blasts that light the ground), more detailed cars and houses close up, and staged explosions with a fireball, smoke column and shockwave. Most of the lighting gain is almost free per frame. Models and effects spend part of the frame time the four items above free.
+
 None of this shortens the view. Trees and hills stay visible out to the fog, and the fog is made to show distance
 better.
 
@@ -474,6 +476,141 @@ Things to look for:
 - Whether r187 `SunLightShadow` honours `shadow.camera.layers` like `DirectionalLight` shadows do. The layers rule
   is verified only in `WebGLShadowMap.js`. I did not trace the SunLight path through it.
 - Safari and WKWebView `requestAnimationFrame` caps: WebKit bug comments only.
+
+## 10. Looks: lighting, models and effects (added 2026-12-09)
+
+Sections 1 to 9 are about drawing less, plus fog and shade. This section covers the other half of the request:
+better lighting, more detailed cars, houses and props, and better explosions. Section 10.5 explains how they fit
+into the frame-time budget that items 1 to 4 free up.
+
+Marks used only here: **[practice]** is common practice in games, written from what I know. I did not fetch a
+page for it in this session, so its cost on a phone is NOT VERIFIED.
+
+### 10.1 What the picture is made of now (OBSERVED, Awhitu, 2026-12-09)
+
+These were measured in the running game (`snapshot`, scene walk) and in "before" pictures taken at `--dpr 2`
+(scratch script `gfx/shots.cjs`, not in the repo).
+
+- **Lighting.**
+  - One `HemisphereLight` (sky `0xd4e9ff`, ground `0x66703f`, intensity 1.0) and one sun (`0xfff0d8`, 2.5).
+    `NeutralToneMapping`.
+  - Materials: 446 Lambert, 3 Phong, 35 Basic.
+  - No environment map, no light probe, no specular highlights anywhere. A shaded side has the same flat
+    colour in every direction and on every object.
+  - The grass reads as one saturated green.
+  - Nothing shines: not car paint, glass, water or iron roofs.
+  - Outside the 46 m shadow box, nothing but trees darkens the ground where it stands. Everything else looks
+    pasted on.
+- **Models.**
+  - Car: 728 triangles, about 30 boxes plus 14-sided wheels. Ute 796, quad 540, boats 44-88.
+  - Farmhouse: about ten boxes and a hip roof. All Awhitu farm buildings together come to 3,054 triangles.
+  - Houses have dark rectangles for windows, with no frames, sills, gutters or eave depth.
+- **Explosion** (`mayhem.js` `fx('boom')`):
+  - 68 round soft dots (orange, yellow, dark) and 50 spark dots, with up to 14 cube debris pieces;
+  - a 0.45 full-screen flash and a scorch mark.
+  - At 25 m it is a small orange cluster about 5% of the screen high. There is no fireball shape, no smoke
+    column, no shockwave and no light on the ground or nearby things in daytime.
+
+### 10.2 Lighting (the biggest gain for the least cost)
+
+| # | Change | What the player sees | Cost (reasoning) | Verify |
+|---|---|---|---|---|
+| **L1** | **Sky light from the sky itself.** Replace the hemisphere light with a `LightProbe` (spherical harmonics, 9 colours) worked out in JS from the same gradient `sky.js` draws, per area and time of day. Keep a weak hemisphere or none. Checked: r187 Lambert includes `lights_fragment_begin`, which adds the probe [source]. Files: `sky.js`, `areas.js`. | Shaded sides turn sky-blue from above and pick up warm green-brown bounce from below, varying smoothly with direction. Japan, Nepal and Awhitu each get their own sky colour on everything. | About the same as the hemisphere light: a few multiply-adds per fragment. | Node test: the probe coefficients for a known gradient. Pictures before and after at three spots. |
+| **L2** | **One light story per area, plus a grade in the tone-mapping chunk.** Lower, warmer sun (about 25-35° high: longer shadows, modelled hills); cooler sky fill; a small rim from behind the camera's usual view. Grade by patching `tonemapping_fragment` through `patch()`: lift shadows slightly toward blue, warm highlights, and a saturation curve that tames the neon greens. A/B `NeutralToneMapping` against `AgXToneMapping`. This is the art bible of rule 22: write it down in `tyreroll/docs/` first. | The single biggest "looks like a real game" change. Depth and shape in every view; colour that holds together. | Zero passes. A few ALU ops per pixel in a chunk that already runs. | Pictures across all four areas; contrast check of HUD text (rule 20). |
+| **L3** | **Reflections only where things should shine.** At area load, make one small environment map from the sky dome with `PMREMGenerator.fromScene` (core r187 [source]). Use it only on car paint, glass, water, corrugated iron and chrome: car paint and glass on `MeshStandardMaterial` (paint roughness ~0.35, a little metalness), iron roofs and water on Lambert or Phong with `envMap` and `reflectivity`. Everything else stays Lambert. | Cars gleam, windows show the sky, roofs catch the light, the sea gets a sheen. | PBR costs more per pixel than Lambert [practice], but these surfaces cover a small part of the screen. One 128-256 px PMREM texture (a few MB at most). | Close-ups; `programs` count. Phone: drawing time with five cars in view. |
+| **L4** | **Contact shade under everything.** (a) Vertex ambient occlusion baked into `StaticBuilder`, `GeoBuilder` and kit models: darker wall bases, under eaves, in wheel arches (this is P6, moved up). (b) A soft dark blob under every car, animal, prop and building beyond the shadow box, stamped into the shade map (item 6) or drawn as one instanced quad mesh until item 6 lands. | Things sit on the ground instead of floating. The cheapest large gain after L2. | (a) free at run time. (b) one draw, or free once it is in the shade map. | Pictures; the draw count. |
+| **L5** | **Explosions and fire light the world in daytime.** Up to four "flash lights" as uniforms (position, radius, colour, strength) in the shared Lambert patch: the ground, buildings and props turn orange around a blast for 0.2-0.5 s. They are uniforms, not `PointLight`s, because adding a light changes the light count and recompiles every program mid-run (a hitch). | Blasts feel big and hot; nearby walls and grass flare. | A short loop in every lit fragment, skipped when all four are off (uniform branch). | Pictures at 0.05 s and 0.3 s after a boom; `programs` count stays the same. |
+| **L6** | **Glints and glow without post-processing.** Sun glitter on the sea and wet roads (a specular term in the sea shader). Additive camera-facing glow sprites on the sun, fire, headlights and blasts as a stand-in for bloom. | Sparkle and heat with no full-screen pass. | A few sprites; the sea term is per pixel on the sea only. | Pictures. |
+
+### 10.3 Models
+
+The rule: detail goes where the camera is close, and levels of detail handle the rest. Items 2 and 3 free about
+200k triangles; a fraction of that buys a lot of close-up detail.
+
+| # | Change | What the player sees | Cost | Verify |
+|---|---|---|---|---|
+| **M1** | **Cars and utes, three levels.** Close (within ~40 m), about 3-5k triangles: body from an extruded side profile with bevels (`ExtrudeGeometry`, core), wheel arches, rounded roof and bonnet, separate glass (L3), recessed head and tail lights with emissive lenses, spoked rims, bevelled tyres, seats and wheel seen through the glass, mirrors, wipers. Middle (to ~250 m): today's ~730-triangle model. Far: a 12-triangle box. **Wrecks:** on a hard hit, crush the vertices near the hit point (once, on that car's own copy), throw the bonnet, doors and bumper as debris, char the paint by vertex colour, and leave it burning. Files: `traffic.js`, `debris.js`. | Real-looking cars, and a crash that reads as a crash. | Eight cars per road, usually one or two close: about +5-10k triangles in a typical view. | Close-ups at three distances; a crash series of pictures. |
+| **M2** | **Houses, sheds, toll booths, shrines.** Roofs with overhang, fascia and gutters; corrugated iron as real ridges near the camera (stripes in the shader further off); weatherboard lines from world height in the shader (no texture); windows with frames, inset glass (L3) and sills; doors with steps; chimney caps; porches with posts and rails. Lit windows at night. When one breaks, it falls into boards, sheets of iron and glass, not cubes. About 1.5-4k triangles per building close up, today's level beyond ~150 m. Files: `scenery.js`, `buildings.js`, `kits.js`, `wrecks.js`. | Buildings that look built. | Few buildings are close at once: about +5-15k triangles in a typical view. | Close-ups of every building kind. |
+| **M3** | **Soft tree canopies at no triangle cost.** Point canopy normals outward from the canopy centre ("spherized" normals [practice]) so a low-poly crown shades round and soft instead of faceted; per-tree colour variation; light coming through the leaves when the sun is behind them. Files: `flora.js` (geometry normals, one patch). | Trees look full and soft, not like cut gems. | None: same triangles, one more line in the foliage patch. | Close-ups of each species. |
+| **M4** | **Debris shaped by what broke**: planks, glass shards (they glint, L3), iron sheets, tyre chunks, hay tufts, brick bits, instead of cubes. One instanced mesh per shape (4-6 draws instead of 1), same pool rules (rule 10). File: `debris.js`. | Smashes read as wood, glass and metal. | +3-5 draws; the triangle count stays small. | Pictures of each smash kind. |
+| **M5** | **Animals and people a little rounder** close up only (more segments at the near level). | Less boxy sheep and cows near the tyre. | Small, near level only. | Close-ups. |
+
+**How models are made (a decision for you).**
+1. **Keep building them in code (recommended).** No asset pipeline, full control of the palette, and the APK
+   stays small.
+2. **Model the hero car in Blender and ship a compressed GLB.** This needs `GLTFLoader` and the meshopt decoder
+   vendored from r187 (rule 14). Worth it only if a code-built car does not satisfy.
+3. **CC0 model packs** (for example Kenney or Quaternius). Fast, but the style may not match and every file goes
+   in `CREDITS.md` (rule 22).
+
+### 10.4 Explosions, fire and smashes
+
+| # | Change | What the player sees | Cost | Verify |
+|---|---|---|---|---|
+| **E1** | **A staged explosion**, all from fixed pools (rule 10), sized by the blast radius (drum, pump, fuel tank). See the stages below the table. | An explosion with a shape, a fireball, a column of smoke and a hit on the ground. It finally looks like a reward. | Mostly fill rate (big see-through sprites near the camera). Cap the screen area: fade sprites that come close to the camera, fewer and smaller at the lower graphics levels. About 4-6 draws while it lasts. | Picture series at 0.05, 0.2, 0.6, 2 and 5 s; `programs` count flat (P1 pre-compiles at load). Phone: drawing time during a fuel-tank blast. |
+| **E2** | **Cars explode as cars**: the body is kicked up and flips (visual only, rule 7), panels fly (M1), and it stays as a burning wreck. | The traffic smash pays off. | Small. | Picture series. |
+| **E3** | **Fire as flames, not dots**: crossed quads with an animated noise flame shader (no texture files), heat colours, smoke rising from it. | Burning trees, hay and cars look alight. | A few draws while something burns. | Pictures. |
+| **E4** | **Impacts by material**: dust shaped by the ground type, wood splinters, glass sparkle, water sheets and droplets. | Every hit reads as what it hit. | Same pools. | Pictures. |
+| **E5** | **The particle system it all needs**: replace the one `Points` cloud with instanced camera-facing quads (rotation, stretch along velocity, size and colour over life, soft fade near the ground). Use a procedural flip-book atlas drawn once at load into a canvas, so there are no image files. Keep one or two draws and fixed pools. File: `particles.js`. | Everything above, plus nicer dust and spray everywhere. | About the same as today for the same count; the shapes cost nothing extra. | Unit test: no allocation after warm-up, and the pool wraps. Pictures. |
+
+**The stages of E1:**
+1. 0-60 ms: a white-yellow core flash sprite, the flash light (L5), and the existing screen flash (follows the
+   Flashes setting, no more than three a second, rule 16).
+2. 0-0.4 s: a fireball of a few noise-displaced spheres. Colour runs white, yellow, orange, dark red; it swells,
+   then dissolves into smoke [practice: the "toon fireball"].
+3. 0.2-4 s: a smoke column of 10-20 large soft sprites, shaded lighter on the sun side. The big blasts get a
+   mushroom.
+4. A shockwave: a ground ring that races out in 0.25 s, with a ring of dust in the ground's own colour.
+5. Sparks as streaks stretched along their motion; embers that fall and fade.
+6. Debris (M4); burning pieces trail smoke.
+7. What stays: the scorch mark (exists), small fires, smoke for several seconds.
+
+### 10.5 Order and budget
+
+| Phase | Items | Why in this order |
+|---|---|---|
+| A. Buy frame time | 1, 2, 3, 4 | Frees about 200k triangles and about 130 draws. Everything after spends it. |
+| B. Cheap, large look gains | L2 (light story and grade), L1 (sky probe), L4 (contact shade), M3 (soft canopies), 5 (height fog) | Almost free per frame. This is most of the "looks much better" change. |
+| C. Effects | E5, then E1, L5, E2, E3, E4 | Explosions are the game's reward moment; they need E5 first. P1 (pre-compile) goes with it. |
+| D. Assets | M1, M2, M4, L3, L6, M5 | Most work. Done after the light so models are judged in the final light. |
+| E. The rest | 6 (shade map), 7 (governor), P-items | As in section 5. |
+
+**Budget estimate at gfx 0, typical view:**
+
+| | Triangles | Draws | Today |
+|---|---|---|---|
+| After phase A (section 5) | ~280-330k | ~140-170 | ~515k / 280-310 |
+| Phases B-D add | +20-40k near the camera, +1 env texture | +8-12 while effects run | |
+| **Total** | **~300-370k** | **~150-180** | |
+
+That is still well under today's numbers, but above ARCHITECTURE.md's 250k / 120 budget. The P-items close
+part of that gap. Either the budget gets raised after phone measurements or the near levels get trimmed. The
+user's phone readings decide.
+
+### 10.6 How each look item is checked
+
+- **Before and after pictures** from the same camera (`look=`, `closeups`, a scripted boom series), at
+  `--dpr 2`. Keep the before set in `.capture/before` (CLAUDE.md, tyreroll-verify).
+- **Unit tests in Node:**
+  - L1: probe coefficients for a known gradient.
+  - E5: pool wraps with no allocation after warm-up.
+  - E1: no more than three flashes a second.
+  - M1: the near car stays under its triangle budget.
+  - Shader patches assert that they changed the shader (rule 12).
+- **Headless numbers:** triangles, draws and `programs` before and after, and no new program on the first
+  explosion or fire.
+- **The phone (the user):** drawing time and frames a second in the diagnostics panel at the hilltop view,
+  during a fuel-tank blast, and with cars close. Whether it looks better is your call.
+
+### 10.7 Could not verify (this section)
+
+- **Lambert against Standard on phones.** No phone was measured for the per-pixel cost of `MeshStandardMaterial`
+  against Lambert.
+- **Explosion cost on a phone.** The cost of big transparent sprites near the camera (overdraw) is NOT
+  VERIFIED.
+- **Look.** Whether the light story, grade and models look better is a judgement for the user. Pictures can
+  show the change but not decide it.
+- **Sources.** The [practice] techniques were not checked against a source in this session.
 
 ## Sources
 
