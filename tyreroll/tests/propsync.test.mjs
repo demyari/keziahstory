@@ -352,7 +352,26 @@ test('a thing the tyre bowls out of its way ends up in the same place on both ph
   const A = new Props(T, 1), B = new Props(T, 1);
   const fl = A.fallLines[0], at = (s) => fl.reduce((a, p) => (Math.abs(p.s - s) < Math.abs(a.s - s) ? p : a));
   const p0 = at(8), p1 = at(30), L = Math.hypot(p1.x - p0.x, p1.z - p0.z), ax = (p1.x - p0.x) / L, az = (p1.z - p0.z) / L;
-  const ox = p0.x + ax * 26, oz = p0.z + az * 26;
+  // where the thing goes: in the tyre's way 26 m or more out, at the first place a dry run has it rolling on the ground
+  // (1.28: down Fuji's steeper first run the tyre is still bouncing at 26 m and sails clean over a hay bale there)
+  let ox = p0.x + ax * 26, oz = p0.z + az * 26;
+  {
+    A.reset();
+    const b = new TyreBody(buildWheelSpec('car', 'carAlloy', 1));
+    b.applyThrow({ power: 0.5, aimYaw: 0, loft: 0, tilt: 0, yawOffset: 0, spin: 0, position: { x: p0.x, y: T.heightAt(p0.x, p0.z), z: p0.z }, heading: Math.atan2(ax, az), terrain: T });
+    b.kick(ax * 13 - b.velocity.x, 0, az * 13 - b.velocity.z);
+    let run = 0;
+    for (let i = 0; i < 300; i++) {
+      b.step(1 / 60, T, A); A.update(1 / 60);
+      run = b.contact.active ? run + 1 : 0;
+      if (run >= 6 && Math.hypot(b.position.x - p0.x, b.position.z - p0.z) >= 26) {
+        const v = Math.hypot(b.vx, b.vz) || 1;
+        ox = b.position.x + b.vx / v * 3; oz = b.position.z + b.vz / v * 3;
+        break;
+      }
+    }
+    A.reset();
+  }
   for (const type of ['hayBale', 'vendingMachine']) {
     const oa = A.stuff.add(type, ox, oz, Math.atan2(ax, az)), ob = B.stuff.add(type, ox, oz, Math.atan2(ax, az));
     A.reset(); B.reset(); B.puppet = true;

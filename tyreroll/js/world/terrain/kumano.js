@@ -63,7 +63,7 @@ const OLD_PROFILE = [
 const PROFILE = [
   [-1100, -9], [-800, -6], [-740, -1.6], [-705, 1.8], [-640, 4], [-520, 6.5], [-440, 9], [-330, 13],
   [-280, 22], [-215, 41],                   // the tea face
-  [-160, 49], [-30, 58],                    // the tea bench
+  [-160, 46], [-30, 60],                    // the tea bench
   [30, 76], [110, 103],                     // the forest face
   [170, 112], [330, 130],                   // the lava bench
   [420, 166], [520, 200],                   // the big face
@@ -156,9 +156,9 @@ export function buildKumano(seed) {
       const calm = smoothstep(-480, -330, z) * (1 - 0.7 * cn);
       hh += calm * (9 * n2.fbm(x / 210, z / 210 + 4, 3) + 2.2 * n2.fbm(x / 55 + 2, z / 55, 2));
       // tea fields: the tea bench and face, rolled into low round humps
-      const tea = smoothstep(-300, -230, z) * (1 - smoothstep(10, 60, z));
+      const tea = smoothstep(-300, -230, z) * (1 - smoothstep(110, 170, z));
       teaM[k] = tea;
-      hh += tea * 6 * n2.fbm(x / 110 + 7, z / 110, 2);
+      hh += tea * 3.5 * n2.fbm(x / 110 + 7, z / 110, 2);
       // the lava bench: lumpy, a metre or so, between the tongues
       const band = smoothstep(120, 180, z) * (1 - smoothstep(330, 400, z));
       const lump = 1 - Math.abs(n2.noise(x / 22 + 3, z / 22 - 1));

@@ -549,7 +549,7 @@ function layoutKumano(P, feats, K, B) {
   };
   let tea = 0;
   for (let t = 0; t < 900 && tea < 1500; t++) {
-    const x = rng.range(-950, 950), z = rng.range(-270, 30);
+    const x = rng.range(-950, 950), z = rng.range(-270, 160);
     if (at(A.tea, x, z) < 0.7 || groundId(x, z) !== 'pasture' || slope(x, z) > 0.45) continue;
     // a field: 6 rows 3.2 m apart, each followed along its contour for up to 30 m
     for (let r = 0; r < 6; r++) {

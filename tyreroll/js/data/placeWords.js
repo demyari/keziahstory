@@ -14,9 +14,9 @@ export const PLACE_WORDS = {
     legend: 'Awhitu Legend', fenceWon: ['The fence won', 'Number 8 wire wins'], waterFeat: true,
   },
   kumano: {
-    water: 'the Kitayama River', waterLong: 'the Kitayama River', splash: ['Into the river!', 'Kitayama splashdown!', 'Gone fishing!'],
-    splashLabel: 'SPLASH! Into the Kitayama!', waterLine: ['River splashdown', 'Kitayama'], waterMedal: 'River Hero',
-    legend: 'Kumano Legend', fenceWon: ['The wall won', 'The stone wall wins'], waterFeat: false,
+    water: 'Lake Kawaguchi', waterLong: 'Lake Kawaguchi', splash: ['Into the lake!', 'Kawaguchi splashdown!', 'Gone swimming!'],
+    splashLabel: 'SPLASH! Into Lake Kawaguchi!', waterLine: ['Lake splashdown', 'Kawaguchi'], waterMedal: 'Lake Hero',
+    legend: 'Fuji Legend', fenceWon: ['The wall won', 'The stone wall wins'], waterFeat: false,
   },
   ghandruk: {
     water: 'the Modi Khola', waterLong: 'the Modi Khola', splash: ['Into the Modi Khola!', 'River splashdown!', 'Gone fishing!'],
