@@ -211,3 +211,11 @@ test('a road car shows its close model near the eye, the middle one further off,
   assert.equal(at(FAR_M - 15), 1);
   props.eye = null; T.reset();
 });
+
+test('the hill\'s shade reaches a close car\'s paint and glass as well as the middle model (1.27 review)', async () => {
+  const { receiveHillShadows } = await import('../js/render/bakedShadow.js');
+  const { carMaterials } = await import('../js/world/props/carModels.js');
+  receiveHillShadows(props.mesh);                    // what main.js does once the world is baked
+  const [, paint, glass] = carMaterials();
+  assert.ok(paint.userData.tyBake && glass.userData.tyBake, 'paint and glass patched');
+});

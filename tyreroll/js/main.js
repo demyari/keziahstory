@@ -72,6 +72,7 @@ import { RunEnd, END_SAY } from './game/runEnd.js';
 import { CREDITS, OWN_WORK } from './data/credits.js';
 import { Music } from './audio/music.js';
 import { BakedShadow, receiveHillShadows } from './render/bakedShadow.js';
+import { BAKE_CAST, LIVE_CAST } from './render/shadowSets.js';
 import { ContactShade } from './render/contactShade.js';
 import { musicScene as sceneFor, musicBump } from './audio/musicScene.js';
 
@@ -236,9 +237,8 @@ function placeBlob(b, p, R) {
 function setupShadows() {
   if (!props) return;
   const world = SHADOW.world;
-  const cast = new Set(['trees', 'power', 'troughs', 'rocks', 'farmBuildings', 'looseProps', 'animals', 'stuff', 'extras', 'traffic']);
   for (const g of props.mesh.children) {
-    const on = cast.has(g.name);
+    const on = LIVE_CAST.has(g.name);
     g.traverse((o) => {
       if (!o.isMesh) return;
       // (see-through things, and things drawn flat on the ground, neither throw a shadow nor take one)
@@ -247,6 +247,7 @@ function setupShadows() {
       o.receiveShadow = world && !flat;
     });
   }
+  if (rampSet) rampSet.setCastShadow(world);
 }
 
 // garage preview scene (rendered into the menu's preview window with a scissor)
@@ -400,7 +401,6 @@ async function buildWorld(id, say) {
 // drawing the standing things) and where the ramps change. ?bake=0: the old shadows, to compare.
 const bakeOn = params.get('bake') !== '0';
 let baked = null, bakeWait = 0, rampMarks = [];
-const BAKE_CAST = new Set(['fences', 'trees', 'power', 'troughs', 'rocks', 'farmBuildings', 'looseProps', 'stuff', 'edgeWall', 'buildings']);
 function bakeCasters() {
   if (!baked || !props) return;
   baked.setCasters([...props.mesh.children.filter((g) => BAKE_CAST.has(g.name)), rampSet && rampSet.mesh]);
@@ -421,6 +421,28 @@ function bakeWorld() {
     console.error('baked shadows:', e);
     if (baked) baked.off();
     if (props) props.setShadeOff(false);
+  }
+}
+/**
+ * Android drops the WebGL context when the app goes to the background. three.js restores it, but what was drawn into
+ * a texture on the GPU comes back empty: the baked shadows (empty reads as all in shade: a dark hill) and the sky's
+ * reflection map. Draw them again, as the world now stands (what broke stays broken; the hill's reset still puts the
+ * tiles baked since back).
+ */
+let restoreBakes = false;
+renderer.domElement.addEventListener('webglcontextrestored', () => { restoreBakes = true; });
+function afterContextRestored() {
+  restoreBakes = false;
+  try { skyEnv.restore(); } catch (e) { console.error('reflections after the context came back:', e); }
+  if (!baked || !terrain || !props) return;
+  try {
+    baked._cleared = false;
+    baked.bakeHills(terrain, sky.sunDir);
+    baked.bakeObjects(scene, terrain, sky.sunDir);
+  } catch (e) {
+    console.error('baked shadows after the context came back:', e);
+    baked.off();
+    props.setShadeOff(false);
   }
 }
 /** Bake what is waiting: a little at a time. */
@@ -630,6 +652,7 @@ function setRamps(siteId, on, who) {
   for (const w of who) stands.push({ site: w.site, aim: w.aim || 0, level: rampLevel(w.level) });
   const rampDefs = [...stands.map((w) => launchRampDef(w.site, w.aim, w.site.launch, w.level)), ...stage];
   rampSet = new RampSet(terrain, rampDefs);
+  rampSet.setCastShadow(SHADOW.world);
   scene.add(rampSet.mesh);
   bakeRamps(rampDefs);
   terrain.setRamps(rampSet);
@@ -1579,7 +1602,11 @@ function veilFrame() {
 }
 
 function onPropEvent(type, data) {
-  if (baked && data && Number.isFinite(data.x) && Number.isFinite(data.z)) baked.markAt(data.x, data.z);
+  if (baked && data && Number.isFinite(data.x) && Number.isFinite(data.z)) {
+    baked.markAt(data.x, data.z);
+    // (wait until what was knocked flying has come down, or its shadow is baked where it was in the air)
+    bakeWait = Math.max(bakeWait, 1.5);
+  }
   sfx.at(data.x, data.y, data.z);            // (heard from where it happened; no place given: heard in the middle)
   try { propEvent(type, data); } finally { sfx.here(); }
 }
@@ -2565,6 +2592,7 @@ function frame(now) {
   if (terrain.update) terrain.update(elapsed);
   sky.update(dt, camera.position);
   aimShadow(shadowTarget);
+  if (restoreBakes && !worldBusy && !renderer.getContext().isContextLost()) afterContextRestored();
   bakeTick(realDt);
   contactFrame();
   placeBlob(wheelBlob, wheel && wheel.visible && state !== 'garage' ? wheel.position : null, spec ? spec.outerRadius : 0.3);

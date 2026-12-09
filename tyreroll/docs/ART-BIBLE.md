@@ -87,9 +87,11 @@ old fog.
 - An explosion goes in stages (`Mayhem.blast`): a core flash, a fireball rolling up, sparks and chips, a ring of dust
   along the ground, a dark smoke column with embers, and a few fires left burning for some seconds. A wrecked car burns
   where it lands.
-- Explosions, sparks, fireworks and those fires light the ground and buildings around them through four shared light
+- Explosions, fireworks and those fires light the ground and buildings around them through four shared light
   slots (`js/render/flashLights.js`), not PointLights, so nothing recompiles mid-run. With screen flashes off they are
-  kept at half strength. `?flash=0` leaves them out.
+  none (the flash's white core goes too), and like screen flashes they come no more than three a second. A fire
+  left burning is one steady glow that follows it and swells and sinks slowly, never a light that is struck again
+  every few frames (that would strobe). `?flash=0` leaves them out.
 
 ## Models up close
 

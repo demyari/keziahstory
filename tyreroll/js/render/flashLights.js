@@ -7,7 +7,9 @@
 //   installFlashLights(THREE.ShaderChunk, THREE.ShaderLib)   once, at start (false, and nothing changed, if it could not)
 //   const fl = new FlashLights()
 //   fl.add(x, y, z, r, g, b, intensity, range, life)        a flash at a world position; it fades out over life seconds
+//   fl.glow(x, y, z, r, g, b, intensity, range)              a steady light that follows a fire (0: put it out)
 //   fl.update(dt)      every frame       fl.clear()         fl.active (how many are lit)
+// A value that is not a finite number is refused (a NaN here would blank every lit pixel, or stop the drawing).
 //
 // The shared values are a Float32Array and a plain object on purpose: three.js copies Vector uniforms (and arrays of
 // them) into each material, but hands typed arrays and plain objects on as they are, so every material reads these.
@@ -68,15 +70,12 @@ export class FlashLights {
   constructor() {
     this.r = new Float32Array(SLOTS * 3); this.k = new Float32Array(SLOTS); this.life = new Float32Array(SLOTS);
     this.left = new Float32Array(SLOTS);
-    this.active = 0; this.scale = 1;
+    this.active = 0; this.scale = 1; this.glowSlot = -1;
   }
 
   add(x, y, z, r, g, b, intensity, range, life) {
-    let s = 0, least = Infinity;
-    for (let i = 0; i < SLOTS; i++) {
-      const v = this.left[i] > 0 ? this.k[i] * this.left[i] / this.life[i] : -1;
-      if (v < least) { least = v; s = i; }
-    }
+    if (!finite(x, y, z, r, g, b, intensity, range, life)) return -1;
+    const s = this._pick();
     flashPos[s * 4] = x; flashPos[s * 4 + 1] = y; flashPos[s * 4 + 2] = z; flashPos[s * 4 + 3] = range;
     this.r[s * 3] = r; this.r[s * 3 + 1] = g; this.r[s * 3 + 2] = b;
     this.k[s] = intensity; this.life[s] = this.left[s] = Math.max(0.02, life);
@@ -86,10 +85,32 @@ export class FlashLights {
 
   /** Light a slot that stays on (a fire) until it is set again or put out (intensity 0). */
   hold(s, x, y, z, r, g, b, intensity, range) {
+    if (!(s >= 0 && s < SLOTS) || !finite(x, y, z, r, g, b, intensity, range)) return;
     flashPos[s * 4] = x; flashPos[s * 4 + 1] = y; flashPos[s * 4 + 2] = z; flashPos[s * 4 + 3] = range;
     this.r[s * 3] = r; this.r[s * 3 + 1] = g; this.r[s * 3 + 2] = b;
     this.k[s] = intensity; this.life[s] = this.left[s] = intensity > 0 ? Infinity : 0;
     this._write();
+  }
+
+  /** The one steady light of a fire: it keeps its slot while it is lit (intensity 0 puts it out and frees the slot). */
+  glow(x, y, z, r, g, b, intensity, range) {
+    if (!(intensity > 0.01)) {
+      if (this.glowSlot >= 0) { this.hold(this.glowSlot, 0, 0, 0, 0, 0, 0, 0, 1); this.glowSlot = -1; }
+      return;
+    }
+    if (this.glowSlot < 0) this.glowSlot = this._pick();
+    this.hold(this.glowSlot, x, y, z, r, g, b, intensity, range);
+  }
+
+  /** A free slot, or the flash with least light left (a held one only if every slot is held). */
+  _pick() {
+    let s = 0, least = Infinity;
+    for (let i = 0; i < SLOTS; i++) {
+      const v = this.left[i] === Infinity ? 1e30 : this.left[i] > 0 ? this.k[i] * this.left[i] / this.life[i] : -1;
+      if (v < least) { least = v; s = i; }
+    }
+    if (s === this.glowSlot) this.glowSlot = -1;
+    return s;
   }
 
   update(dt) {
@@ -116,5 +137,7 @@ export class FlashLights {
     flashMeta.x = top; this.active = top;
   }
 
-  clear() { this.left.fill(0); this.k.fill(0); this._write(); }
+  clear() { this.left.fill(0); this.k.fill(0); this.glowSlot = -1; this._write(); }
 }
+
+function finite(...a) { for (const v of a) if (!Number.isFinite(v)) return false; return true; }

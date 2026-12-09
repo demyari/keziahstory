@@ -38,12 +38,15 @@ export class Mayhem {
     // screen flashes: never more than three a second; the Screen flashes setting scales them (0: none). The phone's
     // vibration, if the game hands one in, is felt with the big bangs.
     this.flashLimit = new FlashLimiter(); this.flashSetting = 1; this.haptics = null; this.timeFx = null;
+    // light thrown on the world by a bang counts as a flash too: its own three-a-second limit, on the game's clock
+    this.lightLimit = new FlashLimiter(); this.clock = 0;
+    this.glowK = 0; this.glowR = 0; this.glowP = { x: 0, y: 0, z: 0 };
     // big soft sprites for flame and smoke (the ordinary particles are dust-sized)
     this.puffs = new Particles(scene, 900, 1.25);
     // what is left burning after a bang, for a few seconds (render/particles.js styles; a fixed pool)
     this.burns = [];
     for (let i = 0; i < BURNS; i++) this.burns.push({ x: 0, y: 0, z: 0, t: 0, r: 1, acc: 0 });
-    this.burnNext = 0; this.burnLightT = 0;
+    this.burnNext = 0;
     // blood, paint, cow pat and scorch marks on the ground
     // (each one laid on the hill point by point: render/groundMarks.js)
     this.marks = new GroundMarks(this.terrain, SPLATS);
@@ -118,6 +121,7 @@ export class Mayhem {
     this.puffs.clear();
     for (const f of this.burns) f.t = 0;
     if (this.lights) this.lights.clear();
+    this.glowK = 0;
     if (!keepMarks) this.marks.clear();
   }
 
@@ -161,7 +165,7 @@ export class Mayhem {
         P.emit(90, x, y, z, 0, 15, 0, 3.2, 0xe6f4ff, 1.8, 1, 0.25, FX.spray, 1.5);
         B.emit(14, x, y + 1, z, 0, 5, 0, 2.5, 0xe8eef2, 1.4, -0.05, 0.8, FX.smoke, 0.8);
         break;
-      case 'sparks': P.emit(n, x, y, z, 0, 3, 0, 8, 0xffe060, 0.5, 1, 0.5, FX.spark); this.light(x, y, z, 1, 0.8, 0.45, 25, 10, 0.18); break;
+      case 'sparks': P.emit(n, x, y, z, 0, 3, 0, 8, 0xffe060, 0.5, 1, 0.5, FX.spark); break;
       case 'glass': P.emit(n * 2, x, y, z, 0, 2.6, 0, 7, 0xdff6fa, 1.0, 1, 0.8, FX.glass, 0.9); break;
       case 'mud': P.emit(n, x, y, z, vx * 0.3, 3, vz * 0.3, 4.5, color, 1.2, 1, 1, FX.chip, 0.8); break;
       case 'dust': P.emit(n, x, y, z, 0, 1.2, 0, 1 + size * 2, color, 1.0, 0.5, 2); B.emit(Math.ceil(n / 5), x, y, z, 0, 0.8, 0, 1 + size * 1.5, color, 1.4, 0.05, 2.4, FX.dust, 0.7); break;
@@ -196,7 +200,8 @@ export class Mayhem {
     const P = this.particles, B = this.puffs;
     r = Math.max(2, Math.min(18, r));
     const k = r / 7, q = Math.sqrt(k);
-    B.emit(3, x, y + 0.6, z, 0, 0.5, 0, 0.5, 0xfff0c8, 0.1, 0, 0, FX.flash, 3.4 * k);
+    // the bang's light and its white core are a flash: none with Screen flashes off, none if one went off just now
+    if (this.light(x, y + 1.5, z, 1, 0.62, 0.3, 10 * r * r, 4 * r, 0.7)) B.emit(3, x, y + 0.6, z, 0, 0.5, 0, 0.5, 0xfff0c8, 0.1, 0, 0, FX.flash, 3.4 * k);
     B.emit(Math.round(18 + 8 * k), x, y + 0.5, z, 0, 3 + k, 0, 4 + 2.5 * k, 0xff7a18, 0.85, -0.2, 2.6, FX.fire, 3.4 * q);
     B.emit(Math.round(8 + 4 * k), x, y + 0.8, z, 0, 2, 0, 1 + 2.5 * k, 0xffc23a, 0.55, -0.1, 3, FX.fire, 2.4 * q);
     P.emit(Math.round(30 + 15 * k), x, y + 0.5, z, 0, 6 + k, 0, 14 + 4 * k, 0xff9a30, 0.9, 1, 0.5, FX.spark, 1.2);
@@ -213,7 +218,6 @@ export class Mayhem {
       const a = Math.random() * 6.283, d = (i ? 0.25 + Math.random() * 0.35 : 0) * r;
       this.burnAt(x + Math.cos(a) * d, z + Math.sin(a) * d, i ? 0.6 + Math.random() * 0.4 : 1.2 * q, 3 + Math.random() * 3 + (i ? 0 : 2));
     }
-    this.light(x, y + 1.5, z, 1, 0.62, 0.3, 10 * r * r, 4 * r, 0.7);
   }
 
   /** A fire left burning on the ground for t seconds, about r metres across (looks only). */
@@ -222,10 +226,15 @@ export class Mayhem {
     f.x = x; f.z = z; f.y = this.terrain.heightAt(x, z); f.r = r; f.t = t; f.acc = 0;
   }
 
-  /** A light at a world position (r, g, b 0..1, intensity, range m, seconds). Kept, softened, with screen flashes off. */
+  /**
+   * A flash of light at a world position (r, g, b 0..1, intensity, range m, seconds). It is a flash like the screen's:
+   * scaled by the Screen flashes setting (0: none) and no more than three a second. True if it was lit.
+   */
   light(x, y, z, r, g, b, intensity, range, life) {
-    if (!this.lights) return;
-    this.lights.add(x, y, z, r, g, b, intensity * (0.5 + 0.5 * Math.min(1, this.flashSetting)), range, life);
+    if (!this.lights) return false;
+    const v = this.lightLimit.level(1, this.flashSetting, this.clock * 1000);
+    if (!(v > 0)) return false;
+    return this.lights.add(x, y, z, r, g, b, intensity * v, range, life) >= 0;
   }
 
   // ------------------------------------------------------------------ the tyre's own fire
@@ -466,6 +475,7 @@ export class Mayhem {
   }
 
   update(dt) {
+    this.clock += dt;
     const b = this.body;
     if (this.zapT > 0) this.zapT -= dt;
     // fireworks going off overhead
@@ -509,10 +519,16 @@ export class Mayhem {
         if (Math.random() < 0.15) this.puffs.emit(1, f.x, f.y + 0.6 * f.r + 0.4, f.z, 0.4, 1.6, 0.2, 0.5, 0x302d2a, 2.6, -0.08, 0.5, FX.smoke, 0.7 + 0.5 * f.r);
       }
     }
-    if (big && (this.burnLightT -= dt) <= 0) {
-      this.burnLightT = 0.12;
-      const k = Math.min(1, big.t / 1.5) * (0.75 + 0.5 * Math.random());
-      this.light(big.x, big.y + 1 + big.r * 0.5, big.z, 1, 0.5, 0.18, 60 * big.r * k, 9 + 6 * big.r, 0.24);
+    // the biggest of them glows on the ground around it: one steady light that follows it and swells and sinks
+    // slowly (a fresh flash every few frames would strobe: rule 16)
+    {
+      const c = this.clock, wobble = 0.12 * Math.min(1, this.flashSetting) * Math.sin(c * 4.1) * Math.sin(c * 2.3);
+      const want = big ? 60 * big.r * Math.min(1, big.t / 1.5) * (1 + wobble) : 0;
+      const a = 1 - Math.exp(-4 * dt), G = this.glowP;
+      if (big && this.glowK < 0.5) { G.x = big.x; G.y = big.y + 1 + big.r * 0.5; G.z = big.z; this.glowR = 9 + 6 * big.r; }
+      else if (big) { G.x += (big.x - G.x) * a; G.y += (big.y + 1 + big.r * 0.5 - G.y) * a; G.z += (big.z - G.z) * a; this.glowR += (9 + 6 * big.r - this.glowR) * a; }
+      this.glowK += (want - this.glowK) * a;
+      if (this.lights) this.lights.glow(G.x, G.y, G.z, 1, 0.5, 0.18, this.glowK > 0.5 ? this.glowK : 0, this.glowR);
     }
     if (this.lights) this.lights.update(dt);
     // the top-dresser's engine, when it is near

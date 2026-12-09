@@ -274,6 +274,11 @@ export class TrafficSystem {
     this.routes = [];
     this.group = new THREE.Group();
     this.group.name = 'traffic';
+    // (the close model's materials, held by a mesh that is never drawn, so that whatever is done to every material in
+    // the props once (the hill's baked shade: main.js bakeWorld) reaches them too, before any car comes near)
+    const holder = new THREE.Mesh(new THREE.BufferGeometry(), carMaterials());
+    holder.visible = false; holder.name = 'closeCarMaterials'; holder.userData.shadow = false;
+    this.group.add(holder);
     this.t = 0;
     this._err = 0;
     this.seed = 0;

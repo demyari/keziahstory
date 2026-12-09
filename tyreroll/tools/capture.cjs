@@ -11,6 +11,7 @@
 //   looks      the same views in each area (aim, wide, nearest building, chase at 4 s), HUD hidden; --sites a,b
 //   chat       the two-player chat panel, open, at two phone sizes
 //   diag       the diagnostics panel, its test-sound button, and the one-line readout during a run
+//   restore    the WebGL context lost and given back: the baked shadows and reflections must come back
 //   look=x,y,z,tx,ty,tz   one picture from a camera at x,y,z looking at tx,ty,tz
 //
 // Options
@@ -230,6 +231,27 @@ const PHONE_SIZES = [[915, 412], [780, 360], [960, 432], [1280, 720], [640, 360]
         await settle(page, 900); await shot(page, dir, `${site}-4-run`);
         await page.close();
       }
+    },
+    // the WebGL context lost and given back (Android does this to an app in the background): what was drawn into
+    // textures on the GPU (the baked shadows, the sky's reflections) must come back, and the hill must not go dark
+    async restore() {
+      const dir = outDir('restore'), page = await open(opt.size);
+      await settle(page, 1500);
+      const lit = () => page.evaluate(() => {
+        const b = window.__tyre.baked; if (!b) return null;
+        const avg = (a) => { let s = 0; for (const v of a) s += v; return s / a.length; };
+        return { hill: avg(b.peek('hill', 64)), obj: avg(b.peek('obj', 64)) };
+      });
+      const before = await lit(); await shot(page, dir, 'before');
+      await page.evaluate(() => window.__tyre.renderer.forceContextLoss());
+      await page.waitForTimeout(500);
+      await page.evaluate(() => window.__tyre.renderer.forceContextRestore());
+      await settle(page, 2500);
+      const after = await lit(); await shot(page, dir, 'after');
+      report.restore = { before, after };
+      console.log('baked light (0..255) before', JSON.stringify(before), 'after', JSON.stringify(after));
+      if (before && after && (after.hill < before.hill - 1 || after.obj < before.obj - 1)) report.errors.push('restore: the baked shadows came back darker after the context was restored');
+      await page.close();
     },
     async closeups() {
       const dir = outDir('closeups'), page = await open(opt.size === '915x412' ? '900x520' : opt.size);

@@ -243,6 +243,12 @@ export class RampSet {
     return -1;
   }
 
+  /** Whether the ramps throw a shadow in the live shadow map (they are baked as well; main.js setupShadows). */
+  setCastShadow(on) {
+    this.castShadow = !!on;
+    if (this._mesh) for (const c of this._mesh.children) c.castShadow = this.castShadow;
+  }
+
   get mesh() {
     if (!this._mesh) {
       this._mesh = new THREE.Group();
@@ -390,7 +396,7 @@ function buildRampMesh(set, r) {
   geo.computeVertexNormals();
   const mesh = new THREE.Mesh(geo, rampMaterial());
   mesh.name = 'ramp-' + r.kind;
-  mesh.castShadow = false;
+  mesh.castShadow = !!set.castShadow;     // (into the live shadow box at the top detail level: setCastShadow)
   mesh.receiveShadow = true;
   mesh.userData.triangles = idx.length / 3;
   return mesh;

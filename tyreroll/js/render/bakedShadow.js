@@ -376,7 +376,9 @@ export class BakedShadow {
   /** Bake up to n of the tiles waiting. */
   step(scene, terrain, sunDir, n = 1) {
     if (!this.dirty.size) return 0;
-    const list = [...this.dirty].slice(0, n);
+    const list = this._list || (this._list = []);
+    list.length = 0;
+    for (const k of this.dirty) { if (list.length >= n) break; list.push(k); }
     this.bakeObjects(scene, terrain, sunDir, list);
     return list.length;
   }

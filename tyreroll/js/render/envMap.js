@@ -50,5 +50,12 @@ export class SkyEnv {
     return current;
   }
 
+  /** After a lost WebGL context came back: the old map's GPU objects died with it (deleting them now only warns). */
+  restore() {
+    this.pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.rt = null;
+    return this.refresh();
+  }
+
   get texture() { return current; }
 }
