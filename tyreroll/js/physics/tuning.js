@@ -105,7 +105,7 @@ export const TUNING = {
   // lantern pole) goes through once the thing has taken frac of its speed plus add m/s, and the thing goes down. Before
   // this a house took ~220 N s (a car tyre at 12 m/s carries ~220) and a heavy thing bounced the tyre back. Trees give
   // way too (1.26, the user: "trees need to be the same as buildings"; props/flora.js). Rocks, the edge walls and the
-  // unbreakable scenery have no give and stop it as before. Any tyre over minSpeed, even a light one, gets through.
+  // unbreakable scenery have no give and stop it as before. Any tyre over minSpeed, even a light one, gets through (the user, on review: "keep it like that").
   give: { minSpeed: 4, frac: 0.25, add: 0.5 },
   hitAssist: { objects: false, rate: 0.4, near: 3, range: 20, cone: 0.5236, gain: 1.6, minSpeed: 2.5, massRatio: 3, softStiff: 50000,
     hop: 0.6,                                      // m above the ground it still works at (a fast tyre skips along in little hops)
