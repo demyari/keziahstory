@@ -19,7 +19,8 @@ export const MEDALS = [
 ];
 
 // from `node tools/spot-scores.cjs 300 1 3 <spots>` for each place (300 random throws at each spot, through the game;
-// measured again for 1.25's weaker slope steer, runs that end when out of puff and re-planned hills): the median,
+// measured again for 1.25's weaker slope steer, runs that end when out of puff and re-planned hills; Japan and Nepal
+// again for 1.26's smooth hills, the Toll Road and things that give way): the median,
 // top-quarter and top-twentieth throw, in two-figure numbers. Run it again and update these when the scoring or a
 // spot changes a lot.
 export const SPOT_MEDALS = {
@@ -39,19 +40,20 @@ export const SPOT_MEDALS = {
   possumRun: [6300, 12000, 25000],
   bigAir: [4200, 7700, 14000],
   // Kumano (Japan): `node tools/spot-scores.cjs 300 1 3 kmSenmaida,...` (with its paddock fences)
-  kmSenmaida: [450, 850, 3800],
-  kmShrine: [800, 1900, 5800],
-  kmPagoda: [1800, 3100, 10000],
-  kmCedar: [2500, 4600, 12000],
-  kmPersimmon: [2200, 3900, 9800],
-  kmRoad: [2100, 4000, 12000],
+  kmSenmaida: [3300, 7100, 15000],
+  kmShrine: [3800, 7400, 14000],
+  kmPagoda: [3700, 7000, 17000],
+  kmCedar: [4900, 8400, 23000],
+  kmPersimmon: [3400, 6400, 15000],
+  kmRoad: [2800, 5000, 10000],
+  kmHighway: [4400, 9200, 24000],             // (the Toll Road, new in 1.26)
   // Ghandruk (Nepal): `node tools/spot-scores.cjs 300 1 3 npRidge,...`
-  npRidge: [2100, 5600, 22000],
-  npVillage: [3000, 6300, 18000],
-  npTerraces: [1400, 2500, 8600],
-  npStupa: [4100, 7300, 15000],
-  npBridge: [3500, 6400, 14000],
-  npTrail: [2700, 4600, 11000],
+  npRidge: [3900, 9500, 22000],
+  npVillage: [4700, 9500, 23000],
+  npTerraces: [3100, 5900, 14000],
+  npStupa: [5000, 7200, 14000],
+  npBridge: [4800, 7100, 14000],
+  npTrail: [3700, 5800, 15000],
   // Kenepuru (Marlborough Sounds): `node tools/spot-scores.cjs 300 1 3 msSaddle,...`
   msSaddle: [6000, 16000, 45000],
   msBush: [800, 1800, 14000],
