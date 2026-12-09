@@ -91,6 +91,21 @@ old fog.
   slots (`js/render/flashLights.js`), not PointLights, so nothing recompiles mid-run. With screen flashes off they are
   kept at half strength. `?flash=0` leaves them out.
 
+## Models up close
+
+- Buildings are built, not boxed: corrugated iron is ridged (every strip a fold that catches the sun), roofs have an
+  underside, a ridge cap, gutters and downpipes; weatherboard walls are lapped boards with corner boards; windows have
+  frames, bars and sills, and the glass is dark by day and glints. Each area keeps its own way of building: NZ farm
+  iron and weatherboard (red roofs on houses, grey on sheds), Japanese tile, copper, shoji and engawa, Nepali coursed
+  stone with blue window frames and slate, Sounds baches with skillion roofs and decks.
+- At night about half the windows are lit, warm (the same orange as the lamps), chosen by where the window is, so the
+  same windows light every night. A fallen building's windows go dark.
+- Cars near the eye have a close model (bonnet, glass you can see the driver through, lamps, wheels with rims); the
+  paint and glass reflect the sky and nothing else, so a close car is the same colour as a middle one. A wrecked car
+  is dented where it was hit.
+- Debris has the shape of what broke: glass gives shards, wood planks, iron sheets, the rest chunks.
+- Marks on the ground (scorch, blood, paint) lie on the hill and have ragged edges.
+
 ## Checking a change
 
 Take the same views before and after (`node tools/capture.cjs looks --out .capture/before` and `--out

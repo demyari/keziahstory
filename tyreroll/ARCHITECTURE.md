@@ -230,6 +230,23 @@ adds four light slots to every lit built-in material by patching `lights_pars_be
 start; the slots are a shared `Float32Array` (three.js copies Vector uniforms per material but not typed arrays).
 `main.js` compiles the particle shader behind the loading screen (hidden meshes are skipped by `renderer.compile`).
 
+Models up close (graphics stage D):
+- Buildings: `scenery.js` `StaticBuilder` builds every building into the one static mesh with helpers that work in a
+  wall's own frame (`sub`, `wallsOf`): `corr`/`corrPlane` (ridged iron, with an underside), `lap` (weatherboards),
+  `window`, `door`, `eaves`; `buildings.js` uses them per area (`ROOF` kinds). `GeoBuilder.fxSet(shine, glow)` adds a
+  per-vertex `aFx` (vec2) once anything shines or glows; the mesh is then drawn with `util.js` `buildingMaterial()`, a
+  Phong whose specular is scaled by `aFx.x` (so plain surfaces are Lambert) and whose emissive is `aFx.y` times
+  `buildingGlow.value` (`props.setNight`). `WreckSystem` zeroes a fallen building's glow and `reset` puts it back.
+- Cars: `carModels.js` builds a close model (paint, glass, lamps; `MeshStandardMaterial`) and a far one beside the
+  middle model; `traffic.js` `_lod` picks by distance from `props.eye` (`NEAR_M`, `FAR_M`, a few metres either way
+  before it changes back). On a wreck `crumple` dents a copy of the close model; a crushed car stays crushed.
+- Reflections: `render/envMap.js` `SkyEnv` makes a small PMREM of the sky dome (again on a look change or night);
+  `shine(material)` removes the diffuse light the env map would also add, so it only reflects.
+- Debris: `debris.js` `KINDS` (chunk, shard, plank, sheet, ...) with a shape each; `kindOfColour` picks one when the
+  caller does not name it.
+- Ground marks: `render/groundMarks.js` `GroundMarks` lays each mark as a small polar grid on `terrain.heightAt`, with a
+  ragged soft edge and a depth bias toward the eye; `Mayhem.splat` uses it.
+
 ## Camera and settings: `js/render/cameraRig.js`, `js/game/settings.js`
 
 - `CameraRig` has three follow modes (hilltop, chase, drone) and the aim pose. Every eased value goes through

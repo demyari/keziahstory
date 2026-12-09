@@ -7,11 +7,24 @@
 //   B.stoneHouse / lodge / tinShed / stupa / gompa / chorten / maniWall / suspensionBridge / flagLine   (Ghandruk)
 //   B.bach / boatshed / jetty / mooredBoat / musselLine                     (Kenepuru)
 // Each takes the ground position, a yaw (THREE yaw: the frame's local +X runs along it) and its size.
-import { MATERIALS, wrapWrecks } from './scenery.js';
+import { MATERIALS, wrapWrecks, shadeHex } from './scenery.js';
 
 const { TIMBER, CONCRETE, IRON, ROCK } = MATERIALS;
 const VERMILION = 0xc8401e;
 const PRAYER = [0x2a62c8, 0xf4f4f0, 0xd8281e, 0x2a9a4a, 0xf2c21a];          // the five colours, in their order
+// roof coverings: the width of a row up the slope, how far each row stands proud, how much the sun glints off it, how much
+// darker the second face of each row is
+const ROOF = {
+  tile: { pitch: 0.3, depth: 0.07, shine: 0.15, k: 0.82 },
+  iron: { pitch: 0.28, depth: 0.045, shine: 0.45, k: 0.9 },
+  copper: { pitch: 0.26, depth: 0.04, shine: 0.35, k: 0.86 },
+  slate: { pitch: 0.4, depth: 0.03, shine: 0.1, k: 0.88 },
+  gold: { pitch: 0.3, depth: 0.05, shine: 0.8, k: 0.85 },
+  thatch: { pitch: 0.55, depth: 0.12, shine: 0, k: 0.78 },
+};
+
+/** A shoji screen: paper on a timber lattice, in the window() of scenery.js. */
+const SHOJI = (frame) => ({ frame, glass: 0xe6dcc0, bars: 'grid', sill: false, shine: 0, fw: 0.07 });
 
 export class Buildings {
   constructor(sb) {
@@ -31,22 +44,51 @@ export class Buildings {
     return { F, deep };
   }
 
-  /** Hip roof over a hx by hz box from eave height e to ridge r, overhang o, ridge half-length rl. */
-  _hip(F, hx, hz, e, r, o, rl, c1, c2) {
-    const sb = this.sb;
-    sb.quadL(F, [-hx - o, e, hz + o], [hx + o, e, hz + o], [rl, r, 0], [-rl, r, 0], c1);
-    sb.quadL(F, [hx + o, e, -hz - o], [-hx - o, e, -hz - o], [-rl, r, 0], [rl, r, 0], c1);
-    sb.triL(F, [hx + o, e, hz + o], [hx + o, e, -hz - o], [rl, r, 0], c2);
-    sb.triL(F, [-hx - o, e, -hz - o], [-hx - o, e, hz + o], [-rl, r, 0], c2);
+  /**
+   * Hip roof over a hx by hz box from eave height e to ridge r, overhang o, ridge half-length rl. Laid in ridged rows (ROOF
+   * below: tiles, iron, slate, thatch), its overhang closed underneath, a cap along the ridge.
+   */
+  _hip(F, hx, hz, e, r, o, rl, c1, c2, kind = 'tile') {
+    const sb = this.sb, R = ROOF[kind];
+    sb.box(F, 0, e - 0.03, 0, 2 * (hx + o), 0.04, 2 * (hz + o), shadeHex(c2, 0.7));
+    sb.corrPlane(F, [-hx - o, e, hz + o], [hx + o, e, hz + o], [rl, r, 0], [-rl, r, 0], c1, shadeHex(c1, R.k), R.pitch, R.depth, R.shine);
+    sb.corrPlane(F, [hx + o, e, -hz - o], [-hx - o, e, -hz - o], [-rl, r, 0], [rl, r, 0], c1, shadeHex(c1, R.k), R.pitch, R.depth, R.shine);
+    sb.corrPlane(F, [hx + o, e, hz + o], [hx + o, e, -hz - o], [rl, r, 0], [rl, r, 0], c2, shadeHex(c2, R.k), R.pitch, R.depth, R.shine);
+    sb.corrPlane(F, [-hx - o, e, -hz - o], [-hx - o, e, hz + o], [-rl, r, 0], [-rl, r, 0], c2, shadeHex(c2, R.k), R.pitch, R.depth, R.shine);
+    if (rl > 0.2) sb.box(F, 0, r + 0.03, 0, 2 * rl + 0.2, 0.12, 0.36, shadeHex(c1, 0.75));
   }
 
-  /** Gable roof along x: eaves at e, ridge at r. */
-  _gable(F, hx, hz, e, r, o, c1, c2, wall) {
-    const sb = this.sb;
-    sb.quadL(F, [-hx - o, e, hz + o], [hx + o, e, hz + o], [hx + o, r, 0], [-hx - o, r, 0], c1);
-    sb.quadL(F, [hx + o, e, -hz - o], [-hx - o, e, -hz - o], [-hx - o, r, 0], [hx + o, r, 0], c2);
+  /** Gable roof along x: eaves at e, ridge at r; the gable ends filled with wall. */
+  _gable(F, hx, hz, e, r, o, c1, c2, wall, kind = 'tile') {
+    const sb = this.sb, R = ROOF[kind];
+    sb.box(F, 0, e - 0.03, 0, 2 * (hx + o), 0.04, 2 * (hz + o), shadeHex(c2, 0.7));
+    sb.corrPlane(F, [-hx - o, e, hz + o], [hx + o, e, hz + o], [hx + o, r, 0], [-hx - o, r, 0], c1, shadeHex(c1, R.k), R.pitch, R.depth, R.shine);
+    sb.corrPlane(F, [hx + o, e, -hz - o], [-hx - o, e, -hz - o], [-hx - o, r, 0], [hx + o, r, 0], c2, shadeHex(c2, R.k), R.pitch, R.depth, R.shine);
+    sb.box(F, 0, r + 0.03, 0, 2 * (hx + o), 0.12, 0.34, shadeHex(c1, 0.75));
+    // (barge boards up the gable ends, either side)
+    for (const s of [-1, 1]) for (const lz of [-1, 1]) {
+      const run = Math.hypot(hz + o, r - e), ang = Math.atan2(r - e, hz + o);
+      sb.box(F, s * (hx + o + 0.015), (e + r) / 2 - 0.05, lz * (hz + o) / 2, 0.03, 0.14, run - 0.1, shadeHex(c1, 0.85), lz * ang, 0, 0);
+    }
     sb.triL(F, [hx, e, hz], [hx, e, -hz], [hx, r, 0], wall);
     sb.triL(F, [-hx, e, -hz], [-hx, e, hz], [-hx, r, 0], wall);
+  }
+
+  /** Dry stone on a wall frame: courses of stones of different lengths and greys, the mortar showing between them. */
+  _stones(W, x0, x1, y0, y1, course = 0.42) {
+    const sb = this.sb, n = Math.max(1, Math.round((y1 - y0) / course)), h = (y1 - y0) / n;
+    const greys = [0x9a968c, 0xa8a296, 0x8e8a80, 0xb0aa9c, 0x938d82, 0xa09a8e];
+    let seed = (Math.abs(sb.toWorld(W, 0, 0, 0).x * 7.31 + sb.toWorld(W, 0, 0, 0).z * 3.17) * 1000) | 0;
+    const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+    for (let i = 0; i < n; i++) {
+      const a = y0 + i * h + 0.025, b = y0 + (i + 1) * h - 0.025;
+      let x = x0 + (i % 2 ? -0.3 : 0) + 0.02;
+      while (x < x1 - 0.05) {
+        const L = 0.45 + rnd() * 0.6, xa = Math.max(x0 + 0.02, x), xb = Math.min(x1 - 0.02, x + L - 0.05);
+        if (xb > xa + 0.08) sb.quadL(W, [xa, a, 0.015 + rnd() * 0.02], [xb, a, 0.015], [xb, b, 0.015], [xa, b, 0.015], greys[(rnd() * greys.length) | 0]);
+        x += L;
+      }
+    }
   }
 
   // ------------------------------------------------------------------ Kumano
@@ -57,9 +99,13 @@ export class Buildings {
     sb.box(F, 0, 1.45, 0, w, 2.9, d, plaster);
     for (const lx of [-hx, -hx / 3, hx / 3, hx]) { sb.box(F, lx, 1.45, hz + 0.02, 0.18, 2.9, 0.06, post); sb.box(F, lx, 1.45, -hz - 0.02, 0.18, 2.9, 0.06, post); }
     sb.box(F, 0, 0.12, hz + 0.02, w, 0.24, 0.06, post);
-    for (const lx of [-hx / 1.5, 0, hx / 1.5]) sb.box(F, lx, 1.5, hz + 0.05, hx / 2.2, 1.6, 0.04, 0xd8c8a0);      // shoji
-    sb.box(F, 0, 0.4, hz + 0.9, w * 0.9, 0.1, 1.4, 0x7a5a3e);                                                     // the engawa
-    this._hip(F, hx, hz, 2.9, 4.9, 0.9, hx * 0.45, 0x3e4650, 0x343c46);
+    // shoji: paper on a lattice, glowing from inside at night
+    const [front, back] = sb.wallsOf(F, hx, hz).map((q) => q.W);
+    for (const lx of [-hx / 1.5, 0, hx / 1.5]) sb.window(front, lx, 1.5, hx / 2.2, 1.6, SHOJI(post));
+    for (const lx of [-hx / 2, hx / 2]) sb.window(back, lx, 1.7, 1.2, 0.8, SHOJI(post));
+    for (let k = 0; k < 9; k++) sb.box(F, -w * 0.45 + w * 0.9 * (k + 0.5) / 9, 0.4, hz + 0.9, w * 0.9 / 9 - 0.03, 0.1, 1.4, k % 2 ? 0x7a5a3e : 0x725438);   // the engawa
+    for (const lx of [-w * 0.44, 0, w * 0.44]) sb.box(F, lx, 0.18, hz + 1.5, 0.12, 0.36, 0.12, post);
+    this._hip(F, hx, hz, 2.9, 4.9, 0.9, hx * 0.45, 0x3e4650, 0x343c46, 'tile');
     sb.box(F, 0, 4.95, 0, w * 0.5, 0.25, 0.45, 0x2a3038);
     sb.collider('house', 'Tiled farmhouse', F, 0, (5 - deep) / 2, 0, hx + 0.6, (5 + deep) / 2, hz + 0.6, TIMBER);
     this.props.footprints.push({ x, z, r: Math.hypot(hx, hz) + 1.5 });
@@ -71,9 +117,11 @@ export class Buildings {
     const wall = 0x8a6a48, post = 0x3e2a1e;
     sb.box(F, 0, 1.3, 0, w, 2.6, d, wall);
     for (const lx of [-hx, 0, hx]) sb.box(F, lx, 1.3, hz + 0.02, 0.2, 2.6, 0.06, post);
-    sb.box(F, hx / 2, 1.2, hz + 0.04, 1.6, 2.0, 0.04, 0xd8c8a0);
+    const front = sb.wallsOf(F, hx, hz)[0].W;
+    sb.window(front, hx / 2, 1.2, 1.6, 2.0, SHOJI(post));
+    sb.window(front, -hx / 2, 1.5, 1.0, 0.8, SHOJI(post));
     // a deep, steep thatch hip, nearly to the ground, its ridge capped
-    this._hip(F, hx, hz, 2.2, 7.4, 1.2, hx * 0.35, 0x8a7448, 0x7a6640);
+    this._hip(F, hx, hz, 2.2, 7.4, 1.2, hx * 0.35, 0x8a7448, 0x7a6640, 'thatch');
     sb.box(F, 0, 7.45, 0, w * 0.4, 0.4, 0.8, 0x3e3a30);
     sb.collider('house', 'Thatched farmhouse', F, 0, (7.4 - deep) / 2, 0, hx + 1.0, (7.4 + deep) / 2, hz + 1.0, TIMBER);
     this.props.footprints.push({ x, z, r: Math.hypot(hx, hz) + 2 });
@@ -87,7 +135,7 @@ export class Buildings {
     sb.box(F, 0, 0.9, 0, hx * 2, 0.2, hz * 2, 0x6a4a32);
     sb.box(F, 0, 2.1, 0, hx * 2 - 0.4, 2.2, hz * 2 - 0.4, 0xf2eee4);
     sb.box(F, 0, 3.25, 0, hx * 2 + 0.4, 0.2, hz * 2 + 0.4, VERMILION);
-    this._gable(F, hx, hz, 3.3, 5.6, 1.2, 0x4a7a6a, 0x3e6a5a, 0xf2eee4);
+    this._gable(F, hx, hz, 3.3, 5.6, 1.2, 0x4a7a6a, 0x3e6a5a, 0xf2eee4, 'copper');
     for (const lx of [-hx - 1.0, hx + 1.0]) { sb.box(F, lx, 6.0, 0, 0.12, 1.4, 0.12, 0x3a3a30, 0.5, 0, 0); sb.box(F, lx, 6.0, 0, 0.12, 1.4, 0.12, 0x3a3a30, -0.5, 0, 0); }
     sb.box(F, 0, 0.6, hz + 1.6, 2.6, 0.5, 1.6, 0x8a867e);                    // the steps up
     sb.box(F, 0, 1.15, hz + 0.6, 1.4, 0.7, 0.7, 0x5a3a26);                    // the offering box
@@ -106,7 +154,7 @@ export class Buildings {
       y += h;
       // the roof of this tier: wide, shallow, dark, its corners lifted
       const r = s + 1.6;
-      this._hip(F, s - 0.6, s - 0.6, y, y + 1.2, 1.9, 0.3, 0x2e343a, 0x262c32);
+      this._hip(F, s - 0.6, s - 0.6, y, y + 1.2, 1.9, 0.3, 0x2e343a, 0x262c32, 'tile');
       for (const [a, b] of [[r, r], [r, -r], [-r, r], [-r, -r]]) sb.box(F, a * 0.98, y + 0.25, b * 0.98, 0.35, 0.2, 0.35, 0x2e343a);
       y += 0.9;
     }
@@ -155,11 +203,24 @@ export class Buildings {
     // dry stone walls, timber window frames painted blue, a grey slate roof; lodges have two storeys and a terrace
     const sb = this.sb, hx = w / 2, hz = d / 2, H = two ? 5.6 : 3.0;
     const { F, deep } = this._pad(x, z, yaw, hx + 0.4, hz + 0.4, 0x7e7a72);
-    sb.box(F, 0, H / 2, 0, w, H, d, 0x9a968c);
-    for (let k = 0; k < (two ? 2 : 1); k++) for (const lx of [-hx / 2, hx / 2]) sb.box(F, lx, 1.5 + k * 2.7, hz + 0.04, 1.1, 1.0, 0.06, two ? 0x2a7a8a : 0x2a4a8a);
-    sb.box(F, 0, 1.0, hz + 0.04, 0.9, 1.9, 0.06, 0x5a3a26);
-    this._gable(F, hx, hz, H, H + 1.6, 0.5, 0x5a5e62, 0x4e5256, 0x9a968c);
-    if (two) sb.box(F, 0, 0.15, hz + 1.8, w, 0.3, 3.0, 0x8a867e);
+    sb.box(F, 0, H / 2, 0, w, H, d, 0x6e6a62);                                    // (the mortar, between the stones)
+    const walls = sb.wallsOf(F, hx, hz);
+    for (const { W, half } of walls) this._stones(W, -half, half, 0, H);
+    const blue = two ? 0x2a7a8a : 0x2a4a8a, [front, back, east, west] = walls.map((q) => q.W);
+    for (let k = 0; k < (two ? 2 : 1); k++) {
+      for (const lx of [-hx / 2, hx / 2]) sb.window(front, lx, 1.5 + k * 2.7, 1.0, 0.9, { frame: blue, bars: 'cross', fw: 0.12 });
+      sb.window(back, 0, 1.5 + k * 2.7, 0.9, 0.8, { frame: blue, bars: 'cross', fw: 0.12 });
+      sb.window(k ? west : east, 0, 1.5 + k * 2.7, 0.8, 0.8, { frame: blue, bars: 'cross', fw: 0.12 });
+    }
+    sb.door(front, 0, 0.02, 0.9, 1.85, 0x5a3a26, blue, { glass: false, stepCol: 0x7e7a72 });
+    this._gable(F, hx, hz, H, H + 1.6, 0.5, 0x5a5e62, 0x4e5256, 0x9a968c, 'slate');
+    if (two) {
+      sb.box(F, 0, 0.15, hz + 1.8, w, 0.3, 3.0, 0x8a867e);
+      // the upstairs balcony along the front: boards, a rail, posts
+      sb.box(F, 0, 2.75, hz + 0.6, w, 0.12, 1.2, 0x6a4a32);
+      sb.box(F, 0, 3.6, hz + 1.17, w, 0.08, 0.08, 0x6a4a32);
+      for (let k = 0; k <= 6; k++) sb.box(F, -hx + w * k / 6, 3.2, hz + 1.17, 0.08, 0.8, 0.08, 0x6a4a32);
+    }
     sb.collider('house', two ? 'Trekking lodge' : 'Stone house', F, 0, (H + 1.6 - deep) / 2, 0, hx + 0.5, (H + 1.6 + deep) / 2, hz + 0.5, ROCK);
     this.props.footprints.push({ x, z, r: Math.hypot(hx, hz) + 1 });
   }
@@ -171,7 +232,9 @@ export class Buildings {
     sb.corrWall(F, -hx, hx, 0, 2.3, -hz, -1, 0xa8a49a, 0x96928a);
     sb.corrWallZ(F, -hz, hz, 0, 2.3, hx, 1, 0xa8a49a, 0x96928a);
     sb.corrWallZ(F, -hz, hz, 0, 2.3, -hx, -1, 0xa8a49a, 0x96928a);
-    sb.quadL(F, [-hx - 0.3, 2.5, hz + 0.3], [hx + 0.3, 2.5, hz + 0.3], [hx + 0.3, 2.9, -hz - 0.3], [-hx - 0.3, 2.9, -hz - 0.3], 0x2a6ac8);
+    sb.box(F, 0, 2.45, 0.0, w + 0.6, 0.04, d + 0.6, 0x5a5e66);
+    sb.corrPlane(F, [-hx - 0.3, 2.5, hz + 0.3], [hx + 0.3, 2.5, hz + 0.3], [hx + 0.3, 2.9, -hz - 0.3], [-hx - 0.3, 2.9, -hz - 0.3], 0x2a6ac8, 0x2560b4, 0.28, 0.04, 0.45);
+    sb.door(sb.wallsOf(F, hx, hz)[0].W, -hx / 2, 0.02, 0.9, 1.9, 0x6a6e72, 0x5a5e62, { glass: false, step: false });
     sb.collider('shed', 'Tin shed', F, 0, (2.9 - deep) / 2, 0, hx + 0.3, (2.9 + deep) / 2, hz + 0.3, IRON);
     this.props.footprints.push({ x, z, r: Math.hypot(hx, hz) + 0.5 });
   }
@@ -201,9 +264,16 @@ export class Buildings {
     const { F, deep } = this._pad(x, z, yaw, hx + 0.6, hz + 0.6, 0x8a867e);
     sb.box(F, 0, 2.6, 0, w, 5.2, d, 0xf0ece2);
     sb.box(F, 0, 5.0, 0, w + 0.1, 0.8, d + 0.1, 0x8a1e1e);                              // the red band under the eaves
-    for (const lx of [-hx / 2, 0, hx / 2]) sb.box(F, lx, 3.0, hz + 0.04, 1.3, 1.4, 0.06, 0x2a2a2a);
-    sb.box(F, 0, 1.3, hz + 0.04, 2.0, 2.6, 0.06, 0xb02a1e);
-    this._hip(F, hx, hz, 5.4, 7.2, 0.8, hx * 0.5, 0xc8a040, 0xb89030);
+    // the windows in their black surrounds, wider at the foot; the red door under a gold lintel
+    const [front, back] = sb.wallsOf(F, hx, hz).map((q) => q.W);
+    for (const W of [front, back]) for (const lx of [-hx / 2, 0, hx / 2]) {
+      if (W === front && lx === 0) continue;
+      sb.box(W, lx, 2.95, 0.02, 1.8, 1.8, 0.03, 0x161616);
+      sb.window(W, lx, 3.0, 1.1, 1.2, { frame: 0x8a1e1e, glass: 0x2e2620, bars: 'grid', sill: false, z: 0.06 });
+    }
+    sb.door(front, 0, 0.02, 2.0, 2.6, 0xb02a1e, 0xd8b040, { glass: false, stepCol: 0x8a867e });
+    sb.box(front, 0, 2.85, 0.15, 2.8, 0.25, 0.3, 0xd8b040);
+    this._hip(F, hx, hz, 5.4, 7.2, 0.8, hx * 0.5, 0xc8a040, 0xb89030, 'gold');
     sb.cyl(F, 0, 7.8, 0, 0.3, 1.2, 8, 0xd8b040);
     sb.collider('gompa', 'Gompa', F, 0, (7.2 - deep) / 2, 0, hx + 0.8, (7.2 + deep) / 2, hz + 0.8, ROCK);
     this.props.footprints.push({ x, z, r: Math.hypot(hx, hz) + 1.5 });
@@ -271,14 +341,23 @@ export class Buildings {
     // a fibrolite-and-weatherboard holiday cottage, its deck facing the water
     const sb = this.sb, hx = w / 2, hz = d / 2;
     const { F, deep } = this._pad(x, z, yaw, hx, hz, 0x6a5d50, 0.6);
-    sb.corrWall(F, -hx, hx, 0, 2.5, hz, 1, col, col - 0x0a0a0a, 1.0);
-    sb.corrWall(F, -hx, hx, 0, 2.5, -hz, -1, col, col - 0x0a0a0a, 1.0);
-    sb.corrWallZ(F, -hz, hz, 0, 2.5, hx, 1, col, col - 0x0a0a0a, 1.0);
-    sb.corrWallZ(F, -hz, hz, 0, 2.5, -hx, -1, col, col - 0x0a0a0a, 1.0);
-    sb.quadL(F, [-hx - 0.4, 2.5, hz + 0.6], [hx + 0.4, 2.5, hz + 0.6], [hx + 0.4, 3.4, -hz - 0.4], [-hx - 0.4, 3.4, -hz - 0.4], 0x4a6a8a);
-    sb.box(F, -1, 1.4, hz + 0.03, 2.6, 1.3, 0.05, 0x3b4b57);
-    sb.box(F, 2, 1.0, hz + 0.03, 0.9, 2.0, 0.05, 0xd8402a);
-    sb.box(F, 0, -0.1, hz + 1.6, w, 0.14, 3.0, 0x9a7a5a);
+    const walls = sb.wallsOf(F, hx, hz), trim = 0xf6f4ee;
+    for (const { W, half } of walls) sb.lap(W, -half, half, 0, 2.5, col, shadeHex(col, 0.95), 0.2);
+    for (const [a, b] of [[hx, hz], [-hx, hz], [hx, -hz], [-hx, -hz]]) sb.box(F, a, 1.25, b, 0.12, 2.5, 0.12, trim);
+    // a skillion roof of iron falling to the deck, a gutter and a downpipe at its low edge
+    sb.box(F, 0, 2.45, 0.1, w + 0.8, 0.04, d + 1.0, 0xd8d2c4);
+    sb.corrPlane(F, [-hx - 0.4, 2.5, hz + 0.6], [hx + 0.4, 2.5, hz + 0.6], [hx + 0.4, 3.4, -hz - 0.4], [-hx - 0.4, 3.4, -hz - 0.4], 0x4a6a8a, 0x44627e, 0.28, 0.04, 0.4);
+    sb.eaves(F, [[-hx - 0.4, 2.5, hz + 0.6], [hx + 0.4, 2.5, hz + 0.6], [hx + 0.4, 3.4, -hz - 0.4], [-hx - 0.4, 3.4, -hz - 0.4]], -0.05, { skip: [1, 2, 3], pipes: [1] });
+    // the big ranch slider on to the deck, the front door, windows round the back
+    const [front, back, east, west] = walls.map((q) => q.W);
+    sb.window(front, -1, 1.25, 2.6, 2.0, { bars: 'v', sill: false });
+    sb.door(front, 2, 0.02, 0.9, 2.0, 0xd8402a, trim, { step: false });
+    sb.window(back, -1.5, 1.6, 1.2, 0.9); sb.window(back, 1.8, 1.7, 0.6, 0.6, { bars: 'none' });
+    sb.window(east, 0, 1.5, 1.0, 1.0); sb.window(west, 0, 1.5, 1.0, 1.0);
+    // the deck: boards, and a rail round its open sides
+    for (let k = 0; k < 10; k++) sb.box(F, -hx + w * (k + 0.5) / 10, -0.1, hz + 1.6, w / 10 - 0.03, 0.14, 3.0, k % 2 ? 0x9a7a5a : 0x927454);
+    for (const lx of [-hx, -hx / 2, hx / 2, hx]) sb.box(F, lx, 0.35, hz + 3.05, 0.1, 0.9, 0.1, 0x8a6a4a);
+    for (const [a, b] of [[-hx, -0.6], [0.6, hx]]) sb.box(F, (a + b) / 2, 0.78, hz + 3.05, b - a, 0.07, 0.07, 0x8a6a4a);
     sb.collider('house', 'Bach', F, 0, (3.4 - deep) / 2, 0, hx + 0.4, (3.4 + deep) / 2, hz + 0.4, TIMBER);
     this.props.footprints.push({ x, z, r: Math.hypot(hx, hz) + 1.5 });
   }
@@ -289,8 +368,16 @@ export class Buildings {
     sb.corrWallZ(F, -hz, hz, 0, 3.4, hx, 1, 0xb84a2a, 0xa8402a);
     sb.corrWallZ(F, -hz, hz, 0, 3.4, -hx, -1, 0xb84a2a, 0xa8402a);
     sb.corrWall(F, -hx, hx, 0, 3.4, -hz, -1, 0xb84a2a, 0xa8402a);
-    sb.box(F, 0, 1.6, hz + 0.02, hx * 2 - 0.6, 3.0, 0.05, 0xf2eee4);
-    this._gable(F, hz, hx, 3.4, 5.0, 0.4, 0x8a8e92, 0x7a7e82, 0xb84a2a);
+    // two big white doors to the water, braced; a window up in the gable
+    const front = sb.sub(F, 0, 0, hz + 0.02, 0);
+    for (const s of [-1, 1]) {
+      const cx = s * (hx - 0.3) / 2;
+      sb.box(front, cx, 1.6, 0.025, hx - 0.35, 3.0, 0.05, 0xf2eee4);
+      for (const y of [0.5, 2.7]) sb.box(front, cx, y, 0.06, hx - 0.45, 0.14, 0.03, 0xe0dcd2);
+      sb.box(front, cx, 1.6, 0.07, Math.hypot(hx - 0.5, 2.2), 0.12, 0.03, 0xe0dcd2, 0, 0, s * Math.atan2(2.2, hx - 0.5));
+    }
+    sb.box(front, 0, 3.25, 0.03, hx * 2 - 0.4, 0.2, 0.06, 0x8a8e92);
+    this._gable(F, hz, hx, 3.4, 5.0, 0.4, 0x8a8e92, 0x7a7e82, 0xb84a2a, 'iron');
     sb.collider('shed', 'Boatshed', F, 0, (5 - deep) / 2, 0, hx + 0.3, (5 + deep) / 2, hz + 0.3, IRON);
     this.props.footprints.push({ x, z, r: 6 });
   }

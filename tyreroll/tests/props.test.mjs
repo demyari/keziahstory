@@ -5,7 +5,7 @@ import { Props, WIRE } from '../js/world/props.js';
 
 // whole-map totals for everything that is not ground; what is on screen at once is far less (see the culling test)
 // (the whole map, with nothing culled: what is drawn at once is a fraction of it, see mayhem.test.mjs)
-const TRI_BUDGET = 400000, CALL_BUDGET = 450;      // the whole map, nothing culled (v1.15: ~378k and ~417; in view it is about half the draw calls). 1.18: +5 kinds of loose stuff, one draw call each (so 450; the game's own map measured 451 with a sixth, the trolley, which the fill now goes without)
+const TRI_BUDGET = 420000, CALL_BUDGET = 450;      // the whole map, nothing culled (v1.15: ~378k and ~417; in view it is about half the draw calls). 1.18: +5 kinds of loose stuff, one draw call each (so 450; the game's own map measured 451 with a sixth, the trolley, which the fill now goes without). 1.27 graphics stage D: 420k, by decision (built houses: weatherboards, ridged iron, framed windows; the farm measured 402,710; draw calls unchanged)
 const FILL_TRI_BUDGET = 25000;                     // 1.18: the stuff spread over the rest of the farm (roam.js: thousands of things) on top of that, counted as the game draws it (only near the eye and the tyre), from the worst place on the map (worstView)
 
 // ---------------------------------------------------------------- stand-in terrain (contract shape)

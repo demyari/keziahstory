@@ -144,7 +144,17 @@ export function mat(x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1,
 
 // Collects non-indexed, vertex-coloured triangles; build() gives a flat-shaded BufferGeometry.
 export class GeoBuilder {
-  constructor() { this.pos = []; this.col = []; }
+  constructor() { this.pos = []; this.col = []; this.fx = null; this.fxS = 0; this.fxG = 0; }
+  /**
+   * What is drawn from now on shines (0..1: how much sun glints off it) and glows at night (0..1: a lit window). Only a
+   * builder that ever sets them carries the extra attribute (aFx); the material that reads it is buildingMaterial().
+   */
+  fxSet(shine = 0, glow = 0) {
+    if (!this.fx && (shine || glow)) this.fx = new Array((this.pos.length / 3) * 2).fill(0);
+    this.fxS = shine; this.fxG = glow;
+    return this;
+  }
+  _fxPush(n) { if (this.fx) for (let i = 0; i < n; i++) this.fx.push(this.fxS, this.fxG); }
   // colorFn(faceIndex, cx, cy, cz) -> hex or null (override per face, e.g. flowers on a canopy)
   add(geometry, matrix, color, colorFn = null) {
     const g = geometry.index ? geometry.toNonIndexed() : geometry;
@@ -156,6 +166,7 @@ export class GeoBuilder {
       if (matrix) _v.applyMatrix4(matrix);
       this.pos.push(_v.x, _v.y, _v.z);
     }
+    this._fxPush(p.count);
     for (let f = 0; f < p.count / 3; f++) {
       let r = _c.r, gg = _c.g, b = _c.b;
       if (colorFn) {
@@ -176,6 +187,7 @@ export class GeoBuilder {
     _c.set(color);
     this.pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
     for (let k = 0; k < 3; k++) this.col.push(_c.r, _c.g, _c.b);
+    this._fxPush(3);
   }
   quad(a, b, c, d, color) { this.tri(a, b, c, color); this.tri(a, c, d, color); }
   get triangles() { return this.pos.length / 9; }
@@ -183,6 +195,7 @@ export class GeoBuilder {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
+    if (this.fx) g.setAttribute('aFx', new THREE.Float32BufferAttribute(this.fx, 2));
     g.computeVertexNormals();
     g.computeBoundingSphere();
     return g;
@@ -199,6 +212,32 @@ function wireMaterial() {
   m.onBeforeCompile = (sh) => {
     sh.fragmentShader = patching(sh.fragmentShader, 'fence wire fragment').before('#include <fog_fragment>', '#ifdef USE_FOG\n  gl_FragColor.a *= clamp(14.0 / vFogDepth, 0.025, 1.0);\n#endif').src;
   };
+  return m;
+}
+
+// The buildings' material: Lambert's light, plus a sun glint where the drawing said so (iron, glass) and a warm glow
+// from lit windows at night (GeoBuilder.fxSet, attribute aFx = shine, glow). Phong with no shine is Lambert.
+export const buildingGlow = { value: 0 };          // 0 by day, 1 at night (props.setNight)
+const WINDOW_LIGHT = '0.95, 0.62, 0.3';
+let _bmat = null;
+export function buildingMaterial() {
+  if (_bmat) return _bmat;
+  const m = new THREE.MeshPhongMaterial({ vertexColors: true, flatShading: true, specular: 0x9a9a9a, shininess: 48 });
+  m.name = 'buildings';
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uTyGlow = buildingGlow;
+    sh.vertexShader = patching(sh.vertexShader, 'buildings vertex')
+      .after('#include <common>', 'attribute vec2 aFx;\nvarying vec2 vFx;')
+      .after('#include <begin_vertex>', 'vFx = aFx;')
+      .src;
+    sh.fragmentShader = patching(sh.fragmentShader, 'buildings fragment')
+      .after('#include <common>', 'varying vec2 vFx;\nuniform float uTyGlow;')
+      .after('#include <specularmap_fragment>', 'specularStrength *= vFx.x;')
+      .after('#include <emissivemap_fragment>', `totalEmissiveRadiance += vec3( ${WINDOW_LIGHT} ) * ( vFx.y * uTyGlow );`)
+      .src;
+  };
+  m.customProgramCacheKey = () => 'tyBuildings';
+  _bmat = m;
   return m;
 }
 

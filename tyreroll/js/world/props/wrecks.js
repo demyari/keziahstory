@@ -15,6 +15,7 @@
 // cost, snd, x, y, z, dx, dz }. No allocation in contact(): it runs inside the physics step.
 import { THREE, clamp } from './util.js';
 
+const GLASS_BIT = 0xc4e2ea;        // what a broken window pane flies as
 const SQUASH = 0.14;            // what is left of its height
 const LEAN = 0.35;              // how far (per metre of height) it falls over the way it was pushed
 const WINDOW = 0.3;             // s: pushes this close together add up
@@ -74,6 +75,8 @@ export class WreckSystem {
     for (const w of this.list) {
       w.pos = P.slice(w.v0 * 3, w.v1 * 3);
       w.nrm = N.slice(w.v0 * 3, w.v1 * 3);
+      const FX = mesh.geometry.attributes.aFx;
+      w.fx = FX ? FX.array.slice(w.v0 * 2, w.v1 * 2) : null;
       let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity, y1 = -Infinity;
       for (let i = 0; i < w.pos.length; i += 3) { const x = w.pos[i], y = w.pos[i + 1], z = w.pos[i + 2]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; if (y > y1) y1 = y; }
       w.x = (x0 + x1) / 2; w.z = (z0 + z1) / 2; w.r = Math.max(1, Math.hypot(x1 - x0, z1 - z0) / 2);
@@ -84,6 +87,9 @@ export class WreckSystem {
         const i = (w.v0 + Math.floor((w.v1 - w.v0) * (k + 0.5) / 12)) * 3;
         cols.add(new THREE.Color(C[i], C[i + 1], C[i + 2]).getHex());
       }
+      // (and its glass, if it has windows: the heap throws shards)
+      // (the window panes are drawn dark; a shard flying in the sun is pale: debris.js kindOfColour makes it glass)
+      if (w.fx) for (let i = 0; i < w.fx.length; i += 6) if (w.fx[i] >= 1) { cols.add(GLASS_BIT); break; }
       w.colors = [...cols];
     }
   }
@@ -165,6 +171,9 @@ export class WreckSystem {
       const nl = Math.hypot(nx, ny, nz) || 1; nx /= nl; ny /= nl; nz /= nl;
       for (let k = 0; k < 9; k += 3) { N[o + k] = nx; N[o + k + 1] = ny; N[o + k + 2] = nz; }
     }
+    // (its windows go dark: a heap of rubble has no lights on)
+    const FX = g.attributes.aFx;
+    if (FX && w.fx) { for (let i = w.v0 * 2 + 1; i < w.v1 * 2; i += 2) FX.array[i] = 0; FX.addUpdateRange(w.v0 * 2, (w.v1 - w.v0) * 2); FX.needsUpdate = true; }
     this._dirty(w);
     w.shown = true;
   }
@@ -181,7 +190,12 @@ export class WreckSystem {
     for (const w of this.list) {
       for (const c of w.colliders) c.broken = false;
       w.Jacc = 0; w.jAge = 9; w.px = w.pz = 0; w.told = false;
-      if (w.down && w.shown && g) { g.attributes.position.array.set(w.pos, w.v0 * 3); g.attributes.normal.array.set(w.nrm, w.v0 * 3); this._dirty(w); }
+      if (w.down && w.shown && g) {
+        g.attributes.position.array.set(w.pos, w.v0 * 3); g.attributes.normal.array.set(w.nrm, w.v0 * 3);
+        const FX = g.attributes.aFx;
+        if (FX && w.fx) { FX.array.set(w.fx, w.v0 * 2); FX.addUpdateRange(w.v0 * 2, (w.v1 - w.v0) * 2); FX.needsUpdate = true; }
+        this._dirty(w);
+      }
       w.down = false; w.shown = false;
     }
   }

@@ -1,7 +1,7 @@
 // Power poles and lines, concrete troughs, papa rocks, and one merged static mesh for the woolshed + yards,
 // farmhouse, ute, trig beacon, lighthouse, cattle stops and letterbox posts. (Trees and bushes live in flora.js.)
 import { WreckSystem } from './wrecks.js';
-import { THREE, GeoBuilder, materials, instanced, mat, clamp } from './util.js';
+import { THREE, GeoBuilder, materials, buildingMaterial, instanced, mat, clamp } from './util.js';
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
 const _v = new THREE.Vector3(), _q2 = new THREE.Quaternion();
@@ -69,6 +69,9 @@ export function rockGeo() {
 
 // ------------------------------------------------------------------------------ merged static builder
 // Frame helper: local coordinates relative to an origin with a THREE-style yaw (local +X = (cos, 0, -sin)).
+/** A colour darker by k (each channel times k). */
+export function shadeHex(c, k) { return (Math.round(((c >> 16) & 255) * k) << 16) | (Math.round(((c >> 8) & 255) * k) << 8) | Math.round((c & 255) * k); }
+
 export class StaticBuilder {
   constructor(props) {
     this.props = props;
@@ -95,24 +98,131 @@ export class StaticBuilder {
     const A = this.toWorld(F, ...a), B = this.toWorld(F, ...b), C = this.toWorld(F, ...c);
     this.gb.tri([A.x, A.y, A.z], [B.x, B.y, B.z], [C.x, C.y, C.z], color);
   }
-  // corrugated wall: alternating shade stripes along local x between x0..x1 on plane z = zc (faces +z if dir=1)
-  corrWall(F, x0, x1, y0, y1, zc, dir, c1, c2, pitch = 0.6) {
-    const n = Math.max(1, Math.round((x1 - x0) / pitch));
+  // ---------------------------------------------------------------- detail (docs/ART-BIBLE.md, Buildings)
+  // A wall frame W: { m } with the wall's face at z = 0, its outside towards +z, x along it, y up from the frame's 0.
+  /** sb.fx(shine, glow): what is drawn next glints in the sun / glows at night (GeoBuilder.fxSet). */
+  fx(shine = 0, glow = 0) { this.gb.fxSet(shine, glow); }
+  /** A frame inside F: moved to (lx, ly, lz) and turned ry about the vertical. */
+  sub(F, lx, ly, lz, ry = 0) { return { x: F.x, y: F.y, z: F.z, yaw: F.yaw + ry, m: F.m.clone().multiply(mat(lx, ly, lz, 0, ry, 0)) }; }
+  /** The four walls of an hx by hz box in F: [{ W, half }] (+z, -z, +x, -x). */
+  wallsOf(F, hx, hz) {
+    return [{ W: this.sub(F, 0, 0, hz, 0), half: hx, side: 'front' }, { W: this.sub(F, 0, 0, -hz, Math.PI), half: hx, side: 'back' },
+      { W: this.sub(F, hx, 0, 0, Math.PI / 2), half: hz, side: 'end' }, { W: this.sub(F, -hx, 0, 0, -Math.PI / 2), half: hz, side: 'end' }];
+  }
+  /** Corrugated iron on a wall frame: ridges a hand apart, each a crest and a trough, so the sun picks out every one. */
+  corr(W, x0, x1, y0, y1, c1, c2, pitch = 0.3, depth = 0.035, shine = 0.3) {
+    const n = Math.max(1, Math.round((x1 - x0) / Math.min(pitch, 0.32)));
+    this.fx(shine, 0);
     for (let i = 0; i < n; i++) {
-      const a = x0 + (x1 - x0) * i / n, b = x0 + (x1 - x0) * (i + 1) / n;
-      const col = i % 2 ? c1 : c2;
-      if (dir > 0) this.quadL(F, [a, y0, zc], [b, y0, zc], [b, y1, zc], [a, y1, zc], col);
-      else this.quadL(F, [b, y0, zc], [a, y0, zc], [a, y1, zc], [b, y1, zc], col);
+      const a = x0 + (x1 - x0) * i / n, b = x0 + (x1 - x0) * (i + 1) / n, m = (a + b) / 2;
+      this.quadL(W, [a, y0, 0], [m, y0, depth], [m, y1, depth], [a, y1, 0], c1);
+      this.quadL(W, [m, y0, depth], [b, y0, 0], [b, y1, 0], [m, y1, depth], c2);
+    }
+    this.fx(0, 0);
+  }
+  /** Lapped weatherboards on a wall frame: each board's foot stands out from the one above, with a dark lip under it. */
+  lap(W, x0, x1, y0, y1, c1, c2, board = 0.2) {
+    const n = Math.max(1, Math.round((y1 - y0) / board)), t = 0.03;
+    for (let i = 0; i < n; i++) {
+      const a = y0 + (y1 - y0) * i / n, b = y0 + (y1 - y0) * (i + 1) / n, c = i % 2 ? c1 : c2;
+      this.quadL(W, [x0, a, t], [x1, a, t], [x1, b, 0.004], [x0, b, 0.004], c);
+      this.quadL(W, [x0, a, 0], [x1, a, 0], [x1, a, t], [x0, a, t], shadeHex(c, 0.62));
     }
   }
-  corrWallZ(F, z0, z1, y0, y1, xc, dir, c1, c2, pitch = 0.6) {
-    const n = Math.max(1, Math.round((z1 - z0) / pitch));
+  /** A window on a wall frame, centred on (x, y): frame boards, a sill, glazing bars, glass that lights up at night. */
+  window(W, x, y, w, h, o = {}) {
+    const frame = o.frame ?? 0xf2efe6, glass = o.glass ?? 0x26323c, f = o.fw ?? 0.09, d = o.depth ?? 0.07;
+    // (everything stands a little proud of the wall's face, clear of weatherboards and ridges)
+    W = this.sub(W, 0, 0, o.z ?? 0.04);
+    const p = this.toWorld(W, x, y, 0);
+    const lit = o.lit ?? (Math.abs(Math.sin(p.x * 12.9898 + p.z * 78.233) * 43758.5453) % 1) < 0.55;
+    this.fx(o.shine ?? 1, lit ? 0.75 + 0.25 * ((Math.abs(Math.sin(p.x * 3.1 + p.z * 7.7) * 9871.3) % 1)) : 0);
+    this.box(W, x, y, 0.01, w, h, 0.02, glass);
+    this.fx(0, 0);
+    this.box(W, x, y + h / 2 + f / 2, d / 2, w + 2 * f, f, d, frame);
+    this.box(W, x, y - h / 2 - f / 2, d / 2, w + 2 * f, f, d, frame);
+    this.box(W, x - w / 2 - f / 2, y, d / 2, f, h, d, frame);
+    this.box(W, x + w / 2 + f / 2, y, d / 2, f, h, d, frame);
+    if (o.sill !== false) this.box(W, x, y - h / 2 - f - 0.03, 0.08, w + 2 * f + 0.12, 0.06, 0.16, frame);
+    const bars = o.bars ?? (w > 1.1 ? 'cross' : 'mid');
+    if (bars === 'cross' || bars === 'mid') this.box(W, x, y + (bars === 'mid' ? 0 : h * 0.15), 0.035, w, 0.045, 0.05, frame);
+    if (bars === 'cross') this.box(W, x, y, 0.035, 0.045, h, 0.05, frame);
+    if (bars === 'v') this.box(W, x, y, 0.035, 0.07, h, 0.06, frame);
+    if (bars === 'grid') { for (let k = 1; k < 4; k++) this.box(W, x - w / 2 + w * k / 4, y, 0.03, 0.03, h, 0.04, frame); for (let k = 1; k < 3; k++) this.box(W, x, y - h / 2 + h * k / 3, 0.03, w, 0.03, 0.04, frame); }
+  }
+  /** A door on a wall frame, its foot at y0: the leaf, a frame, a handle, a step in front. */
+  door(W, x, y0, w, h, col, frame = 0xf2efe6, o = {}) {
+    const f = 0.09, d = 0.07;
+    W = this.sub(W, 0, 0, o.z ?? 0.04);
+    this.box(W, x, y0 + h / 2, 0.015, w, h, 0.03, col);
+    this.box(W, x, y0 + h + f / 2, d / 2, w + 2 * f, f, d, frame);
+    for (const s of [-1, 1]) this.box(W, x + s * (w / 2 + f / 2), y0 + h / 2, d / 2, f, h, d, frame);
+    if (o.glass !== false && h > 1.8) { this.fx(1, 0); this.box(W, x, y0 + h * 0.72, 0.035, w * 0.6, h * 0.3, 0.02, 0x26323c); this.fx(0, 0); }
+    this.fx(0.8, 0); this.box(W, x + w * 0.36, y0 + h * 0.48, 0.06, 0.05, 0.12, 0.05, 0xc8c0a8); this.fx(0, 0);
+    if (o.step !== false) this.box(W, x, y0 - 0.1, 0.35, w + 0.5, 0.2, 0.7, o.stepCol ?? 0x9a968e);
+  }
+  /**
+   * A roof plane of corrugated iron or tile rows, from the eave edge a->b to the ridge edge d->c (points in F; c = d for a
+   * hip end). Strips run up the slope; each is a crest and a trough.
+   */
+  corrPlane(F, a, b, c, d, c1, c2, pitch = 0.32, depth = 0.05, shine = 0.35) {
+    const L = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), n = Math.max(1, Math.round(L / pitch));
+    // the plane's outward normal: (b - a) x (d - a), turned to point up
+    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = d[0] - a[0], vy = d[1] - a[1], vz = d[2] - a[2];
+    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    // (the quads below face the way (b - a) x (d - a) does: turned over if that points down)
+    const flip = ny < 0;
+    const nl = (Math.hypot(nx, ny, nz) || 1) * (flip ? -1 : 1); nx /= nl; ny /= nl; nz /= nl;
+    const lerp = (p, q, t) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, p[2] + (q[2] - p[2]) * t];
+    const up = (p, k) => [p[0] + nx * k, p[1] + ny * k, p[2] + nz * k];
+    this.fx(shine, 0);
     for (let i = 0; i < n; i++) {
-      const a = z0 + (z1 - z0) * i / n, b = z0 + (z1 - z0) * (i + 1) / n;
-      const col = i % 2 ? c1 : c2;
-      if (dir > 0) this.quadL(F, [xc, y0, b], [xc, y0, a], [xc, y1, a], [xc, y1, b], col);
-      else this.quadL(F, [xc, y0, a], [xc, y0, b], [xc, y1, b], [xc, y1, a], col);
+      const t0 = i / n, t1 = (i + 1) / n, tm = (t0 + t1) / 2;
+      const e0 = lerp(a, b, t0), e1 = lerp(a, b, t1), em = up(lerp(a, b, tm), depth);
+      const r0 = lerp(d, c, t0), r1 = lerp(d, c, t1), rm = up(lerp(d, c, tm), depth);
+      if (!flip) { this.quadL(F, e0, em, rm, r0, c1); this.quadL(F, em, e1, r1, rm, c2); }
+      else { this.quadL(F, r0, rm, em, e0, c1); this.quadL(F, rm, r1, e1, em, c2); }
     }
+    this.fx(0, 0);
+    // the underside, a little below: a roof seen from under its overhang is a roof, not a hole to the sky
+    const dn = (p) => up(p, -0.03), U = shadeHex(c2, 0.55);
+    if (!flip) this.quadL(F, dn(a), dn(d), dn(c), dn(b), U); else this.quadL(F, dn(b), dn(c), dn(d), dn(a), U);
+  }
+  /**
+   * Fascia boards and a gutter along each eave edge of a roof (corners: the eave corners in F, in order round the roof),
+   * downpipes at the corners listed in pipes, down to y = foot.
+   */
+  eaves(F, corners, foot = 0, o = {}) {
+    const fascia = o.fascia ?? 0xf2efe6, gutter = o.gutter ?? 0xe8e4da, pipes = o.pipes ?? [0, 2];
+    let cx = 0, cz = 0;
+    for (const p of corners) { cx += p[0] / corners.length; cz += p[2] / corners.length; }
+    for (let i = 0; i < corners.length; i++) {
+      const a = corners[i], b = corners[(i + 1) % corners.length];
+      if (o.skip && o.skip.includes(i)) continue;
+      const L = Math.hypot(b[0] - a[0], b[2] - a[2]), mx = (a[0] + b[0]) / 2, mz = (a[2] + b[2]) / 2, y = (a[1] + b[1]) / 2;
+      let ry = Math.atan2(-(b[2] - a[2]), b[0] - a[0]);
+      const E = this.sub(F, mx, y, mz, ry);
+      // (which way is out: the edge frame's +z, or its -z)
+      const out = Math.sign((Math.sin(ry) * (mx - cx) + Math.cos(ry) * (mz - cz))) || 1;
+      this.box(E, 0, -0.1, out * 0.02, L + 0.04, 0.2, 0.04, fascia);
+      if (!o.noGutter) { this.fx(0.25, 0); this.box(E, 0, -0.14, out * 0.1, L + 0.1, 0.12, 0.13, gutter); this.fx(0, 0); }
+    }
+    if (!o.noGutter) for (const k of pipes) {
+      const p = corners[k % corners.length];
+      const dx = p[0] - cx, dz = p[2] - cz, l = Math.hypot(dx, dz) || 1;
+      const px = p[0] - dx / l * 0.3, pz = p[2] - dz / l * 0.3, h = p[1] - 0.2 - foot;
+      if (h > 0.3) this.cyl(F, px, foot + h / 2, pz, 0.045, h, 6, gutter);
+    }
+  }
+  // corrugated wall: along local x between x0..x1 on plane z = zc (faces +z if dir=1)
+  corrWall(F, x0, x1, y0, y1, zc, dir, c1, c2, pitch = 0.6) {
+    if (dir > 0) this.corr(this.sub(F, 0, 0, zc, 0), x0, x1, y0, y1, c1, c2, pitch);
+    else this.corr(this.sub(F, 0, 0, zc, Math.PI), -x1, -x0, y0, y1, c1, c2, pitch);
+  }
+  corrWallZ(F, z0, z1, y0, y1, xc, dir, c1, c2, pitch = 0.6) {
+    // (turned a quarter: +x out, the wall's x is -z; or -x out, the wall's x is +z)
+    if (dir > 0) this.corr(this.sub(F, xc, 0, 0, Math.PI / 2), -z1, -z0, y0, y1, c1, c2, pitch);
+    else this.corr(this.sub(F, xc, 0, 0, -Math.PI / 2), z0, z1, y0, y1, c1, c2, pitch);
   }
   collider(kind, name, F, lx, ly, lz, hx, hy, hz, material) {
     const c = this.toWorld(F, lx, ly, lz);
@@ -152,17 +262,20 @@ export class StaticBuilder {
     this.triL(F, [hx, eave, hz], [hx, eave, -hz], [hx, ridge, 0], red2);
     this.triL(F, [-hx, eave, -hz], [-hx, eave, hz], [-hx, ridge, 0], red2);
     // roof (two pitches with corrugation shading, overhang)
-    const ox = 0.5, oz = 0.6;
-    const n = Math.round((w + 2 * ox) / 0.7);
-    for (let i = 0; i < n; i++) {
-      const a = -hx - ox + (w + 2 * ox) * i / n, b = -hx - ox + (w + 2 * ox) * (i + 1) / n;
-      const c = i % 2 ? iron1 : iron2;
-      this.quadL(F, [a, eave - 0.25, hz + oz], [b, eave - 0.25, hz + oz], [b, ridge, 0], [a, ridge, 0], c);
-      this.quadL(F, [b, eave - 0.25, -hz - oz], [a, eave - 0.25, -hz - oz], [a, ridge, 0], [b, ridge, 0], c);
-    }
-    // big sliding door, shearing-board chutes, louvre vent on the ridge
-    this.box(F, -3, fl + 1.4, hz + 0.05, 4, 2.8, 0.08, 0x5a2a20);
-    for (let i = 0; i < 4; i++) this.box(F, -8 + i * 4.5, fl + 0.4, -hz - 0.05, 1.0, 0.7, 0.08, 0x2a2422);
+    const ox = 0.5, oz = 0.6, e = eave - 0.25;
+    // (the underside of the overhang, so it is not open sky from below)
+    this.box(F, 0, e - 0.03, 0, w + 2 * ox, 0.04, d + 2 * oz, 0x6e6a64);
+    this.corrPlane(F, [-hx - ox, e, hz + oz], [hx + ox, e, hz + oz], [hx + ox, ridge, 0], [-hx - ox, ridge, 0], iron1, iron2, 0.3, 0.05, 0.45);
+    this.corrPlane(F, [hx + ox, e, -hz - oz], [-hx - ox, e, -hz - oz], [-hx - ox, ridge, 0], [hx + ox, ridge, 0], iron1, iron2, 0.3, 0.05, 0.45);
+    this.box(F, 0, ridge + 0.02, 0, w + 2 * ox, 0.1, 0.5, iron2);                                  // ridge capping
+    this.eaves(F, [[-hx - ox, e, hz + oz], [hx + ox, e, hz + oz], [hx + ox, e, -hz - oz], [-hx - ox, e, -hz - oz]], fl - 0.2, { skip: [1, 3], pipes: [0, 1, 2, 3], fascia: red2, gutter: 0xb8bcbe });
+    // big sliding door on its rail, shearing-board chutes, a row of small windows, louvre vent on the ridge
+    const front = this.sub(F, 0, 0, hz + 0.04, 0), back = this.sub(F, 0, 0, -hz - 0.04, Math.PI);
+    this.box(front, -3, fl + 1.4, 0.04, 4, 2.8, 0.08, 0x5a2a20);
+    for (const k of [-1, 1]) this.box(front, -3, fl + 1.4, 0.09, 4 * 0.98, 0.1, 0.03, 0x4a221a, 0, 0, k * Math.atan2(2.6, 3.8));   // the cross brace
+    this.box(front, -3, fl + 2.9, 0.1, 8.4, 0.12, 0.1, 0x3a3a3a);                                  // the rail
+    for (let i = 0; i < 4; i++) this.box(back, 8 - i * 4.5, fl + 0.4, 0.04, 1.0, 0.7, 0.08, 0x2a2422);
+    for (const W of [front, back]) for (const lx of [-9, -4.5, 4.5, 9]) if (W !== front || Math.abs(lx + 3) > 3) this.window(W, lx, fl + 2.55, 0.9, 0.6, { frame: 0xe8e4da, bars: 'mid' });
     this.box(F, 0, ridge + 0.3, 0, w * 0.5, 0.6, 1.2, iron2);
     // loading ramp to the yards
     this.box(F, hx + 1.5, fl * 0.5 + (hi - lo) * 0.25, 0, 3.4, 0.15, 1.4, 0x6e5a40, 0, 0, -0.35);
@@ -214,24 +327,42 @@ export class StaticBuilder {
     const { lo, hi } = this.groundRange(F0, w / 2, d / 2);
     const F = this.frame(x, hi + 0.4, z, yaw);
     const hx = w / 2 - 2, hz = d / 2 - 1.5;
-    const wall = 0xe9e4d6, wall2 = 0xdcd6c6, roof1 = 0xa23a2d, roof2 = 0x8f3226;
+    const wall = 0xece7da, wall2 = 0xe2dccc, roof1 = 0xa23a2d, roof2 = 0x8f3226, trim = 0xf6f4ee;
     this.box(F, 0, -(hi - lo + 0.4) / 2, 0, 2 * hx, hi - lo + 0.8, 2 * hz, 0x6a5d50);
-    this.corrWall(F, -hx, hx, 0, 2.7, hz, 1, wall, wall2, 1.2);
-    this.corrWall(F, -hx, hx, 0, 2.7, -hz, -1, wall, wall2, 1.2);
-    this.corrWallZ(F, -hz, hz, 0, 2.7, hx, 1, wall, wall2, 1.2);
-    this.corrWallZ(F, -hz, hz, 0, 2.7, -hx, -1, wall, wall2, 1.2);
-    // hip-ish roof
-    const e = 2.6, r = 4.6, o = 0.5;
-    this.quadL(F, [-hx - o, e, hz + o], [hx + o, e, hz + o], [hx - 2, r, 0], [-hx + 2, r, 0], roof1);
-    this.quadL(F, [hx + o, e, -hz - o], [-hx - o, e, -hz - o], [-hx + 2, r, 0], [hx - 2, r, 0], roof1);
-    this.triL(F, [hx + o, e, hz + o], [hx + o, e, -hz - o], [hx - 2, r, 0], roof2);
-    this.triL(F, [-hx - o, e, -hz - o], [-hx - o, e, hz + o], [-hx + 2, r, 0], roof2);
-    // windows, door, chimney, veranda
-    for (const lx of [-4, -1.5, 2.5]) this.box(F, lx, 1.5, hz + 0.03, 1.3, 1.1, 0.06, 0x3b4b57);
-    this.box(F, 4.5, 1.0, hz + 0.03, 0.9, 2.0, 0.06, 0x5d3a2a);
-    this.box(F, -hx + 1.5, 4.2, -1, 0.8, 2.4, 0.8, 0x8d4b3b);
-    this.box(F, 0, 2.6, hz + 1.4, 2 * hx, 0.1, 2.6, roof2);
-    for (const lx of [-hx + 0.3, 0, hx - 0.3]) this.box(F, lx, 1.3, hz + 2.6, 0.12, 2.6, 0.12, 0xf0ede6);
+    // lapped weatherboards, white corner boards, a dark skirting board at the foot
+    for (const { W, half } of this.wallsOf(F, hx, hz)) {
+      this.lap(W, -half, half, 0.15, 2.7, wall, wall2, 0.19);
+      this.box(W, 0, 0.08, 0.03, 2 * half + 0.1, 0.16, 0.06, 0x8a7a68);
+    }
+    for (const [a, b] of [[hx, hz], [-hx, hz], [hx, -hz], [-hx, -hz]]) this.box(F, a, 1.35, b, 0.14, 2.7, 0.14, trim);
+    // a hip roof of red corrugated iron, its overhang closed underneath, gutters and downpipes, a capped ridge
+    const e = 2.7, r = 4.7, o = 0.5;
+    this.box(F, 0, e - 0.03, 0, 2 * (hx + o), 0.04, 2 * (hz + o), 0xd8d2c4);
+    this.corrPlane(F, [-hx - o, e, hz + o], [hx + o, e, hz + o], [hx - 2, r, 0], [-hx + 2, r, 0], roof1, roof2, 0.3, 0.045, 0.3);
+    this.corrPlane(F, [hx + o, e, -hz - o], [-hx - o, e, -hz - o], [-hx + 2, r, 0], [hx - 2, r, 0], roof1, roof2, 0.3, 0.045, 0.3);
+    this.corrPlane(F, [hx + o, e, hz + o], [hx + o, e, -hz - o], [hx - 2, r, 0], [hx - 2, r, 0], roof2, roof1, 0.3, 0.045, 0.3);
+    this.corrPlane(F, [-hx - o, e, -hz - o], [-hx - o, e, hz + o], [-hx + 2, r, 0], [-hx + 2, r, 0], roof2, roof1, 0.3, 0.045, 0.3);
+    this.box(F, 0, r + 0.04, 0, 2 * hx - 3.9, 0.1, 0.34, roof2);
+    this.eaves(F, [[-hx - o, e, hz + o], [hx + o, e, hz + o], [hx + o, e, -hz - o], [-hx - o, e, -hz - o]], 0, { pipes: [0, 2], gutter: 0xeae6dc });
+    // windows (white frames, sills, glazing bars) and the front door
+    const [front, back, east, west] = this.wallsOf(F, hx, hz).map((s) => s.W);
+    for (const lx of [-4, -1.5]) this.window(front, lx, 1.55, 1.25, 1.1);
+    this.window(front, 2.3, 1.55, 1.6, 1.1);
+    this.door(front, 4.5, 0, 0.9, 2.05, 0x5d3a2a, trim, { step: false });
+    for (const lx of [-3.6, 0.4]) this.window(back, lx, 1.55, 1.25, 1.1);
+    this.window(back, 3.4, 1.75, 0.6, 0.7, { bars: 'none' });
+    this.window(east, 0, 1.55, 1.25, 1.1); this.window(west, -1, 1.55, 1.25, 1.1);
+    // a brick chimney with its cap
+    this.box(F, -hx + 1.5, 4.3, -1, 0.8, 2.6, 0.8, 0x8d4b3b);
+    this.box(F, -hx + 1.5, 5.65, -1, 0.98, 0.14, 0.98, 0x6e6a64);
+    for (const k of [-0.17, 0.17]) this.cyl(F, -hx + 1.5 + k, 5.85, -1, 0.09, 0.3, 6, 0x6a5a50);
+    // the veranda: a deck of boards, a lean-to iron roof on white posts, a rail
+    for (let k = 0; k < 13; k++) this.box(F, -hx + (2 * hx) * (k + 0.5) / 13, 0.06, hz + 1.3, 2 * hx / 13 - 0.03, 0.08, 2.5, k % 2 ? 0x9a7a5a : 0x907252);
+    this.corrPlane(F, [-hx, 2.35, hz + 2.75], [hx, 2.35, hz + 2.75], [hx, 2.62, hz + 0.02], [-hx, 2.62, hz + 0.02], roof1, roof2, 0.3, 0.035, 0.3);
+    this.box(F, 0, 2.28, hz + 2.75, 2 * hx, 0.14, 0.06, trim);
+    for (const lx of [-hx + 0.15, -hx / 2, 0, hx / 2, hx - 0.15]) this.box(F, lx, 1.17, hz + 2.6, 0.12, 2.3, 0.12, trim);
+    // (the rail stops short of the end by the door: the way up on to the veranda)
+    for (const y of [0.95, 0.55]) this.box(F, -hx / 4, y, hz + 2.6, 1.5 * hx - 0.15, 0.07, 0.07, trim);
     // corrugated water tank
     const tw = this.toWorld(F, hx + 2.6, 0, -hz + 1.5);
     const tf = this.frame(tw.x, this.props.terrain.heightAt(tw.x, tw.z), tw.z, yaw);
@@ -315,10 +446,12 @@ export class StaticBuilder {
 
   build() {
     if (!this.gb.triangles) return null;
-    const mesh = new THREE.Mesh(this.gb.build(), materials().lambert);
+    const geo = this.gb.build();
+    // (drawn with sun glints and lit windows: buildingMaterial; Lambert's own light where neither was asked for)
+    const mesh = new THREE.Mesh(geo, geo.attributes.aFx ? buildingMaterial() : materials().lambert);
     mesh.name = 'farmBuildings';
     // (the parts of it that fall down are written to again: wrecks.js)
-    if (this.wrecks.list.length) { mesh.geometry.attributes.position.setUsage(THREE.DynamicDrawUsage); mesh.geometry.attributes.normal.setUsage(THREE.DynamicDrawUsage); }
+    if (this.wrecks.list.length) { for (const k of ['position', 'normal', 'aFx']) if (geo.attributes[k]) geo.attributes[k].setUsage(THREE.DynamicDrawUsage); }
     this.wrecks.attach(mesh);
     return mesh;
   }

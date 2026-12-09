@@ -16,6 +16,7 @@
 // Every vehicle's place is a function of the traffic clock and the roll's seed, so two phones agree without sending
 // positions; only the clock rides along with the thrower's updates.
 import { EDGE_WALL } from './edgeWall.js';
+import { nearCarGeo, nearUteGeo, farGeo, carMaterials, crumple, NEAR_M, FAR_M } from './carModels.js';
 import { THREE, GeoBuilder, materials, mat, clamp, Rng } from './util.js';
 
 /** How hard a hit (m/s, see trafficContact) blows a vehicle up instead of getting a honk. */
@@ -290,13 +291,18 @@ export class TrafficSystem {
       const S = VEHICLE[kind];
       const paint = opts.paint ?? 0xf2f2ee;
       const v = {
-        kind, S, route, lane: opts.lane || 0, speed: opts.speed || S.speed, state: 'drive', idx: this.list.length,
+        kind, S, route, paint, lane: opts.lane || 0, speed: opts.speed || S.speed, state: 'drive', idx: this.list.length,
         x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, dx: 1, dz: 0, vx: 0, vz: 0, hit: false, hitSpeed: 0, tyreIn: 0, hnx: 0, hnz: 0, cool: 0, honks: 0,
         wx: 0, wy: 0, wz: 0, wt: 0, ns: false, bob: opts.bob || 0, sys: this,
         driver: null, dState: 'in', dx0: 0, dy: 0, dz0: 0, dvx: 0, dvy: 0, dvz: 0, dspin: 0, dt: 0,
       };
       v.mesh = new THREE.Mesh(geo(kind + paint, () => ({ car: carGeo, ute: uteGeo, quad: quadGeo, tinny: tinnyGeo, launch: launchGeo, yacht: yachtGeo })[kind](paint)), M.lambert);
       v.mesh.name = 'traffic:' + kind;
+      // cars and utes: a close model and a far one beside this middle one (carModels.js); the eye picks (_lod)
+      if (kind === 'car' || kind === 'ute') {
+        v.geos = [geo('near' + kind + paint, () => (kind === 'car' ? nearCarGeo : nearUteGeo)(paint)), v.mesh.geometry, geo('far' + kind + paint, () => farGeo(kind, paint))];
+        v.lod = 1; v.crushed = null;
+      }
       v.mesh.rotation.order = 'YXZ';
       this.group.add(v.mesh);
       if (opts.driver) {
@@ -583,10 +589,21 @@ export class TrafficSystem {
     v.tvx = v.vx * 0.4 + nx * 5; v.tvz = v.vz * 0.4 + nz * 5; v.tvy = S.boat ? 4 : 8.5;
     v.wx = nz * 3.2; v.wz = -nx * 3.2; v.wy = 1.4;
     v.mesh.material = this.burnt;
+    if (v.geos) {
+      // crushed in where it was hit (the side toward the tyre: against the push), in the car's own frame
+      const c = Math.cos(v.yaw), s = Math.sin(v.yaw), lx = -(c * nx - s * nz), lz = -(s * nx + c * nz);
+      const k = 1 / Math.max(Math.abs(lx) / 2.1, Math.abs(lz) / 0.95, 1e-3);
+      v.crushed = crumple(v.geos[0], lx * k, 0.75, lz * k, 1.5, 0.5, v.idx + 1);
+      v.mesh.geometry = v.crushed;
+    }
     const y = v.y + S.y;
     P.fx('boom', v.x, y, v.z, 40, 0xffa020, 6);
     P.fx('sparks', v.x, y, v.z, 24, 0xffffff, 1.4);
-    if (P.debris) P.debris.spawn(18, v.x, y, v.z, v.tvx * 0.4, 6, v.tvz * 0.4, 9, S.boat ? [0xf4f4f0, 0x2a4a8a, 0x8a929a] : [0x2a2a2e, 0x9aa0a6, 0xc8281e, 0x1c1c1e], 0.3, 4);
+    if (P.debris) {
+      // panels, bits of engine, and the windows in pieces
+      P.debris.spawn(14, v.x, y, v.z, v.tvx * 0.4, 6, v.tvz * 0.4, 9, S.boat ? [0xf4f4f0, 0x2a4a8a, 0x8a929a] : [v.paint || 0xc8281e, 0x2a2a2e, 0x9aa0a6, 0x1c1c1e], 0.3, 4, ['sheet', 'sheet', 'chunk']);
+      P.debris.spawn(10, v.x, y + 0.5, v.z, v.tvx * 0.4, 5, v.tvz * 0.4, 8, [0xbfe3ea, 0xd8eef2], 0.14, 4, 'shard');
+    }
     if (P.fire && !S.boat && !P._told) P.fire._near(v.x, v.z, S.boom, (it) => { if (Math.hypot(it.x - v.x, it.z - v.z) < S.boom) P.fire.ignite(it, false, v); });
     // the bang: a boom like any other (it shoves and lights the tyre if it is close); the wreck scores and is told
     P._event('stuff', { what: 'boom', kind: 'traffic', id: 'tr' + v.collider.id, name: S.name, snd: 'boom', x: v.x, y, z: v.z, boom: S.boom, vy: 7, fire: !S.boat, ns: v.ns || undefined });
@@ -662,10 +679,25 @@ export class TrafficSystem {
     }
   }
 
+  /** Near, middle or far model, by the distance from the eye (props.eye: the camera). A wreck keeps its crushed one. */
+  _lod(v) {
+    const e = this.props.eye;
+    if (!v.geos || v.crushed || !e) return;
+    const d = Math.hypot(v.x - e.x, v.y - e.y, v.z - e.z);
+    // (a few metres either way before it changes back, so it does not flicker at the line)
+    const lod = d < NEAR_M - (v.lod === 0 ? -4 : 0) ? 0 : d < FAR_M + (v.lod === 2 ? -10 : 0) ? 1 : 2;
+    if (lod === v.lod) return;
+    v.lod = lod;
+    v.mesh.geometry = v.geos[lod];
+    if (v.state === 'drive') v.mesh.material = lod === 0 ? carMaterials() : materials().lambert;
+  }
+
   _write(v) {
     const m = v.mesh;
     m.position.set(v.x, v.y, v.z);
-    if (v.state === 'drive') { m.visible = !v.away; if (v.driver) v.driver.visible = !v.away && !(v.inCab && v.dState === 'in'); }
+    this._lod(v);
+    // (the driver shows through the close model's glass; behind the others' dark glass only once thrown out)
+    if (v.state === 'drive') { m.visible = !v.away; if (v.driver) v.driver.visible = !v.away && !(v.inCab && v.dState === 'in' && v.lod !== 0); }
     // (order YXZ: turned to its heading, then leaned over (about its own length) and tipped nose up (about its width))
     if (v.state === 'drive') m.rotation.set(v.roll || 0, v.yaw, v.pitch || 0);
     const d = v.driver;
@@ -703,6 +735,7 @@ export class TrafficSystem {
       v.state = 'drive'; v.wt = 0; v.ns = false; v.cool = 0; v.honks = 0; v.hit = false; v.hitSpeed = 0;
       v.collider.broken = false;
       v.mesh.material = M.lambert; v.mesh.visible = true; v.mesh.rotation.set(0, 0, 0);
+      if (v.geos) { if (v.crushed) { v.crushed.dispose(); v.crushed = null; } v.lod = 1; v.mesh.geometry = v.geos[1]; }
       if (v.driver) { v.dState = 'in'; v.driver.rotation.set(0, 0, 0); v.driver.geometry = v.sitGeo; }
       this._place(v, 0);
       this._write(v);

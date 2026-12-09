@@ -343,7 +343,7 @@ export class ExtrasSystem {
         pl.state = 'gone';
         if (pl.mesh) pl.mesh.visible = false;
         P.fx('boom', pl.x, gy + 0.6, pl.z, 50, 0xffa020, 10);
-        if (P.debris) P.debris.spawn(30, pl.x, gy + 0.5, pl.z, pl.vx * 0.3, 6, pl.vz * 0.3, 13, [0xf2c21a, 0x2a2a2e, 0xd8d8d0, 0x9aa0a6], 0.35, 5);
+        if (P.debris) P.debris.spawn(30, pl.x, gy + 0.5, pl.z, pl.vx * 0.3, 6, pl.vz * 0.3, 13, [0xf2c21a, 0x2a2a2e, 0xd8d8d0, 0x9aa0a6], 0.35, 5, ['sheet', 'sheet', 'chunk']);
         if (P.fire) P.fire._near(pl.x, pl.z, 9, (it) => { if (Math.hypot(it.x - pl.x, it.z - pl.z) < 9) P.fire.ignite(it, false, pl); });
         P._event('stuff', { what: 'boom', kind: 'plane', id: 'planeBoom', name: 'Top-dressing plane', snd: 'boom', x: pl.x, y: gy + 0.5, z: pl.z, boom: 11, vy: 7, fire: true });
       }
@@ -360,7 +360,7 @@ export class ExtrasSystem {
     pl.vx = pl.dx * pl.speed * 0.75 + nx * 4; pl.vy = 3; pl.vz = pl.dz * pl.speed * 0.75 + nz * 4;
     c.broken = true;
     P.fx('sparks', pl.x, pl.y, pl.z, 30, 0xffffff, 2);
-    if (P.debris) P.debris.spawn(10, pl.x, pl.y, pl.z, pl.vx * 0.5, 2, pl.vz * 0.5, 8, [0xf2c21a, 0x2a2a2e, 0xd8d8d0], 0.3, 4);
+    if (P.debris) P.debris.spawn(10, pl.x, pl.y, pl.z, pl.vx * 0.5, 2, pl.vz * 0.5, 8, [0xf2c21a, 0x2a2a2e, 0xd8d8d0], 0.3, 4, ['sheet', 'chunk']);
     P._event('planeDown', { collider: c, frac: pl.s / pl.len, nx, nz, kind: 'plane', id: 'plane', name: 'Top-dressing plane', x: pl.x, y: pl.y, z: pl.z,
       award: { key: 'plane', pts: 2500, hit: 'SHOT DOWN THE TOPDRESSER!!!', line: 'Top-dressing planes shot down', group: 'farm', destructive: true, cost: 420000 } });
   }

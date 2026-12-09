@@ -887,9 +887,9 @@ export class TreeSystem {
           P.fx('leaves', t.x, t.gy + t.H * (S.bush ? 0.5 : 0.72), t.z, n, S.leaf, S.bush ? t.r : t.H * 0.25);
           if (!S.bush && !t.dropped && jn > t.fellJ * 0.02) {
             t.dropped = true;
-            if (S.drop && P.debris) { const fruit = S.drop === 'apples' || S.drop === 'kaki'; P.debris.spawn(fruit ? 7 : 4, t.x, t.gy + t.H * 0.7, t.z, 0, 0, 0, t.H * 0.35, S.drop === 'kaki' ? [0xf07818, 0xe8601a, 0xd88a2a] : fruit ? [0xc8281e, 0xd8482a, 0x9ab83a] : 0x5a4027, fruit ? 0.11 : 0.14, 6); }
+            if (S.drop && P.debris) { const fruit = S.drop === 'apples' || S.drop === 'kaki'; P.debris.spawn(fruit ? 7 : 4, t.x, t.gy + t.H * 0.7, t.z, 0, 0, 0, t.H * 0.35, S.drop === 'kaki' ? [0xf07818, 0xe8601a, 0xd88a2a] : fruit ? [0xc8281e, 0xd8482a, 0x9ab83a] : 0x5a4027, fruit ? 0.11 : 0.14, 6, fruit ? 'round' : 'chunk'); }
             if (S.possum && this.rng.chance(S.possum)) {
-              if (P.debris) P.debris.spawn(1, t.x, t.gy + t.H * 0.75, t.z, t.Jx / l * 2, 1, t.Jz / l * 2, 1, 0x6a5a4a, 0.42, 5);
+              if (P.debris) P.debris.spawn(1, t.x, t.gy + t.H * 0.75, t.z, t.Jx / l * 2, 1, t.Jz / l * 2, 1, 0x6a5a4a, 0.42, 5, 'plank');
               P._event('possum', { kind: 'possum', id: 'possum' + t.collider.id, name: 'Possum', x: t.x, y: t.gy + t.H * 0.7, z: t.z, award: AWARD_POSSUM });
             }
           }

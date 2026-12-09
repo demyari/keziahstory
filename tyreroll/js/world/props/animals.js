@@ -439,7 +439,7 @@ export class AnimalSystem {
     P.fx(S.feathers ? 'feathers' : 'blood', a.x, a.cy, a.z, Math.round((S.feathers ? 26 : 60) * big), S.feathers || 0xa01010, S.r, vx, vz);
     if (S.feathers) P.fx('blood', a.x, a.cy, a.z, 10, 0xa01010, S.r, vx, vz);
     P.fx('splat', a.x, a.gy, a.z, 1, 0x7a0c0c, S.r * (S.feathers ? 1.6 : 2.6));
-    if (P.debris && S.gib.length) P.debris.spawn(Math.round((S.feathers ? 6 : 14) * big), a.x, a.cy, a.z, vx, 2.5, vz, 5 + big * 2, S.gib, S.feathers ? 0.07 : 0.1 + 0.08 * big, 4);
+    if (P.debris && S.gib.length) P.debris.spawn(Math.round((S.feathers ? 6 : 14) * big), a.x, a.cy, a.z, vx, 2.5, vz, 5 + big * 2, S.gib, S.feathers ? 0.07 : 0.1 + 0.08 * big, 4, S.feathers ? 'tuft' : 'chunk');
     if (a.fireT > 0) { a.fireT = 0; this.alight = Math.max(0, (this.alight || 0) - 1); }
     const base = a.popAward || POP[a.kind] || { key: a.kind + 'Pop', pts: Math.round((S.award ? S.award.pts : 100) * 1.8), hit: `${cap(S.name)} exploded!`, line: `${cap(S.name)} exploded`, group: 'animal' };
     P._event(a.kind + 'Pop', { collider: a.collider, kind: a.kind, id: 'pop' + a.collider.id, name: a.collider.name, exploded: true, x: a.x, y: a.cy, z: a.z, award: ns ? undefined : base, ns: ns || undefined });

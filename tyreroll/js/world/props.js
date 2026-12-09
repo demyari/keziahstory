@@ -20,7 +20,7 @@ import { buildEdgeWall } from './props/edgeWall.js';
 import * as THREE from '../../vendor/three.module.min.js';
 import {
   Rng, SpatialGrid, featurePoints, featurePos, featureYaw, featureRadius, toXZ,
-  materials, pointInPoly, distToSeg, distToPolyline, segsCross, polyArea, polyCentroid, clamp,
+  materials, pointInPoly, distToSeg, distToPolyline, segsCross, polyArea, polyCentroid, clamp, buildingGlow,
 } from './props/util.js';
 import { FenceSystem, WIRE } from './props/fences.js';
 import { AnimalSystem } from './props/animals.js';
@@ -341,6 +341,7 @@ export class Props {
     if (on === this.night) return;
     this.night = on;
     this.animals.setNight();
+    buildingGlow.value = on ? 1 : 0;                       // (windows light up: util.js buildingMaterial)
     // (fence wire and power lines are drawn unlit: by night they would glow)
     const M = materials();
     M.wire.color.setScalar(on ? 0.1 : 1);

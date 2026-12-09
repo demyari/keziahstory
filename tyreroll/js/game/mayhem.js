@@ -13,6 +13,7 @@ import * as THREE from '../../vendor/three.module.min.js';
 import { FlashLimiter } from './flashes.js';
 import { Particles, FX } from '../render/particles.js';
 import { mulberry32 } from '../world/terrain/noise.js';
+import { GroundMarks } from '../render/groundMarks.js';
 import { fireColours, fireLamp, smokeColour } from '../data/cosmetics.js';
 
 const AWARD_FIRE = { key: 'tyreFire', pts: 150, hit: 'TYRE ON FIRE!', line: 'Tyre set alight', group: 'fire' };
@@ -26,10 +27,10 @@ const TRAIL_MAX = 64;
 const ZIP_BRAKE = 12, ZIP_LETGO = 0.2;   // m/s^2, m/s: the flying fox once the run is over (see _zip)
 const PARTY = [0xe84a3a, 0x3a7ae8, 0xe8c21a, 0x3aa85a, 0xe87ab0, 0xf28a1a, 0xffffff];
 const SPLATS = 110;
+
 const BURNS = 10;          // fires left burning where something blew up (looks only: nothing catches from them)
 
-const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _n = new THREE.Vector3();
-const _up = new THREE.Vector3(0, 1, 0), _c = new THREE.Color(), _sample = {}, _fire = [0, 0];
+const _sample = {}, _fire = [0, 0];
 
 export class Mayhem {
   constructor({ scene, terrain, props, particles, sfx, hud, rig, score = null, lights = null }) {
@@ -44,15 +45,9 @@ export class Mayhem {
     for (let i = 0; i < BURNS; i++) this.burns.push({ x: 0, y: 0, z: 0, t: 0, r: 1, acc: 0 });
     this.burnNext = 0; this.burnLightT = 0;
     // blood, paint, cow pat and scorch marks on the ground
-    const g = new THREE.CircleGeometry(1, 10).rotateX(-Math.PI / 2);
-    const pos = g.attributes.position;
-    for (let i = 1; i < pos.count; i++) { const k = 0.7 + ((i * 7919) % 10) / 16; pos.setX(i, pos.getX(i) * k); pos.setZ(i, pos.getZ(i) * k); }
-    this.splats = new THREE.InstancedMesh(g, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.82, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), SPLATS);
-    this.splats.frustumCulled = false;
-    this.splats.renderOrder = 1;
-    _m.makeScale(0, 0, 0);
-    for (let i = 0; i < SPLATS; i++) { this.splats.setMatrixAt(i, _m); this.splats.setColorAt(i, _c.setHex(0xffffff)); }
-    this.splatNext = 0; this.splatUsed = false;
+    // (each one laid on the hill point by point: render/groundMarks.js)
+    this.marks = new GroundMarks(this.terrain, SPLATS);
+    this.splats = this.marks.mesh;
     scene.add(this.splats);
     // a white flash over the whole screen (speed camera, explosions)
     this.flashEl = null;
@@ -81,6 +76,7 @@ export class Mayhem {
   /** The hill was swapped for another place: everything the constructor wired to the old hill, wired to this one. */
   setWorld(terrain, props) {
     this.terrain = terrain; this.props = props;
+    this.marks.terrain = terrain; this.marks.clear();
     this.trail = props.hot || (props.hot = []);
     this.trail.length = 0;
     props.onFx = (kind, x, y, z, n, color, size, vx, vz) => this.fx(kind, x, y, z, n, color, size, vx, vz);
@@ -122,11 +118,7 @@ export class Mayhem {
     this.puffs.clear();
     for (const f of this.burns) f.t = 0;
     if (this.lights) this.lights.clear();
-    if (!keepMarks && this.splatUsed) {
-      _m.makeScale(0, 0, 0);
-      for (let i = 0; i < SPLATS; i++) this.splats.setMatrixAt(i, _m);
-      this.splats.instanceMatrix.needsUpdate = true; this.splatUsed = false;
-    }
+    if (!keepMarks) this.marks.clear();
   }
 
   flash(strength = 0.8) {
@@ -143,16 +135,8 @@ export class Mayhem {
     const T = this.terrain;
     T.sample(x, z, _sample);
     if (!Number.isFinite(_sample.h) || _sample.h < (T.waterLevel || 0)) return;
-    const i = this.splatNext; this.splatNext = (i + 1) % SPLATS;
-    _n.set(_sample.nx || 0, _sample.ny || 1, _sample.nz || 0).normalize();
-    _q.setFromUnitVectors(_up, _n);
-    _q.multiply(_q2.setFromAxisAngle(_up, Math.random() * 6.283));        // (looks only: no gameplay hangs on it)
-    _m.compose(_p.set(x, _sample.h + 0.05, z), _q, _s.set(r, 1, r * (0.7 + Math.random() * 0.5)));
-    this.splats.setMatrixAt(i, _m);
-    this.splats.setColorAt(i, _c.setHex(color));
-    this.splats.instanceMatrix.needsUpdate = true;
-    if (this.splats.instanceColor) this.splats.instanceColor.needsUpdate = true;
-    this.splatUsed = true;
+    // (turned and stretched at random: looks only, no gameplay hangs on it)
+    this.marks.add(x, z, r, color, Math.random() * 6.283, 0.7 + Math.random() * 0.5);
   }
 
   // ------------------------------------------------------------------ puffs of things

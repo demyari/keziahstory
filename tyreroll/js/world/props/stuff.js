@@ -340,8 +340,8 @@ export class StuffSystem {
   _fxBurst(o, spec, n0) {
     const P = this.props, T = o.T;
     if (!spec) return;
-    const [n, colors, size, life] = spec;
-    if (P.debris) P.debris.spawn(n, o.x, o.y, o.z, o.vx * 0.5 + o.Jx * 0.002, 2.2, o.vz * 0.5 + o.Jz * 0.002, 3 + o.hy * 2, colors, size || 0.12, life || 3.5);
+    const [n, colors, size, life, kind] = spec;
+    if (P.debris) P.debris.spawn(n, o.x, o.y, o.z, o.vx * 0.5 + o.Jx * 0.002, 2.2, o.vz * 0.5 + o.Jz * 0.002, 3 + o.hy * 2, colors, size || 0.12, life || 3.5, kind || (T.body && T.body[0] === 'sphere' ? 'round' : null));
     if (T.fx) P.fx(T.fx, o.x, o.y, o.z, n0 || 20, T.fxColor ?? o.tint, o.hy + 0.4);
   }
 
