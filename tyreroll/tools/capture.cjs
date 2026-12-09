@@ -203,7 +203,7 @@ const PHONE_SIZES = [[915, 412], [780, 360], [960, 432], [1280, 720], [640, 360]
       // view down the hill from behind the spot, the nearest building close up, and the chase view 4 s into a fixed
       // throw. The HUD is hidden. --sites a,b,c to choose (default: one or two spots per area and the night spot).
       const dir = outDir('looks');
-      const sites = (opt.sites || 'trig,harbourView,possumRun,kmHighway,kmShrine,npVillage,npBridge,msBach,msRidge').split(',');
+      const sites = (opt.sites || 'trig,harbourView,possumRun,kmHighway,fjTea,fjAsh,npVillage,npBridge,msBach,msRidge').split(',');
       for (const site of sites) {
         const page = await open(opt.size, `go=aim&site=${site}&tyre=${opt.tyre}&seed=${opt.seed}`);
         await page.evaluate(() => { const u = document.getElementById('ui'); if (u) u.style.visibility = 'hidden'; });

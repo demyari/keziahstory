@@ -414,8 +414,9 @@ sun (`sky.sunDir`, `sun`, `sunI`, hemisphere light), grass tint by height, groun
 
 - Awhitu: `trig, woolshedRidge, gully, teHihi, harbourView, lighthouse, damPaddock, switchback,
   hamiltonsGap, campChaos, showDay, homestead, wreckers, possumRun` (night), `bigAir`.
-- Kumano: `kmSenmaida` (Thousand Paddies), `kmShrine`, `kmPagoda`, `kmCedar`, `kmPersimmon`,
-  `kmRoad`, `kmHighway` (Toll Road: starts inside a highway tunnel, through a toll booth, over a
+- Fuji (area id `kumano`, remade as Mount Fuji's flank in 1.28): `fjTea` (Tea Fields), `fjAsh` (Ash Run),
+  `fjSnow` (Snowline), `fjGully` (Osawa Gully), `fjLava` (Lava Fields), `fjHairpins` (a road spot),
+  `fjPagoda` (Chureito Pagoda), and `kmHighway` (Toll Road, kept from Kumano: starts inside a highway tunnel, through a toll booth, over a
   cliff edge, with traffic the tyre bowls through; the site has a `roof` so the aim camera stays
   under the tunnel roof, and a `spotter` so the hilltop camera can see past the cliff).
 - Ghandruk: `npRidge, npVillage, npTerraces, npStupa, npBridge, npTrail`.
