@@ -48,6 +48,22 @@ The ground colours are slots (`world/terrain/surface.js` `PALETTE`), and each ar
 - **Rock and sand** are the area's own: black sand at Awhitu, grey granite in Japan, grey-brown schist in Nepal.
 - Nothing is pure black or pure white: the darkest paint is about `#1c1c1c`, the whitest about `#f0eee8`.
 
+## Shadows
+
+Every shadow is a real one, of the thing's own shape; no dark blobs under things, except the tyre's soft contact patch.
+
+- **Baked, over the whole map** (`js/render/bakedShadow.js`): when a hill is built, the phone works out the hills' own
+  shadows (traced toward the sun over the height grid, soft at the edge in proportion to distance) and the shadows of
+  everything that stands still (trees, buildings, fences, walls, rocks, troughs, ramps) on the ground, in 64 tiles of
+  256 m, at half a metre per texel. The ground, the grass and the tyre tracks take both; trees, buildings and the rest
+  of the props take the hills' shadows (a shed in the shade of a hill is in the shade).
+- **Live, near the tyre**: the tyre and everything that moves keep a real-time shadow. At the top graphics level the
+  live box (46 m) also draws the standing things, crisp, and replaces the baked ones inside it, so something smashed
+  loses its shadow at once.
+- **Baked again** where something broke: after the run (or now and then during it, at the lower levels), and when the
+  hill is reset or the ramps move.
+- `?bake=0` shows the old shadows (live box and blobs) on the same build.
+
 ## Effects
 
 - Fire and explosions are the brightest, warmest things on screen: white-yellow core, orange, dark red, then grey

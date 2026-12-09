@@ -67,6 +67,7 @@ import { VERSION, BUILD } from './version.js';
 import { RunEnd, END_SAY } from './game/runEnd.js';
 import { CREDITS, OWN_WORK } from './data/credits.js';
 import { Music } from './audio/music.js';
+import { BakedShadow, receiveHillShadows } from './render/bakedShadow.js';
 import { musicScene as sceneFor, musicBump } from './audio/musicScene.js';
 
 const bootText = document.getElementById('bootText');
@@ -337,6 +338,58 @@ async function buildWorld(id, say) {
   scene.add(tracks.mesh);
   targets = new Targets(terrain);
   scene.add(targets.mesh);
+  say('Casting the shadows\u2026');
+  await nextFrame();
+  bakeWorld();
+}
+
+// ---------- baked shadows (render/bakedShadow.js, docs/ART-BIBLE.md) ----------
+// The hills', trees', buildings' and fences' shadows over the whole map, worked out on the GPU when a hill is built.
+// The live shadow map then only has to draw what moves (and, at the top detail level, everything near the tyre, crisp).
+// A tile is baked again where something broke (after the run, or a tile now and then mid-run when the live box is not
+// drawing the standing things) and where the ramps change. ?bake=0: the old shadows, to compare.
+const bakeOn = params.get('bake') !== '0';
+let baked = null, bakeWait = 0, rampMarks = [];
+const BAKE_CAST = new Set(['fences', 'trees', 'power', 'troughs', 'rocks', 'farmBuildings', 'looseProps', 'stuff', 'edgeWall', 'buildings']);
+function bakeCasters() {
+  if (!baked || !props) return;
+  baked.setCasters([...props.mesh.children.filter((g) => BAKE_CAST.has(g.name)), rampSet && rampSet.mesh]);
+}
+function bakeWorld() {
+  if (!bakeOn || !terrain || !props) return;
+  try {
+    if (!baked) baked = new BakedShadow(renderer, lowSpec ? { objSize: 2048, depthSize: 1024 } : {});
+    bakeCasters();
+    baked.bakeHills(terrain, sky.sunDir);
+    baked.dirty.clear(); baked.touched.clear();
+    baked.bakeObjects(scene, terrain, sky.sunDir);
+    baked.uniforms.uBakeOn.value.y = gfx === 0 ? 1 : 0;
+    props.setShadeOff(true);
+    receiveHillShadows(props.mesh);
+    props.onReset = () => { if (baked) baked.afterReset(); };
+  } catch (e) {
+    console.error('baked shadows:', e);
+    if (baked) baked.off();
+    if (props) props.setShadeOff(false);
+  }
+}
+/** Bake what is waiting: a little at a time. */
+function bakeTick(dt) {
+  if (!baked || !baked.pending || !terrain || worldBusy) return;
+  bakeWait -= dt;
+  if (bakeWait > 0) return;
+  // mid-run with the live box drawing the standing things (top detail level), the near ones are right already: wait
+  if (state === 'run' && gfx === 0) return;
+  baked.step(scene, terrain, sky.sunDir, state === 'run' ? 1 : 4);
+  bakeWait = state === 'run' ? 0.6 : 0;
+}
+/** The ramps moved: the ground under the old ones and the new ones is baked again. */
+function bakeRamps(defs) {
+  if (!baked) return;
+  for (const [x, z] of rampMarks) baked.markAt(x, z);
+  rampMarks = defs.map((d) => [d.x, d.z]).filter(([x, z]) => Number.isFinite(x) && Number.isFinite(z));
+  for (const [x, z] of rampMarks) baked.markAt(x, z);
+  bakeCasters();
 }
 
 /** Free a mesh tree's geometry, materials and their textures (shared ones are simply uploaded again when next drawn). */
@@ -401,6 +454,8 @@ async function swapArea(id) {
 
 /** Take the hill out of the scene and free it (whatever of it was built). */
 function dropWorld() {
+  if (baked) { baked.off(); baked.dirty.clear(); baked.touched.clear(); }
+  rampMarks = [];
   for (const o of [terrain && terrain.mesh, props && props.mesh, grass && grass.mesh, tracks && tracks.mesh, targets && targets.mesh]) if (o) { scene.remove(o); disposeTree(o); }
   if (grass) grass.dispose();
   terrain = props = grass = tracks = targets = null;
@@ -512,8 +567,10 @@ function setRamps(siteId, on, who) {
   if (rampSet) { scene.remove(rampSet.mesh); rampSet.dispose(); rampSet = null; }
   stands.length = 0;
   for (const w of who) stands.push({ site: w.site, aim: w.aim || 0, level: rampLevel(w.level) });
-  rampSet = new RampSet(terrain, [...stands.map((w) => launchRampDef(w.site, w.aim, w.site.launch, w.level)), ...stage]);
+  const rampDefs = [...stands.map((w) => launchRampDef(w.site, w.aim, w.site.launch, w.level)), ...stage];
+  rampSet = new RampSet(terrain, rampDefs);
   scene.add(rampSet.mesh);
+  bakeRamps(rampDefs);
   terrain.setRamps(rampSet);
   props.keepOff(stage);                                  // whatever stood where a ramp now stands is put away
   // the grass and tracks were planted on the old surface
@@ -1460,6 +1517,7 @@ function veilFrame() {
 }
 
 function onPropEvent(type, data) {
+  if (baked && data && Number.isFinite(data.x) && Number.isFinite(data.z)) baked.markAt(data.x, data.z);
   sfx.at(data.x, data.y, data.z);            // (heard from where it happened; no place given: heard in the middle)
   try { propEvent(type, data); } finally { sfx.here(); }
 }
@@ -2214,6 +2272,7 @@ function setGfx(level, remember = true) {
   gfx = level;
   sizeShadows();
   setupShadows();
+  if (baked) baked.uniforms.uBakeOn.value.y = gfx === 0 ? 1 : 0;
   renderer.setPixelRatio(dprFor(gfx));
   resize();
   if (remember) { try { localStorage.setItem('tyreroll.gfx', String(gfx)); } catch (e) {} }
@@ -2444,6 +2503,7 @@ function frame(now) {
   if (terrain.update) terrain.update(elapsed);
   sky.update(dt, camera.position);
   aimShadow(shadowTarget);
+  bakeTick(realDt);
   placeBlob(wheelBlob, wheel && wheel.visible && state !== 'garage' ? wheel.position : null, spec ? spec.outerRadius : 0.3);
   placeBlob(ghostBlob, ghost.wheel && ghost.wheel.visible && ghost.has ? ghost.position : null, ghost.spec ? ghost.spec.outerRadius : 0.3);
 
@@ -2495,7 +2555,7 @@ function snapshot() {
   const st = body && body.stats;
   const mem = renderer.info.memory;
   return {
-    v: 1, three: THREE.REVISION, shaders: { patched: patchLog.applied, failed: patchLog.failed }, state, paused: pauser.paused, gfx, night,
+    v: 1, three: THREE.REVISION, shaders: { patched: patchLog.applied, failed: patchLog.failed }, baked: baked ? { ms: { ...baked.ms }, pending: baked.pending, casters: (baked._casters || []).length, on: baked.uniforms.uBakeOn.value.toArray() } : null, state, paused: pauser.paused, gfx, night,
     site: site ? site.id : null, seed: props ? props.seed : null,
     run: body && st ? {
       t: +runTime.toFixed(3), pos: r3(body.position), vel: r3(body.velocity), speed: +st.speed.toFixed(3),
@@ -2590,7 +2650,7 @@ function demoResult({ records = 2, feat = FEAT_TABLE[0] && FEAT_TABLE[0].id, pb 
     for (const [k, v] of keep) { try { if (v === null) localStorage.removeItem(k); else safeStore.setItem(k, v); } catch (_) {} }
   }
 }
-window.__tyre = { aimAt(x, z) { if (state !== 'aim') return null; if (flick.aimMode !== 'spot') flick.setAimMode('spot', true, false); setSpot({ x, y: terrain.heightAt(x, z), z }); return spotFinish(); }, get spot() { return spot ? { ...spot, answer: spotAnswer, solving: !!spotJob, marker: spotMarker.state, pending: !!spotPending, swipePower: spotSwipe } : null; }, pickSpot, setAimMode(m) { flick.setAimMode(m, false, false); }, get spotLaunchWaiting() { return !!spotLaunch; }, loadArea, buildings() { return props.wrecks ? props.wrecks.list.map((w) => ({ id: w.id, name: w.name, x: w.x, y: w.y, z: w.z, r: w.r, top: w.top, J: w.J, down: w.down })) : []; }, wreck(id, dx = 0, dz = 1) { return props.wrecks ? props.wrecks.force(id, dx, dz) : null; }, failNextBuild() { failNextBuild = true; }, get area() { return areaId; }, get worldBusy() { return worldBusy; }, hill() { return { colliders: props.colliders.length, puppet: props.puppet, broken: brokenOn(props) }; }, get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, get myLook() { return myLook; }, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, setRamps, swivelRamp, setRampLevel, get rampLevel() { return stands[0] ? stands[0].level : rampChoice; }, get rampChoice() { return rampChoice; }, get stands() { return stands; }, edgeWall() { const W = props.edgeWall; return W ? { ...EDGE_WALL, pieces: W.pieces.length, broken: W.pieces.filter((c) => c.broken).length, gates: W.gates, triangles: W.triangles } : null; }, get rampSet() { return rampSet; }, get runEnd() { return runEnd; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get settings() { return settings; }, setShake, setMusic, changeSetting, get settingsPanel() { return settingsPanel; }, get haptics() { return haptics; }, get timeFx() { return timeFx; }, get speedLines() { return speedLines; }, get throws() { return throwCount(); }, overrideThrows, get music() { return music; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, startDaily, get daily() { return daily; }, launch, finishRun, pause: () => pauser.request('test'), resume: () => pauser.resume(), get paused() { return pauser.paused; }, get pauseSheet() { return pauseSheet; }, get about() { return about; }, playOut, bestBit: () => startBestBit(), stopBestBit, get bestBitInfo() { return { on: bestBit.on, t: bestBit.t, moment: bestBit.m, taped: tape.n, calm: !!bestBit.calm }; }, snapshot, demoResult, shareThrow, hold(on = true) { holdSim = !!on; }, get veil() { return veilEl ? veilEl.className : ''; }, get ambience() { return { sea: seaK, wait: sheepCalls.wait, on: !pauser.paused }; }, snapAmbience, get perf() { return perf; }, get particles() { return particles; }, get sfx() { return sfx; }, get wheel() { return wheel; }, get diag() { return diag; } };
+window.__tyre = { aimAt(x, z) { if (state !== 'aim') return null; if (flick.aimMode !== 'spot') flick.setAimMode('spot', true, false); setSpot({ x, y: terrain.heightAt(x, z), z }); return spotFinish(); }, get spot() { return spot ? { ...spot, answer: spotAnswer, solving: !!spotJob, marker: spotMarker.state, pending: !!spotPending, swipePower: spotSwipe } : null; }, pickSpot, setAimMode(m) { flick.setAimMode(m, false, false); }, get spotLaunchWaiting() { return !!spotLaunch; }, loadArea, buildings() { return props.wrecks ? props.wrecks.list.map((w) => ({ id: w.id, name: w.name, x: w.x, y: w.y, z: w.z, r: w.r, top: w.top, J: w.J, down: w.down })) : []; }, wreck(id, dx = 0, dz = 1) { return props.wrecks ? props.wrecks.force(id, dx, dz) : null; }, failNextBuild() { failNextBuild = true; }, get area() { return areaId; }, get worldBusy() { return worldBusy; }, hill() { return { colliders: props.colliders.length, puppet: props.puppet, broken: brokenOn(props) }; }, get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, get myLook() { return myLook; }, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, setRamps, swivelRamp, setRampLevel, get rampLevel() { return stands[0] ? stands[0].level : rampChoice; }, get rampChoice() { return rampChoice; }, get stands() { return stands; }, edgeWall() { const W = props.edgeWall; return W ? { ...EDGE_WALL, pieces: W.pieces.length, broken: W.pieces.filter((c) => c.broken).length, gates: W.gates, triangles: W.triangles } : null; }, get rampSet() { return rampSet; }, get runEnd() { return runEnd; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get settings() { return settings; }, setShake, setMusic, changeSetting, get settingsPanel() { return settingsPanel; }, get haptics() { return haptics; }, get timeFx() { return timeFx; }, get speedLines() { return speedLines; }, get throws() { return throwCount(); }, overrideThrows, get music() { return music; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, startDaily, get daily() { return daily; }, launch, finishRun, pause: () => pauser.request('test'), resume: () => pauser.resume(), get paused() { return pauser.paused; }, get pauseSheet() { return pauseSheet; }, get about() { return about; }, playOut, bestBit: () => startBestBit(), stopBestBit, get bestBitInfo() { return { on: bestBit.on, t: bestBit.t, moment: bestBit.m, taped: tape.n, calm: !!bestBit.calm }; }, snapshot, demoResult, shareThrow, hold(on = true) { holdSim = !!on; }, get veil() { return veilEl ? veilEl.className : ''; }, get ambience() { return { sea: seaK, wait: sheepCalls.wait, on: !pauser.paused }; }, snapAmbience, get perf() { return perf; }, get particles() { return particles; }, get sfx() { return sfx; }, get wheel() { return wheel; }, get diag() { return diag; }, get baked() { return baked; } };
 
 boot().catch(err => {
   console.error(err);

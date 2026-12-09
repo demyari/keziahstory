@@ -11,6 +11,7 @@
 import { SUN_DIR } from '../../render/light.js';
 import * as THREE from '../../../vendor/three.module.min.js';
 import { patching } from '../../render/shaderPatch.js';
+import { receiveBaked } from '../../render/bakedShadow.js';
 import { mulberry32, clamp } from './noise.js';
 import { PALETTE, linRGB } from './surface.js';
 
@@ -329,6 +330,7 @@ export function createGroundMaterials(palette = null) {
         .put('#include <map_fragment>', FRAG_ALBEDO)
         .after('#include <normal_fragment_maps>', FRAG_NORMAL)
         .after('#include <lights_fragment_end>', FRAG_SHEEN).src;
+      receiveBaked(sh, `ground (${kind})`);
     };
     mat.customProgramCacheKey = () => 'awhituGround-' + kind;
     return mat;

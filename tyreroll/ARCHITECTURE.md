@@ -215,6 +215,15 @@ Player feedback driving this pass: the tyre clips into the ground; ground types 
 grass and visible deformation); rolling/bouncing and rubber behaviour (with/without rim) don't feel right yet; and the
 tyre should be *thrown*, with the player choosing its orientation.
 
+## Light and shadows: `js/render/light.js`, `js/render/sky.js`, `js/render/bakedShadow.js`
+
+The light story is in `docs/ART-BIBLE.md`. `light.js` (pure) works out the sky light probe and the colour grade, which
+goes into three.js's tone-mapping chunk. `bakedShadow.js` bakes the sun's shadows over the whole map when a hill is
+built (`main.js` `bakeWorld`): a hill pass traced over the height grid, then the standing props' shadows tile by tile
+(depth from the sun on layer 3, then a mask pass at 0.5 m per texel). Receivers patch the sun's shadow line in
+`lights_fragment_begin` (`receiveBaked`); the live shadow map still follows the tyre. Prop events mark tiles to bake
+again; `Props.onReset` puts back what was baked broken. `__tyre.baked.peek('hill' | 'obj', n, rect)` reads a mask back.
+
 ## Camera and settings: `js/render/cameraRig.js`, `js/game/settings.js`
 
 - `CameraRig` has three follow modes (hilltop, chase, drone) and the aim pose. Every eased value goes through

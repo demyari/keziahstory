@@ -344,7 +344,13 @@ export class Props {
     // (fence wire and power lines are drawn unlit: by night they would glow)
     const M = materials();
     M.wire.color.setScalar(on ? 0.1 : 1);
-    if (this.shade) this.shade.mesh.visible = !on;
+    if (this.shade) this.shade.mesh.visible = !on && !this.shadeOff;
+  }
+
+  /** The soft dark patches under the trees off (the baked shadows draw the real ones). */
+  setShadeOff(off) {
+    this.shadeOff = !!off;
+    if (this.shade) this.shade.mesh.visible = !this.night && !this.shadeOff;
   }
 
   reset() {
@@ -368,6 +374,7 @@ export class Props {
     this.events.length = 0;
     this._qx = this._qz = this._tx = this._tz = NaN;
     this._threat.speed = 0;
+    if (this.onReset) { try { this.onReset(); } catch (err) { console.error(err); } }
   }
 
   stats() {

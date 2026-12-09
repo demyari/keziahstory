@@ -28,6 +28,7 @@
 // ribbon lies on the facets that are actually drawn (+ lift, + a small toward-the-eye depth bias, + polygonOffset).
 import * as THREE from '../../vendor/three.module.min.js';
 import { patching } from './shaderPatch.js';
+import { receiveBaked } from './bakedShadow.js';
 
 const srgb = (c) => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
 const lin = (h) => [srgb(((h >> 16) & 255) / 255), srgb(((h >> 8) & 255) / 255), srgb((h & 255) / 255)];
@@ -115,6 +116,7 @@ export class Tracks {
         .after('#include <project_vertex>', `
           mvPosition.xyz -= normalize(mvPosition.xyz) * min(0.25, 0.07 + 0.002 * length(mvPosition.xyz));
           gl_Position = projectionMatrix * mvPosition;`).src;
+      receiveBaked(shader, 'tyre tracks');
     };
     mat.customProgramCacheKey = () => 'tyreroll-tracks';
     this.material = mat;

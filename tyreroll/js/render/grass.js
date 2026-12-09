@@ -44,6 +44,7 @@
 //     the lane stays pressed down and paler, standing back up over ~80 s.
 import * as THREE from '../../vendor/three.module.min.js';
 import { patching } from './shaderPatch.js';
+import { receiveBaked } from './bakedShadow.js';
 import { GROUNDS, GROUND_LIST } from '../world/grounds.js';
 import { Noise2, hashSeed } from '../world/terrain/noise.js';
 
@@ -266,6 +267,7 @@ function patchMaterial(material, uniforms, vertexPars, vertexBody, fragmentPars,
       shader.fragmentShader = patching(shader.fragmentShader, `${key} fragment normal`).put('#include <normal_fragment_begin>',
         'vec3 normal = normalize( vNormal );\nvec3 nonPerturbedNormal = normal;').src;
     }
+    receiveBaked(shader, key);
   };
   material.customProgramCacheKey = () => key;
   return material;
