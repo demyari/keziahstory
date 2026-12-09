@@ -11,7 +11,7 @@
 //   score(award, id)                 called to score something only this module knows about (the tyre catching fire)
 import * as THREE from '../../vendor/three.module.min.js';
 import { FlashLimiter } from './flashes.js';
-import { Particles } from '../render/particles.js';
+import { Particles, FX } from '../render/particles.js';
 import { mulberry32 } from '../world/terrain/noise.js';
 import { fireColours, fireLamp, smokeColour } from '../data/cosmetics.js';
 
@@ -26,18 +26,23 @@ const TRAIL_MAX = 64;
 const ZIP_BRAKE = 12, ZIP_LETGO = 0.2;   // m/s^2, m/s: the flying fox once the run is over (see _zip)
 const PARTY = [0xe84a3a, 0x3a7ae8, 0xe8c21a, 0x3aa85a, 0xe87ab0, 0xf28a1a, 0xffffff];
 const SPLATS = 110;
+const BURNS = 10;          // fires left burning where something blew up (looks only: nothing catches from them)
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _n = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0), _c = new THREE.Color(), _sample = {}, _fire = [0, 0];
 
 export class Mayhem {
-  constructor({ scene, terrain, props, particles, sfx, hud, rig, score = null }) {
-    Object.assign(this, { scene, terrain, props, particles, sfx, hud, rig, score });
+  constructor({ scene, terrain, props, particles, sfx, hud, rig, score = null, lights = null }) {
+    Object.assign(this, { scene, terrain, props, particles, sfx, hud, rig, score, lights });
     // screen flashes: never more than three a second; the Screen flashes setting scales them (0: none). The phone's
     // vibration, if the game hands one in, is felt with the big bangs.
     this.flashLimit = new FlashLimiter(); this.flashSetting = 1; this.haptics = null; this.timeFx = null;
     // big soft sprites for flame and smoke (the ordinary particles are dust-sized)
-    this.puffs = new Particles(scene, 700, 1.25);
+    this.puffs = new Particles(scene, 900, 1.25);
+    // what is left burning after a bang, for a few seconds (render/particles.js styles; a fixed pool)
+    this.burns = [];
+    for (let i = 0; i < BURNS; i++) this.burns.push({ x: 0, y: 0, z: 0, t: 0, r: 1, acc: 0 });
+    this.burnNext = 0; this.burnLightT = 0;
     // blood, paint, cow pat and scorch marks on the ground
     const g = new THREE.CircleGeometry(1, 10).rotateX(-Math.PI / 2);
     const pos = g.attributes.position;
@@ -105,6 +110,9 @@ export class Mayhem {
     this.night = on;
     this.lamp.intensity = 0;
     if (on) this.scene.add(this.lamp); else this.scene.remove(this.lamp);
+    // (smoke, dust and spray are lit by the sky: at night they are dim; fire still glows)
+    this.puffs.setShade(on ? 0.3 : 1);
+    if (this.particles.setShade) this.particles.setShade(on ? 0.3 : 1);
   }
 
   /** The run is over or abandoned. keepMarks: leave the blood and scorch marks (the other player is about to see them). */
@@ -112,6 +120,8 @@ export class Mayhem {
     this.body = null; this.onFire = false; this.bees = 0; this.later.length = 0;
     this.trail.length = 0; this.zip = null; this.lamp.intensity = 0;
     this.puffs.clear();
+    for (const f of this.burns) f.t = 0;
+    if (this.lights) this.lights.clear();
     if (!keepMarks && this.splatUsed) {
       _m.makeScale(0, 0, 0);
       for (let i = 0; i < SPLATS; i++) this.splats.setMatrixAt(i, _m);
@@ -149,28 +159,28 @@ export class Mayhem {
   fx(kind, x, y, z, n = 8, color = 0xffffff, size = 1, vx = 0, vz = 0) {
     const P = this.particles, B = this.puffs;
     switch (kind) {
-      case 'leaves': P.emit(n, x, y, z, vx * 0.3, 0.6, vz * 0.3, 1.5 + size * 1.6, color, 2.4, 0.22, 2.2); break;
-      case 'feathers': P.emit(n, x, y, z, vx * 0.3, 1.5, vz * 0.3, 3.5, color, 2.6, 0.14, 2.6); break;
+      case 'leaves': P.emit(n, x, y, z, vx * 0.3, 0.6, vz * 0.3, 1.5 + size * 1.6, color, 2.4, 0.22, 2.2, FX.leaf, 1.3); break;
+      case 'feathers': P.emit(n, x, y, z, vx * 0.3, 1.5, vz * 0.3, 3.5, color, 2.6, 0.14, 2.6, FX.leaf, 1.1); break;
       case 'blood':
         P.emit(n, x, y, z, vx * 0.45, 3.2, vz * 0.45, 6.5, color, 1.3, 1, 0.7);
-        B.emit(Math.min(10, Math.ceil(n / 6)), x, y, z, vx * 0.2, 1, vz * 0.2, 2.5, 0x8a0c0c, 0.55, 0.2, 2);
+        B.emit(Math.min(10, Math.ceil(n / 6)), x, y, z, vx * 0.2, 1, vz * 0.2, 2.5, 0x8a0c0c, 0.55, 0.2, 2, FX.puff, 0.7);
         break;
       case 'splat': case 'paint':
         if (n > 1) P.emit(n, x, y, z, 0, 2.6, 0, 5, color, 1.1, 1, 0.9);
         this.splat(x, z, Math.max(0.5, size * (kind === 'paint' ? 2.4 : 1)), color);
         break;
-      case 'flame': B.emit(n, x, y, z, 0, 1.7, 0, 0.5 + size * 0.5, Math.random() < 0.5 ? 0xff7a14 : 0xffc21e, 0.5, -0.28, 1.2); break;
-      case 'smoke': B.emit(n, x, y, z, 0.6, 1.8, 0.2, 0.8, 0x3c3a38, 2.4, -0.1, 0.5); break;
-      case 'steam': B.emit(n, x, y, z, 0, 2.2, 0, 1.5, 0xe8eef2, 1.3, -0.12, 0.8); break;
-      case 'water': P.emit(n * 2, x, y, z, vx * 0.2, 4.5, vz * 0.2, 4.5, 0xcfe8ff, 1.2, 1, 0.6); break;
+      case 'flame': B.emit(n, x, y, z, 0, 1.7, 0, 0.5 + size * 0.5, Math.random() < 0.5 ? 0xff7a14 : 0xffc21e, 0.6, -0.28, 1.2, FX.flame, Math.min(2.5, 0.7 + size * 0.35)); break;
+      case 'smoke': B.emit(n, x, y, z, 0.6, 1.8, 0.2, 0.8, 0x3c3a38, 2.4, -0.1, 0.5, FX.smoke, 0.8); break;
+      case 'steam': B.emit(n, x, y, z, 0, 2.2, 0, 1.5, 0xe8eef2, 1.3, -0.12, 0.8, FX.smoke, 0.7); break;
+      case 'water': P.emit(n * 2, x, y, z, vx * 0.2, 4.5, vz * 0.2, 4.5, 0xcfe8ff, 1.2, 1, 0.6, FX.spray, 1.3); break;
       case 'geyser':
-        P.emit(90, x, y, z, 0, 15, 0, 3.2, 0xe6f4ff, 1.8, 1, 0.25);
-        B.emit(14, x, y + 1, z, 0, 5, 0, 2.5, 0xe8eef2, 1.4, -0.05, 0.8);
+        P.emit(90, x, y, z, 0, 15, 0, 3.2, 0xe6f4ff, 1.8, 1, 0.25, FX.spray, 1.5);
+        B.emit(14, x, y + 1, z, 0, 5, 0, 2.5, 0xe8eef2, 1.4, -0.05, 0.8, FX.smoke, 0.8);
         break;
-      case 'sparks': P.emit(n, x, y, z, 0, 3, 0, 8, 0xffe060, 0.5, 1, 0.5); break;
-      case 'glass': P.emit(n * 2, x, y, z, 0, 2.6, 0, 7, 0xdff6fa, 1.0, 1, 0.8); break;
-      case 'mud': P.emit(n, x, y, z, vx * 0.3, 3, vz * 0.3, 4.5, color, 1.2, 1, 1); break;
-      case 'dust': P.emit(n, x, y, z, 0, 1.2, 0, 1 + size * 2, color, 1.0, 0.5, 2); break;
+      case 'sparks': P.emit(n, x, y, z, 0, 3, 0, 8, 0xffe060, 0.5, 1, 0.5, FX.spark); this.light(x, y, z, 1, 0.8, 0.45, 25, 10, 0.18); break;
+      case 'glass': P.emit(n * 2, x, y, z, 0, 2.6, 0, 7, 0xdff6fa, 1.0, 1, 0.8, FX.glass, 0.9); break;
+      case 'mud': P.emit(n, x, y, z, vx * 0.3, 3, vz * 0.3, 4.5, color, 1.2, 1, 1, FX.chip, 0.8); break;
+      case 'dust': P.emit(n, x, y, z, 0, 1.2, 0, 1 + size * 2, color, 1.0, 0.5, 2); B.emit(Math.ceil(n / 5), x, y, z, 0, 0.8, 0, 1 + size * 1.5, color, 1.4, 0.05, 2.4, FX.dust, 0.7); break;
       case 'bats': P.emit(n, x, y + 0.6, z, 0, 4.5, 0, 6, 0x0c0c10, 2.2, -0.04, 0.6); break;
       case 'pop': for (let i = 0; i < 5; i++) P.emit(Math.ceil(n / 2), x, y + i * 0.3, z, 0, 3.5, 0, 7, PARTY[(Math.random() * PARTY.length) | 0], 1.6, 0.35, 1.6); break;
       case 'bees':
@@ -178,20 +188,60 @@ export class Mayhem {
         this.bees = 7;
         break;
       case 'boom':
-        B.emit(34, x, y, z, 0, 3.5, 0, 2 + size * 1.3, 0xff8a1e, 0.7, -0.12, 1.6);
-        B.emit(16, x, y + 0.5, z, 0, 2.5, 0, 2 + size, 0xffd84a, 0.45, -0.1, 2);
-        B.emit(18, x, y + 1, z, 0, 3, 0, 3, 0x2c2a28, 2.6, -0.1, 0.6);
-        P.emit(50, x, y, z, 0, 5, 0, 16, 0xffe060, 0.8, 1, 0.5);
+        this.blast(x, y, z, size);
         this.splat(x, z, Math.min(4.5, size * 0.6), 0x14110f);
         this.flash(0.45);
         break;
       case 'fireworks':
         for (let i = 0; i < 6; i++) this.later.push({ t: 0.35 + i * 0.4, x: x + (Math.random() - 0.5) * 14, y: y + 9 + Math.random() * 11, z: z + (Math.random() - 0.5) * 14, c: PARTY[i % PARTY.length] });
-        P.emit(30, x, y, z, 0, 9, 0, 3, 0xffe060, 0.9, 0.3, 0.4);
+        P.emit(30, x, y, z, 0, 9, 0, 3, 0xffe060, 0.9, 0.3, 0.4, FX.spark);
         break;
       case 'flash': this.flash(0.85); break;
       default: P.emit(n, x, y, z, 0, 1.5, 0, 3, color, 1, 0.6, 1.5);
     }
+  }
+
+  // ------------------------------------------------------------------ a bang, in stages
+  /**
+   * An explosion of about r metres (a fuel drum 7, a car 6, the servo's tank 17), staged as the research doc's E1:
+   * a core flash (0-60 ms), a fireball that rolls up white-hot to orange to soot (to 0.5 s), sparks and bits, a ring of
+   * dust thrown out along the ground, then a column of smoke with embers drifting out of it (0.2-4 s), and a few fires
+   * left burning. The light of it reaches the ground and the buildings around (render/flashLights.js).
+   */
+  blast(x, y, z, r = 6) {
+    const P = this.particles, B = this.puffs;
+    r = Math.max(2, Math.min(18, r));
+    const k = r / 7, q = Math.sqrt(k);
+    B.emit(3, x, y + 0.6, z, 0, 0.5, 0, 0.5, 0xfff0c8, 0.1, 0, 0, FX.flash, 3.4 * k);
+    B.emit(Math.round(18 + 8 * k), x, y + 0.5, z, 0, 3 + k, 0, 4 + 2.5 * k, 0xff7a18, 0.85, -0.2, 2.6, FX.fire, 3.4 * q);
+    B.emit(Math.round(8 + 4 * k), x, y + 0.8, z, 0, 2, 0, 1 + 2.5 * k, 0xffc23a, 0.55, -0.1, 3, FX.fire, 2.4 * q);
+    P.emit(Math.round(30 + 15 * k), x, y + 0.5, z, 0, 6 + k, 0, 14 + 4 * k, 0xff9a30, 0.9, 1, 0.5, FX.spark, 1.2);
+    P.emit(Math.round(12 + 8 * k), x, y + 0.5, z, 0, 7 + k, 0, 10 + 3 * k, 0x2a2622, 1.8, 1, 0.25, FX.chip, 1.8);
+    for (let i = 0; i < 18; i++) {
+      const a = i / 18 * 6.283 + Math.random() * 0.3, c = Math.cos(a), s = Math.sin(a), v = 7 + 3 * k;
+      B.emit(2, x + c * 0.8, y + 0.15, z + s * 0.8, c * v, 0.5, s * v, 1, 0xb5a68a, 1.5, 0, 2.4, FX.dust, 2.2 * q);
+    }
+    for (let i = 0; i < 9; i++) this.later.push({ t: 0.12 + i * 0.16, x, y: y + 1 + i * 0.5 * k, z, plume: true, n: 4, r, c: i < 3 ? 0x3a3532 : 0x2c2a28, s: 2.4 * q });
+    this.later.push({ t: 0.35, x, y: y + 1.5, z, embers: true, n: 14 });
+    this.later.push({ t: 1.1, x, y: y + 2.5, z, embers: true, n: 8 });
+    const nb = Math.min(4, 1 + Math.round(k * 1.5));
+    for (let i = 0; i < nb; i++) {
+      const a = Math.random() * 6.283, d = (i ? 0.25 + Math.random() * 0.35 : 0) * r;
+      this.burnAt(x + Math.cos(a) * d, z + Math.sin(a) * d, i ? 0.6 + Math.random() * 0.4 : 1.2 * q, 3 + Math.random() * 3 + (i ? 0 : 2));
+    }
+    this.light(x, y + 1.5, z, 1, 0.62, 0.3, 10 * r * r, 4 * r, 0.7);
+  }
+
+  /** A fire left burning on the ground for t seconds, about r metres across (looks only). */
+  burnAt(x, z, r, t) {
+    const f = this.burns[this.burnNext]; this.burnNext = (this.burnNext + 1) % BURNS;
+    f.x = x; f.z = z; f.y = this.terrain.heightAt(x, z); f.r = r; f.t = t; f.acc = 0;
+  }
+
+  /** A light at a world position (r, g, b 0..1, intensity, range m, seconds). Kept, softened, with screen flashes off. */
+  light(x, y, z, r, g, b, intensity, range, life) {
+    if (!this.lights) return;
+    this.lights.add(x, y, z, r, g, b, intensity * (0.5 + 0.5 * Math.min(1, this.flashSetting)), range, life);
   }
 
   // ------------------------------------------------------------------ the tyre's own fire
@@ -212,7 +262,7 @@ export class Mayhem {
     if (!this.onFire) return false;
     this.onFire = false;
     const b = this.body;
-    if (b) this.puffs.emit(16, b.position.x, b.position.y, b.position.z, 0, 2.5, 0, 2, 0xe8eef2, 1.4, -0.1, 0.8);
+    if (b) this.puffs.emit(16, b.position.x, b.position.y, b.position.z, 0, 2.5, 0, 2, 0xe8eef2, 1.4, -0.1, 0.8, FX.smoke, 0.7);
     if (!quiet) { this.sfx.play('douse', 1); if (this.hud && this.hud.toast) this.hud.toast('Fire out', 1000); }
     return true;
   }
@@ -226,8 +276,8 @@ export class Mayhem {
     fireColours(look, this.fxT, _fire);          // (the look's colours: stock is the orange there always was)
     for (let i = 0; i < n; i++) {
       const a = Math.random() * 6.283, h = (Math.random() - 0.3) * R * 1.5, d = R * (0.4 + Math.random() * 0.6);
-      this.puffs.emit(1, pos.x + Math.cos(a) * d, pos.y + h, pos.z + Math.sin(a) * d, vx, 1.6, vz, 0.8, Math.random() < 0.45 ? _fire[0] : _fire[1], 0.42, -0.3, 1.4);
-      if (i === 0 && Math.random() < 0.5) this.puffs.emit(1, pos.x, pos.y + R, pos.z, vx * 0.5, 1.5, vz * 0.5, 0.6, smokeColour(look, this.fxT, Math.floor(this.fxT * 4)), 1.8, -0.08, 0.5);
+      this.puffs.emit(1, pos.x + Math.cos(a) * d, pos.y + h, pos.z + Math.sin(a) * d, vx, 1.6, vz, 0.8, Math.random() < 0.45 ? _fire[0] : _fire[1], 0.5, -0.3, 1.4, FX.flame);
+      if (i === 0 && Math.random() < 0.5) this.puffs.emit(1, pos.x, pos.y + R, pos.z, vx * 0.5, 1.5, vz * 0.5, 0.6, smokeColour(look, this.fxT, Math.floor(this.fxT * 4)), 1.8, -0.08, 0.5, FX.smoke, 0.7);
     }
   }
 
@@ -251,7 +301,7 @@ export class Mayhem {
           if (d.boom > 12) {
             // the big one: a ring of fire, a column of smoke, bits of forecourt for the next few seconds
             this.flash(0.95);
-            for (let k = 0; k < 14; k++) { const a = k / 14 * 6.283; this.puffs.emit(4, d.x + Math.cos(a) * d.boom * 0.5, d.y + 1, d.z + Math.sin(a) * d.boom * 0.5, Math.cos(a) * 5, 4, Math.sin(a) * 5, 3, k % 2 ? 0xff8a1e : 0xffd84a, 1.1, -0.1, 2.6); }
+            for (let k = 0; k < 14; k++) { const a = k / 14 * 6.283; this.puffs.emit(4, d.x + Math.cos(a) * d.boom * 0.5, d.y + 1, d.z + Math.sin(a) * d.boom * 0.5, Math.cos(a) * 5, 4, Math.sin(a) * 5, 3, k % 2 ? 0xff8a1e : 0xffd84a, 1.3, -0.1, 2.6, FX.fire, 1.6); }
             for (let k = 0; k < 6; k++) this.later.push({ t: 0.15 + k * 0.22, x: d.x + (Math.random() - 0.5) * 12, y: d.y + 4 + k * 3, z: d.z + (Math.random() - 0.5) * 12, c: k % 2 ? 0xff8a1e : 0x2c2a28, smoke: true });
             if (this.hud && this.hud.toast) this.hud.toast('💥 There goes the servo', 2200);
           }
@@ -438,10 +488,13 @@ export class Mayhem {
     for (let i = this.later.length - 1; i >= 0; i--) {
       const f = this.later[i];
       if ((f.t -= dt) > 0) continue;
-      if (f.smoke) this.puffs.emit(8, f.x, f.y, f.z, 0, 3, 0, 3.5, f.c, 2.4, -0.1, 1.2);
+      if (f.smoke) this.puffs.emit(8, f.x, f.y, f.z, 0, 3, 0, 3.5, f.c, 2.4, -0.1, 1.2, f.c === 0x2c2a28 ? FX.smoke : FX.fire, 1.4);
+      else if (f.plume) this.puffs.emit(f.n, f.x + (Math.random() - 0.5) * f.r * 0.3, f.y, f.z + (Math.random() - 0.5) * f.r * 0.3, 0.5, 2.6 + f.r * 0.12, 0.2, 1.2, f.c, 3.6, -0.07, 0.8, FX.smoke, f.s);
+      else if (f.embers) this.particles.emit(f.n, f.x, f.y, f.z, 0, 2.5, 0, 5, 0xff9a3a, 2.2, -0.04, 1.1, FX.ember, 0.9);
       else {
-        this.particles.emit(46, f.x, f.y, f.z, 0, 1, 0, 15, f.c, 1.5, 0.25, 1.4);
-        this.particles.emit(14, f.x, f.y, f.z, 0, 1, 0, 6, 0xffffff, 0.8, 0.2, 1.4);
+        this.particles.emit(46, f.x, f.y, f.z, 0, 1, 0, 15, f.c, 1.5, 0.25, 1.4, FX.spark, 1.4);
+        this.particles.emit(14, f.x, f.y, f.z, 0, 1, 0, 6, 0xffffff, 0.8, 0.2, 1.4, FX.spark, 1.4);
+        this.light(f.x, f.y, f.z, (f.c >> 16 & 255) / 255, (f.c >> 8 & 255) / 255, (f.c & 255) / 255, 900, 60, 0.6);
       }
       this.later.splice(i, 1);
     }
@@ -453,10 +506,31 @@ export class Mayhem {
       const n = Math.min(w, Math.ceil(dt * 75));
       for (let i = 0; i < n; i++) {
         const h = this.trail[(Math.random() * w) | 0];
-        this.puffs.emit(1, h.x + (Math.random() - 0.5) * 0.8, h.y + 0.15 + Math.random() * 0.35, h.z + (Math.random() - 0.5) * 0.8, 0, 1.3, 0, 0.5, Math.random() < 0.5 ? 0xff7a14 : 0xffc21e, 0.45, -0.25, 0.9 + Math.min(0.6, h.t * 0.15));
-        if (Math.random() < 0.12) this.puffs.emit(1, h.x, h.y + 0.6, h.z, 0.4, 1.4, 0.2, 0.5, 0x3c3a38, 1.8, -0.08, 0.5);
+        this.puffs.emit(1, h.x + (Math.random() - 0.5) * 0.8, h.y + 0.15 + Math.random() * 0.35, h.z + (Math.random() - 0.5) * 0.8, 0, 1.3, 0, 0.5, Math.random() < 0.5 ? 0xff7a14 : 0xffc21e, 0.5, -0.25, 1.2, FX.flame, 0.9 + Math.min(0.6, h.t * 0.15));
+        if (Math.random() < 0.12) this.puffs.emit(1, h.x, h.y + 0.6, h.z, 0.4, 1.4, 0.2, 0.5, 0x3c3a38, 1.8, -0.08, 0.5, FX.smoke, 0.6);
       }
     }
+    // what is still burning where something blew up (the biggest of them flickers light onto the ground around it)
+    let big = null;
+    for (let i = 0; i < BURNS; i++) {
+      const f = this.burns[i];
+      if (f.t <= 0) continue;
+      f.t -= dt;
+      const fade = Math.min(1, f.t / 1.5);
+      if (!big || f.r * Math.min(1, f.t) > big.r * Math.min(1, big.t)) big = f;
+      f.acc += dt * 26 * f.r * fade;
+      const n = Math.floor(f.acc); f.acc -= n;
+      for (let j = 0; j < n; j++) {
+        this.puffs.emit(1, f.x + (Math.random() - 0.5) * f.r, f.y + 0.1 + Math.random() * 0.3 * f.r, f.z + (Math.random() - 0.5) * f.r, 0, 1.6, 0, 0.5, Math.random() < 0.5 ? 0xff7a14 : 0xffb21e, 0.6, -0.3, 1.2, FX.flame, 0.8 + 0.6 * f.r * fade);
+        if (Math.random() < 0.15) this.puffs.emit(1, f.x, f.y + 0.6 * f.r + 0.4, f.z, 0.4, 1.6, 0.2, 0.5, 0x302d2a, 2.6, -0.08, 0.5, FX.smoke, 0.7 + 0.5 * f.r);
+      }
+    }
+    if (big && (this.burnLightT -= dt) <= 0) {
+      this.burnLightT = 0.12;
+      const k = Math.min(1, big.t / 1.5) * (0.75 + 0.5 * Math.random());
+      this.light(big.x, big.y + 1 + big.r * 0.5, big.z, 1, 0.5, 0.18, 60 * big.r * k, 9 + 6 * big.r, 0.24);
+    }
+    if (this.lights) this.lights.update(dt);
     // the top-dresser's engine, when it is near
     const pl = this.props.extras && this.props.extras.plane;
     if (pl && pl.state === 'fly' && (this.planeT -= dt) <= 0) {

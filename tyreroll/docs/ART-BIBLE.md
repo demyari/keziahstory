@@ -80,6 +80,16 @@ old fog.
 - Fire and explosions are the brightest, warmest things on screen: white-yellow core, orange, dark red, then grey
   smoke. They light what is near them (flash lights, section 10 of `research/graphics-fidelity.md`).
 - No more than three flashes a second; every flash and shake follows the player's settings.
+- Particles (`js/render/particles.js`) are camera-facing quads in one draw per pool, each with a style (`FX`): a picture
+  from a small atlas drawn at start (soft dot, billow, spark, chip), how it grows, fades and spins, whether it glows
+  (adds light) or covers (smoke, dust), and whether it stretches along its path (sparks, spray). Fire runs white-hot,
+  its own colour, deep red, then soot. Covering kinds are dimmed at night; glowing ones are not.
+- An explosion goes in stages (`Mayhem.blast`): a core flash, a fireball rolling up, sparks and chips, a ring of dust
+  along the ground, a dark smoke column with embers, and a few fires left burning for some seconds. A wrecked car burns
+  where it lands.
+- Explosions, sparks, fireworks and those fires light the ground and buildings around them through four shared light
+  slots (`js/render/flashLights.js`), not PointLights, so nothing recompiles mid-run. With screen flashes off they are
+  kept at half strength. `?flash=0` leaves them out.
 
 ## Checking a change
 

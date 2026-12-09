@@ -224,6 +224,12 @@ built (`main.js` `bakeWorld`): a hill pass traced over the height grid, then the
 `lights_fragment_begin` (`receiveBaked`); the live shadow map still follows the tyre. Prop events mark tiles to bake
 again; `Props.onReset` puts back what was baked broken. `__tyre.baked.peek('hill' | 'obj', n, rect)` reads a mask back.
 
+Effects: `particles.js` keeps the particles as plain arrays (`ParticleSim`, no DOM, tested in Node) and draws the live ones,
+packed at the front, as instanced quads with premultiplied blending (glow adds, cover hides, one draw). `flashLights.js`
+adds four light slots to every lit built-in material by patching `lights_pars_begin` and `lights_fragment_begin` once at
+start; the slots are a shared `Float32Array` (three.js copies Vector uniforms per material but not typed arrays).
+`main.js` compiles the particle shader behind the loading screen (hidden meshes are skipped by `renderer.compile`).
+
 ## Camera and settings: `js/render/cameraRig.js`, `js/game/settings.js`
 
 - `CameraRig` has three follow modes (hilltop, chase, drone) and the aim pose. Every eased value goes through

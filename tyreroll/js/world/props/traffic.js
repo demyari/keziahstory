@@ -624,6 +624,8 @@ export class TrafficSystem {
     }
     const P = this.props;
     if (v.state !== 'sink' && v.wt < 10 && (v._fxT = (v._fxT || 0) + dt) > 0.12) { v._fxT = 0; P.fx('smoke', v.x, v.state === 'dead' ? v.y + 0.3 : v.y + 1.2, v.z, 1, 0, 1.6); }      // (dead: v.y is its upturned wheels)
+    // (and a car burns for a while where it came to rest)
+    if (!S.boat && v.state === 'dead' && v.wt < 7 && v._fxT === 0) P.fx('flame', v.x, v.y + 0.1, v.z, 3, 0, 1.6);
   }
 
   _fly(v, dt) {
