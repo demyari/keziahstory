@@ -292,6 +292,10 @@ test('Japan and Nepal: no terrace steps down any run (the ground bends no more s
   // 1.25's terraced runs had 100-154 of them in 40-400 m and bends of up to 1.8 m; Awhitu's busiest run has 40, its sharpest 0.97.
   for (const id of ['kumano', 'ghandruk']) {
     const { T, P } = world(id);
+    // (the Toll Road's cliff is a sheer drop on purpose: "sheer drops are fine", the user, 1.26. The ground within 12 m of its
+    // guard rail is left out here; highway.test.mjs checks that the cliff really drops 10 m or more.)
+    const hw = T.features.find((f) => f.type === 'highway');
+    const atCliff = (x, z) => !!hw && hw.rail.some((q) => Math.hypot(q.x - x, q.z - z) < 12);
     P.fallLines.forEach((fl, si) => {
       if (!fl || fl.length < 2) return;
       const end = Math.min(fl[fl.length - 1].s, 400);
@@ -299,6 +303,7 @@ test('Japan and Nepal: no terrace steps down any run (the ground bends no more s
       for (let s = 40; s + 1 < end; s += 0.5) {
         const a = lineAt(fl, s - 1), b = lineAt(fl, s), c = lineAt(fl, s + 1);
         if (!a || !c) break;
+        if (atCliff(b[0], b[1])) continue;
         const k = Math.abs(T.heightAt(a[0], a[1]) - 2 * T.heightAt(b[0], b[1]) + T.heightAt(c[0], c[1]));
         worst = Math.max(worst, k); if (k > 0.3) kinks++;
       }
