@@ -101,3 +101,17 @@ test('a straight throw from the Toll Road: out of the tunnel, through the toll b
   assert.ok(minY < plazaY - 25, `down the hill below the cliff: ${minY.toFixed(0)} against the plaza's ${plazaY}`);
   P.reset();
 });
+
+test('the aim camera stays under the tunnel roof (1.26: it stood above the roof and showed the grass on top of the hill)', async () => {
+  const THREE = await import('../vendor/three.module.min.js');
+  const { CameraRig } = await import('../js/render/cameraRig.js');
+  const rig = new CameraRig(new THREE.PerspectiveCamera(60, 2, 0.1, 5000), T);
+  for (const [R, hold, back] of [[0.3, 1.0, 0], [0.33, 1.4, 0], [0.55, 2.0, 0], [0.55, 2.0, 4], [0.33, 3.5, 0]]) {
+    rig.setAim(site, site.heading, R, hold, back);
+    const roof = T.heightAt(rig.eye.x, rig.eye.z) + HIGHWAY.tubeH;
+    assert.ok(rig.eye.y < roof - 0.8, `radius ${R}, hold ${hold}, back ${back}: the camera ${(rig.eye.y - roof).toFixed(2)} m from the roof`);
+    assert.ok(rig.eye.y > T.heightAt(rig.eye.x, rig.eye.z) + 2.5, 'and well off the road');
+  }
+});
+
+test("the Toll Road spot's roof height is the tunnel's", () => assert.equal(site.roof, HIGHWAY.tubeH));

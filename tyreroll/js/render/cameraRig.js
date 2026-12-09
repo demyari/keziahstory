@@ -141,6 +141,8 @@ export class CameraRig {
     const ex = p.x - fx * back, ez = p.z - fz * back;
     const ground = this.terrain.heightAt(ex, ez);
     this.eye.set(ex, Math.max(ground + 1.5, p.y + Math.max(6.6, holdHeight + 5.2 + wheelRadius * 1.6) + 1.3), ez);
+    // under a roof (the Toll Road starts in a tunnel): keep under it, or the picture is the grass on top of the hill
+    if (site.roof > 0) this.eye.y = Math.min(this.eye.y, ground + site.roof - 1.2);
     // look down the hill, a good way past the tyre
     const ahead = 40 + wheelRadius * 8;
     const ay = this.terrain.heightAt(p.x + fx * ahead, p.z + fz * ahead);
