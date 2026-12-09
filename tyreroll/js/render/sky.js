@@ -6,6 +6,7 @@
 // only added to the scene with opts.probe === false (?light=0, the old lighting, for comparing pictures).
 import * as THREE from '../../vendor/three.module.min.js';
 import { skyProbe, SUN_DIR } from './light.js';
+import { heightFog, fogSun, fogSunColour, fogForTerrain } from './fog.js';
 
 export function buildSky(scene, opts = {}) {
   const top = new THREE.Color(opts.top ?? 0x3f86c9);
@@ -49,6 +50,15 @@ export function buildSky(scene, opts = {}) {
   scene.add(sun.target);
 
   scene.fog = new THREE.Fog(horizon.clone().lerp(new THREE.Color(0xb7d3e0), 0.4), 350, 2600);
+  // the height fog (render/fog.js, opts.heightFog): on by day; the night keeps its short plain fog
+  const lumOf = (c) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+  function refreshFog(night) {
+    heightFog.w = opts.heightFog && !night ? 1 : 0;
+    fogSun.x = sunDir.x; fogSun.y = sunDir.y; fogSun.z = sunDir.z;
+    // (toward the sun the haze takes the sun's colour, a little lighter than the haze itself)
+    const k = (1.15 * lumOf(scene.fog.color)) / Math.max(1e-4, lumOf(sun.color));
+    fogSunColour.x = Math.min(1, sun.color.r * k); fogSunColour.y = Math.min(1, sun.color.g * k); fogSunColour.z = Math.min(1, sun.color.b * k);
+  }
 
   // clouds: canvas-texture sprites
   const cv = document.createElement('canvas');
@@ -81,6 +91,7 @@ export function buildSky(scene, opts = {}) {
   const base = { top: day.top.getHex(), horizon: day.horizon.getHex(), sun: day.sun.getHex(), sunI: day.sunI, hemiSky: day.hemiSky.getHex(),
     hemiGround: day.hemiGround.getHex(), hemiI: day.hemiI, fog: day.fog.getHex(), near: day.near, far: day.far, sunDir: sunDir.toArray() };
   refreshProbe();
+  refreshFog(false);
   return {
     sun, hemi, probe, sky, clouds, sunDir, night: false,
     /** Night: a dark sky with a moon and stars, a little moonlight, and the dark closing in at a few hundred metres. */
@@ -101,6 +112,7 @@ export function buildSky(scene, opts = {}) {
       }
       clouds.visible = !on;
       refreshProbe();
+      refreshFog(on);
     },
     /** An area's own sky and light (world/areas.js look.sky); null = Awhitu's. Keeps the night on if it is on. */
     setLook(l) {
@@ -113,6 +125,12 @@ export function buildSky(scene, opts = {}) {
       sunDir.set(...(o.sunDir ?? base.sunDir)).normalize();
       sun.position.copy(sunDir).multiplyScalar(300);
       this.setNight(this.night);
+    },
+    /** The height fog's reference height and falloff, from the hill's own heights (after a hill is built). */
+    setFogGround(terrain) {
+      const o = fogForTerrain(terrain._h, Number.isFinite(terrain.waterLevel) ? terrain.waterLevel : 0);
+      heightFog.x = o.ref; heightFog.y = o.fall;
+      return o;
     },
     update(dt, focus) {
       clouds.rotation.y += dt * 0.002;

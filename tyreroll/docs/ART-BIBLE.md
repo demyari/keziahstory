@@ -62,7 +62,18 @@ Every shadow is a real one, of the thing's own shape; no dark blobs under things
   loses its shadow at once.
 - **Baked again** where something broke: after the run (or now and then during it, at the lower levels), and when the
   hill is reset or the ramps move.
+- **Contact patches under what moves**: animals and road traffic get a soft dark patch on the ground
+  (`js/render/contactShade.js`), bigger and fainter as they leave the ground, wherever the live box is not drawing
+  their real shadow.
 - `?bake=0` shows the old shadows (live box and blobs) on the same build.
+
+## Haze
+
+Height fog (`js/render/fog.js`) instead of a flat fog wall: the haze is thicker low down and thinner high up, and takes
+the sun's colour when looking toward it. Valleys hold haze, ridges stand out against it in layers, and the far hills
+read as far. A level look at the middle of the hill's heights fogs as the old fog did; everything is fully fogged a
+little past each area's fog distance, before the painted skyline. Night keeps its short plain fog. `?fog=0` shows the
+old fog.
 
 ## Effects
 
