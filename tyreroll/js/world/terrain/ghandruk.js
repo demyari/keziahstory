@@ -398,7 +398,7 @@ export const LOOK = {
     return { h: hgt, snow, haze: lerp(0.55, 0.32, front) };
   },
   hills: { near: 0x4e5c66, far: 0x6e7c88, haze: 0xc6d6e6, snow: 0xf2f6fc },
-  sky: { cloudLift: 750, top: 0x2a62b4, horizon: 0xdbe6f0, fog: 0xcad8e4, near: 600, far: 4000, sunDir: [0.66, 0.68, -0.32],
-    sun: 0xfff2dc, sunI: 2.6, hemiSky: 0xd4e2f4, hemiGround: 0x5e5a40, hemiI: 1.0 },
+  sky: { cloudLift: 750, top: 0x2a62b4, horizon: 0xdbe6f0, fog: 0xcad8e4, near: 600, far: 4000, sunDir: [-0.6, 0.62, 0.5],
+    sun: 0xfff2de, sunI: 3.1, hemiSky: 0xc2d6f2, hemiGround: 0x5e5a40, hemiI: 0.75 },
   tint: { high: [340, 440] },
 };

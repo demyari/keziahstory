@@ -1,6 +1,7 @@
 // The places (world/areas.js) and what stands on them: each area builds its own hill and its own things, the same
 // seed lays out the same hill twice, every new kind of thing is named, drawn, scored and actually used somewhere,
 // every place has its barrels, and every launch spot has its planned data (ramps, hoops, ends, medals).
+import { SUN_DIR } from '../js/render/light.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AREAS, ALL_SITE_IDS, areaOfSite } from '../js/world/areas.js';
@@ -267,7 +268,7 @@ test('Kumano: the shrine looks down its torii path, and every village house look
 test("the trees' baked shade falls away from that place's own sun (review 12)", () => {
   for (const id of ['awhitu', 'kumano']) {
     const { T, P } = world(id);
-    const sun = (T.look && T.look.sky && T.look.sky.sunDir) || [-0.7, 0.45, -0.5];
+    const sun = (T.look && T.look.sky && T.look.sky.sunDir) || SUN_DIR;
     const l = Math.hypot(sun[0], sun[2]);
     assert.ok(Math.abs(P.shade.dir[0] + sun[0] / l) < 1e-6 && Math.abs(P.shade.dir[1] + sun[2] / l) < 1e-6, id + ': the shade is pulled the wrong way');
   }

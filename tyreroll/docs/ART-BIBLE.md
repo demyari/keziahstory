@@ -1,0 +1,61 @@
+# Tyre Roll: the look (art bible)
+
+One palette and one light story for the whole game (CLAUDE.md rule 22). Every change to light, colour, a model or an
+effect is checked against this page. If this page is wrong, change the page first, then the game.
+
+## The light story
+
+**The sun is behind and to one side of the player.** Every spot throws roughly toward −Z, so the usual view looks
+downhill toward −Z. The sun sits behind that view and off to one side, 25° to 38° above the horizon. Then:
+
+- slopes facing the sun are lit and slopes facing away are in shade, so the shape of the hill reads from the spot;
+- shadows fall sideways and away, where the camera can see them, instead of toward the camera;
+- the tyre and the things it hits are lit on the side the camera sees.
+
+**Warm sun, cool sky.** The sun is a warm white to gold. Shade is lit by the sky (`render/light.js` `skyProbe`): blue
+from above, lighter toward the sun, the ground's own colour from below. The sky light is about a third of the sun's
+strength, so a shaded side is clearly darker than a lit one but never black.
+
+**Haze gives distance.** Far land fades into the horizon colour. The air is thickest in the valleys and at the sea.
+
+**The grade** (`render/light.js` `GRADE`, applied after tone mapping in every lit material):
+
+- greens pulled toward olive, with a little less saturation overall: no neon grass;
+- shadows a touch cool, highlights a touch warm (the same story as the light);
+- greys stay grey.
+
+Tone mapping is `NeutralToneMapping`: it keeps colours as they were chosen and only rolls off the brightest.
+
+## Each area
+
+| Area | Time and air | Sun (toward it: x, y, z) | Sun colour, strength | Sky light (hemiSky, ground, strength) |
+|---|---|---|---|---|
+| Awhitu | late afternoon, sea air; the sun over the Tasman | from the west, behind: (−0.78, 0.52, 0.34), 31° | gold white `#ffe4bc`, 3.0 | `#c9ddf5`, `#5e6a3a`, 0.8 |
+| Kumano | a humid morning, soft haze in the valley | from the east, behind: (0.72, 0.42, 0.55), 25° | warm `#ffdcae`, 2.7 | `#d2e0ee`, `#6a5a3a`, 0.85 |
+| Ghandruk | thin, clear mountain air, strong sun, deep blue sky | from the west, behind: (−0.6, 0.62, 0.5), 38° | white `#fff2de`, 3.1 | `#c2d6f2`, `#5e5a40`, 0.75 |
+| Kenepuru | clean coastal light, the sun in the north | from the east, behind: (0.65, 0.55, 0.52), 34° | `#fff0d6`, 2.9 | `#c8dcf0`, `#6a6236`, 0.8 |
+| Night (Possum Run) | moonlight | the sun's place is the moon's | blue `#8ea6d8`, 0.2 | `#25304a`, `#07090c`, 0.3 |
+
+## The palette
+
+The ground colours are slots (`world/terrain/surface.js` `PALETTE`), and each area may change them in `look.palette`
+(`world/areas.js`). Rules for any new colour:
+
+- **Greens** are olive to yellow-green, never pure green: hue 75° to 110°, saturation at most about 55%.
+- **Man-made things** (sheds, cars, signs, buckets) carry the strong colours, so they stand out from the land and read
+  as things to hit. Keep them to the game's set: barn red `#a8322a`, tractor orange `#e07a1a`, ute white `#e8e6e0`,
+  road-sign yellow `#f2c21a`, water-tank green `#3e5e3a`, corrugated iron `#8a949c`.
+- **Rock and sand** are the area's own: black sand at Awhitu, grey granite in Japan, grey-brown schist in Nepal.
+- Nothing is pure black or pure white: the darkest paint is about `#1c1c1c`, the whitest about `#f0eee8`.
+
+## Effects
+
+- Fire and explosions are the brightest, warmest things on screen: white-yellow core, orange, dark red, then grey
+  smoke. They light what is near them (flash lights, section 10 of `research/graphics-fidelity.md`).
+- No more than three flashes a second; every flash and shake follows the player's settings.
+
+## Checking a change
+
+Take the same views before and after (`node tools/capture.cjs looks --out .capture/before` and `--out
+.capture/after`), and look at the pairs side by side. `?light=0` shows the old lighting (hemisphere light, no grade)
+on the same build.

@@ -4,6 +4,7 @@
 // sun. One instanced quad each, one draw call for the lot; nothing is worked out per frame.
 //
 //   const shade = buildShade(props, sunDir)      -> { mesh, sync() }       sync(): hide the patches of trees that are gone
+import { SUN_DIR } from '../../render/light.js';
 import * as THREE from '../../../vendor/three.module.min.js';
 import { patching } from '../../render/shaderPatch.js';
 
@@ -12,7 +13,7 @@ const CROWN = { pine: 0.2, macrocarpa: 0.4, pohutukawa: 0.62, totara: 0.34, cabb
   manuka: 0.3, ponga: 0.36, deadTree: 0.14, sugi: 0.17, bamboo: 0.12, momiji: 0.45, kaki: 0.45, blackPine: 0.4, rhododendron: 0.4, deodar: 0.22,
   alder: 0.3, beech: 0.36, kanuka: 0.3 };
 
-export function buildShade(P, sunDir = [-0.7, 0.45, -0.5]) {
+export function buildShade(P, sunDir = SUN_DIR) {
   const T = P.terrain, trees = P.trees.trees;
   const geo = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
   const mat = new THREE.MeshBasicMaterial({ color: 0x0a1206, transparent: true, opacity: 0.4, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1.5, polygonOffsetUnits: -1.5 });

@@ -61,8 +61,8 @@ export const AREAS = [
         return { h: 220 + 380 * ridge * ridge + 120 * Math.pow(Math.abs(n2.noise(a * 24, 1.7)), 0.8) * ridge, snow: 0 };
       },
       hills: { near: 0x2d4a32, far: 0x4f6a5c, haze: 0xb8c8cc },
-      sky: { top: 0x4a86c0, horizon: 0xdbe4e2, fog: 0xc8d4d2, near: 320, far: 2500, sunDir: [-0.55, 0.42, -0.72],
-        sun: 0xffe2b8, sunI: 2.4, hemiSky: 0xd8e4f0, hemiGround: 0x6a5a3a, hemiI: 1.0 },
+      sky: { top: 0x4a86c0, horizon: 0xdbe4e2, fog: 0xc8d4d2, near: 320, far: 2500, sunDir: [0.72, 0.42, 0.55],
+        sun: 0xffdcae, sunI: 2.7, hemiSky: 0xd2e0ee, hemiGround: 0x6a5a3a, hemiI: 0.85 },
       tint: { high: [210, 320] },
       groundNames: { pasture: 'Rice stubble', longGrass: 'Grass bank', rock: 'Stone wall', sand: 'River shingle' },
     },

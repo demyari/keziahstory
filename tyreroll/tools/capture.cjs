@@ -8,6 +8,7 @@
 //   run        a fixed throw from a fixed spot with a fixed seed: shots and state at set times
 //   sizes      title, garage, aim and run HUD at each phone size (clipped and overlapping UI shows up here)
 //   closeups   one close picture of each kind of model on the hill
+//   looks      the same views in each area (aim, wide, nearest building, chase at 4 s), HUD hidden; --sites a,b
 //   chat       the two-player chat panel, open, at two phone sizes
 //   diag       the diagnostics panel, its test-sound button, and the one-line readout during a run
 //   look=x,y,z,tx,ty,tz   one picture from a camera at x,y,z looking at tx,ty,tz
@@ -193,6 +194,40 @@ const PHONE_SIZES = [[915, 412], [780, 360], [960, 432], [1280, 720], [640, 360]
         await page.evaluate(() => window.__tyre.fastForward(200));
         await page.waitForFunction(() => window.__tyre.state === 'result', null, { timeout: 120000 }).catch(() => {});
         await settle(page, 1200); await shot(page, dir, `${tag}-result`); await checkTargets(page, `result ${tag}`);
+        await page.close();
+      }
+    },
+    async looks() {
+      // The same views in every area, for judging lighting and models before and after a change: the aim view, a wide
+      // view down the hill from behind the spot, the nearest building close up, and the chase view 4 s into a fixed
+      // throw. The HUD is hidden. --sites a,b,c to choose (default: one or two spots per area and the night spot).
+      const dir = outDir('looks');
+      const sites = (opt.sites || 'trig,harbourView,possumRun,kmHighway,kmShrine,npVillage,npBridge,msBach,msRidge').split(',');
+      for (const site of sites) {
+        const page = await open(opt.size, `go=aim&site=${site}&tyre=${opt.tyre}&seed=${opt.seed}`);
+        await page.evaluate(() => { const u = document.getElementById('ui'); if (u) u.style.visibility = 'hidden'; });
+        await settle(page, 2500); await shot(page, dir, `${site}-1-aim`);
+        const v = await page.evaluate((id) => {
+          const T = window.__tyre.terrain, s = T.launchSites.find((q) => q.id === id);
+          if (!s) return null;
+          const p = s.position, dx = -Math.sin(s.heading), dz = -Math.cos(s.heading);
+          const wide = [p.x - dx * 30, p.y + 28, p.z - dz * 30, p.x + dx * 160, T.heightAt(p.x + dx * 160, p.z + dz * 160), p.z + dz * 160];
+          let best = null, bd = Infinity;
+          for (const b of window.__tyre.buildings()) { const d = Math.hypot(b.x - p.x, b.z - p.z); if (d < bd) { bd = d; best = b; } }
+          let near = null;
+          if (best) {
+            const r = Math.max(6, best.r || 6), a = 0.7, cx = best.x + Math.sin(a) * r * 2.6, cz = best.z + Math.cos(a) * r * 2.6;
+            near = [cx, T.heightAt(cx, cz) + 3 + r * 0.3, cz, best.x, best.y + (best.top ? (best.top - best.y) * 0.4 : 2), best.z];
+          }
+          return { wide, near };
+        }, site);
+        if (v) {
+          await page.evaluate((a) => window.__tyre.look(...a), v.wide); await settle(page, 1200); await shot(page, dir, `${site}-2-wide`);
+          if (v.near) { await page.evaluate((a) => window.__tyre.look(...a), v.near); await settle(page, 1200); await shot(page, dir, `${site}-3-building`); }
+          await page.evaluate(() => window.__tyre.look());
+        }
+        await page.evaluate(() => { window.__tyre.hold(true); window.__tyre.launch({ power: 0.8, aimYaw: 0, loft: 0.1, tilt: 0, yawOffset: 0, spin: 0.3 }); window.__tyre.fastForward(4); });
+        await settle(page, 900); await shot(page, dir, `${site}-4-run`);
         await page.close();
       }
     },

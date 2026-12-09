@@ -72,8 +72,8 @@ export const LOOK = {
     return { h: (1 - 0.4 * sound) * (260 + 300 * ridge * ridge + 90 * layer * ridge), snow: 0, haze: 0.42 + 0.2 * sound };
   },
   hills: { near: 0x2c4a34, far: 0x46626c, haze: 0xb2c8d6 },
-  sky: { cloudLift: 150, top: 0x2c6bc4, horizon: 0xd2e3ee, fog: 0xc6d8e2, near: 500, far: 3300, sunDir: [-0.38, 0.62, -0.68],
-    sun: 0xfff0d8, sunI: 2.3, hemiSky: 0xcfe0f0, hemiGround: 0x6a6236, hemiI: 0.95 },
+  sky: { cloudLift: 150, top: 0x2c6bc4, horizon: 0xd2e3ee, fog: 0xc6d8e2, near: 500, far: 3300, sunDir: [0.65, 0.55, 0.52],
+    sun: 0xfff0d6, sunI: 2.9, hemiSky: 0xc8dcf0, hemiGround: 0x6a6236, hemiI: 0.8 },
   tint: { high: [250, 380] },
 };
 

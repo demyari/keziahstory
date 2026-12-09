@@ -1,10 +1,16 @@
-// Sky dome (gradient shader), sun + hemisphere light, and a handful of cheap billboard clouds.
+// Sky dome (gradient shader), sun + sky light, and a handful of cheap billboard clouds.
+//
+// The sky light (docs/ART-BIBLE.md) is a LightProbe worked out from the dome's own colours (render/light.js skyProbe):
+// a shaded side is blue from above, lighter toward the sun and the ground's colour from below. `hemi` is still here
+// as the holder of the area's sky and ground colours (world/areas.js look.sky hemiSky, hemiGround, hemiI), but it is
+// only added to the scene with opts.probe === false (?light=0, the old lighting, for comparing pictures).
 import * as THREE from '../../vendor/three.module.min.js';
+import { skyProbe, SUN_DIR } from './light.js';
 
 export function buildSky(scene, opts = {}) {
   const top = new THREE.Color(opts.top ?? 0x3f86c9);
   const horizon = new THREE.Color(opts.horizon ?? 0xcfe6f2);
-  const sunDir = new THREE.Vector3(...(opts.sunDir ?? [-0.7, 0.45, -0.5])).normalize();
+  const sunDir = new THREE.Vector3(...(opts.sunDir ?? SUN_DIR)).normalize();   // (docs/ART-BIBLE.md: behind and to the side)
 
   const skyGeo = new THREE.SphereGeometry(5000, 24, 12);
   const skyMat = new THREE.ShaderMaterial({
@@ -25,9 +31,19 @@ export function buildSky(scene, opts = {}) {
   sky.renderOrder = -1;
   scene.add(sky);
 
-  const hemi = new THREE.HemisphereLight(0xd4e9ff, 0x66703f, 1.0);
-  scene.add(hemi);
-  const sun = new THREE.DirectionalLight(0xfff0d8, 2.5);
+  const hemi = new THREE.HemisphereLight(0xc9ddf5, 0x5e6a3a, 0.8);
+  const useProbe = opts.probe !== false;
+  const probe = new THREE.LightProbe();
+  const shTmp = new Array(27).fill(0);
+  if (useProbe) scene.add(probe); else scene.add(hemi);
+  // (the probe follows the colours: called after every change of area or of night)
+  function refreshProbe() {
+    if (!useProbe) return;
+    skyProbe({ top: top.getHex(), horizon: horizon.getHex(), hemiSky: hemi.color.getHex(), hemiGround: hemi.groundColor.getHex(),
+      hemiI: hemi.intensity, sunDir: [sunDir.x, sunDir.y, sunDir.z] }, shTmp);
+    probe.sh.fromArray(shTmp);
+  }
+  const sun = new THREE.DirectionalLight(0xffe4bc, 3.0);
   sun.position.copy(sunDir).multiplyScalar(300);
   scene.add(sun);
   scene.add(sun.target);
@@ -64,8 +80,9 @@ export function buildSky(scene, opts = {}) {
     fog: scene.fog.color.clone(), near: scene.fog.near, far: scene.fog.far };
   const base = { top: day.top.getHex(), horizon: day.horizon.getHex(), sun: day.sun.getHex(), sunI: day.sunI, hemiSky: day.hemiSky.getHex(),
     hemiGround: day.hemiGround.getHex(), hemiI: day.hemiI, fog: day.fog.getHex(), near: day.near, far: day.far, sunDir: sunDir.toArray() };
+  refreshProbe();
   return {
-    sun, hemi, sky, clouds, sunDir, night: false,
+    sun, hemi, probe, sky, clouds, sunDir, night: false,
     /** Night: a dark sky with a moon and stars, a little moonlight, and the dark closing in at a few hundred metres. */
     setNight(on) {
       on = !!on;
@@ -83,6 +100,7 @@ export function buildSky(scene, opts = {}) {
         scene.fog.color.copy(day.fog); scene.fog.near = day.near; scene.fog.far = day.far;
       }
       clouds.visible = !on;
+      refreshProbe();
     },
     /** An area's own sky and light (world/areas.js look.sky); null = Awhitu's. Keeps the night on if it is on. */
     setLook(l) {

@@ -352,7 +352,7 @@ export class Terrain {
     return this._mesh ? this._mesh.userData.patch.renderHeightAt(x, z) : this.heightAt(x, z);
   }
 
-  /** Sun direction for the ground shader's wet sheen (defaults to (-0.7, 0.45, -0.5)). */
+  /** Sun direction for the ground shader's wet sheen (defaults to Awhitu's, render/light.js SUN_DIR). */
   setSunDirection(v) {
     this.mesh.userData.materials.uniforms.uSunDir.value.set(v.x, v.y, v.z).normalize();
   }

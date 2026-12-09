@@ -8,6 +8,7 @@
 //   crown), chip-seal (faded centre dashes, edge lines, ragged edges), creek / dam water (murky, glossy).
 // It also fakes small-scale relief away from the detail patch: a detail normal from a bump texture, plus contour-
 // aligned terracette shading on steep faces (the same 0.6 m step spacing as the physics micro-relief).
+import { SUN_DIR } from '../../render/light.js';
 import * as THREE from '../../../vendor/three.module.min.js';
 import { patching } from '../../render/shaderPatch.js';
 import { mulberry32, clamp } from './noise.js';
@@ -309,7 +310,7 @@ export function createGroundMaterials(palette = null) {
     uDetB: { value: makeTexB() },
     uDetC: { value: makeTexC() },
     uCol: { value: cols.map((c) => new THREE.Vector3(...linRGB(c))) },
-    uSunDir: { value: new THREE.Vector3(-0.7, 0.45, -0.5).normalize() },
+    uSunDir: { value: new THREE.Vector3(...SUN_DIR).normalize() },
     uFocusRect: { value: new THREE.Vector4(1e9, 1e9, -1e9, -1e9) },
     uAnchorRect: { value: new THREE.Vector4(1e9, 1e9, -1e9, -1e9) },
     uFineRect: { value: new THREE.Vector4(1e9, 1e9, -1e9, -1e9) },

@@ -13,6 +13,7 @@ import { buildWheelMesh, disposeWheel, updateWheelDeform } from './render/wheelM
 import { Grass } from './render/grass.js';
 import { Tracks } from './render/tracks.js';
 import { buildSky } from './render/sky.js';
+import { installGrade } from './render/light.js';
 import { Particles } from './render/particles.js';
 import { CameraRig, CAMERA_LABELS, spotterPoint } from './render/cameraRig.js';
 import { Menu } from './ui/menu.js';
@@ -112,7 +113,11 @@ renderer.setScissorTest(false);
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 6500);
-const sky = buildSky(scene);
+// The light story (docs/ART-BIBLE.md): the colour grade goes into three.js's tone mapping before anything is compiled,
+// and the sky lights the hill through a probe. ?light=0 keeps the old light (hemisphere, no grade) to compare pictures.
+const newLight = params.get('light') !== '0';
+if (newLight) installGrade(THREE.ShaderChunk);
+const sky = buildSky(scene, { probe: newLight });
 // The shadows: one box of them that follows the tyre. On a phone that can take it, the box is 46 m across and everything
 // in it throws a shadow (trees, animals, junk, sheds); on a slow one (?lowres) it is the old 12 m box and only the tyre does.
 // Either way the box moves a whole texel at a time (aimShadow), so the edges do not crawl as the tyre rolls, and the
