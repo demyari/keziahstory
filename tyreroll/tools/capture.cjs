@@ -295,7 +295,9 @@ const PHONE_SIZES = [[915, 412], [780, 360], [960, 432], [1280, 720], [640, 360]
       if (s.startsWith('look=')) {
         const v = s.slice(5).split(',').map(Number);
         if (v.length !== 6 || v.some((n) => !Number.isFinite(n))) throw new Error('look needs six numbers: x,y,z,tx,ty,tz');
-        const page = await open(opt.size);
+        // (on the --site's own hill when one is named: the default spot is on Awhitu)
+        const page = await open(opt.size, opt.site !== 'trig' ? `go=aim&site=${opt.site}&tyre=${opt.tyre}&seed=${opt.seed}` : '');
+        if (opt.site !== 'trig') await settle(page, 2500);
         await page.evaluate((a) => { const u = document.getElementById('ui'); if (u) u.style.display = 'none'; window.__tyre.look(...a); }, v);
         await settle(page, 1500); await shot(page, outDir('look'), 'look-' + v.join('_'));
         await page.close();

@@ -357,6 +357,56 @@ export const AREA_STUFF = {
     parts: [B(0xe8c21a, 0, 0.55, 0, 1.5, 0.7, 2.8), B(0x1a1a1e, 0, 0.95, 0.5, 1.2, 0.2, 0.6), B(0x1a1a1e, 0, 0.95, -0.6, 1.2, 0.2, 0.6), K(0xe8281e, 0, 0.6, 1.6, 0.6, 0.6, Math.PI / 2, 0, 0), W(BLACK, 0, 0.15, 0.9, 0.15, 1.3), W(BLACK, 0, 0.15, -0.9, 0.15, 1.3)],
     award: aw('coasterCar', 300, 'Derailed a coaster car!', 'Coaster cars derailed'),
   },
+  // ---------------------------------------------------------------- Fuji, 1.29: the fields on the open hill (fujiFields.js)
+  solarPanel: {
+    // (a row of panels on legs, tilted to the sun: glass and aluminium, it goes to pieces)
+    name: 'Solar panel row', reach: 320, body: ['box', 3.0, 0.75, 1.0], smash: { J: 0, bits: [18, [0x1e2a4a, 0x3a5a9a, 0xbfe3ea, STEEL], 0.2, 4] }, fx: 'glass', fxColor: 0x3a5a9a, snd: 'glass', giveFrac: 0.08,
+    parts: [B(0x1e2a4a, 0, 1.05, 0, 6.0, 0.06, 2.0, -0.45, 0, 0), B(0x9aa8c8, 0, 1.06, 0, 0.04, 0.07, 2.02, -0.45, 0, 0), B(0x9aa8c8, -1.5, 1.06, 0, 0.04, 0.07, 2.02, -0.45, 0, 0), B(0x9aa8c8, 1.5, 1.06, 0, 0.04, 0.07, 2.02, -0.45, 0, 0),
+      C(STEEL, -2.6, 0.5, -0.6, 0.05, 1.0), C(STEEL, 2.6, 0.5, -0.6, 0.05, 1.0), C(STEEL, -2.6, 0.75, 0.6, 0.05, 1.5), C(STEEL, 2.6, 0.75, 0.6, 0.05, 1.5)],
+    award: aw('solarPanel', 120, 'Smashed a row of solar panels!', 'Solar panels smashed', true),
+  },
+  solarInverter: {
+    name: 'Solar farm inverter', body: ['box', 0.9, 1.0, 0.6], boom: { J: 30, r: 9, vy: 13, n: 24, bits: [0x9aa0a6, 0xe8c21a, 0x222222, 0x3a5a9a] }, snd: 'boom',
+    parts: [B(0xd8d8d2, 0, 1.0, 0, 1.8, 2.0, 1.2), B(0xe8c21a, 0, 1.4, 0.61, 0.5, 0.4, 0.02), B(BLACK, 0, 1.4, 0.615, 0.2, 0.2, 0.01), B(0x9aa0a6, 0, 2.05, 0, 1.9, 0.1, 1.3), C(0x2a2c30, 0.7, 0.2, 0.7, 0.08, 0.4)],
+    award: aw('solarInverter', 420, 'ZAP! The inverter blew', 'Inverters blown', true),
+  },
+  vinylHouse: {
+    // (a long tunnel of plastic sheet on hoops, strawberries inside: the tyre tears right through it)
+    name: 'Vinyl greenhouse', reach: 380, body: ['box', 2.6, 1.4, 8.0], smash: { J: 0, bits: [26, [0xeef4f0, 0xd8e8e0, 0x3e8a3a, 0xd8281e], 0.25, 4] }, snd: 'crunch', giveFrac: 0.06,
+    parts: [B(0xe8f0ec, 2.5, 0.8, 0, 0.04, 1.6, 16), B(0xe8f0ec, -2.5, 0.8, 0, 0.04, 1.6, 16), B(0xeef4f0, 1.3, 2.05, 0, 2.7, 0.04, 16, 0, 0, -0.42), B(0xeef4f0, -1.3, 2.05, 0, 2.7, 0.04, 16, 0, 0, 0.42),
+      B(0xe0ece6, 0, 1.3, 8.0, 5.0, 2.6, 0.04), B(0xe0ece6, 0, 1.3, -8.0, 5.0, 2.6, 0.04), B(0x3e8a3a, 1.2, 0.2, 0, 0.8, 0.4, 15), B(0x3e8a3a, -1.2, 0.2, 0, 0.8, 0.4, 15),
+      ...[-6, -2, 2, 6].map((z) => S(0xd8281e, 1.2, 0.45, z, 0.12)), ...[-4, 0, 4].map((z) => S(0xd8281e, -1.2, 0.45, z, 0.12))],
+    award: aw('vinylHouse', 260, 'Tore through the greenhouse! Strawberries everywhere', 'Vinyl greenhouses torn', true),
+  },
+  sunflower: {
+    name: 'Sunflowers', reach: 170, body: ['cyl', 0.6, 2.2], squash: true, flat: 0.8, snd: 'straw',
+    parts: [C(0x4a7a2a, -0.3, 1.1, 0, 0.04, 2.2), C(0x4a7a2a, 0.3, 1.0, 0.2, 0.04, 2.0), C(0x4a7a2a, 0, 1.2, -0.3, 0.04, 2.4),
+      D(0xf2c21a, -0.3, 2.2, 0.08, 0.32), D(0x5a3a1a, -0.3, 2.21, 0.09, 0.14), D(0xf2c21a, 0.3, 2.0, 0.28, 0.3), D(0x5a3a1a, 0.3, 2.01, 0.29, 0.13), D(0xf2c21a, 0, 2.4, -0.22, 0.34), D(0x5a3a1a, 0, 2.41, -0.21, 0.15)],
+    spill: [10, [0xf2c21a, 0x4a7a2a, 0x5a3a1a], 0.1, 3], award: aw('sunflower', 40, 'Sunflowers down!', 'Sunflowers flattened'),
+  },
+  lavender: {
+    name: 'Lavender bush', reach: 150, body: ['sphere', 0.6], soft: true, squash: 'dust', flat: 0.6, snd: 'straw', dust: 0x9a7ac8,
+    parts: [S(0x6a8a5a, 0, 0.35, 0, 0.55, 0.6), ...[0, 1, 2, 3, 4, 5].map((k) => C(0x8a6ac8, Math.cos(k) * 0.35, 0.7, Math.sin(k) * 0.35, 0.05, 0.45))],
+    award: aw('lavender', 25, 'Lavender everywhere', 'Lavender bushes flattened'),
+  },
+  sprinkler: {
+    // (a field's irrigation gun: a jet of water that throws whatever crosses it into the air)
+    name: 'Irrigation sprinkler', reach: 200, zone: { r: 1.6, h: 0.8, vy: 11, push: 2, douse: true, fx: 'water', n: 24, color: 0xa8d8f0, again: true, cool: 1.5, wide: true }, snd: 'splash',
+    parts: [D(0x5a4a3a, 0, 0.02, 0, 1.0), C(STEEL, 0, 0.5, 0, 0.06, 1.0), B(STEEL, 0.2, 1.0, 0, 0.6, 0.08, 0.08, 0, 0, 0.5), K(0x2a62c8, 0.5, 1.15, 0, 0.08, 0.2, 0, 0, -1.0)],
+    award: aw('sprinkler', 140, 'Sprinkler launch! Up and soaked', 'Sprinklers ridden'),
+  },
+  viewTower: {
+    // (the flower park's wooden viewing tower: too heavy to push, it goes over when hit hard)
+    name: 'Viewing tower', body: ['box', 1.6, 3.5, 1.6], topple: { J: 500 }, snd: 'creak', reach: 300,
+    parts: [C(WOOD, -1.4, 3.5, -1.4, 0.15, 7), C(WOOD, 1.4, 3.5, -1.4, 0.15, 7), C(WOOD, -1.4, 3.5, 1.4, 0.15, 7), C(WOOD, 1.4, 3.5, 1.4, 0.15, 7),
+      B(WOOD, 0, 7.0, 0, 3.6, 0.2, 3.6), B(DARK, 0, 7.6, -1.7, 3.6, 1.0, 0.1), B(DARK, 0, 7.6, 1.7, 3.6, 1.0, 0.1), B(DARK, -1.7, 7.6, 0, 0.1, 1.0, 3.6), P(0xc8281e, 0, 8.8, 0, 4.2, 1.4, 4.2), B(WOOD, 0, 3.5, 0, 0.3, 0.2, 3.0, 0.9, 0, 0)],
+    award: aw('viewTower', 900, 'TIMBER! The viewing tower went over', 'Viewing towers toppled', true),
+  },
+  fertiliserSilo: {
+    name: 'Fertiliser silo', body: ['cyl', 1.2, 5.0], boom: { J: 120, r: 12, vy: 16, delay: 0.3, n: 36, bits: [0xd8d8d2, 0x8a8e92, 0x3e8a3a, 0x222222] }, snd: 'boom',
+    parts: [C(0xd8d8d2, 0, 2.8, 0, 1.2, 4.0), K(0xd8d8d2, 0, 5.2, 0, 1.2, 0.8), K(0x8a8e92, 0, 0.4, 0, 1.2, 0.8, Math.PI), C(0x8a8e92, -0.9, 0.4, 0, 0.08, 0.8), C(0x8a8e92, 0.9, 0.4, 0, 0.08, 0.8), B(0x3e8a3a, 0, 3.4, 1.21, 1.2, 0.5, 0.02)],
+    award: aw('fertiliserSilo', 700, 'KABOOM! The fertiliser silo went up', 'Fertiliser silos blown', true),
+  },
   // ------------------------------------------------------------------ Ghandruk (Nepal)
   waterDrum: {
     name: 'Blue water drum', mass: 22, body: ['cyl', 0.29, 0.9], snd: 'plastic', roll: true, tints: [0xffffff, 0xd8e8ff],

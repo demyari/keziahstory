@@ -321,6 +321,8 @@ export function buildKumano(seed) {
   }
   features.push({ type: 'huts', name: 'Mountain huts', huts });
   const mown = buildHighway(A);           // (the slope below the cliff: mown grass, so a landing keeps its way)
+  // (the railway's banks too: steep enough to read as bare rock otherwise, and a railway bank is kept mown)
+  stampPolyline(grid, rail, RAIL.hw + STATION.w + 16, (idx) => { mown[idx] = 1; });
   // ---------- 4. places ----------
   const torii = [];
   for (let k = 0; k < 4; k++) {

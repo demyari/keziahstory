@@ -6,6 +6,7 @@
 // every house. Called from layoutKumano (kits.js): fujiBuildings first (their footprints keep the rest off them),
 // fujiSetPieces after the walls and the runs' pieces.
 import { layoutRailway } from './railway.js';
+import { fujiFields } from './fujiFields.js';
 
 const TAU = Math.PI * 2;
 const yawAlong = (dx, dz) => Math.atan2(-dz, dx);
@@ -90,6 +91,8 @@ export function fujiBuildings(P, feats, K, B) {
     }
     ctx.lift = { a, top };
   });
+  // ---------- the fields on the open hill: flowers, solar, greenhouses (fujiFields.js), before the rest fills in round them
+  ctx.fields = fujiFields(P, K, B);
   return ctx;
 }
 
@@ -152,6 +155,7 @@ export function fujiSetPieces(P, feats, K, B, ctx) {
     at(fest, 'sumoRing', 30, 0, 0, { r: 2.8 });
     for (let k = 0; k < 2; k++) { const q = L(fest, -30, -8 + k * 16); put('mikoshi', q.x, q.z, 0, { r: 1.2 }); people(q.x, q.z, 4, 8, 'Mikoshi bearer'); }
     for (let k = 0; k < 14; k++) at(fest, rng.pick(['daruma', 'daruma', 'manekiNeko', 'gachapon', 'kakiCrate', 'sakeBarrel']), rng.range(-36, 36), rng.range(-20, 20), rng.range(0, TAU), { r: 0.5 });
+    for (let k = 0, made = 0; k < 20 && made < 3; k++) if (at(fest, 'manekiNeko', rng.range(-30, 30), rng.range(-18, 18), rng.range(0, TAU), { r: 0.4 })) made++;
     people(fest.x, fest.z, 12, 14, 'Bon dancer');
   }
   // the fireworks on the shore: racks of mortars close enough that one going sets off the next, the big shells behind
@@ -296,11 +300,12 @@ export function fujiSetPieces(P, feats, K, B, ctx) {
   // (CLAUDE.md 22b and 22c: checked per square, not only along the runs). Each by its ground: steam on the forest floor
   // and the lava, ice and snow cannons on the ash and the snow, flumes and sumo rings on the grass and tea, drums of
   // fuel, propane and kerosene wherever people would leave them.
-  const speedy = new Map(), bangs = new Map(), key = (x, z) => Math.floor((x + 1000) / 100) * 100 + Math.floor((z + 1000) / 100);
+  const speedy = new Map(), bangs = new Map(), any = new Map(), key = (x, z) => Math.floor((x + 1000) / 100) * 100 + Math.floor((z + 1000) / 100);
   const bump = (m, x, z) => m.set(key(x, z), (m.get(key(x, z)) || 0) + 1);
   for (const q of feats) if (q.type === 'kicker') bump(speedy, q.x, q.z);
   for (const o of P.stuff.list) {
     const Z = o.T.zone;
+    bump(any, o.x0, o.z0);
     if ((Z && (Z.vy || Z.push || Z.slow > 1)) || o.T.bounce) bump(speedy, o.x0, o.z0);
     if (o.T.boom || o.T.rocket) bump(bangs, o.x0, o.z0);
   }
@@ -308,16 +313,19 @@ export function fujiSetPieces(P, feats, K, B, ctx) {
     pasture: ['flume', 'sumoRing', 'onsenVent', 'odaiko', 'futonPile'], sand: ['flume', 'futonPile', 'trampoline'], paddy: ['flume'], gravelRoad: ['flume'], sealedRoad: [] };
   const BANG_BY = { ash: ['redDrum', 'lpgCage', 'gasBottle'], shell: ['redDrum', 'lpgCage', 'gasBottle'], longGrass: ['redDrum', 'kerosene', 'lpgCage'], rock: ['redDrum', 'gasBottle'],
     pasture: ['kerosene', 'lpgCage', 'redDrum', 'hanabiShell'], sand: ['redDrum', 'hanabiShell', 'kerosene'], paddy: ['kerosene'], gravelRoad: ['redDrum'], sealedRoad: [] };
+  // (and at least ten things of any kind in every square: a jizo, a lantern, a drum, a vent...)
+  const EVERY_BY = {};
+  for (const g of Object.keys(SPEED_BY)) EVERY_BY[g] = [...SPEED_BY[g], ...BANG_BY[g], ...(g === 'sand' || g === 'paddy' || g.endsWith('Road') ? [] : ['jizo', 'stoneLantern', 'kakiCrate', 'sakeBarrel'])];
   for (let i = 0; i < 20; i++) for (let j = 0; j < 20; j++) {
     const x0 = -1000 + i * 100, z0 = -1000 + j * 100, k = i * 100 + j;
-    for (const [m, BY, want] of [[speedy, SPEED_BY, 2], [bangs, BANG_BY, 2]]) {
+    for (const [m, BY, want] of [[speedy, SPEED_BY, 2], [bangs, BANG_BY, 2], [any, EVERY_BY, 10]]) {
       for (let t = 0; t < 120 && (m.get(k) || 0) < want; t++) {
         const x = x0 + 4 + rng.next() * 92, z = z0 + 4 + rng.next() * 92;
         if (T.heightAt(x, z) < 0.6) continue;
         const menu = BY[groundId(x, z)];
         if (!menu || !menu.length) continue;
         const type = rng.pick(menu), big = STUFF_R[type] || 0.6;
-        if (put(type, x, z, rng.range(0, TAU), { r: big, maxSlope: 1.0 })) m.set(k, (m.get(k) || 0) + 1);
+        if (put(type, x, z, rng.range(0, TAU), { r: big, maxSlope: 1.0 })) { m.set(k, (m.get(k) || 0) + 1); if (m !== any) any.set(k, (any.get(k) || 0) + 1); }
       }
     }
   }

@@ -7,7 +7,7 @@
 //   layoutRailway(P, railFeature, stationFeature, K, sb) -> { masts: [{ x, z, yaw }], station: {...} | null }
 import { featurePoints } from './util.js';
 
-const SLEEPER = 0x8e8a82, RAIL_TOP = 0xc8ccd0, RAIL_SIDE = 0x5a4a3e, WIRE = 0x2a2c30, TACTILE = 0xf2c21a, EDGE = 0xe8e6e0;
+const BED = 0x77736c, PLATFORM = 0xb4b0a8, SLEEPER = 0x8e8a82, RAIL_TOP = 0xc8ccd0, RAIL_SIDE = 0x5a4a3e, WIRE = 0x2a2c30, TACTILE = 0xf2c21a, EDGE = 0xe8e6e0;
 const LANE = 2.2, GAUGE = 1.435, REACH = 1010;
 
 /** Two triangles facing up (whichever way round the four points were given). */
@@ -28,6 +28,11 @@ export function layoutRailway(P, f, st, K, sb) {
   };
   const F = line.map((_, i) => frame(i));
   const off = (q, u, y) => [q.x + q.nx * u, y, q.z + q.nz * u];
+  // ---- the trackbed: a grey slab under both tracks, edge to edge of the embankment's top
+  for (let i = 0; i + 2 < F.length; i += 2) {
+    const p = F[i], q = F[i + 2], u = f.hw - 0.15, y = Y + 0.04;
+    upQuad(gb, off(p, -u, y), off(p, u, y), off(q, u, y), off(q, -u, y), BED);
+  }
   // ---- sleepers: a concrete slab across each track every 2 m (tops only: the ballast hides their sides)
   for (let i = 0; i < F.length; i++) {
     const q = F[i];
@@ -81,6 +86,11 @@ export function layoutRailway(P, f, st, K, sb) {
     const up = along.length ? Math.sign(along[0].nz || 1) : 1;
     for (let i = 0; i + 2 < along.length; i += 2) {
       const p = along[i], q = along[i + 2], y = st.y + 0.03;
+      // (the deck, the face down to the track, then the white edge and the yellow strip on the deck)
+      upQuad(gb, off(p, up * (st.hw + 0.05), y - 0.01), off(p, up * (st.hw + st.w * 0.92), y - 0.01), off(q, up * (st.hw + st.w * 0.92), y - 0.01), off(q, up * (st.hw + 0.05), y - 0.01), PLATFORM);
+      const fy0 = Y - 0.2, fu = up * (st.hw + 0.05);
+      gb.quad(off(p, fu, fy0), off(q, fu, fy0), off(q, fu, y), off(p, fu, y), PLATFORM);
+      gb.quad(off(q, fu, fy0), off(p, fu, fy0), off(p, fu, y), off(q, fu, y), PLATFORM);
       upQuad(gb, off(p, up * (st.hw + 0.05), y), off(p, up * (st.hw + 0.25), y), off(q, up * (st.hw + 0.25), y), off(q, up * (st.hw + 0.05), y), EDGE);
       upQuad(gb, off(p, up * (st.hw + 0.75), y), off(p, up * (st.hw + 1.05), y), off(q, up * (st.hw + 1.05), y), off(q, up * (st.hw + 0.75), y), TACTILE);
     }
