@@ -33,7 +33,7 @@ import { applyLook, lookItems, trailOf, trailColour, puffColours, cosmeticById }
 import { Sfx } from './audio/sfx.js';
 import { seaNear, SheepCalls } from './audio/ambience.js';
 import { Targets } from './game/targets.js';
-import { RampSet, launchRampDef, theirRampChanged, rampLevel, RAMP_LEVELS, RAMP_NORMAL } from './world/ramps.js';
+import { RampSet, launchRampDef, areaRampDefs, theirRampChanged, rampLevel, RAMP_LEVELS, RAMP_NORMAL } from './world/ramps.js';
 import { RAMP_DATA } from './world/rampData.js';
 import { Lobby } from './ui/lobby.js';
 import { Chat } from './ui/chat.js';
@@ -650,13 +650,15 @@ function setRamps(siteId, on, who) {
   if (rampSet) { scene.remove(rampSet.mesh); rampSet.dispose(); rampSet = null; }
   stands.length = 0;
   for (const w of who) stands.push({ site: w.site, aim: w.aim || 0, level: rampLevel(w.level) });
-  const rampDefs = [...stands.map((w) => launchRampDef(w.site, w.aim, w.site.launch, w.level)), ...stage];
+  // (the place's own jumps, built into its hill, last: areaRampDefs leaves out any where a stage ramp stands)
+  const own = areaRampDefs(terrain, stage);
+  const rampDefs = [...stands.map((w) => launchRampDef(w.site, w.aim, w.site.launch, w.level)), ...stage, ...own];
   rampSet = new RampSet(terrain, rampDefs);
   rampSet.setCastShadow(SHADOW.world);
   scene.add(rampSet.mesh);
   bakeRamps(rampDefs);
   terrain.setRamps(rampSet);
-  props.keepOff(stage);                                  // whatever stood where a ramp now stands is put away
+  props.keepOff(own.length ? [...stage, ...own] : stage);   // whatever stood where a ramp now stands is put away
   // the grass and tracks were planted on the old surface
   grass.rebuild(focus);
   grassStale = 0;

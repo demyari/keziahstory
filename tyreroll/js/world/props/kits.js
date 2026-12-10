@@ -9,6 +9,7 @@
 // All of it from the props' own seeded generator: the same seed lays out the same hill on both phones.
 import { featurePoints, mat, THREE } from './util.js';
 import { layoutHighway } from './highway.js';
+import { fujiBuildings, fujiSetPieces } from './fujiExtras.js';
 import { FenceSystem } from './fences.js';
 import { STUFF } from './stuffData.js';
 import { AnimalSystem } from './animals.js';
@@ -325,10 +326,12 @@ export function layoutKit(P, feats, kit) {
   const lay = LAYOUTS[kit];
   if (!lay) throw new Error('no layout for kit ' + kit);
   P.wallLines = [];
+  P.noWalls = [];                   // (discs [x, z, r] no wall is laid across: a set piece's ground, a jump)
   P.kitMeshes = [];                 // (meshes of its own a layout adds, besides the static one: props.js puts them in)
   lay(P, feats, K, B);
   // the fence lines and walls were added along the way; nothing crosses a road, a building or a clear zone
-  const blocked = (x, z) => P._inWater(x, z, 0.4) || P._inClear(x, z, 0.5) || P._inLaneStart(x, z, 0) || P._inBuilding(x, z, 0) || P._roadClear(x, z) < 0.6;
+  const noWall = P.noWalls || [];
+  const blocked = (x, z) => noWall.some((d) => (x - d[0]) ** 2 + (z - d[1]) ** 2 < d[2] * d[2]) || P._inWater(x, z, 0.4) || P._inClear(x, z, 0.5) || P._inLaneStart(x, z, 0) || P._inBuilding(x, z, 0) || P._roadClear(x, z) < 0.6;
   P.fences.build(blocked, 2800, []);
   buildWalls(P, blocked);
   P._postGrid = null;
@@ -377,6 +380,14 @@ function layoutKumano(P, feats, K, B) {
   // the red footbridge over the Osawa stream bed, bank to bank
   const br = f('bridge');
   if (br) B.footbridge(br.x0, br.z0, br.x1, br.z1);
+  // 1.29: the railway's track and station, the set pieces' buildings, the jumps' ground kept clear (props/fujiExtras.js)
+  for (const q of feats) {
+    if (q.type === 'kicker') P.noWalls.push([q.x + q.dx * q.L / 2, q.z + q.dz * q.L / 2, q.L / 2 + q.W / 2 + 2]);
+    else if (q.hw && q.hd && Number.isFinite(q.x)) P.noWalls.push([q.x, q.z, Math.hypot(q.hw, q.hd) + 4]);
+  }
+  { const stn = f('station'), rl = f('railway'), rp = rl ? featurePoints(rl) : null;
+    if (stn && rp) for (let k = 0; k < rp.length; k += 5) if (rp[k].x >= stn.x0 - 10 && rp[k].x <= stn.x1 + 10) P.noWalls.push([rp[k].x, rp[k].z, stn.hw + stn.w + 10]); }
+  const fx = fujiBuildings(P, feats, K, B);
   // ---------- walls across the runs, before anything else is set down: dry-laid stone walls (ishigaki) along the field
   // edges, bamboo fences down their sides. They smash: stuffAreas.js
   contourFences(P, K, { kinds: [{ wall: 'stoneWall', name: 'Stone wall' }], gap: [100, 130], half: 90, side: [35, 55], sideKind: { wall: 'bambooFence', name: 'Bamboo fence' },
@@ -629,6 +640,8 @@ function layoutKumano(P, feats, K, B) {
     const x = rng.range(-950, 0), z = rng.range(450, 950);
     if (groundId(x, z) === 'ash') n += animalHerd('magpie', x, z, 14, 2, CROW);
   }
+  // ---------- 1.29: the set pieces, the speed pads, the launchers and what blows up, all over (props/fujiExtras.js)
+  fujiSetPieces(P, feats, K, B, fx);
 }
 
 // ====================================================================================================== Ghandruk

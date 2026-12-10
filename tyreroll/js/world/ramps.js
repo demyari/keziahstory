@@ -73,7 +73,7 @@ function buildRamp(terrain, def, index) {
   const G = (s, u) => terrain.groundHeightAt(def.x + dx * s - dz * u, def.z + dz * s + dx * u);
   const kind = def.kind || 'kicker';
   const launch = kind === 'launch';
-  const r = { index, kind, launch, x: def.x, z: def.z, dx, dz, W, hw, ground: rampGround(index, kind),
+  const r = { index, kind, launch, area: !!def.area, x: def.x, z: def.z, dx, dz, W, hw, ground: rampGround(index, kind),
     s0: 0, s1: 0, L: def.L, y0: 0, m0: 0, m1: 0, P: 0, yTop: 0, yP: 0, yEnd: 0, mEnd: 0,
     e: null, ne: 0, hMax: 0, sideRun: 0, backRun: 0, lipY: 0, lipHeight: 0, minX: 0, maxX: 0, minZ: 0, maxZ: 0 };
   let deck;
@@ -164,13 +164,57 @@ function evalRamp(r, s, u) {
   return EV;
 }
 
+/**
+ * The jumps that are part of a place itself (terrain features of type 'kicker': built into the hill, there on every
+ * throw whether Ramps is on or not). Any that would stand where one of `stage` (the spot's own ramps) stands is left
+ * out, so the two never overlap. Each comes back marked `area`, which keeps it at the end of a RampSet's list.
+ */
+export function areaRampDefs(terrain, stage = []) {
+  const out = [];
+  for (const f of (terrain && terrain.features) || []) {
+    if (f.type !== 'kicker') continue;
+    const L = f.L || 7, mx = f.x + f.dx * L / 2, mz = f.z + f.dz * L / 2;
+    if (stage.some((s) => Math.hypot(s.x + s.dx * (s.L || 10) / 2 - mx, s.z + s.dz * (s.L || 10) / 2 - mz) < (s.L || 10) / 2 + L / 2 + 8)) continue;
+    out.push({ kind: f.kind || 'kicker', x: f.x, z: f.z, dx: f.dx, dz: f.dz, L, W: f.W || 7, lip: f.lip ?? 0.4, area: true });
+  }
+  return out;
+}
+
+const NONE = [];
+const GRID = 32, GRID_OFF = 1200, GRID_N = 75;    // (the area ramps are looked up by 32 m cell: there can be a hundred)
+
 export class RampSet {
   constructor(terrain, defs = []) {
     this.terrain = terrain;
     this.defs = defs.slice();
     this.ramps = defs.map((d, i) => buildRamp(terrain, d, i));
     this.count = this.ramps.length;
+    // the place's own ramps (always last): found through a grid of cells; the others (the launch ramp, the stage's) are few
+    this.firstArea = defs.findIndex((d) => d.area);
+    if (this.firstArea < 0) this.firstArea = this.count;
+    this.loose = this.ramps.slice(0, this.firstArea);
+    this.cells = null;
+    if (this.firstArea < this.count) {
+      this.cells = new Map();
+      for (let k = this.firstArea; k < this.count; k++) {
+        const r = this.ramps[k];
+        const i0 = Math.floor((r.minX + GRID_OFF) / GRID), i1 = Math.floor((r.maxX + GRID_OFF) / GRID);
+        const j0 = Math.floor((r.minZ + GRID_OFF) / GRID), j1 = Math.floor((r.maxZ + GRID_OFF) / GRID);
+        for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+          const key = j * GRID_N + i;
+          if (!this.cells.has(key)) this.cells.set(key, []);
+          this.cells.get(key).push(r);
+        }
+      }
+    }
     this._mesh = null;
+  }
+
+  /** The area ramps whose bounds may hold (x, z), or an empty list. */
+  _cell(x, z) {
+    if (this.cells === null) return NONE;
+    const i = Math.floor((x + GRID_OFF) / GRID), j = Math.floor((z + GRID_OFF) / GRID);
+    return this.cells.get(j * GRID_N + i) || NONE;
   }
 
   /** Replace one ramp (the launch ramp swivelling with the aim): rebuilds just that ramp's surface and model. */
@@ -178,6 +222,7 @@ export class RampSet {
     if (index < 0 || index >= this.count) return;
     this.defs[index] = def;
     this.ramps[index] = buildRamp(this.terrain, def, index);
+    if (index < this.firstArea) this.loose[index] = this.ramps[index];
     if (this._mesh) {
       const old = this._mesh.children[index];
       const fresh = buildRampMesh(this, this.ramps[index]);
@@ -195,25 +240,29 @@ export class RampSet {
     if (index < 0 || index >= this.count) return null;
     const was = this.ramps[index];
     this.ramps[index] = shape;
+    if (index < this.firstArea) this.loose[index] = shape;
     return was;
   }
 
   /** Surface height given the ground height g at (x, z). */
   heightAt(x, z, g) {
-    const list = this.ramps;
-    for (let k = 0; k < list.length; k++) {
-      const r = list[k];
-      if (x < r.minX || x > r.maxX || z < r.minZ || z > r.maxZ) continue;
-      const px = x - r.x, pz = z - r.z;
-      const y = evalRamp(r, px * r.dx + pz * r.dz, -px * r.dz + pz * r.dx).y;
-      if (y > g) g = y;
+    for (let pass = 0; pass < 2; pass++) {
+      const list = pass === 0 ? this.loose : this._cell(x, z);
+      for (let k = 0; k < list.length; k++) {
+        const r = list[k];
+        if (x < r.minX || x > r.maxX || z < r.minZ || z > r.maxZ) continue;
+        const px = x - r.x, pz = z - r.z;
+        const y = evalRamp(r, px * r.dx + pz * r.dz, -px * r.dz + pz * r.dx).y;
+        if (y > g) g = y;
+      }
     }
     return g;
   }
 
   /** Adjust a ground sample in place (out.h, normal, ground) where a ramp stands above the ground. */
   sample(x, z, out) {
-    const list = this.ramps;
+    for (let pass = 0; pass < 2; pass++) {
+    const list = pass === 0 ? this.loose : this._cell(x, z);
     for (let k = 0; k < list.length; k++) {
       const r = list[k];
       if (x < r.minX || x > r.maxX || z < r.minZ || z > r.maxZ) continue;
@@ -229,12 +278,13 @@ export class RampSet {
         out.rough = 0;
       }
     }
+    }
     return out;
   }
 
   /** Index of the ramp whose deck is under (x, z), or -1. */
   rampAt(x, z) {
-    for (const r of this.ramps) {
+    for (let pass = 0; pass < 2; pass++) for (const r of pass === 0 ? this.loose : this._cell(x, z)) {
       if (x < r.minX || x > r.maxX || z < r.minZ || z > r.maxZ) continue;
       const px = x - r.x, pz = z - r.z;
       const ev = evalRamp(r, px * r.dx + pz * r.dz, -px * r.dz + pz * r.dx);
@@ -253,7 +303,15 @@ export class RampSet {
     if (!this._mesh) {
       this._mesh = new THREE.Group();
       this._mesh.name = 'ramps';
-      for (const r of this.ramps) this._mesh.add(buildRampMesh(this, r));
+      for (let k = 0; k < this.firstArea; k++) this._mesh.add(buildRampMesh(this, this.ramps[k]));
+      // (the place's own ramps: one mesh for each 500 m square of the map, so those out of sight are not drawn)
+      const tiles = new Map();
+      for (let k = this.firstArea; k < this.count; k++) {
+        const r = this.ramps[k], key = Math.floor((r.x + 1000) / 500) * 8 + Math.floor((r.z + 1000) / 500);
+        if (!tiles.has(key)) tiles.set(key, []);
+        tiles.get(key).push(r);
+      }
+      for (const list of tiles.values()) this._mesh.add(buildRampMesh(this, list));
     }
     return this._mesh;
   }
@@ -280,18 +338,21 @@ function rampMaterial() {
   return _mat;
 }
 
-function buildRampMesh(set, r) {
+/** One ramp's model, or (given a list) all of them in one. */
+function buildRampMesh(set, rs) {
   const pos = [], col = [], idx = [];
   const T = set.terrain;
   const LIFT = 0.02;      // (the terrain's close-up patch draws the plain hill, so the ramp is drawn only here)
   const vert = (x, y, z, c) => { pos.push(x, y, z); col.push(c[0], c[1], c[2]); return pos.length / 3 - 1; };
   const quad = (a, b, c, d) => { idx.push(a, b, c, a, c, d); };
-  {
+  const list = Array.isArray(rs) ? rs : [rs], r0 = list[0];
+  for (const r of list) {
     const ski = r.kind === 'ski', launch = r.launch;
     const world = (s, u, y, c) => vert(r.x + r.dx * s - r.dz * u, y, r.z + r.dz * s + r.dx * u, c);
     const len = r.s1 - r.s0;
-    const ns = Math.max(8, Math.round(len / (ski || launch ? 1 : 0.75)));
-    const nu = 8;
+    // (a place's own ramps, a hundred or more of them, are drawn coarser: about 90 triangles each)
+    const ns = r.area ? Math.max(6, Math.round(len / 1.4)) : Math.max(8, Math.round(len / (ski || launch ? 1 : 0.75)));
+    const nu = r.area ? 4 : 8;
     // ---- deck
     const deckColour = (s, u) => {
       const fu = Math.abs(u) / r.hw;
@@ -395,7 +456,7 @@ function buildRampMesh(set, r) {
   geo.setIndex(idx);
   geo.computeVertexNormals();
   const mesh = new THREE.Mesh(geo, rampMaterial());
-  mesh.name = 'ramp-' + r.kind;
+  mesh.name = r0.area ? 'ramps-area' : 'ramp-' + r0.kind;
   mesh.castShadow = !!set.castShadow;     // (into the live shadow box at the top detail level: setCastShadow)
   mesh.receiveShadow = true;
   mesh.userData.triangles = idx.length / 3;

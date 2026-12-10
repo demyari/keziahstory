@@ -21,7 +21,8 @@
 //
 // Events (through props, each carrying the award to score): 'stuff' { what: 'knock' | 'smash' | 'squash' | 'bounce' |
 // 'bend' | 'spin' | 'boom' | 'rocket' | 'zone', kind: typeId, snd, ... }. Effects for the tyre itself ride on the same event:
-// vy (throw it up), douse (put it out), slow, boom (radius).
+// vy (throw it up), douse (put it out), slow, push and cap (a speed pad: m/s added along the way it goes, never past
+// cap), boom (radius) and toast (what a big blast says).
 import { THREE, GeoBuilder, materials, mat, clamp } from './util.js';
 import { STUFF } from './stuffData.js';
 
@@ -426,7 +427,7 @@ export class StuffSystem {
     }
     if (o.src) o.src.on = false;
     this._topple(o);
-    this._say(o, 'boom', { boom: r, vy: B.vy || 0, fire: B.fire !== false });
+    this._say(o, 'boom', B.toast ? { boom: r, vy: B.vy || 0, fire: B.fire !== false, toast: B.toast } : { boom: r, vy: B.vy || 0, fire: B.fire !== false });
     this._write(o);
   }
 
@@ -684,6 +685,7 @@ export class StuffSystem {
     if (Z.vy) extra.vy = Z.vy;
     if (Z.douse) extra.douse = true;
     if (Z.slow) extra.slow = Z.slow;
+    if (Z.push) { extra.push = Z.push; extra.cap = Z.cap ?? 40; }
     if (Z.camera) { extra.camera = true; extra.speed = tyre.speed; }
     if (o.zip) extra.zip = o.zip;
     if (Z.fx) P.fx(Z.fx, o.x, o.base + 0.2, o.z, Z.n || 16, Z.color || 0xffffff, Z.r);

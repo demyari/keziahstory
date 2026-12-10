@@ -296,7 +296,7 @@ export class Mayhem {
             this.flash(0.95);
             for (let k = 0; k < 14; k++) { const a = k / 14 * 6.283; this.puffs.emit(4, d.x + Math.cos(a) * d.boom * 0.5, d.y + 1, d.z + Math.sin(a) * d.boom * 0.5, Math.cos(a) * 5, 4, Math.sin(a) * 5, 3, k % 2 ? 0xff8a1e : 0xffd84a, 1.3, -0.1, 2.6, FX.fire, 1.6); }
             for (let k = 0; k < 6; k++) this.later.push({ t: 0.15 + k * 0.22, x: d.x + (Math.random() - 0.5) * 12, y: d.y + 4 + k * 3, z: d.z + (Math.random() - 0.5) * 12, c: k % 2 ? 0xff8a1e : 0x2c2a28, smoke: true });
-            if (this.hud && this.hud.toast) this.hud.toast('💥 There goes the servo', 2200);
+            if (this.hud && this.hud.toast) this.hud.toast(d.toast || '💥 There goes the servo', 2200);
           }
           if (b) {
             const dx = b.position.x - d.x, dz = b.position.z - d.z, l = Math.hypot(dx, dz) || 1;
@@ -313,6 +313,12 @@ export class Mayhem {
           if (b) {
             if (d.vy && b.velocity.y < d.vy) b.kick(0, d.vy - b.velocity.y, 0);
             if (d.slow) b.kick(b.velocity.x * (d.slow - 1), 0, b.velocity.z * (d.slow - 1));
+            if (d.push > 0) {
+              // a speed pad: more speed the way it is already going, up to the pad's cap (never a multiple: a row of them
+              // does not run away)
+              const vx = b.velocity.x, vz = b.velocity.z, v = Math.hypot(vx, vz), cap = d.cap > 0 ? d.cap : 40;
+              if (v > 0.3 && v < cap) { const add = Math.min(d.push, cap - v); b.kick(vx / v * add, 0, vz / v * add); }
+            }
             if (d.zip) this.zipOn(d.zip);
             if (d.camera && this.hud && this.hud.toast) this.hud.toast(`📸 ${Math.round((d.speed || 0) * 3.6)} km/h in a 50 zone`, 1800);
           }

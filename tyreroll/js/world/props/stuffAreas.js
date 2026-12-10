@@ -84,6 +84,279 @@ export const AREA_STUFF = {
     parts: [['wheel', 0x8a3a1e, 0, 0.55, 0, 1.0, 1.0, 0.8], ['wheel', 0xe8dcc0, 0, 0.55, 0, 0.96, 0.96, 0.84], B(DARK, 0, 0.12, 0, 0.9, 0.24, 0.5)],
     award: aw('taiko', 200, 'DON! Taiko drum!', 'Taiko drums struck'),
   },
+  // ------------------------------------------------------------------ Fuji, 1.29: launchers and speed (the user: things to hit
+  // that speed the tyre up, all over the map). zone.push: m/s added along the way it is going (never past zone.cap); vy: up.
+  onsenVent: {
+    name: 'Onsen steam vent', zone: { r: 1.5, h: 1.0, vy: 15, push: 3, fx: 'geyser', n: 40, color: WHITE, again: true, cool: 2.5, wide: true }, snd: 'geyser',
+    parts: [D(0x9ac8c8, 0, 0.03, 0, 1.3), ...[0, 1, 2, 3, 4, 5, 6].map((k) => S(k % 2 ? 0x6e6a64 : STONE, Math.cos(k * 0.9) * 1.45, 0.12, Math.sin(k * 0.9) * 1.45, 0.24, 0.6)), D(0xe8f2f2, 0, 0.05, 0, 0.5)],
+    award: aw('onsenVent', 160, 'Steam blast! Up she goes', 'Steam vents ridden'),
+  },
+  flume: {
+    name: 'Bamboo water flume', zone: { r: 2.2, h: 0.6, push: 4, cap: 42, douse: true, fx: 'water', n: 10, color: 0xa8d8f0, again: true, cool: 0.8, wide: true }, snd: 'splash',
+    parts: [B(0x7ab8e0, 0, 0.05, 0, 1.1, 0.04, 4.4), B(0x8aa04a, 0.6, 0.12, 0, 0.14, 0.24, 4.4), B(0x7a9040, -0.6, 0.12, 0, 0.14, 0.24, 4.4), B(0xc8d8a0, 0, 0.02, 0, 1.4, 0.02, 4.5)],
+    award: aw('flume', 70, 'Down the flume! Wheee', 'Flumes ridden'),
+  },
+  icePatch: {
+    name: 'Ice sheet', zone: { r: 3.2, h: 0.5, push: 5, cap: 45, fx: 'dust', n: 14, color: 0xf2f8ff, again: true, cool: 1.0, wide: true }, snd: 'swish',
+    parts: [D(0xcfe6f2, 0, 0.03, 0, 3.2), D(0xe8f4fa, 0.6, 0.04, -0.4, 1.6, 0.6)],
+    award: aw('icePatch', 90, 'On the ice! Zoom', 'Ice sheets slid'),
+  },
+  snowCannon: {
+    name: 'Snow cannon', zone: { r: 2.2, h: 1.4, vy: 9, push: 6, cap: 45, fx: 'dust', n: 34, color: 0xffffff, again: true, cool: 3, wide: true }, snd: 'whoosh',
+    parts: [C(0x3a3a40, 0, 0.9, 0, 0.06, 1.8, 0.4, 0, 0), C(0x3a3a40, 0.4, 0.9, 0.3, 0.06, 1.8, -0.4, 0, 0.3), B(0xe8c21a, 0, 1.9, 0, 0.8, 0.8, 1.1, -0.5, 0, 0), T(0x2a2a2e, 0, 2.2, 0.4, 0.45, 0.4, -0.5, 0, 0), D(0xf2f8ff, 0, 0.03, -1.4, 1.6)],
+    award: aw('snowCannon', 180, 'Snow cannon blast!', 'Snow cannons ridden'),
+  },
+  odaiko: {
+    name: 'Odaiko drum', mass: 400, body: ['cyl', 1.1, 2.3], soft: true, bounce: 15, snd: 'boing',
+    parts: [['wheel', 0x7a2e18, 0, 1.25, 0, 2.2, 2.2, 1.6], ['wheel', 0xe8dcc0, 0, 1.25, 0, 2.14, 2.14, 1.66], B(DARK, 0, 0.15, 0, 2.0, 0.3, 1.2), B(DARK, 0.9, 0.6, 0, 0.2, 1.0, 0.3), B(DARK, -0.9, 0.6, 0, 0.2, 1.0, 0.3), T(GOLD, 0, 1.25, 0, 1.12, 0.06, Math.PI / 2, 0, 0)],
+    award: aw('odaiko', 320, 'DOOOON! The great drum!', 'Great drums struck'),
+  },
+  futonPile: {
+    name: 'Futon pile', mass: 60, body: ['box', 1.0, 0.45, 1.1], soft: true, bounce: 11, snd: 'boing',
+    parts: [B(0xf2ece0, 0, 0.12, 0, 2.0, 0.24, 2.2), B(0x3a62a8, 0, 0.36, 0, 1.96, 0.22, 2.16), B(0xe8a0b0, 0, 0.58, 0, 1.92, 0.22, 2.12), B(0xf8f4ea, 0, 0.78, 0, 1.9, 0.18, 2.1)],
+    award: aw('futonPile', 200, 'Boing! Futon pile', 'Futon piles bounced'),
+  },
+  sumoRing: {
+    name: 'Sumo ring', zone: { r: 2.6, h: 0.9, vy: 10, push: 3, cap: 40, fx: 'dust', n: 26, color: 0xc8b080, again: true, cool: 3, wide: true }, snd: 'thump',
+    parts: [D(0xc8b080, 0, 0.04, 0, 3.4), T(STRAW, 0, 0.1, 0, 2.3, 0.18), D(0xd8c898, 0, 0.06, 0, 2.2), B(WHITE, 0.4, 0.08, 0, 0.06, 0.01, 0.8), B(WHITE, -0.4, 0.08, 0, 0.06, 0.01, 0.8)],
+    award: aw('sumoRing', 220, 'Thrown out of the ring! Yokozuna!', 'Sumo rings crossed'),
+  },
+  yagura: {
+    name: 'Festival tower', body: ['box', 1.7, 2.8, 1.7], topple: { J: 240 }, snd: 'wood',
+    parts: [...[[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([a, b]) => B(DARK, a * 1.5, 2.6, b * 1.5, 0.18, 5.2, 0.18)), B(WOOD, 0, 2.6, 0, 3.4, 0.16, 3.4),
+      B(RED, 0, 2.15, 1.72, 3.4, 0.7, 0.02), B(WHITE, 0, 2.15, -1.72, 3.4, 0.7, 0.02), B(RED, 1.72, 2.15, 0, 0.02, 0.7, 3.4), B(WHITE, -1.72, 2.15, 0, 0.02, 0.7, 3.4),
+      P(0x5a4a3e, 0, 5.6, 0, 4.4, 1.0, 4.4), ...[-1.2, 0, 1.2].flatMap((x) => [S(VERMILION, x, 3.0, 1.85, 0.18, 1.3), S(VERMILION, x, 3.0, -1.85, 0.18, 1.3)])],
+    award: aw('yagura', 650, 'BROUGHT DOWN THE FESTIVAL TOWER!', 'Festival towers toppled', true),
+  },
+  // ---------------------------------------------------------------- Fuji, 1.29: things that blow up
+  hanabiRack: {
+    name: 'Fireworks mortar rack', body: ['box', 0.65, 0.45, 0.3], boom: { J: 0, r: 6, vy: 13, bits: BRIGHT }, fx: 'fireworks', snd: 'fireworks', mat: { stiffness: 2e4 },
+    parts: [B(WOOD, 0, 0.12, 0, 1.3, 0.24, 0.6), ...[-0.5, -0.3, -0.1, 0.1, 0.3, 0.5].map((x, i) => C(i % 2 ? 0x3a3a3a : 0x5a4a3e, x, 0.55, 0, 0.09, 0.7)), B(0xe8c21a, 0, 0.3, 0.31, 1.2, 0.1, 0.01)],
+    award: aw('hanabiRack', 350, 'HANABI!! The fireworks went up', 'Fireworks racks set off', true),
+  },
+  hanabiShell: {
+    name: 'Firework shell', mass: 30, body: ['sphere', 0.42], boom: { J: 0, r: 8, vy: 16, n: 30, bits: BRIGHT }, fx: 'fireworks', snd: 'fireworks', roll: true, mat: { stiffness: 2e4 },
+    parts: [S(0x3a3632, 0, 0.42, 0, 0.42), C(0x8a6a45, 0, 0.88, 0, 0.03, 0.12), B(RED, 0, 0.42, 0.42, 0.3, 0.1, 0.01)],
+    award: aw('hanabiShell', 420, 'TAMAYA! Big shell went off', 'Big shells set off', true),
+  },
+  lpgCage: {
+    name: 'Propane cylinders', body: ['box', 0.55, 0.75, 0.3], boom: { J: 50, r: 8, vy: 12 }, snd: 'clang',
+    parts: [C(0x9aa0a6, -0.25, 0.6, 0, 0.21, 1.2), S(0x9aa0a6, -0.25, 1.2, 0, 0.21, 0.5), C(0x9aa0a6, 0.25, 0.6, 0, 0.21, 1.2), S(0x9aa0a6, 0.25, 1.2, 0, 0.21, 0.5),
+      C(0x2a62c8, -0.25, 0.9, 0, 0.215, 0.12), C(0x2a62c8, 0.25, 0.9, 0, 0.215, 0.12), B(STEEL, 0, 0.75, 0.3, 1.1, 1.5, 0.02), B(STEEL, 0, 1.45, 0, 1.1, 0.04, 0.6)],
+    award: aw('lpgCage', 380, 'BOOM! The propane went up', 'Propane cages blown up', true),
+  },
+  kerosene: {
+    name: 'Kerosene can', mass: 18, body: ['box', 0.2, 0.3, 0.14], boom: { J: 30, r: 5, vy: 7 }, snd: 'plastic',
+    parts: [B(0xd8281e, 0, 0.28, 0, 0.4, 0.56, 0.28), C(0x2a62c8, 0.1, 0.6, 0, 0.05, 0.08), B(0xd8281e, -0.08, 0.6, 0, 0.18, 0.05, 0.05)],
+    award: aw('kerosene', 220, 'Kerosene! WHOOMPH', 'Kerosene cans blown up', true),
+  },
+  gsPump: {
+    name: 'Fuel pump', body: ['box', 0.45, 1.0, 0.35], boom: { J: 40, r: 9, vy: 11 }, snd: 'boom',
+    parts: [B(STEEL, 0, 0.06, 0, 1.4, 0.12, 1.0), B(WHITE, 0, 0.95, 0, 0.86, 1.7, 0.6), B(0x1e8a4a, 0, 0.5, 0.31, 0.88, 0.2, 0.02), B(0x1e8a4a, 0, 0.5, -0.31, 0.88, 0.2, 0.02),
+      B(0x1a1a1e, 0, 1.4, 0.31, 0.5, 0.3, 0.01), B(0xd8281e, 0.3, 1.0, 0.31, 0.12, 0.3, 0.02), B(0xe8c21a, 0, 1.0, 0.31, 0.12, 0.3, 0.02), B(0x1e8a4a, 0, 1.86, 0, 0.9, 0.14, 0.64)],
+    award: aw('gsPump', 450, 'BOOM! Fuel pump', 'Fuel pumps blown up', true),
+  },
+  gsTank: {
+    // (under the forecourt: nothing to hit, it goes up a moment after the first pump does)
+    name: 'Underground fuel tank', boom: { J: Infinity, r: 17, vy: 20, delay: 0.8, n: 40, toast: '💥 There goes the petrol station', bits: [0x3a3a3a, 0x1e8a4a, 0xf2f2ee, 0x9aa0a6, 0x222222] }, snd: 'boom',
+    parts: [D(0x4a4a50, 1.2, 0.03, 0.8, 0.42), D(0x4a4a50, -0.8, 0.03, -0.6, 0.42), D(0x1e8a4a, 0.2, 0.03, -1.4, 0.3)],
+    award: aw('gsTank', 1500, 'THE WHOLE PETROL STATION WENT UP!!!', 'Petrol stations levelled', true),
+  },
+  // ---------------------------------------------------------------- Fuji, 1.29: the festival, the shrine, the town
+  yatai: {
+    name: 'Festival stall', body: ['box', 1.2, 1.2, 0.8], smash: { J: 110, bits: [16, [WOOD, RED, WHITE, 0xe8a040], 0.24, 4] }, flam: 8, snd: 'wood',
+    parts: [B(WOOD, 0, 0.5, 0, 2.4, 1.0, 1.2), B(0xf2ece0, 0, 1.02, 0, 2.5, 0.06, 1.3), C(DARK, -1.15, 1.4, 0.6, 0.04, 2.8), C(DARK, 1.15, 1.4, 0.6, 0.04, 2.8), C(DARK, -1.15, 1.4, -0.6, 0.04, 2.8), C(DARK, 1.15, 1.4, -0.6, 0.04, 2.8),
+      B(RED, 0, 2.6, 0, 2.6, 0.08, 1.6, 0.12, 0, 0), B(WHITE, 0, 2.48, 0.8, 2.6, 0.3, 0.02), B(RED, 0, 2.2, 0.81, 2.0, 0.3, 0.01), S(VERMILION, -0.9, 2.1, 0.7, 0.16, 1.3), S(VERMILION, 0.9, 2.1, 0.7, 0.16, 1.3),
+      ...[-0.6, -0.2, 0.2, 0.6].map((x) => S(0xc87a3a, x, 1.12, 0.2, 0.09))],
+    spill: [14, [0xc87a3a, 0xe8d0a0, 0x3a2a1a, 0x8ab04a], 0.1, 4], award: aw('yatai', 280, 'Takoyaki everywhere!', 'Festival stalls flattened', true),
+  },
+  mikoshi: {
+    name: 'Portable shrine', mass: 260, body: ['box', 1.0, 0.95, 1.0], snd: 'wood', fly: 3,
+    parts: [B(DARK, 0, 0.5, 0, 1.4, 0.6, 1.4), B(0x1a1a1e, 0, 0.95, 0, 1.2, 0.5, 1.2), P(GOLD, 0, 1.55, 0, 2.0, 0.7, 2.0), S(GOLD, 0, 2.0, 0, 0.16),
+      B(WOOD, 0.45, 0.35, 0, 0.12, 0.12, 4.0), B(WOOD, -0.45, 0.35, 0, 0.12, 0.12, 4.0), B(VERMILION, 0, 0.8, 0.61, 1.0, 0.2, 0.02)],
+    award: aw('mikoshi', 420, 'Dropped the mikoshi! The gods are cross', 'Portable shrines dropped'),
+  },
+  kingyo: {
+    name: 'Goldfish pool', zone: { r: 1.2, h: 0.5, douse: true, fx: 'water', n: 24, flatten: true, wide: true, color: 0xf08a2a }, flat: 0.7, snd: 'splash',
+    parts: [C(0x2a8ad8, 0, 0.18, 0, 1.2, 0.36), D(0x8ac8f0, 0, 0.37, 0, 1.12), ...[0, 1, 2, 3, 4].map((k) => B(0xf07818, Math.cos(k * 1.3) * 0.6, 0.38, Math.sin(k * 1.3) * 0.6, 0.14, 0.02, 0.06, 0, k, 0))],
+    award: aw('kingyo', 120, 'Goldfish everywhere!', 'Goldfish pools splashed'),
+  },
+  daruma: {
+    name: 'Daruma doll', mass: 7, body: ['sphere', 0.36], snd: 'bop', roll: true, pop: 6,
+    parts: [S(0xc8201e, 0, 0.36, 0, 0.36, 1.05), S(0xf2e8d8, 0, 0.46, 0.27, 0.17, 1, 0.4), B(BLACK, -0.07, 0.48, 0.34, 0.05, 0.05, 0.01), B(GOLD, 0, 0.2, 0.33, 0.3, 0.06, 0.01)],
+    award: aw('daruma', 120, 'Daruma down! Up again next time', 'Daruma dolls bowled'),
+  },
+  manekiNeko: {
+    name: 'Lucky cat', mass: 5, body: ['box', 0.2, 0.3, 0.16], snd: 'china', pop: 6,
+    parts: [B(WHITE, 0, 0.2, 0, 0.36, 0.4, 0.28), S(WHITE, 0, 0.5, 0, 0.17), B(WHITE, 0.15, 0.6, 0.06, 0.08, 0.2, 0.08), P(WHITE, -0.08, 0.66, 0, 0.08, 0.1, 0.06), P(WHITE, 0.08, 0.66, 0, 0.08, 0.1, 0.06),
+      B(RED, 0, 0.36, 0.15, 0.3, 0.05, 0.01), S(GOLD, 0, 0.3, 0.15, 0.05)],
+    award: aw('manekiNeko', 100, 'Unlucky cat!', 'Lucky cats bowled'),
+  },
+  gachapon: {
+    name: 'Capsule toy machine', mass: 45, body: ['box', 0.3, 0.62, 0.3], snd: 'plastic',
+    parts: [B(0xe84a3a, 0, 0.3, 0, 0.6, 0.6, 0.6), B(0xbfe3ea, 0, 0.88, 0, 0.56, 0.56, 0.56), ...BRIGHT.slice(0, 6).map((c, k) => S(c, (k % 3 - 1) * 0.15, 0.75 + Math.floor(k / 3) * 0.16, 0.05, 0.07)), B(WHITE, 0, 1.2, 0, 0.6, 0.06, 0.6)],
+    spill: [16, BRIGHT, 0.08, 4], award: aw('gachapon', 150, 'Capsule toys everywhere!', 'Capsule machines toppled'),
+  },
+  templeBell: {
+    name: 'Temple bell', body: ['box', 1.3, 2.0, 1.3], topple: { J: 420 }, snd: 'bong',
+    parts: [...[[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([a, b]) => B(DARK, a * 1.15, 1.6, b * 1.15, 0.2, 3.2, 0.2)), B(DARK, 0, 3.25, 0, 2.6, 0.2, 2.6), P(0x4a3e34, 0, 3.8, 0, 3.4, 0.9, 3.4),
+      C(0x6a5a3a, 0, 1.9, 0, 0.6, 1.6), S(0x6a5a3a, 0, 2.7, 0, 0.6, 0.5), C(WOOD, 0.9, 1.6, 0, 0.1, 1.8, 0, 0, Math.PI / 2)],
+    award: aw('templeBell', 520, 'BONG! Down came the bell tower', 'Bell towers toppled', true), awards: { clang: aw('bellRing', 160, 'BONG! Rang the temple bell', 'Temple bells rung') },
+  },
+  sakeVat: {
+    name: 'Cedar sake vat', body: ['cyl', 1.05, 2.1], smash: { J: 200, bits: [18, [0xa8845a, 0x8a6a45, 0xf8f4e8], 0.3, 5] }, fx: 'water', fxColor: 0xf8f4e8, douse: true, snd: 'splash',
+    parts: [C(0xa8845a, 0, 1.05, 0, 1.05, 2.1), T(0x5a4630, 0, 0.4, 0, 1.07, 0.1), T(0x5a4630, 0, 1.05, 0, 1.07, 0.1), T(0x5a4630, 0, 1.7, 0, 1.07, 0.1), D(0x8a6a45, 0, 2.11, 0, 1.0), B(WHITE, 0, 1.2, 1.05, 0.5, 0.7, 0.02)],
+    award: aw('sakeVat', 380, 'Burst a sake vat! Kanpai!!', 'Sake vats burst', true),
+  },
+  bonsai: {
+    name: 'Bonsai', body: ['box', 0.3, 0.35, 0.2], smash: { J: 15, bits: [12, [0x3a6a2a, 0x5a8a3a, 0x6a4a2a, 0x3a5a8a], 0.12, 3] }, snd: 'china',
+    parts: [B(0x3a5a8a, 0, 0.08, 0, 0.6, 0.16, 0.4), C(0x6a4a2a, 0, 0.3, 0, 0.04, 0.3, 0, 0, 0.4), S(0x3a6a2a, -0.12, 0.5, 0, 0.18, 0.55), S(0x4a7a2a, 0.15, 0.56, 0.05, 0.15, 0.5)],
+    award: aw('bonsai', 110, 'Sorry, bonsai master', 'Bonsai trimmed', true),
+  },
+  kadomatsu: {
+    name: 'Kadomatsu', body: ['cyl', 0.35, 1.5], smash: { J: 15, bits: [12, [0x8aa04a, 0x3a6a2a, STRAW], 0.2, 4] }, snd: 'wood',
+    parts: [C(0x8aa04a, 0, 0.75, 0, 0.08, 1.5), C(0x8aa04a, 0.12, 0.62, 0.05, 0.08, 1.24), C(0x8aa04a, -0.1, 0.55, 0.08, 0.08, 1.1), C(STRAW, 0, 0.25, 0, 0.32, 0.5), S(0x2a5a2a, 0, 0.7, -0.15, 0.25, 0.8)],
+    award: aw('kadomatsu', 90, 'Kadomatsu scattered', 'Kadomatsu scattered', true),
+  },
+  shishiOdoshi: {
+    name: 'Bamboo deer-scarer', body: ['cyl', 0.06, 0.9], bend: 0.5, snd: 'wood', double: true,
+    parts: [S(STONE, 0, 0.12, 0, 0.3, 0.5), C(0x8aa04a, 0, 0.45, 0.1, 0.05, 1.0, 1.1, 0, 0), C(0x6a8a3a, 0, 0.3, -0.3, 0.03, 0.5)],
+    award: aw('shishiOdoshi', 80, 'Clack!', 'Deer-scarers clacked'),
+  },
+  ema: {
+    name: 'Wish plaque rack', body: ['box', 1.0, 0.8, 0.15], smash: { J: 30, bits: [16, [0xd8b878, WOOD, RED], 0.14, 3] }, snd: 'wood',
+    parts: [B(DARK, -0.95, 0.8, 0, 0.1, 1.6, 0.1), B(DARK, 0.95, 0.8, 0, 0.1, 1.6, 0.1), B(DARK, 0, 1.55, 0, 2.0, 0.1, 0.1), B(DARK, 0, 0.95, 0, 2.0, 0.05, 0.05),
+      ...[-0.7, -0.35, 0, 0.35, 0.7].flatMap((x) => [B(0xd8b878, x, 1.32, 0.06, 0.28, 0.2, 0.02), B(0xd8b878, x + 0.12, 0.8, 0.06, 0.28, 0.2, 0.02)])],
+    award: aw('ema', 140, 'Wishes everywhere!', 'Wish racks smashed', true),
+  },
+  omikuji: {
+    name: 'Fortune rack', body: ['box', 0.8, 0.7, 0.15], smash: { J: 20, bits: [18, [WHITE, 0xf2ece0], 0.1, 3] }, snd: 'flap',
+    parts: [B(DARK, -0.75, 0.7, 0, 0.08, 1.4, 0.08), B(DARK, 0.75, 0.7, 0, 0.08, 1.4, 0.08), ...[0.5, 0.85, 1.2].map((y) => B(WHITE, 0, y, 0, 1.5, 0.12, 0.06))],
+    award: aw('omikuji', 120, 'Bad luck! Fortunes everywhere', 'Fortune racks scattered', true),
+  },
+  mamachari: {
+    name: 'Granny bike', mass: 18, body: ['box', 0.15, 0.5, 0.85], snd: 'ting', pop: 5,
+    parts: [W(BLACK, 0, 0.33, 0.6, 0.33, 0.05), W(BLACK, 0, 0.33, -0.6, 0.33, 0.05), B(0x8ab0c8, 0, 0.55, 0, 0.05, 0.05, 1.1, 0.4, 0, 0), C(0x8ab0c8, 0, 0.6, -0.3, 0.025, 0.6),
+      B(BLACK, 0, 0.92, -0.3, 0.14, 0.06, 0.26), C(0x8ab0c8, 0, 0.75, 0.55, 0.025, 0.8), B(STEEL, 0, 1.12, 0.55, 0.55, 0.03, 0.03), B(STEEL, 0, 0.85, 0.75, 0.32, 0.2, 0.25)],
+    award: aw('mamachari', 100, 'Bowled a granny bike', 'Granny bikes bowled'),
+  },
+  swanBoat: {
+    name: 'Swan pedal boat', mass: 140, body: ['box', 0.85, 0.7, 1.3], snd: 'plastic', fly: 2,
+    parts: [B(WHITE, 0, 0.35, 0, 1.7, 0.7, 2.6), S(WHITE, 0, 0.9, -0.9, 0.5, 1.0, 0.9), C(WHITE, 0, 1.5, -1.35, 0.12, 1.3), S(WHITE, 0, 2.15, -1.25, 0.2, 0.9, 1.3), K(0xf07818, 0, 2.1, -1.0, 0.07, 0.25, Math.PI / 2, 0, 0),
+      B(0x2a62c8, 0, 0.75, 0.4, 1.4, 0.1, 1.2), B(0xe84a6a, 0, 1.3, 0.3, 1.5, 0.08, 1.4)],
+    award: aw('swanBoat', 220, 'Swan boat sent flying!', 'Swan boats sent flying'),
+  },
+  koiPond: {
+    name: 'Koi pond', zone: { r: 3.0, h: 0.5, douse: true, slow: 0.85, fx: 'water', n: 26, color: 0x8ac8d8, again: true, cool: 2, wide: true }, snd: 'splash',
+    parts: [D(0x3a6a7a, 0, 0.03, 0, 3.0), ...[0, 1, 2, 3, 4, 5].map((k) => S(k % 2 ? 0x8a867c : STONE, Math.cos(k) * 3.1, 0.1, Math.sin(k) * 3.1, 0.35, 0.5)),
+      ...[0, 1, 2].map((k) => B(k === 1 ? WHITE : 0xf07818, Math.cos(k * 2) * 1.2, 0.06, Math.sin(k * 2) * 1.2, 0.4, 0.02, 0.15, 0, k, 0))],
+    award: aw('koiPond', 150, 'Splashed the koi!', 'Koi ponds splashed'),
+  },
+  // ---------------------------------------------------------------- Fuji, 1.29: the ski field
+  snowman: {
+    name: 'Snowman', body: ['cyl', 0.45, 1.6], smash: { J: 0, bits: [16, [WHITE, 0xe8eef2, 0xf07818], 0.2, 3] }, snd: 'thump',
+    parts: [S(WHITE, 0, 0.42, 0, 0.45), S(WHITE, 0, 1.0, 0, 0.32), S(WHITE, 0, 1.45, 0, 0.22), K(0xf07818, 0, 1.45, 0.25, 0.04, 0.2, Math.PI / 2, 0, 0), C(0x2a2a2e, 0, 1.72, 0, 0.17, 0.2), B(RED, 0, 1.25, 0, 0.5, 0.08, 0.5)],
+    award: aw('snowman', 120, 'Decapitated a snowman!', 'Snowmen knocked down', true),
+  },
+  kamakura: {
+    name: 'Snow hut', body: ['box', 1.4, 0.9, 1.4], soft: true, squash: 'dust', flat: 0.85, snd: 'thump', dust: WHITE,
+    parts: [S(0xf2f6fa, 0, 0.4, 0, 1.5, 0.75), B(0x3a4048, 0, 0.45, 1.25, 0.7, 0.8, 0.1), C(0xf07818, 0, 0.2, 0.8, 0.1, 0.1)],
+    award: aw('kamakura', 260, 'Flattened a snow hut!', 'Snow huts flattened', true),
+  },
+  snowmobile: {
+    name: 'Snowmobile', mass: 260, body: ['box', 0.55, 0.5, 1.4], snd: 'crunch', fly: 4,
+    parts: [B(0xd8281e, 0, 0.55, 0.2, 1.0, 0.5, 2.0), B(0x1a1a1e, 0, 0.85, -0.3, 0.6, 0.18, 1.0), B(0x9ac8d8, 0, 1.0, 0.7, 0.8, 0.35, 0.05, -0.5, 0, 0),
+      B(STEEL, 0.4, 0.08, 1.1, 0.12, 0.06, 1.0), B(STEEL, -0.4, 0.08, 1.1, 0.12, 0.06, 1.0), B(0x2a2a2e, 0, 0.22, -0.6, 0.8, 0.35, 1.4)],
+    award: aw('snowmobile', 240, 'Snowmobile flipped!', 'Snowmobiles flipped'),
+  },
+  skiRack: {
+    name: 'Ski rack', body: ['box', 1.1, 0.8, 0.2], smash: { J: 40, bits: [16, BRIGHT, 0.2, 4] }, snd: 'clang',
+    parts: [B(STEEL, -1.0, 0.6, 0, 0.06, 1.2, 0.3), B(STEEL, 1.0, 0.6, 0, 0.06, 1.2, 0.3), B(STEEL, 0, 1.0, 0, 2.0, 0.05, 0.05),
+      ...[-0.8, -0.55, -0.3, -0.05, 0.2, 0.45, 0.7].map((x, i) => B(BRIGHT[i % 8], x, 0.85, 0.05, 0.08, 1.7, 0.02, 0.1, 0, 0))],
+    award: aw('skiRack', 150, 'Skis everywhere!', 'Ski racks smashed', true),
+  },
+  // ---------------------------------------------------------------- Fuji, 1.29: the station and the line
+  ekiBench: {
+    name: 'Station bench', body: ['box', 0.9, 0.4, 0.25], smash: { J: 50, bits: [12, [0x2a62c8, STEEL], 0.2, 4] }, snd: 'clang',
+    parts: [B(STEEL, -0.8, 0.22, 0, 0.06, 0.44, 0.4), B(STEEL, 0.8, 0.22, 0, 0.06, 0.44, 0.4), ...[-0.6, -0.2, 0.2, 0.6].map((x) => B(0x2a62c8, x, 0.48, 0, 0.36, 0.06, 0.42)), ...[-0.6, -0.2, 0.2, 0.6].map((x) => B(0x2a62c8, x, 0.75, -0.2, 0.36, 0.4, 0.05))],
+    award: aw('ekiBench', 90, 'Through the station bench', 'Station benches smashed', true),
+  },
+  suitcase: {
+    name: 'Suitcase', mass: 16, body: ['box', 0.25, 0.35, 0.13], snd: 'plastic', pop: 6, tints: [0xffffff, 0xe8a0b0, 0xa0c8e8, 0xe8d0a0],
+    parts: [B(0x3a3a4a, 0, 0.37, 0, 0.5, 0.66, 0.26), B(STEEL, 0, 0.78, 0, 0.3, 0.04, 0.04), W(BLACK, 0.18, 0.04, 0.1, 0.04, 0.03), W(BLACK, -0.18, 0.04, 0.1, 0.04, 0.03)],
+    spill: [12, BRIGHT, 0.12, 4], award: aw('suitcase', 90, 'Lost luggage!', 'Suitcases bowled'),
+  },
+  ekibenCart: {
+    name: 'Bento trolley', mass: 60, body: ['box', 0.35, 0.5, 0.6], snd: 'clang',
+    parts: [B(0xc8281e, 0, 0.5, 0, 0.7, 0.8, 1.2), B(WHITE, 0, 0.95, 0, 0.72, 0.1, 1.22), ...[-0.35, 0, 0.35].map((z) => B(BRIGHT[Math.round(z * 10 + 4) % 8], 0, 1.05, z, 0.5, 0.1, 0.25)), W(BLACK, 0, 0.08, 0.45, 0.08, 0.6), W(BLACK, 0, 0.08, -0.45, 0.08, 0.6)],
+    spill: [14, [WHITE, 0xc87a3a, 0x3a6a2a, 0xe8c21a, RED], 0.1, 4], award: aw('ekibenCart', 160, 'Ekiben everywhere!', 'Bento trolleys bowled'),
+  },
+  stationSign: {
+    name: 'Station sign', body: ['cyl', 0.2, 2.4], topple: { J: 100 }, snd: 'tin',
+    parts: [C(STEEL, -0.9, 1.1, 0, 0.05, 2.2), C(STEEL, 0.9, 1.1, 0, 0.05, 2.2), B(WHITE, 0, 2.0, 0, 2.2, 0.6, 0.08), B(0x1e6a3a, 0, 1.82, 0.045, 2.2, 0.12, 0.01), B(BLACK, 0, 2.08, 0.045, 1.0, 0.22, 0.01)],
+    award: aw('stationSign', 160, 'Knocked down the station sign', 'Station signs knocked down', true),
+  },
+  railMast: {
+    // (laid out with its arm along local +x, over the track: props/railway.js)
+    name: 'Overhead line mast', body: ['cyl', 0.2, 6.8], topple: { J: 140 }, snd: 'clang', reach: 450, giveFrac: 0.06,
+    parts: [B(0x8a8e92, 0, 3.4, 0, 0.32, 6.8, 0.32), B(0x8a8e92, 1.3, 6.5, 0, 2.8, 0.14, 0.14), B(0x8a8e92, 1.3, 6.05, 0, 2.6, 0.08, 0.08, 0, 0, 0.18), C(0x6a4a3a, 2.4, 6.3, 0, 0.07, 0.4), C(0x6a4a3a, 0.4, 6.3, 0, 0.07, 0.3)],
+    award: aw('railMast', 350, 'Brought down the overhead line!', 'Line masts brought down', true),
+  },
+  railSignal: {
+    name: 'Rail signal', body: ['cyl', 0.15, 4.2], topple: { J: 70 }, snd: 'clang',
+    parts: [C(0x8a8e92, 0, 2.1, 0, 0.08, 4.2), B(BLACK, 0, 3.8, 0.1, 0.4, 0.9, 0.2), S(0xe8281e, 0, 4.05, 0.21, 0.09), S(0xe8c21a, 0, 3.8, 0.21, 0.09), S(0x2ac85a, 0, 3.55, 0.21, 0.09)],
+    award: aw('railSignal', 150, 'Red light! Signal down', 'Rail signals knocked down', true),
+  },
+  platformRoof: {
+    name: 'Platform roof', mass: 1800, body: ['box', 4.0, 0.15, 2.0], lift: 3.4, snd: 'tin', fly: 99, rest: 0.05,
+    parts: [B(0xe8e6e0, 0, 3.55, 0, 8.2, 0.3, 4.2, 0.06, 0, 0), B(0x2a62c8, 0, 3.4, 2.1, 8.2, 0.16, 0.04), C(STEEL, -3, 1.7, 0, 0.12, 3.4), C(STEEL, 3, 1.7, 0, 0.12, 3.4)],
+    award: aw('platformRoof', 220, 'Took the platform roof with it!', 'Platform roofs knocked down', true),
+  },
+  // ---------------------------------------------------------------- Fuji, 1.29: tea, the forecourt, the konbini, the fun park
+  frostFan: {
+    name: 'Frost fan', body: ['cyl', 0.15, 7.2], topple: { J: 120 }, snd: 'clang', reach: 400,
+    parts: [C(0x9aa0a6, 0, 3.4, 0, 0.09, 6.8), B(0x5a5a60, 0, 6.9, 0.1, 0.3, 0.3, 0.6), C(0x5a5a60, 0, 6.9, 0.5, 0.08, 0.1, Math.PI / 2, 0, 0), B(0xd8dcdc, 0, 6.9, 0.55, 0.12, 1.6, 0.02, 0, 0, 0.5), B(0xd8dcdc, 0, 6.9, 0.55, 0.12, 1.6, 0.02, 0, 0, -1.07)],
+    award: aw('frostFan', 220, 'Toppled a frost fan!', 'Frost fans toppled', true),
+  },
+  teaSacks: {
+    name: 'Sacks of tea', mass: 24, body: ['box', 0.45, 0.25, 0.3], snd: 'thump', pop: 5,
+    parts: [B(0xd8c8a0, -0.2, 0.22, 0, 0.5, 0.44, 0.6), B(0xc8b890, 0.25, 0.22, 0, 0.45, 0.44, 0.55), B(0x3a7a2a, -0.2, 0.3, 0.31, 0.3, 0.2, 0.01)],
+    spill: [14, [0x3a6a2a, 0x5a8a3a, 0x8aa04a], 0.08, 4], award: aw('teaSacks', 100, 'Green tea everywhere!', 'Tea sacks burst'),
+  },
+  konbini: {
+    name: 'Konbini', body: ['box', 3.4, 1.6, 2.6], smash: { J: 700, bits: [22, [0xbfe3ea, WHITE, 0x1e8a4a, 0x2a62c8, 0xe8c21a], 0.22, 4] }, fx: 'glass', flam: 9, snd: 'glass',
+    parts: [B(0xf2f2ee, 0, 1.6, 0, 6.8, 3.2, 5.2), B(0x2a62c8, 0, 3.0, 0, 6.9, 0.3, 5.3), B(0x1e8a4a, 0, 2.75, 0, 6.9, 0.2, 5.3), B(0xbfe3ea, 0, 1.3, 2.62, 5.4, 2.1, 0.04),
+      B(WHITE, 2.4, 0.5, 2.9, 0.8, 1.0, 0.5), B(0x2a62c8, -2.6, 0.6, 2.85, 0.9, 1.2, 0.4), B(0xe8c21a, 0, 3.25, 2.66, 3.0, 0.35, 0.04)],
+    award: aw('konbini', 500, 'Through the konbini! Onigiri everywhere', 'Konbini demolished', true), awards: { clang: aw('konbiniKnock', 40, 'Rattled the konbini', 'Konbini rattled') },
+  },
+  pachinko: {
+    name: 'Pachinko machine', mass: 70, body: ['box', 0.4, 0.85, 0.25], snd: 'clang',
+    parts: [B(0xd8a830, 0, 0.85, 0, 0.8, 1.7, 0.5), B(0xbfe3ea, 0, 1.2, 0.26, 0.6, 0.7, 0.01), ...[0, 1, 2, 3].map((k) => S(BRIGHT[k], (k - 1.5) * 0.12, 1.2, 0.27, 0.04)), B(STEEL, 0, 0.6, 0.3, 0.5, 0.1, 0.12), B(RED, 0, 1.68, 0, 0.82, 0.1, 0.52)],
+    spill: [18, [0xd8dcdc, 0xb8bcc0], 0.05, 4], award: aw('pachinko', 200, 'Jackpot! Pachinko balls everywhere', 'Pachinko machines toppled'),
+  },
+  ferrisWheel: {
+    name: 'Ferris wheel', body: ['box', 1.6, 6, 1.6], topple: { J: 900 }, snd: 'clang', reach: 900,
+    parts: [B(WHITE, 1.2, 5.5, 0, 0.3, 11.4, 0.3, 0, 0, 0.15), B(WHITE, -1.2, 5.5, 0, 0.3, 11.4, 0.3, 0, 0, -0.15), B(WHITE, 0, 0.15, 0, 4, 0.3, 2),
+      ...Array.from({ length: 16 }, (_, k) => { const a = k / 16 * Math.PI * 2; return B(k % 2 ? 0xe84a6a : 0x3a7ae8, 0, 11 + Math.cos(a) * 8.6, Math.sin(a) * 8.6, 0.25, 3.4, 0.25, a, 0, 0); }),
+      ...Array.from({ length: 8 }, (_, k) => B(0xd8dcdc, 0, 11, 0, 0.12, 17, 0.12, k / 8 * Math.PI, 0, 0)),
+      ...Array.from({ length: 12 }, (_, k) => { const a = k / 12 * Math.PI * 2; return B(BRIGHT[k % 8], 0, 11 + Math.cos(a) * 8.6 - 0.8, Math.sin(a) * 8.6, 1.0, 1.1, 1.0); })],
+    award: aw('ferrisWheel', 1200, 'THE FERRIS WHEEL IS DOWN!!', 'Ferris wheels toppled', true),
+  },
+  teacups: {
+    name: 'Teacup ride', body: ['cyl', 3.0, 1.0], spin: 2, snd: 'china',
+    parts: [D(0xe8e0d0, 0, 0.1, 0, 3.4), C(0xd8a830, 0, 0.5, 0, 0.3, 1.0), ...[0, 1, 2, 3, 4].map((k) => C(BRIGHT[k + 1], Math.cos(k * 1.257) * 2.3, 0.5, Math.sin(k * 1.257) * 2.3, 0.55, 0.8))],
+    award: aw('teacups', 260, 'Spun the teacups!', 'Teacup rides spun'),
+  },
+  bumperCar: {
+    name: 'Bumper car', mass: 150, body: ['box', 0.65, 0.45, 0.95], snd: 'rubber', tints: [0xffffff, 0xffd0d0, 0xd0e0ff, 0xd8ffd0],
+    parts: [B(0x1a1a1e, 0, 0.18, 0, 1.4, 0.28, 2.0), B(0xe8281e, 0, 0.5, 0.1, 1.2, 0.45, 1.6), B(0x1a1a1e, 0, 0.8, -0.3, 0.9, 0.2, 0.5), C(STEEL, 0, 1.6, -0.7, 0.03, 1.8)],
+    award: aw('bumperCar', 180, 'Bumper car!', 'Bumper cars bumped'),
+  },
+  coasterCar: {
+    name: 'Coaster car', mass: 300, body: ['box', 0.75, 0.55, 1.4], snd: 'clang', fly: 3,
+    parts: [B(0xe8c21a, 0, 0.55, 0, 1.5, 0.7, 2.8), B(0x1a1a1e, 0, 0.95, 0.5, 1.2, 0.2, 0.6), B(0x1a1a1e, 0, 0.95, -0.6, 1.2, 0.2, 0.6), K(0xe8281e, 0, 0.6, 1.6, 0.6, 0.6, Math.PI / 2, 0, 0), W(BLACK, 0, 0.15, 0.9, 0.15, 1.3), W(BLACK, 0, 0.15, -0.9, 0.15, 1.3)],
+    award: aw('coasterCar', 300, 'Derailed a coaster car!', 'Coaster cars derailed'),
+  },
   // ------------------------------------------------------------------ Ghandruk (Nepal)
   waterDrum: {
     name: 'Blue water drum', mass: 22, body: ['cyl', 0.29, 0.9], snd: 'plastic', roll: true, tints: [0xffffff, 0xd8e8ff],

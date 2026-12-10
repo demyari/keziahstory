@@ -139,3 +139,23 @@ test('two players: the host\'s Ramps switch reaches the joiner with the spot', a
   assert.equal(got[0].ramps, true); assert.equal(got[0].siteId, 'trig');
   assert.equal(join.ramps, true);
 });
+
+test('area kickers (Fuji): built into the ground from the terrain, found by the grid, and none on top of a stage ramp (1.29)', async () => {
+  const { areaRampDefs } = await import('../js/world/ramps.js');
+  const t = new Terrain();
+  const fake = { features: [{ type: 'kicker', x: 0, z: 0, dx: 0, dz: -1, L: 8, W: 7, lip: 0.45 }, { type: 'kicker', x: 300, z: 200, dx: 1, dz: 0, L: 7, W: 7, lip: 0.4 }] };
+  const stage = [{ kind: 'kicker', x: 300, z: 205, dx: 0, dz: -1, L: 8, W: 6, lip: 0.4 }];
+  const defs = areaRampDefs(fake, stage);
+  assert.equal(defs.length, 1, 'the one beside a stage ramp is dropped');
+  assert.ok(defs[0].area && defs[0].x === 0);
+  const rs = new RampSet(t, defs);
+  const h0 = t.heightAt(0, 0);
+  // along the kicker the surface rises toward the lip and stands above the hill there
+  const H = (x, z) => rs.heightAt(x, z, t.heightAt(x, z));
+  const a = H(0, -0.5), m = H(0, -4), lip = H(0, -7.9);
+  assert.ok(Number.isFinite(a) && Number.isFinite(lip), `${a} ${lip}`);
+  assert.ok(lip - t.heightAt(0, -7.9) > m - t.heightAt(0, -4) && m - t.heightAt(0, -4) > a - t.heightAt(0, -0.5) - 1e-9, `rises toward the lip: ${a} ${m} ${lip}`);
+  assert.ok(lip > t.heightAt(0, -7.9) + 0.3, 'the lip stands proud of the hill');
+  assert.ok(rs.rampAt(0, -4) === 0 && rs.rampAt(60, 60) === -1, 'found where it is, not elsewhere');
+  assert.ok(H(60, 60) === t.heightAt(60, 60) && h0 === t.heightAt(0, 0), 'the hill elsewhere is untouched');
+});

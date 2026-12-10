@@ -211,3 +211,23 @@ test('a settling tyre: no shoves, no new fire, no more points for burning, and t
   assert.ok(Math.hypot(b.position.x - p.x, b.position.z - p.z) < 6, `and comes to rest below the wire, after a fall of over 12 m (${Math.hypot(b.position.x - p.x, b.position.z - p.z).toFixed(1)} m, ${b.state}, ${b.stats.speed.toFixed(1)} m/s)`);
   mayhem.end();
 });
+
+test('a speed pad (onsen vent, flume, ice) adds speed the way the tyre is going, up to its cap, and never past it (1.29)', () => {
+  const b = start(0, 520, 0, -1, 10);
+  const v0 = Math.hypot(b.velocity.x, b.velocity.z);
+  mayhem.onEvent('stuff', { what: 'zone', push: 6, cap: 30, x: 0, y: 0, z: 520 }, true);
+  const v1 = Math.hypot(b.velocity.x, b.velocity.z);
+  assert.ok(Math.abs(v1 - v0 - 6) < 1e-6, `pushed by 6: ${v0} -> ${v1}`);
+  assert.ok(Math.abs(b.velocity.x / v1) < 1e-6 && b.velocity.z < 0, 'still going the same way');
+  for (let k = 0; k < 10; k++) mayhem.onEvent('stuff', { what: 'zone', push: 6, cap: 30, x: 0, y: 0, z: 520 }, true);
+  assert.ok(Math.abs(Math.hypot(b.velocity.x, b.velocity.z) - 30) < 1e-6, 'a row of pads stops at the cap');
+});
+
+test('a big boom can say what blew up (the petrol station, not always the servo) (1.29)', () => {
+  start(0, 520);
+  mayhem.onEvent('stuff', { what: 'boom', boom: 17, x: 0, y: 0, z: 400, toast: '💥 There goes the petrol station' }, true);
+  assert.ok(toasts.includes('💥 There goes the petrol station'), toasts.join('|'));
+  toasts.length = 0;
+  mayhem.onEvent('stuff', { what: 'boom', boom: 17, x: 0, y: 0, z: 400 }, true);
+  assert.ok(toasts.includes('💥 There goes the servo'), toasts.join('|'));
+});

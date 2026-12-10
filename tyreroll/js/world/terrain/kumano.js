@@ -73,6 +73,19 @@ const PROFILE = [
 const shoreZ = (x) => -722 + 26 * Math.sin(x / 230 + 0.4) + 12 * Math.sin(x / 97);
 // the railway: its line across the bottom and the height of the track
 export const RAIL = { z: (x) => -548 + 22 * Math.sin(x / 410 + 0.3), y: 11.5, hw: 4.5, side: 1.6 };
+// the station on the embankment: its platform stands `up` over the track along the uphill side from x0 to x1, w wide
+// (props/railway.js draws the track, the masts and wires, the platform's canopy and the station house behind it)
+export const STATION = { x0: 110, x1: 300, w: 9, up: 0.9, name: 'Fujiyoshida station' };
+// level ground for the set pieces (props/kits.js layoutKumano fills them): [type, name, x, z, half width, half depth, yaw]
+const PADS = [
+  ['festival', 'Summer festival', -90, -462, 42, 24, 0],
+  ['onsen', 'Onsen ryokan', 525, -205, 24, 17, 0.3],
+  ['gasStation', 'Petrol station', 690, -350, 16, 11, 0],
+  ['brewery', 'Sake brewery', -420, -472, 26, 15, 0],
+  ['funPark', 'Fuji fun park', 430, -462, 50, 26, 0],
+  ['teaFactory', 'Tea factory', -60, -95, 18, 12, 0.2],
+  ['skiLodge', 'Ski lodge', -800, 640, 14, 10, 0.5],
+];
 // the gully down the flank: control points (top to bottom); it carries on as a dry stream bed to the village
 const GULLY = [{ x: -300, z: 1060 }, { x: -285, z: 900 }, { x: -262, z: 740 }, { x: -225, z: 590 }, { x: -190, z: 440 }, { x: -150, z: 300 },
   { x: -130, z: 170 }, { x: -150, z: 40 }, { x: -200, z: -100 }, { x: -230, z: -260 }, { x: -260, z: -380 }];
@@ -250,6 +263,19 @@ export function buildKumano(seed) {
     const side = top - (d - RAIL.hw) * RAIL.side;                       // (1:0.6 sides: steep, a ramp)
     if (cur < side) h[idx] = side; else if (cur > top) h[idx] = lerp(top, cur, smoothstep(RAIL.hw, RAIL.hw + 12, d));
   });
+  // the station: the embankment widened on the uphill side into a platform a little over the rails, its far side as steep
+  // as the embankment's (a tyre coming down the hill takes off from it, onto the platform or over it)
+  { const S = STATION, top = RAIL.y + S.up;
+    stampPolyline(grid, rail, RAIL.hw + S.w + 16, (idx, d) => {
+      const x = X0 + (idx % N) * CELL, z = X0 + Math.floor(idx / N) * CELL;
+      if (x < S.x0 - 12 || x > S.x1 + 12 || z < RAIL.z(x) || d < RAIL.hw) return;
+      const k = smoothstep(S.x0 - 12, S.x0, x) * (1 - smoothstep(S.x1, S.x1 + 12, x));      // (it ramps down at the two ends)
+      const edge = RAIL.hw + S.w * k;
+      if (d < edge) { h[idx] = lerp(RAIL.y, top, smoothstep(RAIL.hw, RAIL.hw + 1.2, d) * k); flags[idx] |= F.SEALED; return; }
+      const side = RAIL.y + S.up * k - (d - edge) * RAIL.side;
+      if (h[idx] < side) h[idx] = side;
+    });
+    features.push({ type: 'station', name: S.name, x0: S.x0, x1: S.x1, w: S.w, y: round1(top), hw: RAIL.hw }); }
   features.push({ type: 'railway', name: 'Shinkansen', points: polyToPoints(rail, 2), y: RAIL.y, hw: RAIL.hw });
   // ---------- 3. roads ----------
   const valley = [];
@@ -326,6 +352,17 @@ export function buildKumano(seed) {
     houses.push({ x: round1(hx), z: round1(hz), y: round1(y), yaw: Math.round(yaw * 1000) / 1000, w: round1(w), d: round1(d), kind: rnd() < 0.25 ? 'thatch' : 'tile' });
   }
   features.push({ type: 'village', name: 'Fujiyoshida', houses });
+  // the set pieces' level ground (sealed: a yard, a forecourt, a festival ground)
+  for (const [type, name, x, z, hw, hd, yaw] of PADS) {
+    const y = flattenRect(h, grid, { x, z }, hw, hd, yaw, 10);
+    if (type !== 'skiLodge') stampDisc(grid, x, z, Math.hypot(hw, hd), (idx) => {
+      const i = idx % N, j = (idx / N) | 0, dx = X0 + i * CELL - x, dz = X0 + j * CELL - z, c = Math.cos(yaw), sn = Math.sin(yaw);
+      if (Math.abs(dx * c - dz * sn) <= hw - 1 && Math.abs(dx * sn + dz * c) <= hd - 1) flags[idx] |= type === 'festival' || type === 'teaFactory' ? F.GRAVEL : F.SEALED;
+    });
+    features.push({ type, name, x, z, y: round1(y), hw, hd, yaw });
+  }
+  // the fireworks launch site on the lake shore (the summer festival's display goes up over the water)
+  { const fx = 330, fz = round1(shoreZ(330) + 14); features.push({ type: 'fireworksSite', name: 'Fireworks launch site', x: fx, z: fz, hw: 34, hd: 6, yaw: 0 }); }
   // wet paddies on the flats between the railway and the lake road
   const wet = (x, z, hh) => {
     if (hh < 3.2 || hh > 10 || z > RAIL.z(x) - 22 || z < shoreZ(x) + 60 || Math.abs(x) > 900) return false;
@@ -372,6 +409,8 @@ export function buildKumano(seed) {
     flattenPad(h, grid, { x: d.x, z: d.z }, 6, 9);
     sites.push(site(h, d));
   }
+  // ---------- 5b. jumps built into the hill: a kicker on every open slope (world/ramps.js areaRampDefs) ----------
+  placeKickers(A, sites, cone, lavaM, seed);
   // ---------- 6. ground ----------
   const out = finishArea(A, {
     sites, roads: A.roads, waters: [], paddies: true, paddocks: [],
@@ -480,4 +519,66 @@ function buildHighway(A) {
     portal: { x: X, z: W.portalZ, y: round1(yOf(pl.s[at(W.portalZ)])) }, portal2: { x: W.portal2X, z: 597, y: round1(yOf(pl.s[pl.x.findIndex((x) => x >= W.portal2X)])) },
     plaza: { x: X, z: W.plazaZ, y: round1(yAt[kp]) }, end2 });
   return mown;
+}
+
+/**
+ * Kickers all over the open hill (the user, 2026-12-10: things to hit that speed the tyre up, everywhere, not only on the
+ * runs): one about every 85 m where the ground falls steadily, pointing straight down it, on grass, tea, ash or snow
+ * (snow gets a ski jump), never on a road, a path, the water, the paddies, the bamboo, a lava tongue, a spot's launch,
+ * or the ground of a building or set piece. Each is a 'kicker' feature: world/ramps.js builds it into the surface.
+ */
+function placeKickers(A, sites, cone, lavaM, seed) {
+  const { h, flags, features } = A;
+  const rnd = mulberry32(hashSeed(seed, 77));
+  const hAt = (x, z) => heightAtGrid(h, x, z);
+  const flagAt = (x, z) => { const i = Math.round((x - X0) / CELL), j = Math.round((z - X0) / CELL); return i < 0 || j < 0 || i >= N || j >= N ? 0xff : flags[j * N + i]; };
+  const idxAt = (x, z) => { const i = Math.round((x - X0) / CELL), j = Math.round((z - X0) / CELL); return clamp(j, 0, N - 1) * N + clamp(i, 0, N - 1); };
+  // what stands where: discs [x, z, r] nothing may overlap
+  const keepOut = [];
+  for (const s of sites) keepOut.push([s.position.x, s.position.z, 45]);
+  for (const f of features) {
+    if (f.type === 'village') for (const q of f.houses) keepOut.push([q.x, q.z, 16]);
+    else if (f.type === 'huts') for (const q of f.huts) keepOut.push([q.x, q.z, 16]);
+    else if (f.type === 'shrineSite' || f.type === 'pagodaSite') keepOut.push([f.x, f.z, 30]);
+    else if (f.type === 'toriiRow') for (const q of f.gates) keepOut.push([q.x, q.z, 10]);
+    else if (f.type === 'bamboo') keepOut.push([f.x, f.z, f.r + 12]);
+    else if (f.type === 'craterCamp') keepOut.push([f.x, f.z, f.r * 1.8]);
+    else if (f.type === 'saboDam') for (const q of f.pts) keepOut.push([q.x, q.z, 18]);
+    else if (f.type === 'bridge') keepOut.push([(f.x0 + f.x1) / 2, (f.z0 + f.z1) / 2, 30]);
+    else if (f.hw && f.hd && Number.isFinite(f.x)) keepOut.push([f.x, f.z, Math.hypot(f.hw, f.hd) + 12]);
+    else if (f.type === 'highway') for (const q of f.pts) keepOut.push([q.x, q.z, 20]);
+  }
+  const SP = 105, out = [];
+  for (let gz = -960; gz <= 960; gz += SP) for (let gx = -960; gx <= 960; gx += SP) {
+    for (let tries = 0; tries < 4; tries++) {
+      const x = gx + (rnd() - 0.5) * SP * 0.6, z = gz + (rnd() - 0.5) * SP * 0.6;
+      if (Math.abs(x) > 925 || Math.abs(z) > 925) continue;
+      const gxs = (hAt(x + 6, z) - hAt(x - 6, z)) / 12, gzs = (hAt(x, z + 6) - hAt(x, z - 6)) / 12, sl = Math.hypot(gxs, gzs);
+      if (sl < 0.06 || sl > 0.7) continue;                          // (flat ground: the speed pads are there instead)
+      const dx = -gxs / sl, dz = -gzs / sl, hy = hAt(x, z);
+      if (hy < 3) continue;
+      const k0 = idxAt(x, z), snow = cone[k0] > 0.3 && hy > 300;
+      const L = snow ? 14 : 6 + rnd() * 2.5, W = snow ? 8 : 6.5 + rnd() * 1.5, lip = snow ? 0.32 : 0.36 + rnd() * 0.14;
+      // the whole ramp and its run-out on open ground, little side slope across its entry
+      let bad = false, lo = Infinity, hi = -Infinity;
+      for (let a = -4; a <= L + 10 && !bad; a += 2) for (let u = -W / 2 - 3; u <= W / 2 + 3; u += 2) {
+        const px = x + dx * a - dz * u, pz = z + dz * a + dx * u, f = flagAt(px, pz);
+        if (f & (F.SEALED | F.GRAVEL | F.POND | F.PADDY | F.SCRUB) || hAt(px, pz) < 1.5 || lavaM[idxAt(px, pz)] > 0.3) { bad = true; break; }
+        // (off the railway embankment and its banks: a tyre the train throws must land on plain ground)
+        if (Math.abs(pz - RAIL.z(px)) < RAIL.hw + 16) { bad = true; break; }
+        if (a === 0 && Math.abs(u) <= W / 2) { const g = hAt(px, pz); lo = Math.min(lo, g); hi = Math.max(hi, g); }
+      }
+      if (bad || hi - lo > W * 0.2) continue;
+      // (a kicker whose lip ends up level with the hill, where the ground rises under it, is no jump: ramps.js's deck)
+      const m0 = (hAt(x + dx * 6, z + dz * 6) - hAt(x - dx * 6, z - dz * 6)) / 12;
+      if (hy + m0 * L + (lip - m0) * L / 2 - hAt(x + dx * L, z + dz * L) < (snow ? 1.4 : 1.0)) continue;
+      const mx = x + dx * L / 2, mz = z + dz * L / 2;
+      if (keepOut.some(([kx, kz, r]) => Math.hypot(kx - mx, kz - mz) < r + L / 2)) continue;
+      if (out.some((o) => Math.hypot(o.x - x, o.z - z) < 72)) continue;
+      out.push({ type: 'kicker', kind: snow ? 'ski' : 'kicker', name: snow ? 'Ski jump' : 'Kicker', x: round1(x), z: round1(z),
+        dx: Math.round(dx * 1000) / 1000, dz: Math.round(dz * 1000) / 1000, L: round1(L), W: round1(W), lip: Math.round(lip * 100) / 100 });
+      break;
+    }
+  }
+  features.push(...out);
 }

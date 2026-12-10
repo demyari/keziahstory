@@ -3,7 +3,7 @@
 import { buildWheelSpec } from '../../js/data/tyres.js';
 import { TyreBody } from '../../js/physics/tyreBody.js';
 import { throwLimits } from '../../js/physics/throw.js';
-import { RampSet, launchRampDef } from '../../js/world/ramps.js';
+import { RampSet, launchRampDef, areaRampDefs } from '../../js/world/ramps.js';
 import { RunEnd } from '../../js/game/runEnd.js';
 
 export const WHEELS = [['car', 'steel', 1], ['car', 'none', 1], ['roadBike', 'bikeSpoked', 0], ['mtb', 'bikeSpoked', 0], ['truck', 'truckSteel', 1],
@@ -17,8 +17,9 @@ export const WHEELS = [['car', 'steel', 1], ['car', 'none', 1], ['roadBike', 'bi
 export function simulateThrows(terrain, props, site, { wheels = WHEELS, aims = [0], powers = [1], stage = [], seconds = 100 } = {}) {
   const runs = [];
   for (const aim of aims) {
-    terrain.setRamps(new RampSet(terrain, [launchRampDef(site, aim), ...stage]));
-    if (props.keepOff) props.keepOff(stage);        // (as the game does: ramps clear their own ground)
+    const own = areaRampDefs(terrain, stage);       // (the place's own jumps, as the game builds them)
+    terrain.setRamps(new RampSet(terrain, [launchRampDef(site, aim), ...stage, ...own]));
+    if (props.keepOff) props.keepOff([...stage, ...own]);        // (as the game does: ramps clear their own ground)
     const stand = { x: site.position.x, y: terrain.heightAt(site.position.x, site.position.z), z: site.position.z };
     for (const [tid, rid, si] of wheels) for (const power of powers) {
       const spec = buildWheelSpec(tid, rid, si), lim = throwLimits(spec);
