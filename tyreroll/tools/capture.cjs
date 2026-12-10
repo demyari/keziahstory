@@ -14,6 +14,8 @@
 //   looks      the same views in each area (aim, wide, nearest building, chase at 4 s), HUD hidden; --sites a,b
 //   chat       the two-player chat panel, open, at two phone sizes
 //   restore    the WebGL context lost and given back: the baked shadows and reflections must come back
+//   career     1.33: Rank 1 with its next-unlock card, the Shed Rank Road, Settings open (Reset Career, Sandbox) and
+//              closed by a tap on the backdrop, and the Shed opened from Kumano's Toll Road (the sky studio)
 //   look=x,y,z,tx,ty,tz   one picture from a camera at x,y,z looking at tx,ty,tz
 //
 // Options
@@ -145,6 +147,36 @@ const PHONE_SIZES = [[915, 412], [780, 360], [960, 432], [1280, 720], [640, 360]
       const t0 = await page.evaluate(() => { window.__tyre.rollAgain(); return window.__tyre.perf.againMs; });
       await settle(page, 600); await shot(page, dir, '7-roll-again');
       console.log(`  roll again: back on the pad in ${t0} ms (the spec: under 250)`);
+      await page.close();
+    },
+    async career() {
+      const dir = outDir('career');
+      let page = await open(opt.size, 'runs=4');
+      await settle(page, 2500);
+      const card = await page.evaluate(() => { const c = document.querySelector('.sh-next'); return { text: c.innerText, rank: window.__tyre.prog.rank, off: c.classList.contains('is-off') }; });
+      if (card.rank !== 1 || card.off || !/RANK 1 → NEXT: Tractor Tyre \(0\/3 Goals\)/.test(card.text)) report.errors.push('career: the Rank 1 card is not right: ' + JSON.stringify(card));
+      await shot(page, dir, '1-ready-rank1', card.text.split('\n')[0]); await checkTargets(page, 'ready rank 1');
+      await page.evaluate(() => window.__tyre.openRankRoad());
+      await settle(page, 900); await shot(page, dir, '2-rank-road'); await checkTargets(page, 'rank road');
+      await page.evaluate(() => window.__tyre.closeRankRoad());
+      await page.evaluate(() => window.__tyre.openGear('home'));
+      await settle(page, 900); await shot(page, dir, '3-settings-open'); await checkTargets(page, 'settings');
+      const rows = await page.evaluate(() => [...document.querySelectorAll('.sh-gearcard .sh-set-l > span')].map((e) => e.textContent));
+      for (const want of ['Reset Career to Rank 1', 'Sandbox: Unlock Everything']) if (!rows.includes(want)) report.errors.push(`career: Settings has no "${want}" row`);
+      // a tap on the backdrop, at its top-left corner (outside the card): closed, and the pad takes touches again
+      await page.mouse.click(6, page.viewportSize().height - 6);
+      await settle(page, 700);
+      const after = await page.evaluate(() => ({ open: !!window.__tyre.shell.gearMode, touch: window.__tyre.touch.mode, scrim: getComputedStyle(document.querySelector('.sh-scrim')).pointerEvents }));
+      if (after.open || after.touch !== 'aim') report.errors.push('career: the backdrop did not close Settings: ' + JSON.stringify(after));
+      await shot(page, dir, '4-settings-closed', JSON.stringify(after));
+      await page.close();
+      page = await open(opt.size, 'rank=7&runs=4&site=kmHighway');
+      await settle(page, 2500);
+      await page.evaluate(() => window.__tyre.openShed());
+      await settle(page, 1500);
+      const cam = await page.evaluate(() => { const c = window.__tyre.rig.camera; return { y: +c.position.y.toFixed(1), near: c.near, area: window.__tyre.area }; });
+      if (cam.y < 590 || cam.near > 0.08) report.errors.push('career: the Shed camera is not in the sky studio: ' + JSON.stringify(cam));
+      await shot(page, dir, '5-shed-toll-road', JSON.stringify(cam)); await checkTargets(page, 'shed toll road');
       await page.close();
     },
     // the share picture (the polaroid) after an ordinary run: written as 1-share.png from the game's own canvas
