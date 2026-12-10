@@ -40,7 +40,7 @@ export const SITES = [
   { id: 'fjHairpins', name: 'Hairpins', difficulty: 3, theme: 'road', road: true, x: 0, z: 0,
     description: 'Start on the mountain road. See how many hairpins she takes before the forest does.' },
   { id: 'fjPagoda', name: 'Chureito Pagoda', difficulty: 2, theme: 'pagoda', x: -560, z: -265, aim: { x: -520, z: -760 },
-    description: 'From the pagoda on the knoll: down the stairs, over the bullet train line and into the lake.' },
+    description: 'From the pagoda on the knoll, Fuji at your back: down past the shrine and into the village.' },
 ];
 
 // The expressway (1.26): x of the straight down from the top edge; z of the tunnel mouth, the toll plaza and where the
