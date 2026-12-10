@@ -157,3 +157,24 @@ To add:
 - Lake shore: fishing boats, kayaks, campers with barbecues
 - Cherry trees in bloom along the roads
 - A wind-chime festival line that rings when the tyre passes through
+
+### Built in 1.29
+
+- Track: grey slab bed, concrete sleepers every 2 m, two pairs of rails, contact wire and catenary over each line,
+  masts every 50 m (they topple), the station with a concrete platform, its edge and tactile strip, roofs, benches,
+  vending machines, ekiben carts, passengers, signs and signals, the station house with commuters and pachinko
+- No level crossing: real shinkansen lines never cross a road at grade (the road passes under the embankment), so
+  one would be the kind of fake 22b forbids
+- 209 kickers and ski jumps built into the ground across the whole hill (world/ramps.js area ramps)
+- Festival with yagura, taiko, stalls, lanterns, goldfish pools, mikoshi with bearers, sumo ring and dancers; the
+  fireworks site on the shore (racks chain into each other); the onsen with steam vents that launch; petrol station
+  whose tank takes the forecourt with it; sake brewery; fun park (ferris wheel, teacups, bumper cars, coaster, static
+  for now); tea factory, frost fans and tea sacks; ski field with chairlift (static), snow cannons, ice, snowmen and
+  kamakura; flume lines and sumo rings on the flats; propane at most houses; shrine bell, ema, omikuji
+- Fields over the open middle of the hill: shibazakura (pink moss phlox) with viewing towers, solar farms with
+  inverters that blow, vinyl greenhouses, sunflower and lavender fields, irrigation sprinklers that launch, fertiliser
+  silos that explode
+- Every 100 m square of land: at least one thing that speeds the tyre up, one that blows up, and ten things in all
+
+Still to do: the maglev, the cable car, paragliders, the coaster cars and the chairlift chairs moving, deer and
+macaques, cherry trees, snow sheds on the hairpins, an ash landslide.
