@@ -33,7 +33,7 @@ import { applyLook, lookItems, trailOf, trailColour, puffColours, cosmeticById }
 import { Sfx } from './audio/sfx.js';
 import { seaNear, SheepCalls } from './audio/ambience.js';
 import { Targets } from './game/targets.js';
-import { RampSet, launchRampDef, areaRampDefs, theirRampChanged, rampLevel, RAMP_LEVELS, RAMP_NORMAL } from './world/ramps.js';
+import { RampSet, launchRampDef, areaRampDefs, theirRampChanged, rampLevel, RAMP_LEVELS, RAMP_NORMAL, clearAreaRamps } from './world/ramps.js';
 import { RAMP_DATA } from './world/rampData.js';
 import { Lobby } from './ui/lobby.js';
 import { Chat } from './ui/chat.js';
@@ -528,6 +528,7 @@ async function swapArea(id) {
 function dropWorld() {
   if (baked) { baked.off(); baked.dirty.clear(); baked.touched.clear(); }
   rampMarks = []; areaRampKey = '';
+  clearAreaRamps();                 // (the place's kept ramps hold its terrain and their tiles: let them go; review 2, 1.29)
   for (const o of [terrain && terrain.mesh, props && props.mesh, grass && grass.mesh, tracks && tracks.mesh, targets && targets.mesh]) if (o) { scene.remove(o); disposeTree(o); }
   if (grass) grass.dispose();
   terrain = props = grass = tracks = targets = null;

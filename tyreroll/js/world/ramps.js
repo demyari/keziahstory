@@ -184,6 +184,11 @@ const NONE = [];
 // The place's own ramps are the same whichever spot is picked: built (and drawn) once per place and kept here, so a
 // spot change only rebuilds the launch ramp and the stage's few (review 1.29: 210 kickers rebuilt on every preview)
 const AREA_CACHE = { terrain: null, key: '', ramps: null, tiles: null };
+/** Let the kept ramps of the place go (main.js, on leaving a place: they hold its terrain and their tiles' buffers). */
+export function clearAreaRamps() {
+  if (AREA_CACHE.tiles) for (const m of AREA_CACHE.tiles) { if (m.parent) m.parent.remove(m); m.geometry.dispose(); }
+  Object.assign(AREA_CACHE, { terrain: null, key: '', ramps: null, tiles: null });
+}
 const areaKeyOf = (defs) => defs.map((d) => `${d.kind},${d.x},${d.z},${d.dx},${d.dz},${d.L},${d.W},${d.lip}`).join('|');
 const GRID = 32, GRID_OFF = 1200, GRID_N = 75;    // (the area ramps are looked up by 32 m cell: there can be a hundred)
 
@@ -205,7 +210,9 @@ export class RampSet {
       Object.assign(AREA_CACHE, { terrain, key: akey, ramps: own, tiles: null });
     }
     this.ramps = defs.slice(0, this.firstArea).map((d, i) => buildRamp(terrain, d, i));
-    if (own) own.forEach((r, k) => { r.index = this.firstArea + k; this.ramps.push(r); });
+    // (a kept ramp takes its place in this set: its index, and the ground the tyre feels on it, which names it to the
+    // scoring; review 2, 1.29: a different number of launch ramps ahead of it had it score as another ramp)
+    if (own) own.forEach((r, k) => { r.index = r.ground.rampIndex = this.firstArea + k; this.ramps.push(r); });
     this.count = this.ramps.length;
     this.loose = this.ramps.slice(0, this.firstArea);
     this.cells = null;
