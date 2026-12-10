@@ -16,6 +16,10 @@ export const WHEELS = [['car', 'steel', 1], ['car', 'none', 1], ['roadBike', 'bi
  */
 export function simulateThrows(terrain, props, site, { wheels = WHEELS, aims = [0], powers = [1], stage = [], seconds = 100 } = {}) {
   const runs = [];
+  // PLAN_QUICK=1: a rough plan in minutes for trying a map out: the car tyre only, full power, three aims
+  // (PLAN_QUICK=car: the car tyre only, every aim and power: enough crossings for plan-targets' hoops)
+  if (process.env.PLAN_QUICK === 'car') wheels = wheels.slice(0, 1);
+  else if (process.env.PLAN_QUICK) { aims = aims.length > 3 ? [aims[0], aims[aims.length >> 1], aims[aims.length - 1]] : aims; powers = powers.slice(-1); wheels = wheels.slice(0, 1); }
   for (const aim of aims) {
     const own = areaRampDefs(terrain, stage);       // (the place's own jumps, as the game builds them)
     terrain.setRamps(new RampSet(terrain, [launchRampDef(site, aim), ...stage, ...own]));
