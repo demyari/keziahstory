@@ -39,11 +39,11 @@ export const SPOT_MEDALS = {
   wreckers: [1300, 2800, 13000],
   possumRun: [6300, 12000, 25000],
   bigAir: [4200, 7700, 14000],
-  // Fuji (Japan, 1.28): `node tools/spot-scores.cjs 300 1 3 fjTea,fjAsh,fjSnow,fjGully,kmHighway,fjLava,fjHairpins,fjPagoda`
-  fjTea: [1400, 3500, 15000],
-  fjAsh: [4200, 8700, 19000],
-  fjSnow: [3300, 7400, 18000],
-  fjGully: [3300, 8400, 24000],
+  // Fuji (Japan, 1.29, measured again after every square was filled): `node tools/spot-scores.cjs 300 1 3 fjTea,fjAsh,fjSnow,fjGully,kmHighway,fjLava,fjHairpins,fjPagoda`
+  fjTea: [1600, 4900, 15000],
+  fjAsh: [4800, 10000, 23000],
+  fjSnow: [4500, 7900, 19000],
+  fjGully: [3300, 8300, 18000],
   kmHighway: [3900, 9000, 23000],             // (the Toll Road, new in 1.26; measured again with Fuji below the cliff)
   fjLava: [2200, 8100, 19000],
   fjHairpins: [3300, 6900, 14000],
