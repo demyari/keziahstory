@@ -124,6 +124,7 @@ export class StuffSystem {
     const base = opts.y != null ? opts.y : this.terrain.heightAt(x, z);
     const b = T.body;
     const hy = !b ? 0 : b[0] === 'box' ? b[2] : b[0] === 'cyl' ? b[2] / 2 : b[1];
+    this._cells = null;           // (the blast grid is built again, with this in it, at the next bang)
     const o = {
       type, T, id: this._id++, x0: x, z0: z, y0: base + hy + (T.lift || 0), yaw0: yaw, hy, base,
       x, z, y: 0, yaw, q: new THREE.Quaternion(), vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0,
@@ -782,7 +783,7 @@ export class StuffSystem {
     }
     this.active.length = 0;
     for (const o of this._strays) o.stray = false;
-    this._strays.length = 0; this._cells = null;
+    this._strays.length = 0;      // (the grid stays: a reset sends things home, and home is where the grid has them)
     for (const mesh of this.meshes.values()) { mesh.userData.stale = false; if (mesh.userData.items) this._pack(mesh); mesh.computeBoundingSphere(); }
     return col;
   }
