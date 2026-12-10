@@ -279,3 +279,16 @@ test('?rank, ?runs and ?sandbox are for checks: they change this session only, n
   const main = readFileSync(new URL('../js/main.js', import.meta.url), 'utf8');
   assert.match(main, /function saveProg\(\) \{ if \(progSave\)/, 'main.js saves only when checkParams says so');
 });
+
+test('a mission that is done shows its full count, never 0/100 (on the card and on a rank-up result)', async () => {
+  const { missionDoneText } = await import('../js/game/progression.js');
+  let p = start();
+  p = recordRun(p, { distance: 383 }).p;           // roll100 met in one throw: it never had a "best" recorded
+  const row = missionCard(p).find((m) => m.id === 'roll100');
+  assert.equal(row.done, true);
+  assert.equal(row.progress, '100/100 m');
+  assert.equal(typeof missionDoneText, 'function');
+  assert.equal(missionDoneText('roll100'), '100/100 m');
+  assert.equal(missionDoneText('score500'), '500/500');
+  assert.equal(missionDoneText('no-such-mission'), '');
+});

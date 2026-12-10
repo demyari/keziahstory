@@ -256,12 +256,20 @@ export function unlocked(p, what) { return !!p && (p.sandbox || p.rank >= rankFo
 /** First-time flow: before the first throw is over, the screen has no buttons at all. */
 export function ftue(p) { return !!p && p.runs === 0 && !p.sandbox; }
 
-function progressText(p, m) {
+function progressText(p, m, done = false) {
+  if (done) return doneText(m);
   if (m.meter) return `${fmtUnit(Math.min(m.target, p.best[m.id] || 0), m.unit)}/${fmtUnit(m.target, m.unit)}${m.unit.post || ''}`;
   if (m.goal && m.set) return `${Math.min(m.goal, (p.seen[m.id] || []).length)}/${m.goal}`;
   if (m.goal) return `${Math.min(m.goal, p.count[m.id] || 0)}/${m.goal}`;
   return '';
 }
+function doneText(m) {
+  if (m.meter) return `${fmtUnit(m.target, m.unit)}/${fmtUnit(m.target, m.unit)}${m.unit.post || ''}`;
+  if (m.goal) return `${m.goal}/${m.goal}`;
+  return '';
+}
+/** A mission's counter once it is done ("100/100 m"): a mission met in one throw never had a best kept. */
+export function missionDoneText(id) { const m = MISSION.get(id); return m ? doneText(m) : ''; }
 export function activeMissions(p) {
   return p.active.map((id) => { const m = MISSION.get(id); return { id, text: m.text, reward: m.reward, done: false, progress: progressText(p, m) }; });
 }
@@ -310,7 +318,10 @@ export function recordRun(prev, run) {
 /** The card's list: the three active missions with ticks for the ones already done this rank. */
 export function missionCard(p, fresh = []) {
   const doneNow = new Set(p.doneNow || []);
-  return activeMissions(p).map((m) => ({ ...m, done: doneNow.has(m.id), fresh: fresh.includes(m.id) }));
+  return activeMissions(p).map((m) => {
+    const done = doneNow.has(m.id);
+    return { ...m, done, progress: done ? missionDoneText(m.id) : m.progress, fresh: fresh.includes(m.id) };
+  });
 }
 
 // ------------------------------------------------------------------ the shed

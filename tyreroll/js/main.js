@@ -36,7 +36,7 @@ import { TouchRig } from './ui/touchRig.js';
 import { Workbench, SpotPins, studioHide, studioShow } from './render/shellProps.js';
 import { SettingsModal, returnStateOf, inputModeFor, guard } from './ui/settingsModal.js';
 import { recordRun, spotMedal } from './game/records.js';
-import { loadProgress, saveProgress, checkParams, recordRun as progressRun, missionCard, unlocked, ftue, affordable, rankFor, shedTyre, ownsItem, buyItem, SHED_TYRES, RIM_PRICES, UNLOCKS, MAX_RANK, RANK_BANNER_MS, ACTIVE, nextUnlock, nextHeader, rankRoad, lockLabel, resetCareer, isSignature } from './game/progression.js';
+import { loadProgress, saveProgress, checkParams, recordRun as progressRun, missionCard, unlocked, ftue, affordable, rankFor, shedTyre, ownsItem, buyItem, SHED_TYRES, RIM_PRICES, UNLOCKS, MAX_RANK, RANK_BANNER_MS, ACTIVE, nextUnlock, nextHeader, rankRoad, lockLabel, resetCareer, isSignature, missionDoneText } from './game/progression.js';
 import { loadPicks, savePicks, throwSelection, shedStats } from './game/selection.js';
 import { AboutSection } from './ui/aboutSection.js';
 import { throwsFromText, LEARN_THROWS } from './game/learning.js';
@@ -1264,7 +1264,7 @@ function showRunEnd(result, opts = {}) {
   }
   const coins = payout(result.total, { personalBest: !!res.personalBest, won: !!opts.won }, extra);
   // (a rank-up: the three just finished, all ticked; the new three are on the gear card)
-  const missions = rankUp ? before.map((m) => ({ ...m, done: true, fresh: fresh.includes(m.id) })) : missionCard(prog, fresh);
+  const missions = rankUp ? before.map((m) => ({ ...m, done: true, progress: missionDoneText(m.id), fresh: fresh.includes(m.id) })) : missionCard(prog, fresh);
   shell.showEnd({ distance: st ? st.distance : opts.distance || 0, total: result.total, headline: result.headline, personalBest: res.personalBest,
     medal: res.medal, medalArt: res.medal ? MEDAL_ART[res.medal.id] : '', coins, missions, shed: unlocked(prog, 'shed') && !mpOn(), note: opts.note || (noMedals && runRampLevel > RAMP_NORMAL ? 'Steep ramp: just for fun, no medals' : '') });
   if (opts.versus) shell.endHead.textContent = `${result.total >= opts.versus.total ? 'You win!' : 'They win'} · them ${Math.round(opts.versus.total)}`;
