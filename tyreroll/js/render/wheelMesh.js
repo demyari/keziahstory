@@ -70,7 +70,7 @@ function dressTread(mat, art, own) {
     const mean = averageColour(a);
     if (own.disposed || !mean) return;
     const turn = (t) => {
-      const c = t.clone();
+      const c = t.clone(); c.userData = {};      // (its own copy: not the cache's, see render/dispose.js)
       c.center.set(0.5, 0.5); c.rotation = art.flip ? -Math.PI / 2 : Math.PI / 2;
       own.textures.push(c);
       return c;
@@ -99,7 +99,7 @@ function sidewallUv(geo) {
 function dressSidewall(mat, own) {
   loadTexture(SIDEWALL_ART.tex, 'normal').then((n) => {
     if (own.disposed || !n || n.userData.fallback) return;
-    const c = n.clone(); c.channel = 1;
+    const c = n.clone(); c.userData = {}; c.channel = 1;
     own.textures.push(c);
     mat.normalMap = c;
   }).catch((e) => console.error(e));

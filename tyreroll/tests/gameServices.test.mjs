@@ -73,3 +73,36 @@ test('games: the cloud save is written at most once a minute', () => {
   assert.equal(w.calls.filter((c) => c[0] === 'save').length, 2);
   assert.match(w.calls.at(-1)[1], /^TR1-/);
 });
+
+// (review, 2026-12-10: a save asked for inside the minute was dropped, so the last runs of a session never reached
+// the cloud)
+test('games: a save asked for inside the minute is written once the minute is up, or at once when the app goes away', () => {
+  let t = 0;
+  const w = app(), st = store({ 'tyreroll.best.v1': '{}' }), g = new GameServices(w, st, { now: () => t });
+  g.onEvent('signedIn', '1');
+  g.saved();
+  st.setItem('tyreroll.best.v1', '{"a":1}');
+  t += 1000; g.saved();
+  const saves = () => w.calls.filter((c) => c[0] === 'save');
+  assert.equal(saves().length, 1);
+  t += SAVE_EVERY_MS; g.tick();
+  assert.equal(saves().length, 2, 'written when the minute is up');
+  g.tick();
+  assert.equal(saves().length, 2, 'once');
+  st.setItem('tyreroll.best.v1', '{"a":2}');
+  t += 1000; g.saved(); g.flush();
+  assert.equal(saves().length, 3, 'the app going away writes what is waiting');
+});
+
+// (review, 2026-12-10: a cloud save arriving mid-throw reloaded the page and lost the throw)
+test('games: a cloud save that arrives while playing waits until the game says it may be put back', () => {
+  const code = makeCode(store({ 'tyreroll.best.v1': '{}' }));
+  let busy = true, restored = 0;
+  const g = new GameServices(app(), store(), { restored: () => restored++, canRestore: () => !busy });
+  g.onEvent('signedIn', '1');
+  g.onEvent('snapshot', code);
+  g.tick();
+  assert.equal(restored, 0, 'not mid-throw');
+  busy = false; g.tick();
+  assert.equal(restored, 1);
+});

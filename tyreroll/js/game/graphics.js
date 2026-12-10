@@ -36,11 +36,18 @@ export function drawDue(now, lastDraw, fps) {
  *   ar.setRange(lo, hi)              // (when the Graphics level changes what it may use)
  * Nothing is allocated in update.
  */
+/** Is this frame one the resolution watcher should count? Only frames of play: a paused run is drawn at the menus'
+ *  slower rate, and a held (scripted) or hidden page says nothing about how fast the phone draws. */
+export function resolutionWatched({ playing, paused, held, hidden }) { return !!playing && !paused && !held && !hidden; }
+
 export class AutoRes {
   constructor({ lo = 0.85, hi = 2, target = 1 / 60, window = 2, hold = 2, down = 0.1, up = 0.05 } = {}) {
     this.target = target; this.window = window; this.hold = hold; this.down = down; this.up = up;
     this.N = 512; this.dts = new Float32Array(this.N); this.head = 0; this.n = 0; this.sum = 0;
     this.since = 0; this.ratio = hi;
+    // A phone held at its 60 Hz vsync never shows spare time, so after a steady stretch at the target it simply tries
+    // one step up; a try that turns out too slow is undone and the next waits twice as long (up to a minute).
+    this.tryAfter = 6; this.wait = this.tryAfter; this.tried = false; this.steady = 0;
     this.setRange(lo, hi);
   }
   setRange(lo, hi) {
@@ -49,7 +56,7 @@ export class AutoRes {
     this.ratio = Math.min(this.hi, Math.max(this.lo, this.ratio));
     return this.ratio;
   }
-  reset() { this.n = 0; this.sum = 0; this.head = 0; this.since = 0; }
+  reset() { this.n = 0; this.sum = 0; this.head = 0; this.since = 0; this.steady = 0; }
   update(dt) {
     if (!(dt > 0) || dt > 0.5) return 0;            // (a stall or a hidden tab says nothing about the drawing)
     // add this frame; drop the oldest while the window holds more than `window` seconds of frames
@@ -61,11 +68,19 @@ export class AutoRes {
     this.since += dt;
     if (this.since < this.hold || this.sum < this.window * 0.95) return 0;
     const avg = this.sum / this.n;
-    let r = this.ratio;
-    if (avg > this.target * 1.12) r = Math.max(this.lo, r - this.down);
-    else if (avg < this.target * 0.92) r = Math.min(this.hi, r + this.up);
+    let r = this.ratio, slow = false, tryUp = false;
+    if (avg > this.target * 1.12) { slow = true; this.steady = 0; r = Math.max(this.lo, r - this.down); }
+    else if (avg < this.target * 0.92) { this.steady = 0; r = Math.min(this.hi, r + this.up); }
+    else if (avg <= this.target * 1.06 && r < this.hi) {
+      this.steady += dt;
+      if (this.steady >= this.wait) { tryUp = true; this.steady = 0; r = Math.min(this.hi, r + this.up); }
+    } else this.steady = 0;
     r = Math.round(r * 100) / 100;
     if (r === this.ratio) return 0;
+    // (a try that made it slow: back down, and wait longer before the next; a try that held: the next comes sooner)
+    if (slow && this.tried) this.wait = Math.min(60, this.wait * 2);
+    else if (!slow && this.tried) this.wait = Math.max(this.tryAfter, this.wait * 0.75);
+    this.tried = tryUp;
     this.ratio = r; this.since = 0;
     return r;
   }

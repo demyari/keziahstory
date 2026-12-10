@@ -19,17 +19,19 @@ export function buildSky(scene, opts = {}) {
     side: THREE.BackSide, depthWrite: false, fog: false,
     uniforms: { top: { value: top }, horizon: { value: horizon }, sunDir: { value: sunDir }, night: { value: 0 },
       // the area's painted 360-degree sky (render/biomes.js), faded in once it has loaded; x turn, y horizon, z top
-      pic: { value: fallbackTexture('albedo') }, picK: { value: 0 }, picMap: { value: new THREE.Vector3(0, 0.1, 1) } },
+      pic: { value: fallbackTexture('albedo') }, picK: { value: 0 }, picLin: { value: 0 }, picMap: { value: new THREE.Vector3(0, 0.1, 1) } },
     vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); gl_Position.z = gl_Position.w; }`,
     fragmentShader: `uniform vec3 top; uniform vec3 horizon; uniform vec3 sunDir; uniform float night; varying vec3 vDir;
-      uniform sampler2D pic; uniform float picK; uniform vec3 picMap;
+      uniform sampler2D pic; uniform float picK; uniform float picLin; uniform vec3 picMap;
       void main(){ vec3 d = normalize(vDir); float h = clamp(d.y, -0.1, 1.0); vec3 c = mix(horizon, top, pow(max(h,0.0), 0.55));
         float s = max(dot(d, sunDir), 0.0);
         float pk = picK * (1.0 - night);
         if (pk > 0.0) {
           vec2 uv = vec2(fract(atan(d.z, d.x) * 0.15915494 + 0.5 + picMap.x),
                          clamp(picMap.y + asin(clamp(d.y, -1.0, 1.0)) / picMap.z * (1.0 - picMap.y), 0.002, 0.998));
-          c = mix(c, texture2D(pic, uv).rgb, pk);
+          vec3 p = texture2D(pic, uv).rgb;
+          if (picLin > 0.5) p = pow(p, vec3(2.2));      // (drawn into the linear reflection map: envMap.js)
+          c = mix(c, p, pk);
           s *= 1.0 - 0.6 * pk;          // (the picture has its own sun: only a soft glow from the game's)
         }
         // by day the sun and its glow; by night the same spot is the moon, and there are stars

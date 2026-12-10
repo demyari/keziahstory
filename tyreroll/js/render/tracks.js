@@ -205,6 +205,8 @@ export class Tracks {
       this._emit(this._next(), this._A, this._nA, this._alphaOf(st, this._as), this._B, this._nB, 0, st, this._as, this._as);
     }
     this._open = false; this._pending = false; this._stretch = -1; this._ast = null;
+    // (the skid picture's distance starts again only here, between lines: inside one it must never jump back)
+    if (this._skidAlong > 1e4) this._skidAlong = 0;
     this._flush();
   }
 
@@ -338,7 +340,7 @@ export class Tracks {
     this._colour(c, st, sA, aA);
     this._colour(c + 16, st, sB, aB);
     const a0 = this._skidAlong, a1 = a0 + this._sectionGap(p, p + 12);
-    this._skidAlong = a1 > 1e5 ? 0 : a1;
+    this._skidAlong = a1;
     this._skidSection(slot * VERTS, A, a0); this._skidSection(slot * VERTS + 4, B, a1);
     this._alpha[slot * 2] = aA; this._alpha[slot * 2 + 1] = aB;
     this._mark(slot);

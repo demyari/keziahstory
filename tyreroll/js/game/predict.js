@@ -50,7 +50,7 @@ export class PathPredictor {
     this.chev = null;
     loadTexture('decal_predict_chevron', 'albedo').then((tex) => {
       if (!tex || tex.userData.fallback || this.gone) return;
-      const c = this.chev = tex.clone();
+      const c = this.chev = tex.clone(); c.userData = {};
       c.wrapS = THREE.ClampToEdgeWrapping; c.wrapT = THREE.RepeatWrapping; c.needsUpdate = true;
       const m = this.band.material;
       m.map = c;

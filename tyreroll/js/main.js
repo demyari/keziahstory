@@ -70,7 +70,7 @@ import { dayKey, dayLabel, dailyPlan, loadDaily, recordDaily } from './game/dail
 import { checkGoals, goalList } from './game/goals.js';
 import { GoalsPanel } from './ui/goals.js';
 import { AboutPanel } from './ui/about.js';
-import { GFX_ROW, firstGfx, MENU_FPS, drawDue, AutoRes } from './game/graphics.js';
+import { GFX_ROW, firstGfx, MENU_FPS, drawDue, AutoRes, resolutionWatched } from './game/graphics.js';
 import { VERSION, BUILD } from './version.js';
 import { RunEnd, END_SAY } from './game/runEnd.js';
 import { CREDITS, OWN_WORK } from './data/credits.js';
@@ -81,6 +81,7 @@ import { BakedShadow, receiveHillShadows } from './render/bakedShadow.js';
 import { BAKE_CAST, LIVE_CAST } from './render/shadowSets.js';
 import { ContactShade } from './render/contactShade.js';
 import { musicScene as sceneFor, musicBump } from './audio/musicScene.js';
+import { disposeTree } from './render/dispose.js';
 import { configureAssets, loadManifest, getManifest, assetUrl } from './render/assets.js';
 import { OVERLAY_ART, MEDAL_ART } from './ui/art.js';
 
@@ -499,14 +500,6 @@ function bakeRamps(defs) {
 }
 
 /** Free a mesh tree's geometry, materials and their textures (shared ones are simply uploaded again when next drawn). */
-function disposeTree(root) {
-  root.traverse((o) => {
-    if (o.geometry) o.geometry.dispose();
-    const ms = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
-    for (const m of ms) { for (const v of Object.values(m)) if (v && v.isTexture) v.dispose(); m.dispose(); }
-    if (o.isInstancedMesh && o.dispose) o.dispose();
-  });
-}
 
 /**
  * Swap to another area, in place. Resolves true once the new hill is up (false: already there).
@@ -594,7 +587,7 @@ async function boot() {
   voice = new Voice(sfx, { on: settings.voice > 0, lines: voiceLines(), music });
   haptics = new Haptics({ backend: nativeHaptics(window) });
   // Google Play Games, where the Android app has it set up (a no-op everywhere else): js/game/gameServices.js
-  games = new GameServices(window, safeStore, { restored: () => { try { location.reload(); } catch (_) {} } });
+  games = new GameServices(window, safeStore, { restored: () => { try { location.reload(); } catch (_) {} }, canRestore: () => !PLAY_STATES.has(state) && !mpOn() });
   window.tyreGamesEvent = (type, data) => games.onEvent(type, data);
   games.start();
   setupUi();
@@ -891,7 +884,7 @@ function setupUi() {
   nativeAudio();
   for (const ev of ['pointerdown', 'pointerup', 'touchend', 'keydown']) window.addEventListener(ev, () => { sfx.unlock(); if (voice) voice.load(); if (!audioFocus && ev !== 'pointerup') nativeAudio(); }, { passive: true });
   // (Android: another app can take the sound while the game is still on screen, a call say; MainActivity tells us)
-  const seen = () => { const shown = document.visibilityState !== 'hidden', v = shown && audioFocus; sfx.setVisible(v); music.setVisible(v); if (!v) { voice.stop(); pauser.request('background'); } };
+  const seen = () => { const shown = document.visibilityState !== 'hidden', v = shown && audioFocus; sfx.setVisible(v); music.setVisible(v); if (!v) { voice.stop(); games.flush(); pauser.request('background'); } };
   window.tyreAudioFocus = (has) => { audioFocus = has !== false; if (!audioFocus) sfx.silence(); sfx.setHeld(!audioFocus); seen(); };
   document.addEventListener('visibilitychange', seen);
   window.addEventListener('pageshow', seen);
@@ -1033,7 +1026,7 @@ function setupUi() {
     if (pauser.request('back')) return true;          // (Back during my own run: pause, not skip)
     return hud.handleBack() || menu.handleBack();
   };
-  window.tyrePause = () => { pauser.request('background'); sfx.silence(); sfx.setVisible(false); music.setVisible(false); if (voice) voice.stop(); };
+  window.tyrePause = () => { pauser.request('background'); sfx.silence(); sfx.setVisible(false); music.setVisible(false); if (voice) voice.stop(); if (games) games.flush(); };
   menu.show('title');
   state = 'title';
 }
@@ -2446,7 +2439,8 @@ function setGfx(level, remember = true) {
 // A phone that cannot hold about 25 frames a second with everything on gets a step less, once, a few seconds in.
 let slowFor = 0, frameAvg = 1 / 60;
 function watchResolution(rawDt) {
-  if (!autoRes || holdSim || document.hidden || !PLAY_STATES.has(state)) return;
+  if (!autoRes) return;
+  if (!resolutionWatched({ playing: PLAY_STATES.has(state), paused: pauser.paused, held: holdSim, hidden: document.hidden })) { autoRes.reset(); return; }
   const r = autoRes.update(rawDt);
   if (r) { renderer.setPixelRatio(r); resize(); }
 }
@@ -2501,6 +2495,8 @@ function frame(now) {
       musicSig.speed = ghost.speed || 0; musicSig.fire = !!ghost.fire; musicSig.air = !!ghost.air; musicSig.water = !!ghost.wet;
     }
     music.update(dt, musicSig);
+    voice.update();          // (a callout that waited for the sound to come back)
+    games.tick();            // (Play Games: a cloud save that is due; one to put back once out of a throw)
   }
   watchFrameRate(dt);
   watchResolution(dt);

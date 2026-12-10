@@ -163,7 +163,7 @@ function loadEntry(e) {
   if (p) return p;
   p = Promise.resolve()
     .then(() => loadImage(url))
-    .then((tex) => applyTextureSettings(tex, e.kind, e))
+    .then((tex) => { applyTextureSettings(tex, e.kind, e); tex.userData.shared = true; return tex; })      // (render/dispose.js keeps it)
     .catch((err) => {
       console.warn(`assets: could not load ${e.url} (${err?.message ?? 'error'}), using a flat stand-in`);
       if (loaded.get(key) === p) loaded.delete(key);

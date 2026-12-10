@@ -20,7 +20,8 @@ import android.webkit.JavascriptInterface
  * The page decides when and how strongly (js/game/haptics.js, which prefers this bridge to the older TyreHaptics and
  * never uses navigator.vibrate). Android 11+ composes the crisp primitives at the strength asked; Android 8-10 use a
  * one-shot pulse whose amplitude follows the strength (or the predefined tick on 10 for a tick); a phone with no
- * vibrator does nothing. The system's "touch feedback" switch is honoured.
+ * vibrator does nothing. The system's "touch feedback" switch is honoured for the ticks (they are touch feedback);
+ * the launch and the hits are the game's own effects, under its Vibration setting.
  */
 class AndroidBridge(private val context: Context) {
 
@@ -58,7 +59,7 @@ class AndroidBridge(private val context: Context) {
     private fun feel(kind: Kind, scale: Float) {
         val v = vibrator ?: return
         val s = if (scale.isNaN()) 0f else scale.coerceIn(0f, 1f)
-        if (s <= 0f || !v.hasVibrator() || !systemAllows()) return
+        if (s <= 0f || !v.hasVibrator() || (kind == Kind.TICK && !systemAllows())) return
         try {
             val effect = (if (Build.VERSION.SDK_INT >= 30) composed(v, kind, s) else null) ?: oneShot(v, kind, s) ?: return
             v.vibrate(effect)

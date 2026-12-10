@@ -5,7 +5,10 @@
 //   const g = new GameServices(window, localStorage)
 //   g.start()                       silent sign-in; once signed in, the cloud save is read (see onEvent)
 //   g.runDone({ siteId, total, medal, counts })   a spot's leaderboard and its medal achievements
-//   g.saved()                       the progress changed: the cloud save is written (at most once a minute)
+//   g.saved()                       the progress changed: the cloud save is written (at most once a minute; one asked
+//                                   for inside the minute is written when it is up, by tick(), or by flush())
+//   g.tick()                        every frame (cheap): a save that is due, a cloud save waiting to be put back
+//   g.flush()                       the app is going away: write what is waiting now
 //   window.tyreGamesEvent = (type, data) => g.onEvent(type, data)
 //
 // Leaderboards and achievements are named by key ('spot_trig', 'medal_gold', 'medal_gold_trig'); the app looks each
@@ -34,14 +37,18 @@ export class GameServices {
    * @param {object} [o]
    * @param {function} [o.now]      ms clock
    * @param {function} [o.restored] called after a cloud save was put on this phone (the game reloads)
+   * @param {function} [o.canRestore] whether a cloud save may be put back now (not mid-throw); asked again each tick
    */
-  constructor(win, store, { now = () => Date.now(), restored = null } = {}) {
+  constructor(win, store, { now = () => Date.now(), restored = null, canRestore = () => true } = {}) {
     let b = null;
     try { b = win && win.TyreGames && typeof win.TyreGames.available === 'function' && win.TyreGames.available() ? win.TyreGames : null; } catch (_) { b = null; }
     this.b = b;
     this.store = store;
     this.now = now;
     this.restored = restored;
+    this.canRestore = canRestore;
+    this.due = false;             // a save was asked for inside the minute
+    this.waiting = null;          // a cloud save read, to be put back when the game allows
     this.signedIn = false;
     this.lastSave = -Infinity;
     this.stats = { scores: 0, medals: 0, saves: 0, loads: 0, restored: 0, errors: 0 };
@@ -64,11 +71,30 @@ export class GameServices {
       if (!d || hasProgress(this.store)) return;          // (nothing saved, or this phone has its own: keep it)
       const r = readCode(d);
       if (!r.ok) return;
-      try { applyCode(this.store, r.data); } catch (_) { this.stats.errors++; return; }
-      this.stats.restored++;
-      if (this.restored) this.restored();
+      this.waiting = r.data;
+      this.tick();
     }
   }
+
+  tick() {
+    if (!this.b) return;
+    if (this.waiting) {
+      let ok = false;
+      try { ok = !!this.canRestore(); } catch (_) { ok = false; }
+      if (ok) {
+        const data = this.waiting;
+        this.waiting = null;
+        if (hasProgress(this.store)) return;        // (progress made meanwhile: this phone's own wins)
+        try { applyCode(this.store, data); } catch (_) { this.stats.errors++; return; }
+        this.stats.restored++;
+        if (this.restored) this.restored();
+        return;
+      }
+    }
+    if (this.due && this.now() - this.lastSave >= SAVE_EVERY_MS) this.saved(true);
+  }
+
+  flush() { if (this.due) this.saved(true); }
 
   /** A run has ended. counts: it is one that gives records (no ramps for fun); medal: 'bronze' | 'silver' | 'gold' | null. */
   runDone({ siteId, total, medal = null, counts = true } = {}) {
@@ -84,7 +110,8 @@ export class GameServices {
   saved(force = false) {
     if (!this.b || !this.signedIn) return;
     const t = this.now();
-    if (!force && t - this.lastSave < SAVE_EVERY_MS) return;
+    if (!force && t - this.lastSave < SAVE_EVERY_MS) { this.due = true; return; }
+    this.due = false;
     let code;
     try { code = makeCode(this.store); } catch (_) { this.stats.errors++; return; }
     this.lastSave = t;

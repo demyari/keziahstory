@@ -102,8 +102,8 @@ function engine() {
 
 test('voice: a decoded line plays through the master and dips the music; an undecoded one is counted as missed', () => {
   const sfx = engine();
-  let ducked = 0;
-  const v = new Voice(sfx, { on: true, lines: {}, music: { duck: (s) => { ducked = s; } } });
+  let ducked = 0, t = 50;
+  const v = new Voice(sfx, { on: true, lines: {}, music: { duck: (s) => { ducked = s; } }, now: () => t });
   v._attach();
   v.buf.callout_sent_it = sfx.ctx.createBuffer(1, 4800, 48000);
   assert.equal(v.launched(1), 'callout_sent_it');
@@ -111,7 +111,7 @@ test('voice: a decoded line plays through the master and dips the music; an unde
   assert.equal(s.length, 1);
   assert.ok(ducked > 0, 'the music dips');
   assert.equal(v.say('fence'), null, 'inside the cooldown');
-  sfx.ctx.currentTime += 7;
+  t += 7;
   assert.equal(v.say('fence'), 'callout_through_the_fence');
   assert.equal(v.report().missed, 1);
 });
@@ -195,4 +195,43 @@ test('beds: music off fetches nothing', async () => {
   assert.equal(asked, 0);
   m.setVolume(1);
   assert.equal(asked, 1, 'turned on: fetched then');
+});
+
+// (review, 2026-12-10: the cooldown read the audio clock while it ran and the page clock while it did not; they start
+// at different zeros, so one line picked while suspended could silence the announcer for minutes)
+test('voice: the cooldown runs on one clock, whatever the audio was doing when the last line was picked', () => {
+  const sfx = engine();
+  let t = 900;
+  const v = new Voice(sfx, { on: true, lines: {}, now: () => t });
+  v._attach();
+  v.buf.callout_through_the_fence = sfx.ctx.createBuffer(1, 4800, 48000);
+  v.buf.callout_munted_letterbox = sfx.ctx.createBuffer(1, 4800, 48000);
+  sfx.ctx.state = 'suspended';
+  assert.equal(v.say('fence'), 'callout_through_the_fence');
+  sfx.ctx.state = 'running'; sfx.ctx.currentTime = 3;
+  t = 907;
+  assert.equal(v.say('letterbox'), 'callout_munted_letterbox', '7 s on the page clock: said');
+});
+
+// (review, 2026-12-10: a line asked for while the audio was suspended was dropped, with its cooldown spent)
+test('voice: a line asked for while the sound is suspended plays when it comes back soon after, and is let go if not', () => {
+  const sfx = engine();
+  let t = 100;
+  const v = new Voice(sfx, { on: true, lines: {}, now: () => t });
+  v._attach();
+  v.buf.callout_gold_medal = sfx.ctx.createBuffer(1, 4800, 48000);
+  sfx.ctx.state = 'suspended';
+  v.result(true, false);
+  v.update();
+  assert.equal(v.report().said, 0);
+  sfx.ctx.state = 'running'; t += 0.8;
+  v.update();
+  assert.equal(v.report().said, 1, 'played once the sound is back');
+  sfx.ctx.state = 'suspended'; t += 10;
+  v.buf.callout_through_the_fence = sfx.ctx.createBuffer(1, 4800, 48000);
+  v.say('fence');
+  t += 3; sfx.ctx.state = 'running';
+  v.update();
+  assert.equal(v.report().said, 1, 'too late: let go');
+  assert.equal(v.report().missed, 1);
 });

@@ -8,6 +8,7 @@
 import { Callouts, COOLDOWN } from './callouts.js';
 
 const LEVEL = 0.75;             // the voice's gain into the engine's master (the clips are loud: about -12 LUFS)
+const WAIT = 1.5;               // seconds a line asked for while the sound is suspended waits for it to come back
 
 export class Voice {
   /**
@@ -16,8 +17,9 @@ export class Voice {
    * @param {boolean} [o.on]          the "Voice callouts" setting
    * @param {object} [o.lines]        id -> url of each clip (from the manifest)
    * @param {object} [o.music]        the music (music.js), dipped while a line plays
+   * @param {function} [o.now]        seconds on the page's clock (tests hand in their own)
    */
-  constructor(sfx, { on = true, lines = null, music = null } = {}) {
+  constructor(sfx, { on = true, lines = null, music = null, now = null } = {}) {
     this.sfx = sfx;
     this.music = music;
     this.urls = lines || {};
@@ -26,6 +28,8 @@ export class Voice {
     this.state = Object.create(null);       // id -> 1 loading, 2 ready, 3 failed
     this.ctx = null; this.gain = null;
     this.playing = null;
+    this.pending = null; this.pendingAt = 0;     // a line asked for while the sound was suspended, and when
+    this._clock = now || (() => (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000);
     this.stats = { said: 0, missed: 0, failed: 0, lastLine: '', lastError: '' };
     this._ended = (e) => { if (e.target === this.playing) this.playing = null; try { e.target.disconnect(); } catch (err) { /* (gone) */ } };
   }
@@ -67,10 +71,16 @@ export class Voice {
     return true;
   }
 
-  /** The clock the cooldown runs on: the audio clock where there is one (it stands still while the sound is paused). */
-  _now() {
-    if (this.ctx && this.ctx.state === 'running') return this.ctx.currentTime;
-    return (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000;
+  /** The clock the cooldown runs on: the page's, always (the audio clock stops while suspended and starts again at 0
+   *  on a new context, so the two must never be mixed). */
+  _now() { return this._clock(); }
+
+  /** Every frame: a line that waited for the sound to come back is played now, or let go once it is too late. */
+  update() {
+    const id = this.pending;
+    if (!id) return;
+    if (this._clock() - this.pendingAt > WAIT) { this.pending = null; this.stats.missed++; return; }
+    if (this.sfx && this.sfx._live) { this.pending = null; this._start(id); }
   }
 
   /** Say a line, if callouts.js allows it now. what: see Callouts.pick. Returns the line said, or null. */
@@ -85,7 +95,16 @@ export class Voice {
     this.stats.lastLine = id;
     const b = this.buf[id];
     // (asked for before it is decoded, or on a page with no sound: counted, and the quiet after it still holds)
-    if (!b || !this._attach() || !this.sfx._live) { this.stats.missed++; if (!this.state[id]) this.load(); return id; }
+    if (!b || !this._attach()) { this.stats.missed++; if (!this.state[id]) this.load(); return id; }
+    // (the sound is suspended: the line waits a moment for it, as the engine's own sounds do)
+    if (!this.sfx._live) { this.pending = id; this.pendingAt = this._clock(); try { this.sfx.ensureRunning('voice'); } catch (e) { /* (asked) */ } return id; }
+    this._start(id);
+    return id;
+  }
+
+  _start(id) {
+    const b = this.buf[id];
+    if (!b || !this._attach()) { this.stats.missed++; return; }
     try {
       this.stop();
       const src = this.ctx.createBufferSource();
@@ -97,11 +116,11 @@ export class Voice {
       this.stats.said++;
       if (this.music && this.music.duck) this.music.duck(b.duration);
     } catch (e) { this.stats.lastError = 'play: ' + (e && e.message || e); }
-    return id;
   }
 
   /** Stop the line that is playing (the setting turned off, the page hidden). */
   stop() {
+    this.pending = null;
     const s = this.playing;
     this.playing = null;
     if (s) { try { s.stop(); } catch (e) { /* (already stopped) */ } }

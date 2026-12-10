@@ -43,7 +43,11 @@ export class SkyEnv {
   refresh() {
     const old = this.rt;
     // (near 1, far past the dome: the dome's shader puts it on the far plane)
-    this.rt = this.pmrem.fromScene(this.scene, 0, 1, 6000, { size: 128 });
+    // (the painted sky is sRGB numbers, which the dome writes to the screen as they are; the map is linear, so the
+    // picture is turned linear for this one drawing)
+    const lin = this.dome.material.uniforms && this.dome.material.uniforms.picLin;
+    if (lin) lin.value = 1;
+    try { this.rt = this.pmrem.fromScene(this.scene, 0, 1, 6000, { size: 128 }); } finally { if (lin) lin.value = 0; }
     current = this.rt.texture;
     for (const m of shiny) m.envMap = current;
     if (old) old.dispose();
