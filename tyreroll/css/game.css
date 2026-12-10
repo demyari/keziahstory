@@ -1293,6 +1293,11 @@ html, body { overscroll-behavior: none; }
   filter: drop-shadow(0 2px 0 rgba(24, 27, 29, 0.55)); transform: rotate(-8deg); }
 .tr-feat { position: relative; background: var(--tr-cream-2); border-radius: 12px; padding-left: 58px; text-align: left; }
 .tr-feat > .tr-rarity { position: absolute; left: 8px; top: 50%; margin-top: -22px; }
+/* (on the cream card the feat's name and line are dark ink; the legendary card keeps its own dark glow and white name) */
+.tr-feat:not(.is-legendary) .tr-feat-name { color: var(--tr-ink); text-shadow: 0 1px 0 rgba(255, 255, 255, 0.6); }
+.tr-feat:not(.is-legendary) .tr-feat-desc { color: #4a4036; }
+.tr-feat.is-legendary { background: radial-gradient(ellipse at 50% 0%, rgba(255, 122, 217, 0.38), #2b2229 70%); }
+.tr-feat.is-legendary .tr-feat-desc { color: #eadfe8; }
 .tr-shopcard .tr-rarity { width: 26px; height: 26px; transform: none; margin-right: -2px; }
 
 /* ---------- garage: tabs with pictures, the spec sheet ---------- */
