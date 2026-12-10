@@ -35,10 +35,14 @@ test('the plane: on its wheels it is on the ground all the way (not through the 
   }
   assert.ok(worst <= 0.12, `the wheels are ${at} from the ground`);
   // (and in the air, always over the ground)
+  // (every 2 m along the way, not only at the path's points, which are tens of metres apart up there)
   for (let k = lift + 1; k < pts.length; k++) {
-    const p = pts[k];
-    if (Math.max(Math.abs(p.x), Math.abs(p.z)) > 1020) continue;
-    assert.ok(ys[k] >= T.heightAt(p.x, p.z) + 0.5, `in the ground at ${p.x},${p.z}`);
+    const a = pts[k - 1], b = pts[k], n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 2));
+    for (let q = 0; q <= n; q++) {
+      const u = q / n, x = a.x + (b.x - a.x) * u, z = a.z + (b.z - a.z) * u, y = ys[k - 1] + (ys[k] - ys[k - 1]) * u;
+      if (Math.max(Math.abs(x), Math.abs(z)) > 1020) continue;
+      assert.ok(y >= T.heightAt(x, z) + 0.5, `in the ground at ${x.toFixed(0)},${z.toFixed(0)}: ${(y - T.heightAt(x, z)).toFixed(2)} m`);
+    }
   }
 });
 
@@ -147,14 +151,14 @@ test('the rafts on the Dudh Kosi never run through each other', () => {
   const Tr = P.traffic, rafts = Tr.list.filter((v) => v.kind === 'raft');
   assert.ok(rafts.length >= 2);
   let worst = Infinity;
-  for (let t = 0; t < 900; t += 0.25) {
+  for (let t = 0; t < 2000; t += 0.25) {
     for (const v of rafts) Tr._place(v, t);
     for (let a = 0; a < rafts.length; a++) for (let b = a + 1; b < rafts.length; b++) {
       if (rafts[a].away || rafts[b].away) continue;
       worst = Math.min(worst, Math.hypot(rafts[a].x - rafts[b].x, rafts[a].z - rafts[b].z));
     }
   }
-  assert.ok(worst >= 4, `two rafts come within ${worst.toFixed(2)} m of each other`);
+  assert.ok(worst >= 5, `two rafts come within ${worst.toFixed(2)} m of each other`);
 });
 
 test('the walls round the potato fields and yak pens are really built (not left as plans)', () => {
@@ -177,4 +181,47 @@ test('no other wall runs across a walled field or a yak pen', () => {
     }
   }
   assert.deepEqual([...new Set(bad)].slice(0, 8), []);
+});
+
+// ---------------------------------------------------------------- the second review (the set pieces)
+const ex = P.khumbuExtras;
+const pitch = P.stuff.list.find((o) => o.type === 'cricketPitch');
+
+test('the cricket pitch lies on level ground: neither end in the air or in the ground, the stumps on top of it', () => {
+  assert.ok(pitch && ex.cricket, 'there is a cricket pitch');
+  const yaw = pitch.yaw0, ax = Math.sin(yaw), az = Math.cos(yaw);
+  const yc = T.heightAt(pitch.x0, pitch.z0);
+  for (const e of [-11, 11]) {
+    const g = T.heightAt(pitch.x0 + ax * e, pitch.z0 + az * e);
+    assert.ok(Math.abs(g - yc) <= 0.2, `the ground ${e > 0 ? '+' : '-'} end of the pitch is ${(g - yc).toFixed(2)} m from its middle`);
+  }
+  for (const s of P.stuff.list.filter((o) => o.type === 'stump')) assert.ok(s.base >= pitch.base - 0.15, `a stump stands ${(pitch.base - s.base).toFixed(2)} m under the pitch`);
+});
+
+test('the batsmen, the bowler and the keeper face along the pitch', () => {
+  const yaw = pitch.yaw0, ax = Math.sin(yaw), az = Math.cos(yaw);
+  const onPitch = P.animals.list.filter((q) => (q.look === 'cricketer' || q.look === 'umpire') && Math.hypot(q.x0 - pitch.x0, q.z0 - pitch.z0) < 15);
+  assert.ok(onPitch.length >= 5, 'the batsmen, bowler, keeper and umpire are there');
+  for (const a of onPitch) {
+    // (a person's yaw y faces (cos y, -sin y): yaw 0 faces +X)
+    const fx = Math.cos(a.yaw0), fz = -Math.sin(a.yaw0);
+    assert.ok(Math.abs(fx * ax + fz * az) > 0.95, `the ${a.look} at ${a.x0},${a.z0} faces across the pitch`);
+  }
+});
+
+test('the sight screens face the batsmen, and no wall runs through the cricket ground', () => {
+  const yaw = pitch.yaw0, ax = Math.sin(yaw), az = Math.cos(yaw);
+  const screens = P.stuff.list.filter((o) => o.type === 'sightScreen' && Math.hypot(o.x0 - pitch.x0, o.z0 - pitch.z0) < 40);
+  assert.ok(screens.length === 2);
+  // (a screen is wide along its local X: (cos yaw, -sin yaw) must lie across the pitch)
+  for (const s of screens) assert.ok(Math.abs(Math.cos(s.yaw0) * ax - Math.sin(s.yaw0) * az) < 0.1, 'a sight screen stands edge-on to the batsman');
+  const near = (P.wallSpans || []).filter((q) => Math.hypot((q.a.x + q.b.x) / 2 - pitch.x0, (q.a.z + q.b.z) / 2 - pitch.z0) < 34);
+  assert.deepEqual(near.map((q) => q.name).slice(0, 4), []);
+});
+
+test('the plane\'s speed is how fast it really goes (in the air it flies faster than it taxis)', () => {
+  const Tr = P.traffic, v = Tr.list.find((q) => q.kind === 'plane');
+  let fast = 0;
+  for (let t = 0; t < 600; t += 0.5) { Tr._place(v, t); if (!v.away) fast = Math.max(fast, Math.hypot(v.vx, v.vz)); }
+  assert.ok(fast > 1.8 * v.speed, `its fastest is ${fast.toFixed(1)} m/s, its taxiing speed ${v.speed}`);
 });

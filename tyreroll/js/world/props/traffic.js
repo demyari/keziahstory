@@ -314,11 +314,13 @@ function makeRoute(pts, loop) {
 /** The distance along a paced route (makeRoute + r.tau) at tau taxiing metres along it. */
 function tauToS(r, tau) {
   const P = r.pts, n = P.length, tt = r.tau;
+  r.pace = 1;
   if (tau <= 0) return 0;
   if (tau >= tt[n - 1]) return r.len;
   let lo = 0, hi = n - 1;
   while (hi - lo > 1) { const m = (lo + hi) >> 1; if (tt[m] <= tau) lo = m; else hi = m; }
   const u = tt[hi] > tt[lo] ? (tau - tt[lo]) / (tt[hi] - tt[lo]) : 0;
+  r.pace = tt[hi] > tt[lo] ? (P[hi].s - P[lo].s) / (tt[hi] - tt[lo]) : 1;      // (how many times its own speed it goes here)
   return P[lo].s + (P[hi].s - P[lo].s) * u;
 }
 /** Where s along the route is: writes out.x, out.z, out.dx, out.dz. */
@@ -713,7 +715,8 @@ export class TrafficSystem {
     } else {
       if (r.side && lane) { const a = r.side[back ? 1 : 0], f = s / 2, i = Math.min(a.length - 2, Math.floor(f)), u = f - i; lane *= a[i] + (a[i + 1] - a[i]) * u; }
       v.x = _at.x + dz * lane; v.z = _at.z - dx * lane;
-      v.vx = dx * v.speed; v.vz = dz * v.speed;
+      const sp = v.speed * (r.tau ? r.pace : 1);
+      v.vx = dx * sp; v.vz = dz * sp;
     }
     v.dx = dx; v.dz = dz;
     v.yaw = Math.atan2(-dz, dx);
@@ -833,7 +836,7 @@ export class TrafficSystem {
       v.tvy -= G * dt;
       v.x += v.tvx * dt; v.y += v.tvy * dt; v.z += v.tvz * dt;
       v.mesh.rotation.x += v.wx * dt; v.mesh.rotation.z += v.wz * dt; v.mesh.rotation.y += v.wy * dt;
-      const gy = S.boat ? (this.props.waterLevel || 0) - 0.2 : T.heightAt(v.x, v.z);
+      const gy = S.boat ? ((v.route && Number.isFinite(v.route.water)) ? v.route.water : (this.props.waterLevel || 0)) - 0.2 : T.heightAt(v.x, v.z);
       if (v.y <= gy && v.tvy < 0) {
         v.y = gy;
         if (S.boat) { v.state = 'sink'; v.wt = 0; }
