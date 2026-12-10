@@ -84,21 +84,28 @@ import { musicScene as sceneFor, musicBump } from './audio/musicScene.js';
 import { disposeTree } from './render/dispose.js';
 import { configureAssets, loadManifest, getManifest, assetUrl } from './render/assets.js';
 import { OVERLAY_ART, MEDAL_ART } from './ui/art.js';
+import { createRenderer, safeConfig, nextFrameOrTimeout } from './boot/bootConfig.js';
 
 const bootText = document.getElementById('bootText');
 const params = new URLSearchParams(location.search);
 // ?throws=N: play as if N throws had been made (0 = a brand-new player); never saved. The ?go= shortcuts are for
 // checks of the full aim screen, so without ?throws they count as a player past the first few throws.
 { const n = throwsFromText(params.get('throws')); if (n != null) overrideThrows(n); else if (params.has('go')) overrideThrows(LEARN_THROWS); }
-const nextFrame = () => new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
+// (never waits on a frame that does not come: a hidden page gets none, and the boot used to hang there)
+const nextFrame = () => nextFrameOrTimeout(requestAnimationFrame, setTimeout, 60);
+// ?safe=1 (the boot watchdog's Retry Low-Spec Mode): no shadows, no grass, one pixel per CSS pixel
+const SAFE = safeConfig(params);
 
 // ---------- renderer ----------
 const canvas = document.getElementById('game');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: window.devicePixelRatio < 2, powerPreference: 'high-performance' });
+// the full renderer, and if that throws, once more without antialiasing at mediump (boot/bootConfig.js)
+const made = createRenderer(THREE.WebGLRenderer, canvas, { safe: SAFE.safe, antialias: window.devicePixelRatio < 2 });
+const renderer = made.renderer;
+if (made.errors.length) console.warn('WebGL: fell back to the plain renderer:', made.errors.join(' / '));
 configureAssets(renderer);                    // texture anisotropy: min(4, this GPU's max)
 loadManifest();                               // assets/manifest.json, read once, early
 loadTrim();                                   // the rural trim sheet (buildings, fences, ramps): render/trim.js
-const lowSpec = params.has('lowres');
+const lowSpec = params.has('lowres') || SAFE.safe;
 const noDraw = params.has('nodraw');          // tests only: everything runs but the picture is not drawn (headless drawing is slow)
 const maxDpr = lowSpec ? 1 : 1.75;
 // How much is drawn: 0 = everything (shadows from the whole world round the tyre), 1 = only the tyre throws a shadow,
@@ -129,7 +136,7 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 // they were painted and only rolls off what would otherwise burn out)
 renderer.toneMapping = THREE.NeutralToneMapping;
 renderer.toneMappingExposure = 1.0;
-renderer.shadowMap.enabled = true;
+renderer.shadowMap.enabled = SAFE.shadows;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.setScissorTest(false);
 
@@ -152,7 +159,7 @@ const skyEnv = new SkyEnv(renderer, sky.sky);
 // Either way the box moves a whole texel at a time (aimShadow), so the edges do not crawl as the tyre rolls, and the
 // depth range is kept short: the old 700 m range made the bias worth a metre, which ate most of the tyre's own shadow.
 const SHADOW = { size: 2048, half: 23, world: true, dist: 120, tex: 46 / 2048 };
-sky.sun.castShadow = true;
+sky.sun.castShadow = SAFE.shadows;
 sky.sun.shadow.bias = -0.00035;                // (6 cm of the 180 m)
 sky.sun.shadow.normalBias = 0.035;
 sky.sun.shadow.radius = 2.2;                   // a soft edge, a couple of texels wide
@@ -392,8 +399,30 @@ function startArea() {
 }
 
 /** Build the hill and everything on it for area id; say(text) tells the player what it is doing. */
-let failNextBuild = false;          // (a test hook: __tyre.failNextBuild() makes the next hill throw while it is built)
+const bootMarks = [];          // (when each boot step began, ms since the page started: __tyre.bootMarks)
+let failNextBuild = false;
+let firstLookDue = true;        // (cold boot only: the bare hill is drawn as soon as it exists, M0)
+/**
+ * The first frame, as soon as the ground and sky exist (Clean-Slate M0): the camera behind the first launch pad, one
+ * picture drawn, the loading card shrunk to a small chip, and the watchdog told the game is alive. The props, grass
+ * and shadows then arrive over the next frames.
+ */
+function firstLook() {
+  firstLookDue = false;
+  try {
+    const s = terrain.launchSites[0], p = s.position, h = s.heading || 0;
+    const fx = -Math.sin(h), fz = -Math.cos(h);
+    camera.position.set(p.x - fx * 3.4, p.y + 1.55 + 0.4, p.z - fz * 3.4);
+    camera.lookAt(p.x + fx * 40, Math.min(p.y, terrain.heightAt(p.x + fx * 40, p.z + fz * 40)) + 1.5, p.z + fz * 40);
+    resize();
+    if (!noDraw) renderer.render(scene, camera);
+  } catch (e) { console.warn('first look:', e); return; }
+  const el = document.getElementById('boot');
+  if (el) el.classList.add('mini');
+  if (!window.__tyrerollBooted) { window.__tyrerollBooted = true; perf.bootMs = Math.round(performance.now()); perf.firstLook = true; }
+}          // (a test hook: __tyre.failNextBuild() makes the next hill throw while it is built)
 async function buildWorld(id, say) {
+  const _say = say; say = (t) => { bootMarks.push([t, Math.round(performance.now())]); _say(t); };
   say('Shaping the hills\u2026');
   if (failNextBuild) { failNextBuild = false; throw new Error('test: the hill failed to build'); }
   await nextFrame();
@@ -408,6 +437,7 @@ async function buildWorld(id, say) {
   terrain.mesh.traverse(o => { if (o.isMesh) o.receiveShadow = true; });
   terrain.setSunDirection(sky.sunDir);
   sky.setFogGround(terrain);
+  if (firstLookDue) firstLook();
   say(terrain.area.kit === 'nz' ? 'Strainin\' the fences\u2026' : 'Putting things on the hill\u2026');
   await nextFrame();
   props = new Props(terrain);
@@ -416,7 +446,7 @@ async function buildWorld(id, say) {
   setupShadows();
   say('Growing the grass\u2026');
   await nextFrame();
-  grass = new Grass(terrain, lowSpec ? { density: 0.55 } : {});
+  grass = SAFE.grass ? new Grass(terrain, lowSpec ? { density: 0.55 } : {}) : noGrass();
   scene.add(grass.mesh);
   cutouts = buildCutouts(terrain, areaId);       // (the area's painted plants and roadside things: render/cutouts.js)
   scene.add(cutouts);
@@ -429,12 +459,18 @@ async function buildWorld(id, say) {
   bakeWorld();
 }
 
+/** Safe mode's grass: nothing drawn, every call a grass field takes is answered. */
+function noGrass() {
+  const mesh = new THREE.Group(); mesh.name = 'noGrass';
+  return { mesh, none: true, rebuild() {}, stamp() {}, update() {}, clearTrail() {}, dispose() {} };
+}
+
 // ---------- baked shadows (render/bakedShadow.js, docs/ART-BIBLE.md) ----------
 // The hills', trees', buildings' and fences' shadows over the whole map, worked out on the GPU when a hill is built.
 // The live shadow map then only has to draw what moves (and, at the top detail level, everything near the tyre, crisp).
 // A tile is baked again where something broke (after the run, or a tile now and then mid-run when the live box is not
 // drawing the standing things) and where the ramps change. ?bake=0: the old shadows, to compare.
-const bakeOn = params.get('bake') !== '0';
+const bakeOn = params.get('bake') !== '0' && SAFE.shadows;
 let baked = null, bakeWait = 0, rampMarks = [];
 function bakeCasters() {
   if (!baked || !props) return;
@@ -465,7 +501,11 @@ function bakeWorld() {
  * tiles baked since back).
  */
 let restoreBakes = false;
-renderer.domElement.addEventListener('webglcontextrestored', () => { restoreBakes = true; });
+// The context can go at any moment (Android, a driver reset). preventDefault lets the browser give it back; until it
+// does, the frame loop keeps running (the UI stays alive) and only skips drawing.
+let contextLost = false;
+renderer.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefault(); contextLost = true; console.warn('WebGL context lost: waiting for it to come back'); }, false);
+renderer.domElement.addEventListener('webglcontextrestored', () => { contextLost = false; restoreBakes = true; });
 function afterContextRestored() {
   restoreBakes = false;
   try { skyEnv.restore(); } catch (e) { console.error('reflections after the context came back:', e); }
@@ -519,7 +559,7 @@ async function loadArea(id) {
 async function swapArea(id) {
   worldBusy = true;
   const el = document.getElementById('boot');
-  el.style.transition = 'none'; el.classList.add('swap'); el.classList.remove('gone');
+  el.style.transition = 'none'; el.classList.add('swap'); el.classList.remove('gone', 'mini');
   void el.offsetWidth;
   el.style.transition = '';
   const before = areaId;
@@ -590,7 +630,9 @@ async function boot() {
   games = new GameServices(window, safeStore, { restored: () => { try { location.reload(); } catch (_) {} }, canRestore: () => !PLAY_STATES.has(state) && !mpOn() });
   window.tyreGamesEvent = (type, data) => games.onEvent(type, data);
   games.start();
+  bootMarks.push(['ui', Math.round(performance.now())]);
   setupUi();
+  bootMarks.push(['ui done', Math.round(performance.now())]);
   // fire, explosions, blood: everything the hill does back (the score for it goes through the same ticker)
   aimPath = new PathPredictor(scene, terrain);
   spotMarker = new TargetMarker(scene);
@@ -604,6 +646,7 @@ async function boot() {
   warmCar.position.set(camera.position.x, camera.position.y - 1e4, camera.position.z);
   scene.add(warmCar);
   for (const m of [particles.mesh, mayhem.puffs.mesh]) m.visible = true;
+  bootMarks.push(['compile', Math.round(performance.now())]);
   try { renderer.compile(scene, camera); } finally {
     for (const m of [particles.mesh, mayhem.puffs.mesh]) m.visible = m.geometry.instanceCount > 0;
     scene.remove(warmCar); warmCar.geometry.dispose();
@@ -2456,7 +2499,7 @@ function watchFrameRate(rawDt) {
 let last = 0, elapsed = 0, dustAcc = 0, lastDrawn = -1e9;
 const PLAY_STATES = new Set(['aim', 'run', 'mpwatch', 'mpwait']);     // (drawn as often as the screen can)
 // running averages of what a frame costs on the CPU (milliseconds), and what the last frame drew
-const perf = { frameMs: 16.7, updateMs: 0, renderMs: 0, calls: 0, triangles: 0, gl: '', fps: 0, worstMs: 0, _n: 0, _t: 0, _worst: 0 };
+const perf = { bootMs: 0, safe: SAFE.safe, rendererAttempt: made.attempt, frameMs: 16.7, updateMs: 0, renderMs: 0, calls: 0, triangles: 0, gl: '', fps: 0, worstMs: 0, _n: 0, _t: 0, _worst: 0 };
 try {
   const gl = renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info');
   perf.gl = String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
@@ -2685,7 +2728,8 @@ function frame(now) {
   renderer.setScissorTest(false);
   renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
   const tRender0 = performance.now();
-  if (!noDraw) renderer.render(scene, camera);
+  if (!noDraw && !contextLost) renderer.render(scene, camera);
+  if (!window.__tyrerollBooted) { window.__tyrerollBooted = true; perf.bootMs = Math.round(performance.now()); }
   // what the frame cost on the CPU, and what the main view drew (read before the garage preview resets the counters)
   const tRender1 = performance.now();
   perf.updateMs += ((tRender0 - tFrame0) - perf.updateMs) * 0.1;
@@ -2743,7 +2787,7 @@ function snapshot() {
       programs: renderer.info.programs ? renderer.info.programs.length : 0,
       dpr: renderer.getPixelRatio(), canvas: [canvas.width, canvas.height], gl: perf.gl,
     },
-    perf: { fps: +perf.fps.toFixed(1), worstMs: +perf.worstMs.toFixed(1), frameMs: +perf.frameMs.toFixed(2), updateMs: +perf.updateMs.toFixed(2), renderMs: +perf.renderMs.toFixed(2), gfxAuto: !gfxPinned() },
+    perf: { fps: +perf.fps.toFixed(1), worstMs: +perf.worstMs.toFixed(1), frameMs: +perf.frameMs.toFixed(2), updateMs: +perf.updateMs.toFixed(2), renderMs: +perf.renderMs.toFixed(2), gfxAuto: !gfxPinned(), bootMs: perf.bootMs, safe: perf.safe, rendererAttempt: perf.rendererAttempt },
     audio: sfx ? sfx.report() : null,
     music: music ? music.report() : null,
     voice: voice ? voice.report() : null,
@@ -2826,10 +2870,11 @@ function demoResult({ records = 2, feat = FEAT_TABLE[0] && FEAT_TABLE[0].id, pb 
     for (const [k, v] of keep) { try { if (v === null) localStorage.removeItem(k); else safeStore.setItem(k, v); } catch (_) {} }
   }
 }
-window.__tyre = { aimAt(x, z) { if (state !== 'aim') return null; if (flick.aimMode !== 'spot') flick.setAimMode('spot', true, false); setSpot({ x, y: terrain.heightAt(x, z), z }); return spotFinish(); }, get spot() { return spot ? { ...spot, answer: spotAnswer, solving: !!spotJob, marker: spotMarker.state, pending: !!spotPending, swipePower: spotSwipe } : null; }, pickSpot, setAimMode(m) { flick.setAimMode(m, false, false); }, get spotLaunchWaiting() { return !!spotLaunch; }, loadArea, buildings() { return props.wrecks ? props.wrecks.list.map((w) => ({ id: w.id, name: w.name, x: w.x, y: w.y, z: w.z, r: w.r, top: w.top, J: w.J, down: w.down })) : []; }, wreck(id, dx = 0, dz = 1) { return props.wrecks ? props.wrecks.force(id, dx, dz) : null; }, failNextBuild() { failNextBuild = true; }, get area() { return areaId; }, get worldBusy() { return worldBusy; }, hill() { return { colliders: props.colliders.length, puppet: props.puppet, broken: brokenOn(props) }; }, get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, get myLook() { return myLook; }, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, setRamps, swivelRamp, setRampLevel, get rampLevel() { return stands[0] ? stands[0].level : rampChoice; }, get rampChoice() { return rampChoice; }, get stands() { return stands; }, edgeWall() { const W = props.edgeWall; return W ? { ...EDGE_WALL, pieces: W.pieces.length, broken: W.pieces.filter((c) => c.broken).length, gates: W.gates, triangles: W.triangles } : null; }, get rampSet() { return rampSet; }, get runEnd() { return runEnd; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get settings() { return settings; }, setShake, setMusic, changeSetting, get settingsPanel() { return settingsPanel; }, get haptics() { return haptics; }, get timeFx() { return timeFx; }, get speedLines() { return speedLines; }, get throws() { return throwCount(); }, overrideThrows, get music() { return music; }, get voice() { return voice; }, get games() { return games; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get cutouts() { return cutouts && cutouts.userData.cutouts.map((c) => ({ id: c.id, count: c.count, shown: c.shown() })); }, cutoutAt(id, i) { return cutouts ? cutouts.userData.at(id, i) : null; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, startDaily, get daily() { return daily; }, launch, finishRun, pause: () => pauser.request('test'), resume: () => pauser.resume(), get paused() { return pauser.paused; }, get pauseSheet() { return pauseSheet; }, get about() { return about; }, playOut, bestBit: () => startBestBit(), stopBestBit, get bestBitInfo() { return { on: bestBit.on, t: bestBit.t, moment: bestBit.m, taped: tape.n, calm: !!bestBit.calm }; }, snapshot, demoResult, shareThrow, get shareCanvas() { return shareCanvas; }, hold(on = true) { holdSim = !!on; }, get veil() { return veilEl ? veilEl.className : ''; }, get ambience() { return { sea: seaK, wait: sheepCalls.wait, on: !pauser.paused }; }, snapAmbience, get perf() { return perf; }, get particles() { return particles; }, get sfx() { return sfx; }, get wheel() { return wheel; }, get diag() { return diag; }, get baked() { return baked; }, get contact() { return contact; }, get flashLights() { return flashLights; }, setNight, get night() { return night; } };
+window.__tyre = { bootMarks, aimAt(x, z) { if (state !== 'aim') return null; if (flick.aimMode !== 'spot') flick.setAimMode('spot', true, false); setSpot({ x, y: terrain.heightAt(x, z), z }); return spotFinish(); }, get spot() { return spot ? { ...spot, answer: spotAnswer, solving: !!spotJob, marker: spotMarker.state, pending: !!spotPending, swipePower: spotSwipe } : null; }, pickSpot, setAimMode(m) { flick.setAimMode(m, false, false); }, get spotLaunchWaiting() { return !!spotLaunch; }, loadArea, buildings() { return props.wrecks ? props.wrecks.list.map((w) => ({ id: w.id, name: w.name, x: w.x, y: w.y, z: w.z, r: w.r, top: w.top, J: w.J, down: w.down })) : []; }, wreck(id, dx = 0, dz = 1) { return props.wrecks ? props.wrecks.force(id, dx, dz) : null; }, failNextBuild() { failNextBuild = true; }, get area() { return areaId; }, get worldBusy() { return worldBusy; }, hill() { return { colliders: props.colliders.length, puppet: props.puppet, broken: brokenOn(props) }; }, get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, get myLook() { return myLook; }, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, setRamps, swivelRamp, setRampLevel, get rampLevel() { return stands[0] ? stands[0].level : rampChoice; }, get rampChoice() { return rampChoice; }, get stands() { return stands; }, edgeWall() { const W = props.edgeWall; return W ? { ...EDGE_WALL, pieces: W.pieces.length, broken: W.pieces.filter((c) => c.broken).length, gates: W.gates, triangles: W.triangles } : null; }, get rampSet() { return rampSet; }, get runEnd() { return runEnd; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get settings() { return settings; }, setShake, setMusic, changeSetting, get settingsPanel() { return settingsPanel; }, get haptics() { return haptics; }, get timeFx() { return timeFx; }, get speedLines() { return speedLines; }, get throws() { return throwCount(); }, overrideThrows, get music() { return music; }, get voice() { return voice; }, get games() { return games; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get cutouts() { return cutouts && cutouts.userData.cutouts.map((c) => ({ id: c.id, count: c.count, shown: c.shown() })); }, cutoutAt(id, i) { return cutouts ? cutouts.userData.at(id, i) : null; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, startDaily, get daily() { return daily; }, launch, finishRun, pause: () => pauser.request('test'), resume: () => pauser.resume(), get paused() { return pauser.paused; }, get pauseSheet() { return pauseSheet; }, get about() { return about; }, playOut, bestBit: () => startBestBit(), stopBestBit, get bestBitInfo() { return { on: bestBit.on, t: bestBit.t, moment: bestBit.m, taped: tape.n, calm: !!bestBit.calm }; }, snapshot, demoResult, shareThrow, get shareCanvas() { return shareCanvas; }, hold(on = true) { holdSim = !!on; }, get veil() { return veilEl ? veilEl.className : ''; }, get ambience() { return { sea: seaK, wait: sheepCalls.wait, on: !pauser.paused }; }, snapAmbience, get perf() { return perf; }, get particles() { return particles; }, get sfx() { return sfx; }, get wheel() { return wheel; }, get diag() { return diag; }, get baked() { return baked; }, get contact() { return contact; }, get flashLights() { return flashLights; }, setNight, get night() { return night; } };
 
 boot().catch(err => {
   console.error(err);
+  if (window.__tyrerollBootFailed) { window.__tyrerollBootFailed(err); return; }
   bootText.innerHTML = '';
   const d = document.createElement('div'); d.className = 'err';
   d.textContent = 'Could not start: ' + (err && err.message || err);

@@ -1,0 +1,77 @@
+// Tyre Roll boot watchdog (Clean-Slate M0). A classic script, not a module: it runs even when a module fails to
+// load or parse, which is exactly the "Mowing the paddocks..." hang it is here to catch.
+//
+// If window.__tyrerollBooted is not true within 5 s, or an uncaught error or rejection happens before it is, the
+// loading screen is replaced by a recovery card with a "Retry Low-Spec Mode" button that reloads with ?safe=1.
+// Everything it needs is in this file and the inline style in index.html: no image, font or module.
+(function (root) {
+  'use strict';
+  var BOOT_LIMIT_MS = 5000;
+
+  /** What the card should say, or null for "leave it": pure, so Node can test it. */
+  function verdict(s) {
+    if (s.booted) return null;
+    if (s.error) return { reason: 'error', text: String(s.error).slice(0, 160) };
+    if (s.elapsed >= BOOT_LIMIT_MS) return { reason: 'timeout', text: 'The game took too long to start.' };
+    return null;
+  }
+
+  /** The address to retry at: the same page with safe=1 (kept once, other parameters kept). */
+  function safeUrl(href) {
+    var u = String(href || '');
+    var hash = '', i = u.indexOf('#');
+    if (i >= 0) { hash = u.slice(i); u = u.slice(0, i); }
+    if (/[?&]safe=1(&|$)/.test(u)) return u + hash;
+    return u + (u.indexOf('?') < 0 ? '?' : /[?&]$/.test(u) ? '' : '&') + 'safe=1' + hash;
+  }
+
+  root.TyreBootWatch = { verdict: verdict, safeUrl: safeUrl, BOOT_LIMIT_MS: BOOT_LIMIT_MS };
+  if (typeof document === 'undefined' || typeof window === 'undefined') return;
+
+  var t0 = Date.now(), firstError = null, shown = false;
+  window.__tyrerollBooted = window.__tyrerollBooted === true;
+
+  function show(v, force) {
+    if (shown || (!force && window.__tyrerollBooted === true)) return;
+    shown = true;
+    var boot = document.getElementById('boot');
+    if (!boot) { boot = document.createElement('div'); boot.id = 'boot'; document.body.appendChild(boot); }
+    boot.className = 'recover';
+    boot.innerHTML = '';
+    var card = document.createElement('div'); card.className = 'rc-card'; card.setAttribute('role', 'alertdialog');
+    var h = document.createElement('h1'); h.textContent = 'Tyre Roll could not start';
+    var p = document.createElement('p'); p.textContent = v.reason === 'timeout'
+      ? 'This phone took too long to set up the 3D hill. Low-spec mode turns off shadows, grass and sharp pixels.'
+      : 'Something went wrong while setting up the 3D hill. Low-spec mode turns off shadows, grass and sharp pixels.';
+    var small = document.createElement('p'); small.className = 'rc-why'; small.textContent = v.text;
+    var safe = /[?&]safe=1(&|$)/.test(location.search);
+    var b = document.createElement('button'); b.type = 'button'; b.className = 'rc-btn'; b.id = 'rcRetry';
+    b.textContent = safe ? 'Try Again' : 'Retry Low-Spec Mode';
+    b.addEventListener('click', function () { location.href = safeUrl(location.href); if (safe) location.reload(); });
+    card.appendChild(h); card.appendChild(p); card.appendChild(small); card.appendChild(b);
+    boot.appendChild(card);
+    window.__tyrerollRecovery = v;
+  }
+  function check() {
+    var v = verdict({ booted: window.__tyrerollBooted === true, error: firstError, elapsed: Date.now() - t0 });
+    if (v) show(v);
+  }
+  window.addEventListener('error', function (e) {
+    if (window.__tyrerollBooted === true) return;
+    // (a failed <img> or <link> fires a non-bubbling error too: only script errors count)
+    if (e && e.target && e.target !== window && e.target.tagName && e.target.tagName !== 'SCRIPT') return;
+    if (!firstError) firstError = (e && (e.message || (e.error && e.error.message))) || 'A script failed to load';
+    check();
+  }, true);
+  window.addEventListener('unhandledrejection', function (e) {
+    if (window.__tyrerollBooted === true) return;
+    var r = e && e.reason;
+    if (!firstError) firstError = (r && r.message) || String(r || 'A promise failed');
+    check();
+  });
+  // (a timer, not requestAnimationFrame: a hidden page gets no frames, and this must still fire)
+  setTimeout(check, BOOT_LIMIT_MS);
+  /** The game says it failed (main.js's own catch): show the card at once. */
+  // (the first frame may already be up, the rest of the hill not: the game saying it failed always shows the card)
+  window.__tyrerollBootFailed = function (err) { if (!firstError) firstError = (err && err.message) || String(err); show({ reason: 'error', text: String(firstError).slice(0, 160) }, true); };
+})(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -28,7 +28,19 @@
   #boot.gone { opacity: 0; pointer-events: none; }
   #boot.swap { z-index: 2000; }
   #boot .err { max-width: 80vw; color: #fff; background: rgba(0,0,0,.5); padding: 12px; border-radius: 8px; font-weight: 400; }
+  /* while the rest of the hill arrives after the first frame: a small chip, the hill visible behind it */
+  #boot.mini { inset: auto; top: calc(env(safe-area-inset-top, 0px) + 12px); left: 50%; transform: translateX(-50%); background: none; pointer-events: none; }
+  #boot.mini > div { display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px; font-size: 15px; }
+  #boot.mini .spin { width: 22px; height: 22px; margin: 0; }
+  /* the recovery card (js/boot/watchdog.js): self-contained, no images or fonts */
+  #boot.recover { inset: 0; transform: none; background: linear-gradient(180deg, #8EC5E8 0%, #cfe6f2 55%, #6aa848 56%, #3f7d2c 100%); opacity: 1; pointer-events: auto; z-index: 3000; }
+  #boot .rc-card { box-sizing: border-box; max-width: min(86vw, 420px); padding: 22px 22px 18px; border-radius: 20px; background: #FFF8EA; color: #2A2118; text-shadow: none; box-shadow: 0 10px 30px rgba(0,0,0,.35); text-align: left; }
+  #boot .rc-card h1 { margin: 0 0 8px; font: 800 22px/1.2 system-ui, sans-serif; }
+  #boot .rc-card p { margin: 0 0 10px; font: 500 16px/1.4 system-ui, sans-serif; }
+  #boot .rc-card .rc-why { font-size: 13px; color: #5A4A38; word-break: break-word; }
+  #boot .rc-btn { display: block; width: 100%; min-height: 64px; margin-top: 8px; border: 0; border-radius: 32px; background: #E8A317; color: #2A2118; font: 800 19px system-ui, sans-serif; touch-action: manipulation; }
 </style>
+<script src="js/boot/watchdog.js"></script>
 </head>
 <body>
 <canvas id="game"></canvas>
