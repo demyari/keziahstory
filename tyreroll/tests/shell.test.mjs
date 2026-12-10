@@ -62,3 +62,19 @@ test('ready view: 3.4 m behind and 1.55 m above for a car tyre', () => {
   const big = readyOffsets(1.6);
   assert.ok(big.back > 3.4 && big.up > 1.55);
 });
+test('under a sheet of its own (the 1v1 lobby) the shell shows nothing to tap (review 1.31)', () => {
+  const all = { shed: true, stance: true, overlook: true, rampButton: true };
+  assert.equal(hudCount(hudFor(SHELL.READY_HILLTOP, { ...all, modal: true })), 0);
+  assert.equal(hudFor(SHELL.READY_HILLTOP, { ...all, modal: true }).rampButton, false);
+  assert.ok(hudCount(hudFor(SHELL.READY_HILLTOP, all)) > 0);
+});
+
+test('the gear card opened without a mode still closes (capture 1.31: it stayed up through the run)', async () => {
+  const { Shell } = await import('../js/ui/shell.js');
+  const node = () => ({ hidden: true, textContent: '', classList: { add() {}, remove() {} }, offsetWidth: 0, querySelector: () => null, contains: () => true, replaceChildren() {} });
+  const s = { gearTitle: node(), gearRun: node(), aboutBox: node(), gearCard: node(), gearScrim: node(), refreshGear() {} };
+  Shell.prototype.openGear.call(s, undefined, {});
+  assert.equal(s.gearCard.hidden, false);
+  assert.equal(Shell.prototype.closeGear.call(s), true);
+  assert.equal(s.gearCard.hidden, true);
+});

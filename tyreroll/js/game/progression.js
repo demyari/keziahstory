@@ -4,7 +4,7 @@
 //
 //   const p = loadProgress(store)                 the saved state (cleaned: every field range-checked)
 //   unlocked(p, what) -> bool                    'shed' 'stance' 'ramps' 'tapSpot' '1v1' 'proTune' 'legendary' or 'area:<id>'
-//   rankFor(p, what) -> rank                     the rank that unlocks it (UNLOCKS)
+//   rankFor(what) -> rank                        the rank that unlocks it (UNLOCKS)
 //   activeMissions(p) -> [{ id, text, reward, done, progress }]   exactly 3
 //   recordRun(p, run) -> { p, done: [mission], coins, rankUp: { from, to } | null, starter }   (p is a new object)
 //   shedItems(p, cat, tyreId) / ownsItem(p, item) / buyItem(p, item, coins) -> { p, coins } | null
@@ -145,7 +145,7 @@ const strList = (v, max = 64) => (Array.isArray(v) ? [...new Set(v.filter((x) =>
 
 /** A fresh player. */
 export function freshProgress() {
-  return { v: 1, rank: 1, runs: 0, starter: false, sandbox: false, active: [], doneNow: [], done: [], count: {}, seen: {}, owned: ['tyre:roadRadial'], equipped: 'roadRadial', rims: {} };
+  return { v: 1, rank: 1, runs: 0, starter: false, sandbox: false, oldAreas: false, active: [], doneNow: [], done: [], count: {}, seen: {}, owned: ['tyre:roadRadial'], equipped: 'roadRadial', rims: {} };
 }
 
 /** Clean whatever was stored (a hand-edited or old file never breaks the game). */
@@ -156,6 +156,7 @@ export function cleanProgress(o) {
   p.runs = clampInt(o.runs, 0, 1e7, 0);
   p.starter = !!o.starter;
   p.sandbox = !!o.sandbox;
+  p.oldAreas = !!o.oldAreas;
   p.done = strList(o.done, 200).filter((id) => MISSION.has(id));
   p.active = strList(o.active, ACTIVE).filter((id) => MISSION.has(id) && !p.done.includes(id));
   p.doneNow = strList(o.doneNow, ACTIVE).filter((id) => p.active.includes(id));
@@ -192,10 +193,37 @@ export function fill(p) {
   return p;
 }
 
-export function loadProgress(store) {
-  let o = null;
-  try { o = JSON.parse(store.getItem(PROG_KEY)); } catch (_) { o = null; }
-  return cleanProgress(o);
+/**
+ * The saved progress. legacy.throws: how many throws this phone made before missions existed (game/throws.js). With no
+ * progress saved yet and throws made, the player is not new (review 1.31): their throws count as runs, the starter
+ * coins are not paid again, every place they could go to stays open (oldAreas), and they start at a rank that fits
+ * how much they have played (2 + one for every five throws, up to 10).
+ */
+export function loadProgress(store, legacy = {}) {
+  let o = null, raw = null;
+  try { raw = store.getItem(PROG_KEY); o = JSON.parse(raw); } catch (_) { o = null; }
+  const p = cleanProgress(o);
+  const throws = Math.floor(Number(legacy && legacy.throws));
+  if (raw == null && throws > 0) {
+    p.runs = Math.min(1e7, throws);
+    p.starter = true;
+    p.oldAreas = true;
+    p.rank = Math.max(2, Math.min(10, 2 + Math.floor(throws / 5)));
+  }
+  return p;
+}
+
+/**
+ * URL parameters for checks (?rank=N, ?runs=N, ?sandbox=1): a changed copy for this session, and save false so that
+ * nothing of it is ever written over the player's own progress (review 1.31).
+ */
+export function checkParams(p, params) {
+  if (!params || !['rank', 'runs', 'sandbox'].some((k) => params.has(k))) return { p, save: true };
+  const q = { ...p };
+  if (params.has('sandbox')) q.sandbox = params.get('sandbox') !== '0';
+  if (params.has('rank')) q.rank = clampInt(params.get('rank'), 1, MAX_RANK, 1);
+  if (params.has('runs')) q.runs = clampInt(params.get('runs'), 0, 1e7, 0);
+  return { p: q, save: false };
 }
 export function saveProgress(store, p) {
   try { store.setItem(PROG_KEY, JSON.stringify(p)); } catch (_) { /* full or locked: carry on in memory */ }
@@ -204,7 +232,7 @@ export function saveProgress(store, p) {
 // ------------------------------------------------------------------ queries
 export function rankFor(what) { return UNLOCKS[what] || 1; }
 /** Is it open? Sandbox opens everything. */
-export function unlocked(p, what) { return !!p && (p.sandbox || p.rank >= rankFor(what)); }
+export function unlocked(p, what) { return !!p && (p.sandbox || p.rank >= rankFor(what) || (p.oldAreas && /^area:/.test(what))); }
 /** First-time flow: before the first throw is over, the screen has no buttons at all. */
 export function ftue(p) { return !!p && p.runs === 0 && !p.sandbox; }
 

@@ -86,7 +86,7 @@ export function loadModel(entry) {
  * Swap the built-in instanced meshes under root for the models the manifest names. Resolves to a list of what was
  * swapped ({ id, replaces, tris }). Safe to call after every world build: the props are rebuilt each time.
  */
-export async function applyModels(root) {
+export async function applyModels(root, alive = () => true) {
   const m = await modelManifest();
   const done = [];
   for (const e of m.models) {
@@ -96,6 +96,7 @@ export async function applyModels(root) {
     if (!targets.length) continue;
     const model = await loadModel(e);
     if (!model) continue;
+    if (!alive()) return done;               // (the hill was rebuilt while this loaded: these props are gone)
     for (const t of targets) {
       if (t.geometry !== model.geometry && !(t.geometry.userData && t.geometry.userData.shared)) t.geometry.dispose();
       t.geometry = model.geometry;          // (the shared model is not disposed with the props: render/dispose.js)
@@ -105,6 +106,8 @@ export async function applyModels(root) {
       t.material = rim ? model.material.clone() : model.material;
       if (rim) t.material.defines = { ...(t.material.defines || {}), TYRE_RIM: rim };
       t.material.userData.shared = !rim;
+      // (an instanced mesh caches its bounds from the old shape; drop them so culling and picking use the new one)
+      if (t.isInstancedMesh) { t.boundingSphere = null; t.boundingBox = null; }
     }
     done.push({ id: e.id, replaces: e.replaces, tris: model.tris });
   }

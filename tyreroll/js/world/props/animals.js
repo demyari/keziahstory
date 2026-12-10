@@ -75,7 +75,7 @@ function sheepGeo() {
   puff(g, -0.28, 0.72, -0.06, 0.3, 0.27, 0.27, wool2);
   puff(g, 0.04, 0.84, -0.12, 0.3, 0.2, 0.22, wool);
   puff(g, -0.06, 0.8, 0.14, 0.28, 0.2, 0.2, wool);
-  // the face: a dark puff, a woolly cap, two ears
+  // the face: a dark puff and a woolly cap
   puff(g, 0.56, 0.76, 0, 0.16, 0.13, 0.11, face);
   puff(g, 0.5, 0.88, 0, 0.12, 0.08, 0.12, wool);
   // four legs

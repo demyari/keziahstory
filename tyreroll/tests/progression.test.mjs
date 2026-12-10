@@ -184,3 +184,39 @@ test('shed stat bars are 1..10 and tell the tyres apart', () => {
   assert.ok(RIMS.length > 3);
   assert.equal(shedTyre('nope').id, 'roadRadial');
 });
+
+// (review 1.31: an update must not turn a player who has been rolling for weeks into a first-timer)
+test('a player from before missions keeps going: their throws count as runs, the places they had stay open', async () => {
+  const { loadProgress, ftue, unlocked, recordRun, PROG_KEY } = await import('../js/game/progression.js');
+  const store = (o = {}) => ({ m: new Map(Object.entries(o)), getItem(k) { return this.m.has(k) ? this.m.get(k) : null; }, setItem(k, v) { this.m.set(k, String(v)); } });
+  const old = loadProgress(store(), { throws: 60 });
+  assert.equal(old.runs, 60);
+  assert.equal(ftue(old), false, 'no first-time screen');
+  assert.equal(old.starter, true, 'the starter coins are not paid twice');
+  for (const a of ['area:kenepuru', 'area:kumano', 'area:ghandruk', 'shed']) assert.ok(unlocked(old, a), `${a} stays open`);
+  assert.equal(recordRun(old, { distance: 50, score: 10 }).starter, 0);
+  const few = loadProgress(store(), { throws: 3 });
+  assert.ok(few.rank >= 2 && unlocked(few, 'shed') && !ftue(few), 'a few throws: past the first run, the Shed open');
+  assert.ok(unlocked(few, 'area:ghandruk'), 'and every place they could already go to');
+  assert.ok(!unlocked(few, 'legendary'), 'but not the rewards of a rank they have not reached');
+  assert.equal(cleanProgress(JSON.parse(JSON.stringify(few))).oldAreas, true, 'kept when saved and loaded');
+  const fresh = loadProgress(store(), { throws: 0 });
+  assert.equal(fresh.runs, 0); assert.equal(fresh.rank, 1);
+  // once there is saved progress, the old count no longer matters
+  const saved = loadProgress(store({ [PROG_KEY]: JSON.stringify({ rank: 3, runs: 7, starter: true }) }), { throws: 500 });
+  assert.equal(saved.rank, 3); assert.equal(saved.runs, 7);
+});
+
+test('?rank, ?runs and ?sandbox are for checks: they change this session only, never what is saved', async () => {
+  const { checkParams, freshProgress } = await import('../js/game/progression.js');
+  const p = freshProgress();
+  const r = checkParams(p, new URLSearchParams('rank=20&runs=4&sandbox=1'));
+  assert.equal(r.p.rank, 20); assert.equal(r.p.runs, 4); assert.equal(r.p.sandbox, true);
+  assert.equal(r.save, false, 'nothing of this session is saved');
+  assert.equal(p.rank, 1, 'the loaded progress is not changed in place');
+  const n = checkParams(p, new URLSearchParams('go=aim'));
+  assert.equal(n.save, true); assert.equal(n.p, p);
+  const { readFileSync } = await import('node:fs');
+  const main = readFileSync(new URL('../js/main.js', import.meta.url), 'utf8');
+  assert.match(main, /function saveProg\(\) \{ if \(progSave\)/, 'main.js saves only when checkParams says so');
+});

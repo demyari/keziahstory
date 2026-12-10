@@ -106,16 +106,20 @@ const PHONE_SIZES = [[915, 412], [780, 360], [960, 432], [1280, 720], [640, 360]
     return snap;
   }
   const outDir = (name) => path.resolve(opt.out || path.join(ROOT, '.capture', name));
-  const visibleButtons = (page) => page.evaluate(() => [...document.querySelectorAll('#ui button')].filter((e) => e.offsetParent && !e.hidden).map((e) => {
+  // (a button faded to nothing has been put away, e.g. the HUD slid off for the shed: not checked)
+  const visibleButtons = (page) => page.evaluate(() => [...document.querySelectorAll('#ui button')].filter((e) => { if (!e.offsetParent || e.hidden) return false; for (let a = e; a; a = a.parentElement) if (getComputedStyle(a).opacity === '0') return false; return true; }).map((e) => {
     const b = e.getBoundingClientRect();
-    return { text: e.textContent.trim().slice(0, 28), w: Math.round(b.width), h: Math.round(b.height), x: Math.round(b.left), y: Math.round(b.top) };
+    // (a button inside a scrolling box is reached by scrolling: it is not "off the screen")
+    let scrolls = false;
+    for (let a = e.parentElement; a && !scrolls; a = a.parentElement) { const o = getComputedStyle(a); scrolls = /auto|scroll/.test(o.overflowY + o.overflowX) && (a.scrollHeight > a.clientHeight || a.scrollWidth > a.clientWidth); }
+    return { text: e.textContent.trim().slice(0, 28) || e.getAttribute('aria-label') || e.className, w: Math.round(b.width), h: Math.round(b.height), x: Math.round(b.left), y: Math.round(b.top), scrolls };
   }));
   // buttons smaller than 48 CSS px either way, and buttons that run off the screen
   async function checkTargets(page, where) {
     const vp = page.viewportSize();
     for (const b of await visibleButtons(page)) {
       if (b.w < 48 || b.h < 48) report.warnings.push(`${where}: "${b.text}" is ${b.w}x${b.h} px (under 48)`);
-      if (b.x < 0 || b.y < 0 || b.x + b.w > vp.width + 1 || b.y + b.h > vp.height + 1) report.warnings.push(`${where}: "${b.text}" runs off the screen`);
+      if (!b.scrolls && (b.x < 0 || b.y < 0 || b.x + b.w > vp.width + 1 || b.y + b.h > vp.height + 1)) report.warnings.push(`${where}: "${b.text}" runs off the screen (${b.x},${b.y} ${b.w}x${b.h})`);
     }
   }
 
@@ -129,7 +133,7 @@ const PHONE_SIZES = [[915, 412], [780, 360], [960, 432], [1280, 720], [640, 360]
       await settle(page, 1200); await shot(page, dir, '2-shed'); await checkTargets(page, 'shed');
       await page.evaluate(() => { window.__tyre.closeShed(); window.__tyre.openOverlook(); });
       await settle(page, 1500); await shot(page, dir, '3-overlook'); await checkTargets(page, 'overlook');
-      await page.evaluate(() => { window.__tyre.closeOverlook(); window.__tyre.openGear(); });
+      await page.evaluate(() => { window.__tyre.closeOverlook(); window.__tyre.openGear("home"); });
       await settle(page, 800); await shot(page, dir, '4-gear'); await checkTargets(page, 'gear card');
       await page.evaluate(() => window.__tyre.closeGear());
       await settle(page, 800);

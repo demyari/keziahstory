@@ -191,3 +191,21 @@ test('while rolling a tap cycles the camera; off means nothing listens', () => {
   r.setMode('off');
   assert.equal(layer.style.pointerEvents, 'none');
 });
+
+test('a slingshot pull that is cancelled, or let back under the threshold, puts the shown aim back (review 1.31)', () => {
+  const { r, layer, got } = rig();
+  r.setSlingshot(true);
+  layer.fire('pointerdown', 195, 600, 0);
+  for (let i = 1; i <= 10; i++) layer.fire('pointermove', 195 - i * 3, 600 + i * 22, i * 16);
+  const pulled = got.poses[got.poses.length - 1];
+  assert.ok(pulled.aimYaw > 0.05, 'the pull turned the shown aim');
+  layer.fire('pointercancel', 165, 820, 200);
+  const back = got.poses[got.poses.length - 1];
+  assert.equal(back.aimYaw, r.aimYaw, 'cancelled: the pose is the rig\'s own aim again');
+  assert.equal(got.throws.length, 0);
+  // pull, then come back up under the threshold while still off to one side
+  layer.fire('pointerdown', 195, 600, 300);
+  for (let i = 1; i <= 10; i++) layer.fire('pointermove', 195 - i * 3, 600 + i * 22, 300 + i * 16);
+  layer.fire('pointermove', 150, 604, 480);
+  assert.equal(got.poses[got.poses.length - 1].aimYaw, r.aimYaw, 'under the threshold: no pull shown');
+});

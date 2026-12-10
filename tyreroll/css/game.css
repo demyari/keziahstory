@@ -196,7 +196,7 @@ html, body { overscroll-behavior: none; }
 .sh-stat-bar i { height: 8px; border-radius: 2px; background: rgba(42, 33, 24, 0.14); }
 .sh-stat-bar i.is-on { background: var(--sh-amber-deep); }
 .sh-stat-v { text-align: right; font-variant-numeric: tabular-nums; }
-.sh-shed-cta { min-height: 52px; font-size: 18px; width: 100%; }
+.sh-shed-cta { min-height: 64px; font-size: 18px; width: 100%; }
 .sh-tunebox { display: flex; justify-content: center; gap: 18px; padding: 4px 0; }
 .sh-dial { pointer-events: auto; touch-action: none; display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 120px; cursor: ew-resize; }
 .sh-dial-label { font-size: 12.5px; font-weight: 900; text-transform: uppercase; letter-spacing: 0.06em; color: var(--sh-ink-2); }
@@ -215,7 +215,7 @@ html, body { overscroll-behavior: none; }
 .sh-biome small { font-size: 10.5px; font-weight: 700; opacity: 0.8; }
 .sh-biome.is-on { background: #fff; color: var(--sh-ink); }
 .sh-biome.is-locked { opacity: 0.75; }
-.sh-btn-mate { min-height: 52px; background: var(--sh-amber); color: var(--sh-ink); box-shadow: 0 4px 0 var(--sh-amber-deep); padding: 0 16px; }
+.sh-btn-mate { min-height: 64px; background: var(--sh-amber); color: var(--sh-ink); box-shadow: 0 4px 0 var(--sh-amber-deep); padding: 0 16px; }
 .sh-btn-mate.is-locked { background: var(--sh-glass); color: #fff; box-shadow: var(--sh-shadow); font-size: 13px; white-space: normal; max-width: 130px; line-height: 1.1; }
 .sh-overhint { position: absolute; left: 50%; bottom: var(--sh-sab); transform: translateX(-50%); padding: 10px 18px; border-radius: 999px; background: var(--sh-glass); font-weight: 800; pointer-events: none; }
 .sh-pins { position: absolute; inset: 0; pointer-events: none; }

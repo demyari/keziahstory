@@ -109,7 +109,8 @@ export function aimFromDrag(dxPx, screenW, vFovDeg, aspect) {
 /** Slingshot: the pull from the tyre (px, +y = down) -> { power, aim, lean } or null for too small a pull. */
 export function slingFrom(dx, dy, screenH) {
   const d = Math.hypot(dx, dy);
-  if (dy <= 0 || d < 0.04 * screenH) return null;
+  // (the pull is how far DOWN: a finger come back up level with the tyre but off to one side is no pull at all)
+  if (!(dy >= 0.04 * screenH)) return null;
   const power = clamp(d / (0.32 * screenH), 0, 1);
   // pulled down and to the left sends it right of straight ahead, as a catapult would
   const ang = Math.atan2(dx, dy);
@@ -242,7 +243,12 @@ export class TouchRig {
 
   _sling(s) {
     this.sling = s;
+    const was = this._slingShown;
+    this._slingShown = !!s;
     if (s) this._pose({ power: s.power, aimYaw: clamp(this.aimYaw + s.aim, -this.aimLimit, this.aimLimit), lean: clamp(this.lean + s.lean, -LEAN_MAX, LEAN_MAX) });
+    // (no pull any more: cancelled, or let back under the threshold. Show the rig's own aim again, or the ribbon and
+    // the camera stay on the pull while the next flick goes somewhere else; review 1.31)
+    else if (was) this._pose();
     this._call('onSling', s);
   }
 

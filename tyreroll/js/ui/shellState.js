@@ -53,6 +53,8 @@ export function hudFor(state, f = {}) {
     endCard: state === SHELL.RUN_END_ORBIT,
     rampButton: ready && !ftue && !!f.rampButton,
   };
+  // (a sheet of its own over the pad, the 1v1 lobby: nothing of the shell under it can be tapped, review 1.31)
+  if (f.modal) for (const k of ['rank', 'gear', 'shed', 'stance', 'map', 'wordmark', 'finger', 'rampButton']) out[k] = false;
   return out;
 }
 

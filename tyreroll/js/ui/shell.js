@@ -57,6 +57,7 @@ function dial({ label, stops, value = 0, onChange }) {
     if (x0 != null && !moved) { const r = box.getBoundingClientRect(); set(v + (e.clientX < r.left + r.width / 2 ? -1 : 1)); }
     x0 = null;
   });
+  box.addEventListener('pointercancel', () => { x0 = null; });
   box.addEventListener('keydown', (e) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') { e.preventDefault(); set(v - 1); } if (e.key === 'ArrowRight' || e.key === 'ArrowUp') { e.preventDefault(); set(v + 1); } });
   show();
   return { el: box, set: (n) => { v = Math.max(0, Math.min(stops.length - 1, n)); show(); } };
@@ -162,6 +163,7 @@ export class Shell {
       press('sh-round', [svg(SHARE_SVG)], call('onShare'), { aria: 'Share a postcard' }),
       press('sh-round', [svg(REPLAY_SVG)], call('onReplay'), { aria: 'Watch the best bit again' }),
       press('sh-round.sh-end-shed', [el('img.sh-pill-img', { src: art.tyre || '', alt: '', draggable: 'false' })], call('onEndShed'), { aria: 'Shed' }));
+    this.endShedBtn = this.endIcons.lastChild;
     this.endButtons = el('div.sh-end-buttons', {}, this.endIcons, this.againBtn);
     this.endCard = el('section.sh-card.sh-endcard', { hidden: true, 'aria-label': 'Run over' },
       el('div.sh-end-top', {}, el('div.sh-end-dist', {}, this.endDist, el('span', { text: ' m' })), this.endMedal, el('div.sh-end-side', {}, this.endHead, this.endScore, this.endCoins)),
@@ -281,6 +283,8 @@ export class Shell {
     this._missions(this.endMissions, m.missions || [], true);
     this.endNote.hidden = !m.note; this.endNote.textContent = m.note || '';
     this.setEndButtons(null);
+    // (the Shed icon only once the Shed is open: tapping a locked one used to leave the run over with no card, 1.31 review)
+    this.endShedBtn.hidden = m.shed === false;
     this.endCard.hidden = false;
     this.endCard.classList.remove('is-in'); void this.endCard.offsetWidth; this.endCard.classList.add('is-in');
     setTimeout(() => { try { this.againBtn.focus({ preventScroll: true }); } catch (_) {} }, 60);
@@ -304,6 +308,7 @@ export class Shell {
   // ------------------------------------------------------------------ the gear card
   /** mode 'home' | 'pause'; model: { missions, quick: [{ key, label, options: [[label, value]], value, note }], more: [...same], about: element } */
   openGear(mode, model) {
+    mode = mode === 'pause' ? 'pause' : 'home';     // (no mode is the home card: a card with none could not be closed)
     this.gearMode = mode;
     this.gearTitle.textContent = mode === 'pause' ? 'Paused' : 'Settings';
     this.gearRun.hidden = mode !== 'pause';
