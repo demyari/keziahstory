@@ -16,7 +16,9 @@ export function fujiBuildings(P, feats, K, B) {
   const all = (t) => feats.filter((q) => q.type === t);
   const sb = B.sb, gb = sb.gb, T = K.T;
   // ---------- the jumps built into the hill: nothing is set down on them
-  for (const k of all('kicker')) K.occ.add(k.x + k.dx * k.L / 2, k.z + k.dz * k.L / 2, k.L / 2 + k.W / 2 + 1);
+  // (the whole box the ramps' keepOff clears: from just behind the foot to 10 m past the lip, the width and 5 m a side,
+  // so nothing is laid there only to be put away again: review 1.29)
+  // (reserved at the very start of layoutKumano, before anything at all is set down: kits.js)
   // ---------- the railway: the track, the wire, the platform edge (static), and where the masts go
   const rail = layoutRailway(P, f('railway'), f('station'), K, sb);
   // ---------- the buildings of the set pieces
@@ -118,18 +120,18 @@ export function fujiSetPieces(P, feats, K, B, ctx) {
   for (const m of RAILP.masts) put('railMast', m.x, m.z, m.yaw, { r: 0.35, maxSlope: 2, force: true });
   const st = RAILP.station;
   if (st && st.pts.length > 4) {
-    const P0 = st.pts, n = P0.length, mid = (st.hw + st.w / 2 + 0.6) * st.up;
+    const P0 = st.pts, n = P0.length, mid = (st.hw + st.w / 2 + 1.4) * st.up;
     const along = (i, u) => ({ x: P0[i].x + P0[i].nx * u, z: P0[i].z + P0[i].nz * u, yaw: yawAlong(P0[i].tx, P0[i].tz) });
-    for (let i = 6; i < n - 6; i += 5) { const q = along(i, mid); put('platformRoof', q.x, q.z, q.yaw, { r: 1, maxSlope: 2, force: true }); }
+    for (let i = 6; i < n - 6; i += 6) { const q = along(i, mid); put('platformRoof', q.x, q.z, q.yaw, { r: 1, maxSlope: 2, force: true }); }
     for (let i = 4; i < n - 4; i += 3) {
-      const back = along(i, (st.hw + st.w - 1.2) * st.up), front = along(i, (st.hw + 2.2) * st.up);
+      const back = along(i, (st.hw + st.w - 1.2) * st.up), front = along(i, (st.hw + 4.2) * st.up);
       const kind = ['ekiBench', 'vendingMachine', 'ekiBench', 'suitcase', 'ekibenCart', 'gachapon', 'ekiBench', 'kerosene'][i % 8];
       put(kind, back.x, back.z, back.yaw + (st.up > 0 ? Math.PI : 0), { r: 0.6, maxSlope: 2 });
       if (i % 2) put(rng.pick(['suitcase', 'suitcase', 'mamachari', 'manekiNeko']), front.x, front.z, rng.range(0, TAU), { r: 0.4, maxSlope: 2 });
       if (i % 4 === 1) people(front.x, front.z, 3, 2, 'Passenger');
     }
     for (const i of [2, n - 3]) { const q = along(i, mid); put('stationSign', q.x, q.z, q.yaw, { r: 0.6, maxSlope: 2, force: true }); }
-    for (const i of [0, n - 1]) for (const s of [-1, 1]) { const q = along(i, s * (st.hw - 0.6)); put('railSignal', q.x, q.z, q.yaw, { r: 0.3, maxSlope: 2 }); }
+    for (const i of [0, n - 1]) for (const s of [-1, 1]) { const q = along(i, s * (st.hw - 0.6)); put('railSignal', q.x, q.z, q.yaw, { r: 0.3, maxSlope: 2, force: true }); }
     if (ctx.stationHouse) {
       const h = ctx.stationHouse;
       for (let k = 0; k < 14; k++) put(rng.pick(['mamachari', 'mamachari', 'vendingMachine', 'keiTruck', 'kerosene', 'lpgCage']), h.x + rng.range(-16, 16), h.z + rng.range(-12, 12), rng.range(0, TAU), { r: 0.7 });

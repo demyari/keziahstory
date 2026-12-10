@@ -359,6 +359,33 @@ function layoutKumano(P, feats, K, B) {
   const CLIMBER = { look: 'trekker', name: 'Climber', award: { key: 'climber', pts: 150, hit: 'Bowled a climber! Ganbatte!', line: 'Climbers bowled', group: 'animal' } };
   const CROW = { look: 'crow', name: 'Crow', award: { key: 'crow', pts: 150, hit: 'Got the crow!', line: 'Crows got', group: 'animal' }, roast: 'Toasted a crow!' };
 
+  // ---------- 1.29: the railway's track is the train's: nothing is set down on it, and no wall crosses it (review 1.29)
+  { const rl = feats.find((q) => q.type === 'railway'), rp = rl ? featurePoints(rl) : null;
+    if (rp) for (let k = 0; k + 1 < rp.length; k++) {
+      const a = rp[k], b = rp[k + 1], n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 3));
+      for (let i = 0; i < n; i++) { const t = i / n, x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t; K.occ.add(x, z, rl.hw - 0.5); P.noWalls.push([x, z, rl.hw + 3]); }
+    }
+    // (and for whatever is dealt out later, each roll: P._placeOk asks this. The line runs across x, so the track's z at
+    // each 2 m of x is enough; it is nowhere steeper than 1 in 18, so the gap in z is the distance to within 0.2 %)
+    if (rp && rp.length > 1) {
+      const x0 = rp[0].x, x1 = rp[rp.length - 1].x, n = Math.ceil((x1 - x0) / 2) + 1, zs = new Float32Array(n);
+      for (let i = 0, k = 0; i < n; i++) {
+        const x = x0 + i * 2;
+        while (k + 2 < rp.length && rp[k + 1].x < x) k++;
+        const a = rp[k], b = rp[k + 1], t = Math.min(1, Math.max(0, (x - a.x) / (b.x - a.x || 1)));
+        zs[i] = a.z + (b.z - a.z) * t;
+      }
+      const hw = rl.hw + 0.5;
+      P.trackOut = (x, z, pad = 0) => {
+        if (x < x0 - hw - pad || x > x1 + hw + pad) return false;
+        const i = Math.min(n - 1, Math.max(0, Math.round((x - x0) / 2)));
+        return Math.abs(z - zs[i]) < hw + pad;
+      };
+    } }
+  // ---------- 1.29: the jumps built into the hill: nothing is set down on them. The whole box the ramps' keepOff clears,
+  // from just behind the foot to 10 m past the lip, the width and 5 m a side, so nothing is laid there only to be put
+  // away again (review 1.29)
+  for (const k of all('kicker')) for (let s = -2; s <= k.L + 9; s += 3) K.occ.add(k.x + k.dx * s, k.z + k.dz * s, k.W / 2 + 4.5);
   // ---------- buildings first (their footprints keep everything else off them)
   const shrine = f('shrineSite'), pagoda = f('pagodaSite'), village = f('village'), hutsF = f('huts');
   if (shrine) B.shrine(shrine.x, shrine.z, shrine.yaw || 0);
@@ -382,12 +409,14 @@ function layoutKumano(P, feats, K, B) {
   if (br) B.footbridge(br.x0, br.z0, br.x1, br.z1);
   // 1.29: the railway's track and station, the set pieces' buildings, the jumps' ground kept clear (props/fujiExtras.js)
   for (const q of feats) {
-    if (q.type === 'kicker') P.noWalls.push([q.x + q.dx * q.L / 2, q.z + q.dz * q.L / 2, q.L / 2 + q.W / 2 + 2]);
+    if (q.type === 'kicker') for (let s = 0; s <= q.L + 10; s += 4) P.noWalls.push([q.x + q.dx * s, q.z + q.dz * s, q.W / 2 + 5]);
     else if (q.hw && q.hd && Number.isFinite(q.x)) P.noWalls.push([q.x, q.z, Math.hypot(q.hw, q.hd) + 4]);
   }
   { const stn = f('station'), rl = f('railway'), rp = rl ? featurePoints(rl) : null;
     if (stn && rp) for (let k = 0; k < rp.length; k += 5) if (rp[k].x >= stn.x0 - 10 && rp[k].x <= stn.x1 + 10) P.noWalls.push([rp[k].x, rp[k].z, stn.hw + stn.w + 10]); }
   const fx = fujiBuildings(P, feats, K, B);
+  // (the fields too: no wall across a field of flowers or a solar farm)
+  for (const q of fx.fields || []) P.noWalls.push([q.x, q.z, Math.hypot(q.hw, q.hd) + 3]);
   // ---------- walls across the runs, before anything else is set down: dry-laid stone walls (ishigaki) along the field
   // edges, bamboo fences down their sides. They smash: stuffAreas.js
   contourFences(P, K, { kinds: [{ wall: 'stoneWall', name: 'Stone wall' }], gap: [100, 130], half: 90, side: [35, 55], sideKind: { wall: 'bambooFence', name: 'Bamboo fence' },

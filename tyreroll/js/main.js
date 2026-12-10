@@ -527,7 +527,7 @@ async function swapArea(id) {
 /** Take the hill out of the scene and free it (whatever of it was built). */
 function dropWorld() {
   if (baked) { baked.off(); baked.dirty.clear(); baked.touched.clear(); }
-  rampMarks = [];
+  rampMarks = []; areaRampKey = '';
   for (const o of [terrain && terrain.mesh, props && props.mesh, grass && grass.mesh, tracks && tracks.mesh, targets && targets.mesh]) if (o) { scene.remove(o); disposeTree(o); }
   if (grass) grass.dispose();
   terrain = props = grass = tracks = targets = null;
@@ -640,6 +640,7 @@ const myRampLevel = () => (daily ? RAMP_NORMAL : rampChoice);
  * who = where each launch ramp stands, [{ site, aim }] (default: one, at the spot itself, pointing straight down the hill).
  * Cheap to call again with the same arguments.
  */
+let areaRampKey = '';
 function setRamps(siteId, on, who) {
   const base = siteById(siteId);
   who = who || [{ site: base, aim: 0, level: myRampLevel() }];      // (a preview shows the ramp as it will be thrown from)
@@ -656,7 +657,9 @@ function setRamps(siteId, on, who) {
   rampSet = new RampSet(terrain, rampDefs);
   rampSet.setCastShadow(SHADOW.world);
   scene.add(rampSet.mesh);
-  bakeRamps(rampDefs);
+  // (the place's own ramps are baked once, when the place changes; only the launch and stage ramps move between spots)
+  if (rampSet.areaKey !== areaRampKey && baked) { for (const d of own) baked.markAt(d.x, d.z); areaRampKey = rampSet.areaKey; }
+  bakeRamps(rampDefs.filter((d) => !d.area));
   terrain.setRamps(rampSet);
   props.keepOff(own.length ? [...stage, ...own] : stage);   // whatever stood where a ramp now stands is put away
   // the grass and tracks were planted on the old surface

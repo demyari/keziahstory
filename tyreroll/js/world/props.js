@@ -424,10 +424,11 @@ export class Props {
 
   // generic "something solid can stand here"
   _placeOk(x, z, pad = 2) {
-    return !this._inWater(x, z) && !this._inClear(x, z, pad) && !this._inLaneStart(x, z, pad) && !this._inBuilding(x, z, pad) && this._roadClear(x, z) > pad;
+    return !this._inWater(x, z) && !this._inClear(x, z, pad) && !this._inLaneStart(x, z, pad) && !this._inBuilding(x, z, pad) && this._roadClear(x, z) > pad
+      && !(this.trackOut && this.trackOut(x, z, pad));
   }
   _animalOk(x, z, loose = false) {
-    if (this._inWater(x, z, 0.2) || this._inClear(x, z, 1) || this._inBuilding(x, z, 0)) return false;
+    if (this._inWater(x, z, 0.2) || this._inClear(x, z, 1) || this._inBuilding(x, z, 0) || this.trackOut && this.trackOut(x, z, 1)) return false;
     return loose || this._roadClear(x, z, true) > 1;
   }
   _nearFall(x, z, maxArc = Infinity) {
@@ -457,7 +458,7 @@ export class Props {
     this.sites = sites;
 
     // clear zones (terrain features + each site's own clearZone + a 20 m minimum)
-    this.clear = []; this.clearPolys = [];
+    this.clear = []; this.clearPolys = []; this.trackOut = null;   // (trackOut: a railway's track, set by the area's layout)
     const addClear = (cz, fallbackPos) => {
       if (!cz) return;
       const poly = featurePoints(cz);

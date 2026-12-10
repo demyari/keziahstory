@@ -181,17 +181,32 @@ export function areaRampDefs(terrain, stage = []) {
 }
 
 const NONE = [];
+// The place's own ramps are the same whichever spot is picked: built (and drawn) once per place and kept here, so a
+// spot change only rebuilds the launch ramp and the stage's few (review 1.29: 210 kickers rebuilt on every preview)
+const AREA_CACHE = { terrain: null, key: '', ramps: null, tiles: null };
+const areaKeyOf = (defs) => defs.map((d) => `${d.kind},${d.x},${d.z},${d.dx},${d.dz},${d.L},${d.W},${d.lip}`).join('|');
 const GRID = 32, GRID_OFF = 1200, GRID_N = 75;    // (the area ramps are looked up by 32 m cell: there can be a hundred)
 
 export class RampSet {
   constructor(terrain, defs = []) {
     this.terrain = terrain;
     this.defs = defs.slice();
-    this.ramps = defs.map((d, i) => buildRamp(terrain, d, i));
-    this.count = this.ramps.length;
     // the place's own ramps (always last): found through a grid of cells; the others (the launch ramp, the stage's) are few
     this.firstArea = defs.findIndex((d) => d.area);
-    if (this.firstArea < 0) this.firstArea = this.count;
+    if (this.firstArea < 0) this.firstArea = defs.length;
+    for (let k = this.firstArea; k < defs.length; k++) if (!defs[k].area) throw new Error('RampSet: the place\'s own ramps must come last');
+    const area = defs.slice(this.firstArea), akey = area.length ? areaKeyOf(area) : '';
+    this.areaKey = akey;
+    let own = null;
+    if (akey && AREA_CACHE.terrain === terrain && AREA_CACHE.key === akey) own = AREA_CACHE.ramps;
+    else if (akey) {
+      own = area.map((d, k) => buildRamp(terrain, d, this.firstArea + k));
+      if (AREA_CACHE.tiles) for (const m of AREA_CACHE.tiles) m.geometry.dispose();
+      Object.assign(AREA_CACHE, { terrain, key: akey, ramps: own, tiles: null });
+    }
+    this.ramps = defs.slice(0, this.firstArea).map((d, i) => buildRamp(terrain, d, i));
+    if (own) own.forEach((r, k) => { r.index = this.firstArea + k; this.ramps.push(r); });
+    this.count = this.ramps.length;
     this.loose = this.ramps.slice(0, this.firstArea);
     this.cells = null;
     if (this.firstArea < this.count) {
@@ -304,14 +319,21 @@ export class RampSet {
       this._mesh = new THREE.Group();
       this._mesh.name = 'ramps';
       for (let k = 0; k < this.firstArea; k++) this._mesh.add(buildRampMesh(this, this.ramps[k]));
-      // (the place's own ramps: one mesh for each 500 m square of the map, so those out of sight are not drawn)
-      const tiles = new Map();
-      for (let k = this.firstArea; k < this.count; k++) {
-        const r = this.ramps[k], key = Math.floor((r.x + 1000) / 500) * 8 + Math.floor((r.z + 1000) / 500);
-        if (!tiles.has(key)) tiles.set(key, []);
-        tiles.get(key).push(r);
+      // (the place's own ramps: one mesh for each 500 m square of the map, so those out of sight are not drawn; built
+      // once per place and shared by every set made for it)
+      if (this.areaKey) {
+        if (!(AREA_CACHE.key === this.areaKey && AREA_CACHE.tiles)) {
+          const tiles = new Map();
+          for (let k = this.firstArea; k < this.count; k++) {
+            const r = this.ramps[k], key = Math.floor((r.x + 1000) / 500) * 8 + Math.floor((r.z + 1000) / 500);
+            if (!tiles.has(key)) tiles.set(key, []);
+            tiles.get(key).push(r);
+          }
+          const made = [...tiles.values()].map((list) => buildRampMesh(this, list));
+          if (AREA_CACHE.key === this.areaKey) AREA_CACHE.tiles = made;
+          for (const m of made) this._mesh.add(m);
+        } else for (const m of AREA_CACHE.tiles) { m.castShadow = !!this.castShadow; this._mesh.add(m); }
       }
-      for (const list of tiles.values()) this._mesh.add(buildRampMesh(this, list));
     }
     return this._mesh;
   }
@@ -319,7 +341,8 @@ export class RampSet {
   get triangles() { let n = 0; for (const c of this.mesh.children) n += c.userData.triangles || 0; return n; }
 
   dispose() {
-    if (this._mesh) for (const c of this._mesh.children) c.geometry.dispose();
+    // (the place's own ramps' meshes are shared: kept for the next set, freed when the place changes)
+    if (this._mesh) for (const c of [...this._mesh.children]) { if (AREA_CACHE.tiles && AREA_CACHE.tiles.includes(c)) { this._mesh.remove(c); continue; } c.geometry.dispose(); }
     if (_mat) { /* shared material: kept */ }
     this._mesh = null;
   }

@@ -7,7 +7,7 @@
 //    wheel, a pine only to an earthmover tyre). Until then the trunk is solid; the moment it gives, the tyre is
 //    let through, having lost that much momentum, and the tree goes over in the direction it was pushed;
 //  * bushes and the scrubbier trees burn (see fire.js) and are left charred.
-import { THREE, Rng } from './util.js';
+import { THREE, Rng, rampKeepOut } from './util.js';
 import { patch, patching } from '../../render/shaderPatch.js';
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3();
@@ -784,12 +784,10 @@ export class TreeSystem {
     const key = defs && defs.length ? defs.map((d) => `${d.x},${d.z},${d.dx},${d.dz},${d.L},${d.W}`).join('|') : '';
     if (key === (this._offKey || '')) return false;
     this._offKey = key;
+    const hit = key ? rampKeepOut(defs, -3, 6, 3) : null;
     for (const t of this.trees) {
       let off = !!t.never;
-      if (key && !off) for (const d of defs) {
-        const l = Math.hypot(d.dx, d.dz) || 1, s = ((t.x - d.x) * d.dx + (t.z - d.z) * d.dz) / l, u = ((t.z - d.z) * d.dx - (t.x - d.x) * d.dz) / l;
-        if (s > -3 && s < d.L + 6 && Math.abs(u) < d.W / 2 + 3 + (t.r || 0)) { off = true; break; }
-      }
+      if (hit && !off && hit(t.x, t.z, t.r || 0)) off = true;
       if (off === !!t.off) continue;
       t.off = off;
       if (t.collider) t.collider.broken = off || !!t.felled;

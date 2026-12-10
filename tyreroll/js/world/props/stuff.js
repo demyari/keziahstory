@@ -23,11 +23,12 @@
 // 'bend' | 'spin' | 'boom' | 'rocket' | 'zone', kind: typeId, snd, ... }. Effects for the tyre itself ride on the same event:
 // vy (throw it up), douse (put it out), slow, push and cap (a speed pad: m/s added along the way it goes, never past
 // cap), boom (radius) and toast (what a big blast says).
-import { THREE, GeoBuilder, materials, mat, clamp } from './util.js';
+import { THREE, GeoBuilder, materials, mat, clamp, rampKeepOut } from './util.js';
 import { STUFF } from './stuffData.js';
 
 const G = 9.81;
 const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _v = new THREE.Vector3(), _ax = new THREE.Vector3(), _s = new THREE.Vector3();
+const NEAR_CELL = 16, cellKey = (i, j) => (i + 4096) * 8192 + (j + 4096), byId = (a, b) => a.id - b.id;
 const _m = new THREE.Matrix4(), _m2 = new THREE.Matrix4(), _up = new THREE.Vector3(0, 1, 0), _c = new THREE.Color();
 const SOFT = { mu: 0.8, restitution: 0.05, stiffness: 3.0e4, damping: 5.0e3 };
 const HARD = { mu: 0.5, restitution: 0.3, stiffness: 4.0e5, damping: 4.0e3 };
@@ -86,6 +87,31 @@ export class StuffSystem {
     this.active = [];
     this.meshes = new Map();
     this._id = 1;
+    // (what is near a blast: a grid of where things stand, built when first asked after each reset, and the things that
+    // have moved since, by where they are now; review 1.29: each blast looped over 20,000 things twice)
+    this._cells = null; this._strays = []; this._nb = [];
+  }
+
+  /** The things within r of (x, z), in the order of the list (so both phones light the same fuses in the same order). */
+  _near(x, z, r) {
+    const out = this._nb; out.length = 0;
+    if (!this._cells) {
+      const cells = this._cells = new Map();
+      for (const o of this.list) {
+        if (o.x0 == null) continue;
+        const k = cellKey(Math.floor(o.x0 / NEAR_CELL), Math.floor(o.z0 / NEAR_CELL));
+        let a = cells.get(k); if (!a) cells.set(k, a = []); a.push(o);
+      }
+    }
+    const i0 = Math.floor((x - r) / NEAR_CELL), i1 = Math.floor((x + r) / NEAR_CELL);
+    const j0 = Math.floor((z - r) / NEAR_CELL), j1 = Math.floor((z + r) / NEAR_CELL), r2 = r * r;
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const a = this._cells.get(cellKey(i, j));
+      if (a) for (const o of a) if (!o.stray && (o.x - x) ** 2 + (o.z - z) ** 2 <= r2) out.push(o);
+    }
+    for (const o of this._strays) if ((o.x - x) ** 2 + (o.z - z) ** 2 <= r2) out.push(o);
+    if (out.length > 1) out.sort(byId);
+    return out;
   }
 
   get types() { return [...new Set(this.list.map((o) => o.type))]; }
@@ -140,7 +166,7 @@ export class StuffSystem {
     // (the hill itself, not a ramp on it: the same seed must give the same heights on both phones, and stuff that would
     // stand where a ramp is up is put away, keepOff())
     const T0 = this.terrain, base = T0.groundHeightAt ? T0.groundHeightAt(x, z) : T0.heightAt(x, z);
-    o.x0 = x; o.z0 = z; o.base = base; o.y0 = base + o.hy + (T.lift || 0); o.yaw0 = yaw;
+    o.x0 = x; o.z0 = z; o.base = base; this._cells = null; o.y0 = base + o.hy + (T.lift || 0); o.yaw0 = yaw;
     if (o.src) { o.src.x = x; o.src.y = base + (T.fire[2] || 0); o.src.z = z; }
     if (o.fl && this.props.fire) this.props.fire.move(o.fl, x, base, z);
   }
@@ -271,7 +297,10 @@ export class StuffSystem {
     mesh.userData.stale = true;
   }
 
-  _wake(o) { if (!o.on) { o.on = true; this.active.push(o); } }
+  _wake(o) {
+    if (!o.on) { o.on = true; this.active.push(o); }
+    if (!o.stray) { o.stray = true; this._strays.push(o); }   // (it may move: _near() asks where it is now)
+  }
 
   _say(o, what, extra) {
     const T = o.T, P = this.props;
@@ -413,7 +442,9 @@ export class StuffSystem {
     if (told) o.ns = true;
     else if (P.fire) P.fire._near(o.x, o.z, r, (it) => { if (Math.hypot(it.x - o.x, it.z - o.z) < r) P.fire.ignite(it, false, o); });
     // other stuff nearby is thrown about
-    for (const q of this.list) {
+    const near = this._near(o.x, o.z, r), n = near.length;
+    for (let i = 0; i < n; i++) {
+      const q = near[i];
       if (q === o || q.gone || !q.collider || !Number.isFinite(q.T.mass)) continue;
       const dx = q.x - o.x, dz = q.z - o.z, d = Math.hypot(dx, dz);
       if (d > r || d < 1e-3) continue;
@@ -421,7 +452,8 @@ export class StuffSystem {
       q.Jx += dx / d * k * q.T.mass; q.Jz += dz / d * k * q.T.mass; q.Jy += k * 0.5 * q.T.mass; if (!(q.fuse > 0)) q.ns = !!o.ns; this._wake(q);
     }
     // ... and anything else that can go bang goes bang a moment later
-    for (const q of this.list) {
+    for (let i = 0; i < n; i++) {
+      const q = near[i];
       if (q === o || q.gone || !q.T.boom || q.fuse > 0) continue;
       if (Math.hypot(q.x - o.x, q.z - o.z) < r * 0.9) { q.fuse = (q.T.boom.delay || 0) + 0.18 + this.rng.next() * 0.35; q.ns = !!o.ns; this._wake(q); }
     }
@@ -705,12 +737,11 @@ export class StuffSystem {
     const key = defs && defs.length ? defs.map((d) => `${d.x},${d.z},${d.dx},${d.dz},${d.L},${d.W}`).join('|') : '';
     if (!force && key === (this._offKey || '')) return false;
     this._offKey = key;
+    if (key !== this._hitKey) { this._hitKey = key; this._hit = key ? rampKeepOut(defs, -3, 10, 5) : null; }
+    const hit = this._hit;
     for (const o of this.list) {
       let off = !!o.never || !!o.out;
-      if (key && !off) for (const d of defs) {
-        const l = Math.hypot(d.dx, d.dz) || 1, s = ((o.x0 - d.x) * d.dx + (o.z0 - d.z) * d.dz) / l, u = ((o.z0 - d.z) * d.dx - (o.x0 - d.x) * d.dz) / l;
-        if (s > -3 && s < d.L + 10 && Math.abs(u) < d.W / 2 + 5) { off = true; break; }
-      }
+      if (hit && !off && hit(o.x0, o.z0)) off = true;
       if (off !== !!o.off) { o.off = off; if (!off) o.gone = true; }      // (gone = dirty: reset() brings it back)
     }
     return true;
@@ -750,6 +781,8 @@ export class StuffSystem {
       this._write(o);
     }
     this.active.length = 0;
+    for (const o of this._strays) o.stray = false;
+    this._strays.length = 0; this._cells = null;
     for (const mesh of this.meshes.values()) { mesh.userData.stale = false; if (mesh.userData.items) this._pack(mesh); mesh.computeBoundingSphere(); }
     return col;
   }

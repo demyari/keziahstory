@@ -560,7 +560,12 @@ function placeKickers(A, sites, cone, lavaM, seed) {
       const dx = -gxs / sl, dz = -gzs / sl, hy = hAt(x, z);
       if (hy < 3) continue;
       const k0 = idxAt(x, z), snow = cone[k0] > 0.3 && hy > 300;
-      const L = snow ? 14 : 6 + rnd() * 2.5, W = snow ? 8 : 6.5 + rnd() * 1.5, lip = snow ? 0.32 : 0.36 + rnd() * 0.14;
+      // (a kicker whose lip ends up level with the hill, where the ground rises under it, is no jump: ramps.js's deck)
+      const m0 = (hAt(x + dx * 6, z + dz * 6) - hAt(x - dx * 6, z - dz * 6)) / 12;
+      // (a ski jump is as long as gives a lip about 3.2 m over the snow: 14 m on the steep cone stood 6 m, a wall to a
+      // tyre crossing the slope; review 1.29)
+      const lip = snow ? 0.32 : 0.36 + rnd() * 0.14;
+      const L = snow ? clamp(6.4 / Math.max(0.2, lip - m0), 7, 14) : 6 + rnd() * 2.5, W = snow ? 8 : 6.5 + rnd() * 1.5;
       // the whole ramp and its run-out on open ground, little side slope across its entry
       let bad = false, lo = Infinity, hi = -Infinity;
       for (let a = -4; a <= L + 10 && !bad; a += 2) for (let u = -W / 2 - 3; u <= W / 2 + 3; u += 2) {
@@ -571,9 +576,9 @@ function placeKickers(A, sites, cone, lavaM, seed) {
         if (a === 0 && Math.abs(u) <= W / 2) { const g = hAt(px, pz); lo = Math.min(lo, g); hi = Math.max(hi, g); }
       }
       if (bad || hi - lo > W * 0.2) continue;
-      // (a kicker whose lip ends up level with the hill, where the ground rises under it, is no jump: ramps.js's deck)
-      const m0 = (hAt(x + dx * 6, z + dz * 6) - hAt(x - dx * 6, z - dz * 6)) / 12;
-      if (hy + m0 * L + (lip - m0) * L / 2 - hAt(x + dx * L, z + dz * L) < (snow ? 1.4 : 1.0)) continue;
+      // (and none so tall it is a wall to a tyre crossing the slope: review 1.29 found lips of 6 m)
+      const tall = hy + m0 * L + (lip - m0) * L / 2 - hAt(x + dx * L, z + dz * L);
+      if (tall < (snow ? 1.4 : 1.0) || tall > (snow ? 3.8 : 3.0)) continue;
       const mx = x + dx * L / 2, mz = z + dz * L / 2;
       if (keepOut.some(([kx, kz, r]) => Math.hypot(kx - mx, kz - mz) < r + L / 2)) continue;
       if (out.some((o) => Math.hypot(o.x - x, o.z - z) < 72)) continue;

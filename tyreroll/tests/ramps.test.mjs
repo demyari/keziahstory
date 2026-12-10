@@ -149,7 +149,6 @@ test('area kickers (Fuji): built into the ground from the terrain, found by the 
   assert.equal(defs.length, 1, 'the one beside a stage ramp is dropped');
   assert.ok(defs[0].area && defs[0].x === 0);
   const rs = new RampSet(t, defs);
-  const h0 = t.heightAt(0, 0);
   // along the kicker the surface rises toward the lip and stands above the hill there
   const H = (x, z) => rs.heightAt(x, z, t.heightAt(x, z));
   const a = H(0, -0.5), m = H(0, -4), lip = H(0, -7.9);
@@ -157,5 +156,6 @@ test('area kickers (Fuji): built into the ground from the terrain, found by the 
   assert.ok(lip - t.heightAt(0, -7.9) > m - t.heightAt(0, -4) && m - t.heightAt(0, -4) > a - t.heightAt(0, -0.5) - 1e-9, `rises toward the lip: ${a} ${m} ${lip}`);
   assert.ok(lip > t.heightAt(0, -7.9) + 0.3, 'the lip stands proud of the hill');
   assert.ok(rs.rampAt(0, -4) === 0 && rs.rampAt(60, 60) === -1, 'found where it is, not elsewhere');
-  assert.ok(H(60, 60) === t.heightAt(60, 60) && h0 === t.heightAt(0, 0), 'the hill elsewhere is untouched');
+  // (behind its foot, beside it and far off, the hill is the hill)
+  for (const [x, z] of [[60, 60], [0, 30], [20, -4], [-20, -4]]) assert.equal(H(x, z), t.heightAt(x, z), `the hill at ${x}, ${z} is untouched`);
 });

@@ -306,3 +306,30 @@ export class SpatialGrid {
 
 export function smoothstep(a, b, x) { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); }
 export function clamp(x, a, b) { return x < a ? a : x > b ? b : x; }
+
+/**
+ * Whether a point is in the way of any of the ramps defs [{ x, z, dx, dz, L, W }]: within s0..L+s1 along a ramp and
+ * |u| < W/2 + pad (+ r) across it. The defs are put in 32 m cells first, so a hill of twenty thousand things against
+ * two hundred ramps is one or two tests each (review 1.29: it was every thing against every ramp, 0.4 s a roll).
+ *   const hit = rampKeepOut(defs, -3, 10, 5); hit(x, z, r)
+ */
+export function rampKeepOut(defs, s0, s1, pad) {
+  const cells = new Map(), C = 32, rad = [];
+  defs.forEach((d, k) => {
+    const l = Math.hypot(d.dx, d.dz) || 1, ux = d.dx / l, uz = d.dz / l, w = d.W / 2 + pad + 6;
+    rad.push({ x: d.x, z: d.z, ux, uz, s0, s1: d.L + s1, w: d.W / 2 + pad });
+    const xs = [], zs = [];
+    for (const s of [s0, d.L + s1]) for (const u of [-w, w]) { xs.push(d.x + ux * s - uz * u); zs.push(d.z + uz * s + ux * u); }
+    const i0 = Math.floor(Math.min(...xs) / C), i1 = Math.floor(Math.max(...xs) / C), j0 = Math.floor(Math.min(...zs) / C), j1 = Math.floor(Math.max(...zs) / C);
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const key = i * 100003 + j; let a = cells.get(key); if (!a) cells.set(key, a = []); a.push(k); }
+  });
+  return (x, z, r = 0) => {
+    const a = cells.get(Math.floor(x / C) * 100003 + Math.floor(z / C));
+    if (!a) return false;
+    for (const k of a) {
+      const q = rad[k], s = (x - q.x) * q.ux + (z - q.z) * q.uz, u = (z - q.z) * q.ux - (x - q.x) * q.uz;
+      if (s > q.s0 && s < q.s1 && Math.abs(u) < q.w + r) return true;
+    }
+    return false;
+  };
+}

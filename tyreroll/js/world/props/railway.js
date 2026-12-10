@@ -20,8 +20,14 @@ export function layoutRailway(P, f, st, K, sb) {
   const pts = f && featurePoints(f);
   if (!pts || pts.length < 2) return { masts: [], station: null };
   const gb = sb.gb, Y = f.y;
-  // resample along the line every 2 m (the feature's points are already about that), inside the edge walls
-  const line = pts.filter((p) => Math.abs(p.x) <= REACH);
+  // resample along the line every 2 m (the feature's points are about 8 m apart: review 1.29), inside the edge walls
+  const line = [];
+  for (let k = 0; k + 1 < pts.length; k++) {
+    const a = pts[k], b = pts[k + 1], n = Math.max(1, Math.round(Math.hypot(b.x - a.x, b.z - a.z) / 2));
+    for (let i = 0; i < n; i++) { const t = i / n; line.push({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t }); }
+  }
+  line.push(pts[pts.length - 1]);
+  for (let k = line.length - 1; k >= 0; k--) if (Math.abs(line[k].x) > REACH) line.splice(k, 1);
   const frame = (i) => {
     const a = line[Math.max(0, i - 1)], b = line[Math.min(line.length - 1, i + 1)], L = Math.hypot(b.x - a.x, b.z - a.z) || 1;
     return { x: line[i].x, z: line[i].z, tx: (b.x - a.x) / L, tz: (b.z - a.z) / L, nx: -(b.z - a.z) / L, nz: (b.x - a.x) / L };
@@ -29,8 +35,8 @@ export function layoutRailway(P, f, st, K, sb) {
   const F = line.map((_, i) => frame(i));
   const off = (q, u, y) => [q.x + q.nx * u, y, q.z + q.nz * u];
   // ---- the trackbed: a grey slab under both tracks, edge to edge of the embankment's top
-  for (let i = 0; i + 2 < F.length; i += 2) {
-    const p = F[i], q = F[i + 2], u = f.hw - 0.15, y = Y + 0.04;
+  for (let i = 0; i + 1 < F.length; i += 2) {
+    const p = F[i], q = F[Math.min(i + 2, F.length - 1)], u = f.hw - 0.15, y = Y + 0.04;
     upQuad(gb, off(p, -u, y), off(p, u, y), off(q, u, y), off(q, -u, y), BED);
   }
   // ---- sleepers: a concrete slab across each track every 2 m (tops only: the ballast hides their sides)
@@ -46,8 +52,8 @@ export function layoutRailway(P, f, st, K, sb) {
     }
   }
   // ---- rails: a steel ribbon on top and its outer side, every 4 m; and the contact wire over each track
-  for (let i = 0; i + 2 < F.length; i += 2) {
-    const p = F[i], q = F[i + 2];
+  for (let i = 0; i + 1 < F.length; i += 2) {
+    const p = F[i], q = F[Math.min(i + 2, F.length - 1)];
     for (const lane of [-LANE, LANE]) {
       for (const s of [-1, 1]) {
         const u = lane + s * GAUGE / 2, top = Y + 0.3, w = 0.04;
@@ -84,15 +90,17 @@ export function layoutRailway(P, f, st, K, sb) {
     const along = F.filter((q) => q.x >= st.x0 + 4 && q.x <= st.x1 - 4);
     // (the platform is on the uphill side: whichever of ±n points up the hill)
     const up = along.length ? Math.sign(along[0].nz || 1) : 1;
-    for (let i = 0; i + 2 < along.length; i += 2) {
-      const p = along[i], q = along[i + 2], y = st.y + 0.03;
-      // (the deck, the face down to the track, then the white edge and the yellow strip on the deck)
-      upQuad(gb, off(p, up * (st.hw + 0.05), y - 0.01), off(p, up * (st.hw + st.w * 0.92), y - 0.01), off(q, up * (st.hw + st.w * 0.92), y - 0.01), off(q, up * (st.hw + 0.05), y - 0.01), PLATFORM);
-      const fy0 = Y - 0.2, fu = up * (st.hw + 0.05);
-      gb.quad(off(p, fu, fy0), off(q, fu, fy0), off(q, fu, y), off(p, fu, y), PLATFORM);
-      gb.quad(off(q, fu, fy0), off(p, fu, fy0), off(p, fu, y), off(q, fu, y), PLATFORM);
-      upQuad(gb, off(p, up * (st.hw + 0.05), y), off(p, up * (st.hw + 0.25), y), off(q, up * (st.hw + 0.25), y), off(q, up * (st.hw + 0.05), y), EDGE);
-      upQuad(gb, off(p, up * (st.hw + 0.75), y), off(p, up * (st.hw + 1.05), y), off(q, up * (st.hw + 1.05), y), off(q, up * (st.hw + 0.75), y), TACTILE);
+    // (the ground rises from the trackbed to the platform over a few metres (the hill is a 2 m grid): the concrete
+    // follows it exactly, so what is drawn is what the tyre rolls on, and the edge strips sit where the deck is level)
+    const E = st.hw + 3.4, gy = (x, z) => K.T.heightAt(x, z) + 0.04;
+    const onG = (q, u) => { const x = q.x + q.nx * u, z = q.z + q.nz * u; return [x, gy(x, z), z]; };
+    for (let i = 0; i + 1 < along.length; i += 2) {
+      const p = along[i], q = along[Math.min(i + 2, along.length - 1)], y = st.y + 0.03;
+      upQuad(gb, off(p, up * E, y - 0.01), off(p, up * (st.hw + st.w * 0.92), y - 0.01), off(q, up * (st.hw + st.w * 0.92), y - 0.01), off(q, up * E, y - 0.01), PLATFORM);
+      const us = [st.hw + 0.05, st.hw + 0.9, st.hw + 1.7, st.hw + 2.5, E];
+      for (let k = 0; k + 1 < us.length; k++) upQuad(gb, onG(p, up * us[k]), onG(p, up * us[k + 1]), onG(q, up * us[k + 1]), onG(q, up * us[k]), PLATFORM);
+      upQuad(gb, off(p, up * E, y), off(p, up * (E + 0.2), y), off(q, up * (E + 0.2), y), off(q, up * E, y), EDGE);
+      upQuad(gb, off(p, up * (E + 0.7), y), off(p, up * (E + 1.0), y), off(q, up * (E + 1.0), y), off(q, up * (E + 0.7), y), TACTILE);
     }
     station = { pts: along, up, y: st.y, hw: st.hw, w: st.w, name: st.name };
   }
