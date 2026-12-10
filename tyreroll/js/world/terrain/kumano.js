@@ -270,8 +270,11 @@ export function buildKumano(seed) {
   const hpRoad = road(A, hp, true, resampleSpline);
   features.push({ type: 'road', name: 'Fuji hairpins', surface: 'sealed', points: polyToPoints(hpRoad, 2), width: 6.4 });
   // the stairs and the shrine path up the knoll, under the torii
-  const stairs = road(A, [{ x: -600, z: valley[8].z + 6 }, { x: -592, z: -330 }, { x: -580, z: -305 }, { x: -566, z: -282 }], false, resampleSpline);
-  features.push({ type: 'road', name: 'Shrine path', surface: 'gravel', points: polyToPoints(stairs, 2), width: 4.2 });
+  // (laid on the knoll, not cut into it, like the climbers' trail: a cut bench kinked the Pagoda run where it crossed)
+  const stairs = resampleSpline([{ x: -600, z: valley[8].z + 6 }, { x: -592, z: -330 }, { x: -580, z: -305 }, { x: -566, z: -282 }], 4);
+  stampPolyline(grid, stairs, 2.2, (idx) => { flags[idx] |= F.GRAVEL; });
+  A.roads.gravel.push(stairs);
+  features.push({ type: 'road', name: 'Shrine path', surface: 'gravel', points: polyToPoints(stairs, 2), width: 4.2, cars: 0 });
   // the expressway: built to its own grades (a road() follows the hill)
   // the climbers' trail up the ash (the Yoshida trail), zig-zagging between the gully and the cinder cone, a mountain hut
   // at its corners (each one a station: drinks, gas bottles, drums of fuel, a vending machine, climbers resting)
