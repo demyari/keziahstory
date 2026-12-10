@@ -3,6 +3,7 @@
 // the spatial hash grid used by Props.queryColliders.
 import * as THREE from '../../../vendor/three.module.min.js';
 import { patching } from '../../render/shaderPatch.js';
+import { trimPatch } from '../../render/trim.js';
 
 export { THREE };
 
@@ -235,9 +236,16 @@ export function buildingMaterial() {
       .after('#include <specularmap_fragment>', 'specularStrength *= vFx.x;')
       .after('#include <emissivemap_fragment>', `totalEmissiveRadiance += vec3( ${WINDOW_LIGHT} ) * ( vFx.y * uTyGlow );`)
       .src;
+    trimPatch(sh, 'buildings');               // (iron, timber and painted boards: render/trim.js)
   };
   m.customProgramCacheKey = () => 'tyBuildings';
   _bmat = m;
+  return m;
+}
+
+function trimmed(m, where, band) {
+  m.onBeforeCompile = (sh) => trimPatch(sh, where, { band });
+  m.customProgramCacheKey = () => 'tyTrim-' + band;
   return m;
 }
 
@@ -248,6 +256,9 @@ export function materials() {
     lambertDouble: new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide }),
     wire: wireMaterial(),
     power: new THREE.LineBasicMaterial({ color: 0x2a2a2a }),
+    // fence timber: posts, strainers and battens show the trim sheet's macrocarpa grain (render/trim.js)
+    timber: trimmed(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), 'fence timber', 'timber'),
+    timberDouble: trimmed(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide }), 'fence battens', 'timber'),
   };
   return _mats;
 }

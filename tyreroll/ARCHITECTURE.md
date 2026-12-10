@@ -181,7 +181,7 @@ a heavy rimmed truck wheel sinks), and believable responses to fences/posts/tree
     nothing is dropped silently.
   - `tools/audio-check.cjs` measures every sound in real Chromium (`--bank` for the rendered ones).
 - **Music** (`js/audio/songs.js`, `musicSynth.js`, `musicDirector.js`, `music.js`). Original tunes, made by the
-  game's own code: nothing is downloaded and nothing is recorded.
+  game's own code, and (1.30) two recorded beds that take their place once decoded (see *Recorded beds* below).
   - *The tunes are data* (`songs.js`): notes as text, a bar a string, 16 steps to the bar. Two tunes: `menu`
     ("Smoko", 100 a minute, three layers: rhythm, chords, a whistler) and `roll` ("Down the Hill", 150 a minute,
     six layers: drums, bass, the rest of the kit, organ, lead, "mayhem"), and seven stingers (the throw, an
@@ -210,8 +210,55 @@ a heavy rimmed truck wheel sinks), and believable responses to fences/posts/tree
     a sad trombone for nothing scored (or a loss). Setting `music` (full, half, off) is on the title screen;
     `?music=0..1` and `__tyre.setMusic` for checks.
   - `tools/music-check.cjs` renders and measures all of it in real Chromium and writes listening files.
+  - *Recorded beds* (1.30): `assets/audio/music_garage_menu.mp3` (menus) and `music_hillside_run.mp3` (runs),
+    from the manifest, are fetched and decoded on the engine's context when the music is on. A tune with a decoded bed
+    plays it as one loop (`BED_GAIN` brings it to the band's level; the director's layers and tempo changes do not
+    apply to it, its filters, ducks, stingers and endings do). A bed that arrives while the band is playing that tune
+    cross-fades in; the band then stops making that tune. A bed that cannot be had (offline with the file missing, no
+    decoder, Node) leaves the band's tune playing, and `report().beds` says why.
+  - *Voice callouts* (1.30): `js/audio/callouts.js` (pure, tested in Node) decides which recorded line is said
+    for what: a hard throw, a fence, a letterbox, a sheep hit or near miss, big air, a high score or a gold medal.
+    After any line nothing more is said for 6 s. `js/audio/voice.js` decodes the clips (`assets/audio/callout_*.mp3`)
+    and plays them through the master, dipping the music under each. Setting `voice` (on, off).
 
 All DOM/CSS: mobile-first, portrait and landscape, safe-area insets, big touch targets, 16 px min gutters.
+
+### Pictures, Android and Play Games (1.30)
+
+- **Asset loader** (`js/render/assets.js`): `assets/manifest.json` lists every picture and sound. Textures load with
+  the right colour space and wrapping; anything missing (or Node) gets a procedural stand-in.
+  `averageColour(tex)` lets a shader use a photo as detail (divided by its own mean) without changing the palette.
+- **Ground** (`world/terrain/groundMaterial.js`, `render/biomes.js`): four biomes, each with grass, an alternative
+  (iron sand, cobbles, slate) and gravel, splatted at two scales.
+- **Sky** (`render/sky.js`): an equirect sky picture per biome, with its horizon tint lent to the fog.
+- **Tyres** (`data/treadArt.js`, `render/wheelMesh.js`): tread albedo and normal maps and a moulded sidewall, chosen
+  by the Tread cosmetic slot.
+- **Trim sheet** (`render/trim.js`): corrugated iron, timber and painted bands on buildings, fences and ramps
+  (world-space, `textureGrad`).
+- **Cut-outs** (`render/cutouts.js`): RGBA plants and roadside things, instanced, alphaTest 0.35.
+- **Decals**:
+  - skid marks in `render/tracks.js`;
+  - the bullseye on the target marker;
+  - scrolling chevrons on the aim path (`game/predict.js`).
+- **Particles** (`render/particles.js`): a 4 x 4 atlas holding the effect sprites.
+- **Camera** (`cameraRig.js` `chaseFov`): the field of view widens above 22 m/s.
+- **Resolution** (`game/graphics.js` `AutoRes`): the pixel ratio follows a rolling 2 s frame time, between 0.85 and
+  `min(dpr, 2)`. `?autores=0` turns it off; `tools/capture.cjs` always does.
+- **Android** (`tyreroll-android`):
+  - `AndroidBridge.kt` is window.AndroidBridge: `hapticTick`, `hapticLaunch` and `hapticImpact(0..1)`, using
+    VibrationEffect, with Composition primitives on Android 11 and later.
+    - `game/haptics.js` prefers it, falls back to TyreHaptics, and never uses `navigator.vibrate`.
+    - Hits are felt in proportion to their impulse (`timeFx.js` `impactBuzz`).
+  - When hidden, or when the app pauses, the AudioContext is suspended (`sfx.setVisible(false)`).
+  - The app runs edge to edge, into the display cutout.
+  - The adaptive icon is in `mipmap-anydpi-v26`.
+  - Nothing flashes before the game draws: window, WebView and page all start in the loading picture's colour.
+- **Play Games** (`game/gameServices.js`, `GameServices.kt`): optional.
+  - Built in only with `-PplayGames=true`, and used only once `game_services_project_id` is set.
+  - It does a silent sign-in, sends each spot's leaderboard score, unlocks medal achievements, and keeps the cloud
+    save of the progress code.
+  - Release signing reads the gitignored `keystore.properties`.
+  - Both are described in `docs/play-store-listing/README.md`.
 
 ---
 

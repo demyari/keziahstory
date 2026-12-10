@@ -18,6 +18,7 @@ export const FIELDS = {
   vibration: { def: 1, min: 0, max: 1 },            // how strong the phone's vibration is (0: none)
   motion: { def: 1, min: 0, max: 1, calm: 0 },      // 0: reduced (things appear rather than fly in), 1: full
   textSize: { def: 1, min: 1, max: 1.5 },           // how big the words and buttons are drawn (1, 1.25, 1.5)
+  voice: { def: 1, min: 0, max: 1 },                // the announcer's callouts (1: on, 0: off)
 };
 
 /**
@@ -28,6 +29,7 @@ export const SETTING_ROWS = [
   { field: 'effects', label: 'Sound effects', choices: [['Off', 0], ['Low', 0.5], ['Full', 1]] },
   { field: 'music', label: 'Music', choices: [['Off', 0], ['Low', 0.5], ['Full', 1]] },
   { field: 'ambience', label: 'Wind, sea, sheep', choices: [['Off', 0], ['Low', 0.5], ['Full', 1]] },
+  { field: 'voice', label: 'Voice callouts', choices: [['Off', 0], ['On', 1]] },
   { field: 'shake', label: 'Camera shake', choices: [['Off', 0], ['Half', 0.5], ['Full', 1]] },
   { field: 'flashes', label: 'Screen flashes', choices: [['Off', 0], ['Soft', 0.5], ['Full', 1]] },
   { field: 'vibration', label: 'Vibration', choices: [['Off', 0], ['Light', 0.6], ['Full', 1]] },

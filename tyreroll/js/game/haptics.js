@@ -1,7 +1,8 @@
 // Tyre Roll: Awhitu — the phone's vibration: which moments are felt, how strongly, and how often. Pure logic; the
-// backend is handed in (the Android app's TyreHaptics bridge, see tyreroll-android HapticsBridge.kt). In a browser
-// there is none: the web's own vibrate() can only buzz, and Android's guidance is "given the choice of buzzy haptics
-// or no haptics, choose no haptics" (docs/research/audio-feel.md, section d).
+// backend is handed in: the Android app's AndroidBridge (hapticTick, hapticLaunch, hapticImpact(0..1), see
+// tyreroll-android AndroidBridge.kt) where there is one, else its older TyreHaptics bridge (HapticsBridge.kt). In a
+// browser there is none, and navigator.vibrate() is never used: it can only buzz, and Android's guidance is "given the
+// choice of buzzy haptics or no haptics, choose no haptics" (docs/research/audio-feel.md, section d).
 //
 //   const h = new Haptics({ backend: (prim, scale) => ..., now: () => ms })
 //   h.strength = 0..1      the Vibration setting (0: none)
@@ -42,7 +43,9 @@ export class Haptics {
     if (t - times[times.length - 1] < MIN_GAP_MS || t - times[0] < 1000) { this.stats.dropped++; return false; }
     const level = LEVELS[k < 0.35 ? 0 : k < 0.75 ? 1 : 2];
     const scale = Math.max(0.05, Math.min(1, level * this.strength));
-    try { this.backend(def.prim, scale); } catch (e) { this.stats.errors++; console.error(e); return false; }
+    // (and the moment's own size, unrounded, for a backend that can follow it: a hit felt as hard as it was)
+    const exact = Math.max(0.05, Math.min(1, k * this.strength));
+    try { this.backend(def.prim, scale, kind, exact); } catch (e) { this.stats.errors++; console.error(e); return false; }
     for (let i = 0; i < times.length - 1; i++) times[i] = times[i + 1];
     times[times.length - 1] = t;
     this.stats.sent++;
@@ -50,8 +53,26 @@ export class Haptics {
   }
 }
 
-/** The Android app's bridge, if this page is inside it (and the phone can do it); otherwise null. */
+/** Which of AndroidBridge's three a kind of moment is: the hits are impacts, the throw a launch, the rest ticks. */
+export const BRIDGE_CALL = { land: 'impact', hit: 'impact', clang: 'impact', boom: 'impact', throw: 'launch', best: 'launch', ui: 'tick', press: 'tick' };
+
+/**
+ * The Android app's bridge, if this page is inside it (and the phone can do it); otherwise null. AndroidBridge first
+ * (an impact at its own strength), else TyreHaptics (the older one: a primitive at one of three levels).
+ */
 export function nativeHaptics(win) {
+  try {
+    const a = win && win.AndroidBridge;
+    if (a && typeof a.hapticImpact === 'function' && typeof a.hapticTick === 'function' && typeof a.hapticLaunch === 'function'
+      && !(typeof a.hapticsSupported === 'function' && !a.hapticsSupported())) {
+      return (prim, scale, kind, exact) => {
+        const call = BRIDGE_CALL[kind] || (prim === 'tick' ? 'tick' : 'impact');
+        if (call === 'tick') a.hapticTick(scale);
+        else if (call === 'launch') a.hapticLaunch(scale);
+        else a.hapticImpact(Number.isFinite(exact) ? exact : scale);
+      };
+    }
+  } catch (_) { /* (fall through to the older bridge) */ }
   try {
     const b = win && win.TyreHaptics;
     if (!b || typeof b.play !== 'function' || (typeof b.supported === 'function' && !b.supported())) return null;

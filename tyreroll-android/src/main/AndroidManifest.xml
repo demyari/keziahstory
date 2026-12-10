@@ -32,6 +32,11 @@
             </intent-filter>
         </activity>
 
+        <!-- Google Play Games Services (optional, see GameServices.kt): the project id, empty until it is set up -->
+        <meta-data
+            android:name="com.google.android.gms.games.APP_ID"
+            android:value="@string/game_services_project_id" />
+
         <!-- A picture the player chose to share from the result card, handed read-only to the app they picked. -->
         <provider
             android:name=".PictureProvider"

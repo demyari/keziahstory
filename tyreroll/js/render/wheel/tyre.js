@@ -1,6 +1,7 @@
 // Tyre geometry: section profile from the wheel spec (flat-crown or toroidal), sidewalls, bead, inner liner for a
 // bare tyre, and real tread geometry (knobs, blocks, chevron lugs). Fills two Geo builders: tread and sidewall.
 import { lathe, col, mixCol } from './geo.js';
+import { TREAD_ART, treadArtFor } from '../../data/treadArt.js';
 
 const TAU = Math.PI * 2;
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -68,8 +69,9 @@ export function tyreLook(spec) {
   const crownF = (named && named.crownF) ?? ({ car: 0.012, truck: 0.01, tractor: 0.03, otr: 0.03, atv: 0.05, barrow: 0.07, solid: 0.01, aircraft: 0.07 }[kind] ?? 0.012);
   const texKind = layout ? null : named && named.tex ? (named.tex === 'ribRound' && !round ? 'ribs' : named.tex)
     : pattern === 'slick' || pattern === 'smooth' ? 'slick' : round ? 'roadRound' : 'road';
+  const art = treadArtFor(texKind, v.treadArt);       // (a photographed tread: data/treadArt.js)
   return {
-    cat, kind, pattern, round, layout, lugH, twF, crownF, texKind, tread: named ? v.tread : null, params: named || {},
+    cat, kind, pattern, round, layout, lugH, twF, crownF, texKind, art, tread: named ? v.tread : null, params: named || {},
     ridge: !round && (kind === 'car' || kind === 'truck'),
   };
 }
@@ -259,7 +261,7 @@ export function buildTyre(spec, look, shape, gTread, gSide, opt) {
   const treadC = opt.treadColor, sideC = opt.sideColor;
   const hasLugs = !!look.layout;
   const circ = TAU * R;
-  const tileAspect = look.texKind === 'slick' ? 2 : look.texKind === 'roadRound' ? 1.6 : 1;
+  const tileAspect = look.art ? TREAD_ART[look.art].aspect : look.texKind === 'slick' ? 2 : look.texKind === 'roadRound' ? 1.6 : 1;
   const treadTiles = Math.max(4, Math.round(circ / (shape.treadArc * tileAspect)));
 
   // --- tread zone ---

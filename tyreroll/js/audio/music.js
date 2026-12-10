@@ -32,14 +32,30 @@ const BREATH_MS = 40;           // between two renderings, so that setting one u
 
 const IN = 0.12, OUT = 0.5;     // seconds (time constants) for a layer to come in and to go out
 
+/**
+ * The recorded beds (assets/audio/music_*.mp3): a tune that has one is played from it instead of from the band, once it
+ * is decoded; until then, and if it cannot be had at all (offline with the file missing, no MP3 decoder, Node), the
+ * band's tune plays as before. Each bed's gain brings it to the band's level (tools: ffmpeg's ebur128 gave the menu bed
+ * -15.1 LUFS and the run bed -16.8, where the band's tunes come out at about -6.8 before MUSIC_BASE).
+ */
+export const BED_GAIN = { menu: 2.6, roll: 3.2 };
+
+/** Fetch and decode a bed on this context. */
+function loadBed(url, ctx) {
+  if (typeof fetch !== 'function' || !ctx || typeof ctx.decodeAudioData !== 'function') return Promise.reject(new Error('no fetch or decoder'));
+  return fetch(url).then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }).then((ab) => ctx.decodeAudioData(ab));
+}
+
 export class Music {
   /**
    * @param {object} sfx   the sound engine (sfx.js): its context, master and offline renderer are used
    * @param {object} [o]
    * @param {number} [o.volume]  0 (off: nothing is rendered or played), 0.5 or 1
    * @param {boolean} [o.sync]   render the queue without waiting between jobs (tests)
+   * @param {object} [o.beds]    { menu, roll }: urls of recorded beds for those tunes (see BED_GAIN)
+   * @param {function} [o.loadBed]  (url, ctx) -> Promise<AudioBuffer> (tests hand in their own)
    */
-  constructor(sfx, { volume = 1, sync = false } = {}) {
+  constructor(sfx, { volume = 1, sync = false, beds = null, loadBed: load = loadBed } = {}) {
     this.sfx = sfx;
     this.dir = new Director();
     this.vol = volume > 0 ? Math.min(1, volume) : 0;
@@ -53,7 +69,11 @@ export class Music {
     this._seen = -1;              // the audio clock at the last update (see _live)
     // rendered sound: buf.menu[i], buf.roll[i] (in the order of LAYERS), buf.sting[name]
     this.buf = { menu: [], roll: [], sting: Object.create(null) };
-    this.state = Object.create(null);     // 'roll/drums' -> 1 queued, 2 ready, 3 failed
+    this.state = Object.create(null);     // 'roll/drums' -> 1 queued, 2 ready, 3 failed, 4 not needed (a bed plays instead)
+    this.bedUrl = beds || {};
+    this.bed = Object.create(null);       // song -> decoded bed
+    this.bedState = Object.create(null);  // song -> 1 loading, 2 ready, 3 failed
+    this._loadBed = load;
     this.queue = [];
     this.busy = false;
     this._sync = sync;
@@ -64,6 +84,35 @@ export class Music {
     this._ended = (e) => { if (e.target === this.endSrc) this.endSrc = null; try { e.target.disconnect(); } catch (err) { /* (already gone) */ } };
     this._attach();
     this._kick();
+    this._beds();
+  }
+
+  // ------------------------------------------------------------------------------------------------ recorded beds
+
+  /** Fetch the beds, once each, when the music is on and there is a context. */
+  _beds() {
+    if (this.vol <= 0 || !this.ctx) return;
+    for (const song of Object.keys(this.bedUrl)) {
+      if (this.bedState[song] || !LAYERS[song]) continue;
+      this.bedState[song] = 1;
+      let p;
+      try { p = this._loadBed(this.bedUrl[song], this.ctx); } catch (e) { p = Promise.reject(e); }
+      Promise.resolve(p).then((b) => {
+        if (!b || !(b.duration > 1)) throw new Error('empty');
+        this.bed[song] = b; this.bedState[song] = 2;
+        this._bedReady(song);
+      }).catch((e) => { this.bedState[song] = 3; this.stats.lastError = 'bed ' + song + ': ' + (e && e.message || e); });
+    }
+  }
+
+  /** A bed is ready: the band need not make that tune, and if it is playing now the bed takes over (a crossfade). */
+  _bedReady(song) {
+    this.queue = this.queue.filter((k) => { if (k.startsWith(song + '/')) { this.state[k] = 4; return false; } return true; });
+    for (const name of LAYERS[song]) this.state[song + '/' + name] = 4;
+    this.buf[song] = [];                  // (the band's layers of it, if made already, are let go)
+    const d = this.deck;
+    if (!this.ctx || !d || d.bed || d.song !== song || this.dir.song !== song) return;
+    try { const now = this.ctx.currentTime; this._stop('fade', now); this._start(song, now); } catch (e) { this._err(e, 'bed'); }
   }
 
   // ------------------------------------------------------------------------------------------------ plumbing
@@ -118,6 +167,7 @@ export class Music {
     const setup = this._now() - t0;
     if (setup > this.stats.setupMs) this.stats.setupMs = setup;
     p.then((r) => {
+      if (this.state[key] === 4) return;        // (its bed arrived while it was being made)
       const ctx = this.ctx || this.sfx.ctx;
       const b = ctx.createBuffer(1, r.data.length, r.rate);
       b.getChannelData(0).set(r.data);
@@ -165,18 +215,28 @@ export class Music {
   }
 
   _start(song, at) {
-    const ctx = this.ctx, n = LAYERS[song].length;
-    const deck = { song, bus: ctx.createGain(), up: null, src: new Array(n).fill(null), gain: new Array(n).fill(null), target: new Float32Array(MAX_LAYERS), endAt: 0 };
+    const ctx = this.ctx, n = LAYERS[song].length, bed = this.bed[song];
+    const deck = { song, bed: !!bed, bus: ctx.createGain(), up: null, src: new Array(n).fill(null), gain: new Array(n).fill(null), target: new Float32Array(MAX_LAYERS), endAt: 0 };
     deck.bus.connect(this.hp);
     this.deck = deck;
     const when = Math.max(at, ctx.currentTime);
+    if (bed) {
+      // one recorded loop in place of the layers (they are not followed: the bed is the whole tune at every moment)
+      const src = ctx.createBufferSource(), g = ctx.createGain();
+      src.buffer = bed; src.loop = true;
+      g.gain.value = 0; g.gain.setTargetAtTime(BED_GAIN[song] || 1, when, 0.25);
+      src.connect(g); g.connect(deck.bus);
+      src.start(when, 0);
+      deck.src = [src]; deck.gain = [null];
+      return;
+    }
     for (let i = 0; i < n; i++) if (this.buf[song][i]) this._source(deck, i, when, 0);
   }
 
   /** A layer that was still being rendered when its tune started comes in where the others have got to. */
   _join(song, i) {
     const deck = this.deck;
-    if (!deck || deck.song !== song || this.dir.song !== song || deck.src[i] || !this.ctx) return;
+    if (!deck || deck.bed || deck.song !== song || this.dir.song !== song || deck.src[i] || !this.ctx) return;
     try {
       const clock = this.dir.clock, len = songSecs(SONGS[song]);
       let when = this.ctx.currentTime + 0.05, pos = clock.pos(when);
@@ -248,7 +308,7 @@ export class Music {
       else if (c.op === 'hush') this._hush(Math.max(c.at, now));
       else if (c.op === 'rate') {
         const d = this.deck;
-        if (!d) return;
+        if (!d || d.bed) return;         // (a recording sped up goes up in pitch: a bed keeps its own speed)
         const at = Math.max(c.at, now), r0 = this.dir.clock.r0;
         for (const s of d.src) if (s) { s.playbackRate.cancelScheduledValues(at); s.playbackRate.setValueAtTime(r0, at); s.playbackRate.linearRampToValueAtTime(c.to, at + c.secs); }
       } else if (c.op === 'duck') {
@@ -271,7 +331,7 @@ export class Music {
   update(dt, sig) {
     const sfx = this.sfx;
     if (!sfx || !sfx.ok || !sfx.ctx) return;
-    if (sfx.ctx !== this.ctx) { if (!this._attach()) return; this._kick(); }
+    if (sfx.ctx !== this.ctx) { if (!this._attach()) return; this._kick(); this._beds(); }
     const ctx = this.ctx, now = ctx.currentTime, dir = this.dir;
     // (a tune that has faded out is unplugged, whether or not the music is still on)
     if (this.dying.length && now >= this.dying[0].endAt) { const old = this.dying.shift(); try { old.bus.disconnect(); } catch (e) { /* (gone) */ } }
@@ -281,7 +341,7 @@ export class Music {
     dir.update(dt, now, sig);
     dir.drain(this._do);
     const d = this.deck;
-    if (d && d.song === dir.song) {
+    if (d && !d.bed && d.song === dir.song) {
       const want = dir.gains;
       for (let i = 0; i < d.src.length; i++) {
         const w = want[i];
@@ -332,7 +392,19 @@ export class Music {
     const now = this.ctx.currentTime;
     try { this.out.gain.setTargetAtTime(this.shown ? this.vol * MUSIC_BASE : 0, now, 0.05); } catch (e) { this._err(e, 'volume'); }
     if (this.vol <= 0 && was > 0) { this._stop('fade', now); this.dir.lost(); }
-    if (this.vol > 0 && was <= 0) { this.dir.lost(); this._kick(); }
+    if (this.vol > 0 && was <= 0) { this.dir.lost(); this._kick(); this._beds(); }
+  }
+
+  /** A voice line is playing for secs: the tune dips under it and comes back. */
+  duck(secs) {
+    const d = this.deck;
+    if (!d || !this.ctx || !(secs > 0)) return;
+    try {
+      const g = d.bus.gain, now = this.ctx.currentTime;
+      g.cancelScheduledValues(now);
+      g.setTargetAtTime(0.5, now, 0.04);
+      g.setTargetAtTime(1, now + Math.min(4, secs), 0.25);
+    } catch (e) { this._err(e, 'duck'); }
   }
 
   /** The page was hidden or shown. Hidden: silent at once (Android may or may not pause the audio itself). */
@@ -354,6 +426,8 @@ export class Music {
       mb: +(this.stats.bytes / 1048576).toFixed(1), renderMs: Math.round(this.stats.renderMs), setupMs: Math.round(this.stats.setupMs),
       starts: dir.stats.starts, stings: dir.stats.stings, missed: this.stats.missed, joined: this.stats.joined,
       errors: this.stats.errors, lastError: this.stats.lastError,
+      beds: Object.keys(this.bedUrl).map((k) => k + ':' + (['-', 'loading', 'ready', 'failed'][this.bedState[k] || 0])).join(' '),
+      bed: !!(this.deck && this.deck.bed),
     };
   }
 }

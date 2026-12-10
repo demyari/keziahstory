@@ -19,3 +19,15 @@ test('binocular view: a gap between on and off so it does not flicker', () => {
   assert.equal(binocularView(true, 'hilltop', 30, 50), true);   // 60%: stays on
   assert.equal(binocularView(true, 'hilltop', 36, 50), false);  // 72%: off
 });
+
+const fovSrc = src.match(/export function chaseFov[\s\S]*?\n}/);
+const chaseFov = new Function(`${fovSrc[0].replace('export ', '')}; return chaseFov;`)();
+test('chase camera: wider with speed, and a push past 22 m/s that the motion setting can turn off', () => {
+  assert.equal(chaseFov(0), 48);
+  assert.equal(chaseFov(20), 58);
+  assert.equal(chaseFov(22), 59);              // (no push yet)
+  assert.equal(chaseFov(30), 48 + 15 + 4);     // speed 15, plus (30 - 22) * 0.5
+  assert.equal(chaseFov(60), 48 + 18 + 8);     // both capped
+  assert.equal(chaseFov(30, 0), 48 + 15);      // reduced motion: no push
+  assert.equal(chaseFov(NaN), 48);
+});

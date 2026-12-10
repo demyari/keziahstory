@@ -11,6 +11,8 @@
 //   path.points                          [{ x, y, z, s, air }] so far (s = metres along it), path.done when it is complete
 import * as THREE from '../../vendor/three.module.min.js';
 import { TyreBody } from '../physics/tyreBody.js';
+import { loadTexture } from '../render/assets.js';
+import { patching } from '../render/shaderPatch.js';
 
 const MAX_PTS = 200;        // points along the band
 const STEP_M = 2.2;         // metres between them
@@ -31,6 +33,8 @@ export class PathPredictor {
     this.col = new Float32Array(MAX_PTS * COLS * 4);
     g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('color', new THREE.BufferAttribute(this.col, 4).setUsage(THREE.DynamicDrawUsage));
+    this.uv = new Float32Array(MAX_PTS * COLS * 2);         // across 0..1, and one chevron per band width along
+    g.setAttribute('uv', new THREE.BufferAttribute(this.uv, 2).setUsage(THREE.DynamicDrawUsage));
     const idx = [];
     for (let i = 0; i < MAX_PTS - 1; i++) for (let c = 0; c < COLS - 1; c++) {
       const a = i * COLS + c, b = a + COLS;
@@ -41,6 +45,24 @@ export class PathPredictor {
     const mat = () => new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false,
       polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
     this.band = new THREE.Mesh(g, mat());
+    // the painted chevrons (assets decal_predict_chevron) marching down the band, away from you; the band's own glow
+    // stays under them. Off till the picture is in. (The band's own copy of the picture, so its scroll is its own.)
+    this.chev = null;
+    loadTexture('decal_predict_chevron', 'albedo').then((tex) => {
+      if (!tex || tex.userData.fallback || this.gone) return;
+      const c = this.chev = tex.clone();
+      c.wrapS = THREE.ClampToEdgeWrapping; c.wrapT = THREE.RepeatWrapping; c.needsUpdate = true;
+      const m = this.band.material;
+      m.map = c;
+      m.onBeforeCompile = (sh) => {
+        sh.fragmentShader = patching(sh.fragmentShader, 'aim path chevrons').put('#include <map_fragment>', `
+          vec4 tyCh = texture2D( map, vMapUv );
+          diffuseColor.rgb = mix( diffuseColor.rgb, tyCh.rgb * 1.15, tyCh.a * 0.85 );
+          diffuseColor.a *= 0.5 + 0.5 * tyCh.a;`).src;
+      };
+      m.customProgramCacheKey = () => 'tyAimChevrons';
+      m.needsUpdate = true;
+    }).catch((e) => console.error(e));
     this.band.frustumCulled = false; this.band.renderOrder = 2; this.band.name = 'aimPath';
     // the arrowhead at the far end
     const hg = this.headGeo = new THREE.BufferGeometry();
@@ -128,6 +150,7 @@ export class PathPredictor {
     if (this.job) this._work(this.time - this.asked < 0.12 ? 2.5 : Math.max(BUDGET_MS, Math.min(14, dt * 250)));
     if (this.dirty) this._build();
     this._flow();
+    if (this.chev) this.chev.offset.y = -((this.time * 1.4) % 1);          // (the chevrons march away from you)
     // the marker over the end: the same size on screen wherever it is, bobbing a little
     const e = this.points[this.points.length - 1];
     this.pin.visible = !!e && this.points.length > 3;
@@ -156,19 +179,23 @@ export class PathPredictor {
     this.dirty = false;
     const P = this.points, n = P.length, pos = this.pos;
     if (n < 2) { this.geo.setDrawRange(0, 0); this.head.visible = false; return; }
-    let dx = 0, dz = -1;
+    let dx = 0, dz = -1, along = 0;
+    const uv = this.uv;
     for (let i = 0; i < n; i++) {
       const a = P[Math.max(0, i - 1)], b = P[Math.min(n - 1, i + 1)];
       const l = Math.hypot(b.x - a.x, b.z - a.z);
       if (l > 1e-4) { dx = (b.x - a.x) / l; dz = (b.z - a.z) / l; }
       const p = P[i], w = this._half(p.s);
+      if (i > 0) along += (p.s - P[i - 1].s) / (2.6 * w);
       for (let c = 0; c < COLS; c++) {
         const u = (c - 1) * w, x = p.x - dz * u, z = p.z + dx * u, o = (i * COLS + c) * 3;
         pos[o] = x; pos[o + 1] = this._ground(x, z, p.s); pos[o + 2] = z;
+        uv[(i * COLS + c) * 2] = c / (COLS - 1); uv[(i * COLS + c) * 2 + 1] = along;
       }
       p.dx = dx; p.dz = dz;
     }
     this.geo.attributes.position.needsUpdate = true;
+    this.geo.attributes.uv.needsUpdate = true;
     this.geo.setDrawRange(0, (n - 1) * (COLS - 1) * 6);
     // the head: a broad arrow at the end, on the ground, pointing the way the tyre was going
     const e = P[n - 1], w = this._half(e.s), L = 2.2 + w * 2.4, hp = this.hpos;
@@ -199,6 +226,8 @@ export class PathPredictor {
   }
 
   dispose() {
+    this.gone = true;
+    if (this.chev) this.chev.dispose();
     this.scene.remove(this.band, this.head, this.pin);
     this.geo.dispose(); this.headGeo.dispose(); this.band.material.dispose(); this.head.material.dispose();
   }

@@ -14,6 +14,8 @@ import { tyreLook, tyreShape, buildTyre, sidewallScheme } from './wheel/tyre.js'
 import { buildRim } from './wheel/rims.js';
 import { treadTexture, sidewallTexture, envCube, spokeStreakTexture } from './wheel/textures.js';
 import { makeDeformUniforms, applyDeform, updateWheelDeform, deformPoint } from './wheel/deform.js';
+import { loadTexture, fallbackTexture, averageColour } from './assets.js';
+import { TREAD_ART, SIDEWALL_ART } from '../data/treadArt.js';
 
 export { updateWheelDeform, deformPoint };
 
@@ -57,6 +59,52 @@ function shimmerDisc(sh) {
   return mesh;
 }
 
+// The photographed tread (data/treadArt.js): the picture's pattern over the tyre's own rubber colour and dirt. The
+// picture runs round the tyre down its height, the tyre's tread mapping round it along U, so each wheel turns its own
+// copy a quarter turn (copies share the picture on the GPU). Dividing by the picture's average colour keeps only the
+// pattern: a pink tyre stays pink. Until it arrives the drawn tread stays; the flat normal map is there from the
+// start so the shader is never built twice.
+const TREAD_GREY = 0.67;          // (about the drawn tread's own average, so the brightness does not jump)
+function dressTread(mat, art, own) {
+  Promise.all([loadTexture(art.tex, 'albedo'), loadTexture(art.tex, 'normal')]).then(([a, n]) => {
+    const mean = averageColour(a);
+    if (own.disposed || !mean) return;
+    const turn = (t) => {
+      const c = t.clone();
+      c.center.set(0.5, 0.5); c.rotation = art.flip ? -Math.PI / 2 : Math.PI / 2;
+      own.textures.push(c);
+      return c;
+    };
+    mat.map = turn(a);
+    mat.normalMap = turn(n);
+    mat.color.setRGB(TREAD_GREY / mean[0], TREAD_GREY / mean[1], TREAD_GREY / mean[2]);
+  }).catch((e) => console.error(e));
+}
+
+// The moulded sidewall: the relief of a picture of a whole tyre seen side on, read through a second set of texture
+// coordinates that map the picture's ring onto this tyre's sidewall, bead to shoulder, whatever its proportions.
+function sidewallUv(geo) {
+  const p = geo.attributes.position;
+  let rIn = Infinity, rOut = 0;
+  for (let i = 0; i < p.count; i++) { const r = Math.hypot(p.getX(i), p.getZ(i)); if (r < rIn) rIn = r; if (r > rOut) rOut = r; }
+  const span = Math.max(1e-6, rOut - rIn), a = SIDEWALL_ART.inner * 0.5, b = SIDEWALL_ART.outer * 0.5;
+  const uv = new Float32Array(p.count * 2);
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), z = p.getZ(i), r = Math.hypot(x, z) || 1e-6;
+    const k = (a + (b - a) * (r - rIn) / span) / r;
+    uv[i * 2] = 0.5 + x * k; uv[i * 2 + 1] = 0.5 - z * k;
+  }
+  geo.setAttribute('uv1', new THREE.BufferAttribute(uv, 2));
+}
+function dressSidewall(mat, own) {
+  loadTexture(SIDEWALL_ART.tex, 'normal').then((n) => {
+    if (own.disposed || !n || n.userData.fallback) return;
+    const c = n.clone(); c.channel = 1;
+    own.textures.push(c);
+    mat.normalMap = c;
+  }).catch((e) => console.error(e));
+}
+
 export function buildWheelMesh(spec) {
   const v = spec.visual || {};
   const look = tyreLook(spec);
@@ -93,7 +141,20 @@ export function buildWheelMesh(spec) {
   }), uniforms, 'p', specPatch);
   const matDepth = applyDeform(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }), uniforms, 'd');
 
-  const own = { textures: sideMap ? [sideMap] : [], materials: [matTread, matSide, matDepth] };
+  const own = { textures: sideMap ? [sideMap] : [], materials: [matTread, matSide, matDepth], disposed: false };
+  const art = look.art ? TREAD_ART[look.art] : null;
+  if (art) {
+    matTread.normalMap = fallbackTexture('normal');
+    matTread.normalScale.setScalar(0.9 * (1 - (art.wear || 0)));
+    dressTread(matTread, art, own);
+  }
+  // (its own flat stand-in: the shared one must stay on the first texture coordinates)
+  const flatSide = new THREE.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1, THREE.RGBAFormat);
+  flatSide.channel = 1; flatSide.needsUpdate = true;
+  own.textures.push(flatSide);
+  matSide.normalMap = flatSide;
+  matSide.normalScale.setScalar(0.7);
+  dressSidewall(matSide, own);
   let tris = 0, draws = 0;
   const addRubber = (G, mat, name) => {
     const geo = G.build();
@@ -104,7 +165,7 @@ export function buildWheelMesh(spec) {
     return m;
   };
   addRubber(gTread, matTread, 'tread');
-  addRubber(gSide, matSide, 'sidewall');
+  sidewallUv(addRubber(gSide, matSide, 'sidewall').geometry);
 
   if (gRim) {
     const env = envCube();
@@ -154,6 +215,7 @@ export function buildWheelMesh(spec) {
     maxDeflection: uniforms.uWdDims.value.z,
     hubHalfWidth: rimInfo ? rimInfo.hubHalfWidth : 0,       // > width / 2 on spoked bike wheels: the hub sticks out
     treadLayout: look.layout || look.texKind,
+    treadArt: look.art,
   };
   return group;
 }
@@ -163,6 +225,7 @@ export function disposeWheel(group) {
   group.traverse(o => { if (o.isMesh && o.geometry) o.geometry.dispose(); });
   const own = group.userData && group.userData.own;
   if (own) {
+    own.disposed = true;
     for (const m of own.materials) m.dispose();
     for (const t of own.textures) t.dispose();
     own.materials.length = 0; own.textures.length = 0;

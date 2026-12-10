@@ -1,10 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Tyre Roll</string>
-    <color name="sky">#8EC5E8</color>
+    <!-- Google Play Games Services (optional). Empty: the game never touches Play Games. To switch it on, put the
+         project id from the Play Console here (Play Games Services, Configuration) and build with
+         -PplayGames=true (see build.gradle.kts and docs/play-store-listing/README.md). -->
+    <string name="game_services_project_id" translatable="false"></string>
+    <!-- The colour behind everything until the game has drawn: the loading picture's own average colour, so that
+         nothing flashes white (or blue) between the launcher and the game. -->
+    <color name="boot">#A08A61</color>
+    <color name="ic_launcher_background">#E7B96A</color>
     <style name="GameTheme" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">@color/sky</item>
-        <item name="android:statusBarColor">@color/sky</item>
-        <item name="android:navigationBarColor">@color/sky</item>
+        <item name="android:windowBackground">@color/boot</item>
+        <item name="android:statusBarColor">@color/boot</item>
+        <item name="android:navigationBarColor">@color/boot</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
     </style>
 </resources>

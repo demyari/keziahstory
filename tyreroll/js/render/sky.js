@@ -156,7 +156,10 @@ export function buildSky(scene, opts = {}) {
       return loadTexture(b.sky, 'albedo').then((tex) => {
         if (token !== picToken || !tex || (tex.userData && tex.userData.fallback)) return false;
         // (no mip levels: the strip is only ever magnified, and mips would draw a seam where the strip wraps round)
-        if (tex.generateMipmaps || tex.minFilter !== THREE.LinearFilter) { tex.generateMipmaps = false; tex.minFilter = THREE.LinearFilter; tex.needsUpdate = true; }
+        // (and read as it is stored: the dome writes its colour straight to the screen, with no conversion to sRGB)
+        if (tex.generateMipmaps || tex.minFilter !== THREE.LinearFilter || tex.colorSpace !== THREE.NoColorSpace) {
+          tex.generateMipmaps = false; tex.minFilter = THREE.LinearFilter; tex.colorSpace = THREE.NoColorSpace; tex.needsUpdate = true;
+        }
         skyMat.uniforms.pic.value = tex;
         skyMat.uniforms.picMap.value.set(picTurn(b), b.skyV0, b.skyTop);
         skyMat.uniforms.picK.value = 1;

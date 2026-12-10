@@ -20,7 +20,7 @@ Keep this file short. Detail lives in the skills under `.claude/skills/` and in
   (mid-range: Snapdragon 7s Gen 3, Adreno 710, 1080 x 2392 screen; specs from memory, not checked). Builds after
   1.27 are measured against that. Only the user can measure it on the phone; headless numbers are not frame rates.
 - The game exposes `window.__tyre` for scripted checks (`state`, `startAim`, `launch`,
-  `fastForward`, `look`, `freeze`, `snapshot`, ...). URL parameters: `?gfx=0..2`, `?lowres`.
+  `fastForward`, `look`, `freeze`, `snapshot`, ...). URL parameters: `?gfx=0..2`, `?lowres`, `?autores=0` (fixed resolution), `?music=`, `?voice=` (any setting).
 - CI builds and publishes the APK on every push that is not marked `[skip ci]`.
   Work-in-progress, docs and tooling commits carry `[skip ci]`; a release commit does not.
 

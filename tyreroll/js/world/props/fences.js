@@ -354,7 +354,7 @@ export class FenceSystem {
     const postGeo = gb.build();
     const linePosts = this.posts.filter(p => !p.strainer);
     const strainers = this.posts.filter(p => p.strainer);
-    this.postMesh = instanced(postGeo, M.lambert, linePosts.length, 'fencePosts');
+    this.postMesh = instanced(postGeo, M.timber, linePosts.length, 'fencePosts');
     linePosts.forEach((p, i) => { p.mesh = this.postMesh; p.inst = i; });
     const col = new THREE.Color();
     for (let i = 0; i < linePosts.length; i++) { col.setHex(0xffffff).multiplyScalar(0.85 + 0.25 * this.rng.next()); this.postMesh.setColorAt(i, col); }
@@ -364,12 +364,12 @@ export class FenceSystem {
     // diagonal stay: from 0.85 m up the strainer down to a ground block 1.9 m along the fence
     const sl = Math.hypot(1.9, 0.85);
     sb.add(new THREE.BoxGeometry(sl, 0.09, 0.09), mat(0.95, 0.42, 0, 0, 0, -Math.atan2(0.85, 1.9)), 0x8a7356);
-    this.strainerMesh = instanced(sb.build(), M.lambert, strainers.length, 'strainerPosts');
+    this.strainerMesh = instanced(sb.build(), M.timber, strainers.length, 'strainerPosts');
     strainers.forEach((p, i) => { p.mesh = this.strainerMesh; p.inst = i; });
 
     const bg = new GeoBuilder();
     bg.add(new THREE.PlaneGeometry(1, 1), mat(0, 0.5, 0), 0x9c8461);
-    this.battenMesh = instanced(bg.build(), M.lambertDouble, nB, 'battens');
+    this.battenMesh = instanced(bg.build(), M.timberDouble, nB, 'battens');
     this.nBattens = nB;
 
     const ig = new GeoBuilder();

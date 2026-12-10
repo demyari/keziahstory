@@ -18,8 +18,10 @@ import { installHeightFog } from './render/fog.js';
 import { installFlashLights, FlashLights } from './render/flashLights.js';
 import { SkyEnv } from './render/envMap.js';
 import { biomeFor } from './render/biomes.js';
+import { loadTrim } from './render/trim.js';
+import { buildCutouts } from './render/cutouts.js';
 import { carMaterials, nearCarGeo } from './world/props/carModels.js';
-import { Particles } from './render/particles.js';
+import { Particles, FX } from './render/particles.js';
 import { CameraRig, CAMERA_LABELS, spotterPoint, binocularView } from './render/cameraRig.js';
 import { Menu } from './ui/menu.js';
 import { Hud } from './ui/hud.js';
@@ -67,7 +69,7 @@ import { dayKey, dayLabel, dailyPlan, loadDaily, recordDaily } from './game/dail
 import { checkGoals, goalList } from './game/goals.js';
 import { GoalsPanel } from './ui/goals.js';
 import { AboutPanel } from './ui/about.js';
-import { GFX_ROW, firstGfx, MENU_FPS, drawDue } from './game/graphics.js';
+import { GFX_ROW, firstGfx, MENU_FPS, drawDue, AutoRes } from './game/graphics.js';
 import { VERSION, BUILD } from './version.js';
 import { RunEnd, END_SAY } from './game/runEnd.js';
 import { CREDITS, OWN_WORK } from './data/credits.js';
@@ -91,6 +93,7 @@ const canvas = document.getElementById('game');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: window.devicePixelRatio < 2, powerPreference: 'high-performance' });
 configureAssets(renderer);                    // texture anisotropy: min(4, this GPU's max)
 loadManifest();                               // assets/manifest.json, read once, early
+loadTrim();                                   // the rural trim sheet (buildings, fences, ramps): render/trim.js
 const lowSpec = params.has('lowres');
 const noDraw = params.has('nodraw');          // tests only: everything runs but the picture is not drawn (headless drawing is slow)
 const maxDpr = lowSpec ? 1 : 1.75;
@@ -114,6 +117,9 @@ try {
 } catch (e) {}
 const dprFor = (level) => Math.min(window.devicePixelRatio || 1, lowSpec ? 1 : level >= 2 ? 1.3 : maxDpr);
 renderer.setPixelRatio(dprFor(gfx));
+// automatic resolution (game/graphics.js AutoRes): while playing, the pixel ratio follows the frame time, from 0.85 up
+// to what the Graphics level allows (at most 2). ?autores=0 turns it off (pictures for checks stay sharp).
+const autoRes = params.get('autores') === '0' ? null : new AutoRes({ lo: 0.85, hi: dprFor(gfx) });
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 // (a stronger sun against a softer sky, so that the shadows have something to do: the neutral curve leaves the colours as
 // they were painted and only rolls off what would otherwise burn out)
@@ -271,7 +277,7 @@ function resize() {
 }
 
 // ---------- world ----------
-let terrain, props, particles, rig, grass, tracks, targets, mayhem;
+let terrain, props, particles, rig, grass, tracks, targets, mayhem, cutouts;
 let settings = null;
 let reducedMotion = false;      // the phone asks for less motion (the result card's bursts, and the shake's default)
 // (reading localStorage can itself throw in a locked-down WebView: the settings code expects that)
@@ -392,6 +398,8 @@ async function buildWorld(id, say) {
   await nextFrame();
   grass = new Grass(terrain, lowSpec ? { density: 0.55 } : {});
   scene.add(grass.mesh);
+  cutouts = buildCutouts(terrain, areaId);       // (the area's painted plants and roadside things: render/cutouts.js)
+  scene.add(cutouts);
   tracks = new Tracks(terrain);
   scene.add(tracks.mesh);
   targets = new Targets(terrain);
@@ -536,9 +544,9 @@ function dropWorld() {
   if (baked) { baked.off(); baked.dirty.clear(); baked.touched.clear(); }
   rampMarks = []; areaRampKey = '';
   clearAreaRamps();                 // (the place's kept ramps hold its terrain and their tiles: let them go; review 2, 1.29)
-  for (const o of [terrain && terrain.mesh, props && props.mesh, grass && grass.mesh, tracks && tracks.mesh, targets && targets.mesh]) if (o) { scene.remove(o); disposeTree(o); }
+  for (const o of [terrain && terrain.mesh, props && props.mesh, grass && grass.mesh, cutouts, tracks && tracks.mesh, targets && targets.mesh]) if (o) { scene.remove(o); disposeTree(o); }
   if (grass) grass.dispose();
-  terrain = props = grass = tracks = targets = null;
+  terrain = props = grass = tracks = targets = cutouts = null;
 }
 
 /** Everything that holds the hill, pointed at the one just built. */
@@ -1552,6 +1560,7 @@ function onBodyEvent(type, data) {
     mpEvent({ e: 's', i: +Math.min(1, (data.speed || 3) / 10).toFixed(2) });
     const p = body.position;
     particles.emit(80, p.x, terrain.waterLevel + 0.1, p.z, body.velocity.x * 0.2, 3 + (data.speed || 3) * 0.5, body.velocity.z * 0.2, 4, 0xe6f4ff, 1.4, 1, 0.8);
+    particles.emit(6, p.x, terrain.waterLevel + 0.05, p.z, body.velocity.x * 0.1, 2, body.velocity.z * 0.1, 1.2, 0xe6f4ff, 0.9, 0.6, 1, FX.splash, 1.5 + spec.outerRadius);
     hud.toast('Splash!', 1200);
   } else if (type === 'rimStrike') {
     // the tyre bottomed out on its rim: a hard metallic hit
@@ -1642,6 +1651,11 @@ function propEvent(type, data) {
     const feel = impactFeel(type, data);
     if (feel) { if (feel.stop) timeFx.hitStop(feel.stop); haptics.play(type === 'stuff' && data.what === 'clang' ? 'clang' : 'hit', feel.buzz); }
   }
+  // wood that breaks throws splinters (the painted ones, in the timber's colour), whoever broke it
+  if ((type === 'postSnap' || type === 'gateBurst' || type === 'treeFelled') && Number.isFinite(data.x) && Number.isFinite(data.z)) {
+    const y = Number.isFinite(data.y) ? data.y : terrain.heightAt(data.x, data.z) + 0.6;
+    particles.emit(type === 'treeFelled' ? 10 : 6, data.x, y, data.z, 0, 3.2, 0, 4, 0x9c8461, 1.1, 1, 0.9, FX.splinters, type === 'treeFelled' ? 1.4 : 0.8);
+  }
   if (mayhem.onEvent(type, data, mine)) return;
   if (/sheep/i.test(type)) sfx.baa(); else if (/cow/i.test(type)) sfx.moo();
   else if (/wire/i.test(type)) sfx.twang(/break/i.test(type) ? 1 : 0.6);
@@ -1675,6 +1689,9 @@ function dustBurst(n, ground) {
   const col = id === 'mud' ? 0x5a4630 : id === 'paddy' ? 0xb8c4b0 : id === 'sand' ? 0x2e2b2a : id === 'ash' ? 0x4a3e3a : id === 'gravelRoad' ? 0xb8ab90 : id === 'sealedRoad' ? 0x9a9a9a : id === 'water' ? 0xe6f4ff : grassy ? 0xb89a6a : 0x6f9a3c;
   const k = Math.max(1, Math.round(n));
   particles.emit(k, x, y, z, v.x * 0.1 + bx * back, up, v.z * 0.1 + bz * back, 0.8 + R, col, 0.9, 0.8, 2);
+  // (the painted puff, in the ground's own colour; clods of it when it is soft or the kick is hard)
+  particles.emit(Math.ceil(k / 3), x, y, z, v.x * 0.06 + bx * back * 0.5, up * 0.7, v.z * 0.06 + bz * back * 0.5, 0.6 + R, col, 1.0, 0.25, 2.2, FX.dust, 0.45 + R * 0.4);
+  if (id === 'mud' || kick > 12) particles.emit(Math.ceil(k / 4), x, y, z, v.x * 0.1 + bx * back, up * 1.4, v.z * 0.1 + bz * back, 0.6 + R, col, 0.8, 1, 0.8, FX.clods, 0.35 + R * 0.3);
   if (grassy) particles.emit(k + 1, x, y + 0.05, z, bx * back * 0.7, up * 1.15, bz * back * 0.7, 1 + R, 0xb4e05a, 1.2, 0.45, 1.6);
 }
 
@@ -2389,12 +2406,17 @@ function setGfx(level, remember = true) {
   sizeShadows();
   setupShadows();
   if (baked) baked.uniforms.uBakeOn.value.y = gfx === 0 ? 1 : 0;
-  renderer.setPixelRatio(dprFor(gfx));
+  renderer.setPixelRatio(autoRes ? autoRes.setRange(0.85, dprFor(gfx)) : dprFor(gfx));
   resize();
   if (remember) { try { localStorage.setItem('tyreroll.gfx', String(gfx)); } catch (e) {} }
 }
 // A phone that cannot hold about 25 frames a second with everything on gets a step less, once, a few seconds in.
 let slowFor = 0, frameAvg = 1 / 60;
+function watchResolution(rawDt) {
+  if (!autoRes || holdSim || document.hidden || !PLAY_STATES.has(state)) return;
+  const r = autoRes.update(rawDt);
+  if (r) { renderer.setPixelRatio(r); resize(); }
+}
 function watchFrameRate(rawDt) {
   if (gfxPinned() || gfx >= 2 || document.hidden || !(rawDt > 0) || rawDt > 0.5) { slowFor = 0; return; }
   if (state !== 'run' && state !== 'aim') return;
@@ -2448,6 +2470,7 @@ function frame(now) {
     music.update(dt, musicSig);
   }
   watchFrameRate(dt);
+  watchResolution(dt);
   dt = Math.min(dt, 0.05);
   // Wall-clock time, which is what camera shake fades in whatever happens to the game's clock. From the frame time
   // before the 50 ms clamp, or a shake would last longer the slower the phone; a quarter of a second at most, so a
@@ -2769,7 +2792,7 @@ function demoResult({ records = 2, feat = FEAT_TABLE[0] && FEAT_TABLE[0].id, pb 
     for (const [k, v] of keep) { try { if (v === null) localStorage.removeItem(k); else safeStore.setItem(k, v); } catch (_) {} }
   }
 }
-window.__tyre = { aimAt(x, z) { if (state !== 'aim') return null; if (flick.aimMode !== 'spot') flick.setAimMode('spot', true, false); setSpot({ x, y: terrain.heightAt(x, z), z }); return spotFinish(); }, get spot() { return spot ? { ...spot, answer: spotAnswer, solving: !!spotJob, marker: spotMarker.state, pending: !!spotPending, swipePower: spotSwipe } : null; }, pickSpot, setAimMode(m) { flick.setAimMode(m, false, false); }, get spotLaunchWaiting() { return !!spotLaunch; }, loadArea, buildings() { return props.wrecks ? props.wrecks.list.map((w) => ({ id: w.id, name: w.name, x: w.x, y: w.y, z: w.z, r: w.r, top: w.top, J: w.J, down: w.down })) : []; }, wreck(id, dx = 0, dz = 1) { return props.wrecks ? props.wrecks.force(id, dx, dz) : null; }, failNextBuild() { failNextBuild = true; }, get area() { return areaId; }, get worldBusy() { return worldBusy; }, hill() { return { colliders: props.colliders.length, puppet: props.puppet, broken: brokenOn(props) }; }, get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, get myLook() { return myLook; }, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, setRamps, swivelRamp, setRampLevel, get rampLevel() { return stands[0] ? stands[0].level : rampChoice; }, get rampChoice() { return rampChoice; }, get stands() { return stands; }, edgeWall() { const W = props.edgeWall; return W ? { ...EDGE_WALL, pieces: W.pieces.length, broken: W.pieces.filter((c) => c.broken).length, gates: W.gates, triangles: W.triangles } : null; }, get rampSet() { return rampSet; }, get runEnd() { return runEnd; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get settings() { return settings; }, setShake, setMusic, changeSetting, get settingsPanel() { return settingsPanel; }, get haptics() { return haptics; }, get timeFx() { return timeFx; }, get speedLines() { return speedLines; }, get throws() { return throwCount(); }, overrideThrows, get music() { return music; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, startDaily, get daily() { return daily; }, launch, finishRun, pause: () => pauser.request('test'), resume: () => pauser.resume(), get paused() { return pauser.paused; }, get pauseSheet() { return pauseSheet; }, get about() { return about; }, playOut, bestBit: () => startBestBit(), stopBestBit, get bestBitInfo() { return { on: bestBit.on, t: bestBit.t, moment: bestBit.m, taped: tape.n, calm: !!bestBit.calm }; }, snapshot, demoResult, shareThrow, get shareCanvas() { return shareCanvas; }, hold(on = true) { holdSim = !!on; }, get veil() { return veilEl ? veilEl.className : ''; }, get ambience() { return { sea: seaK, wait: sheepCalls.wait, on: !pauser.paused }; }, snapAmbience, get perf() { return perf; }, get particles() { return particles; }, get sfx() { return sfx; }, get wheel() { return wheel; }, get diag() { return diag; }, get baked() { return baked; }, get contact() { return contact; }, get flashLights() { return flashLights; }, setNight, get night() { return night; } };
+window.__tyre = { aimAt(x, z) { if (state !== 'aim') return null; if (flick.aimMode !== 'spot') flick.setAimMode('spot', true, false); setSpot({ x, y: terrain.heightAt(x, z), z }); return spotFinish(); }, get spot() { return spot ? { ...spot, answer: spotAnswer, solving: !!spotJob, marker: spotMarker.state, pending: !!spotPending, swipePower: spotSwipe } : null; }, pickSpot, setAimMode(m) { flick.setAimMode(m, false, false); }, get spotLaunchWaiting() { return !!spotLaunch; }, loadArea, buildings() { return props.wrecks ? props.wrecks.list.map((w) => ({ id: w.id, name: w.name, x: w.x, y: w.y, z: w.z, r: w.r, top: w.top, J: w.J, down: w.down })) : []; }, wreck(id, dx = 0, dz = 1) { return props.wrecks ? props.wrecks.force(id, dx, dz) : null; }, failNextBuild() { failNextBuild = true; }, get area() { return areaId; }, get worldBusy() { return worldBusy; }, hill() { return { colliders: props.colliders.length, puppet: props.puppet, broken: brokenOn(props) }; }, get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, get myLook() { return myLook; }, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, setRamps, swivelRamp, setRampLevel, get rampLevel() { return stands[0] ? stands[0].level : rampChoice; }, get rampChoice() { return rampChoice; }, get stands() { return stands; }, edgeWall() { const W = props.edgeWall; return W ? { ...EDGE_WALL, pieces: W.pieces.length, broken: W.pieces.filter((c) => c.broken).length, gates: W.gates, triangles: W.triangles } : null; }, get rampSet() { return rampSet; }, get runEnd() { return runEnd; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get settings() { return settings; }, setShake, setMusic, changeSetting, get settingsPanel() { return settingsPanel; }, get haptics() { return haptics; }, get timeFx() { return timeFx; }, get speedLines() { return speedLines; }, get throws() { return throwCount(); }, overrideThrows, get music() { return music; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get cutouts() { return cutouts && cutouts.userData.cutouts.map((c) => ({ id: c.id, count: c.count, shown: c.shown() })); }, cutoutAt(id, i) { return cutouts ? cutouts.userData.at(id, i) : null; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, startDaily, get daily() { return daily; }, launch, finishRun, pause: () => pauser.request('test'), resume: () => pauser.resume(), get paused() { return pauser.paused; }, get pauseSheet() { return pauseSheet; }, get about() { return about; }, playOut, bestBit: () => startBestBit(), stopBestBit, get bestBitInfo() { return { on: bestBit.on, t: bestBit.t, moment: bestBit.m, taped: tape.n, calm: !!bestBit.calm }; }, snapshot, demoResult, shareThrow, get shareCanvas() { return shareCanvas; }, hold(on = true) { holdSim = !!on; }, get veil() { return veilEl ? veilEl.className : ''; }, get ambience() { return { sea: seaK, wait: sheepCalls.wait, on: !pauser.paused }; }, snapAmbience, get perf() { return perf; }, get particles() { return particles; }, get sfx() { return sfx; }, get wheel() { return wheel; }, get diag() { return diag; }, get baked() { return baked; }, get contact() { return contact; }, get flashLights() { return flashLights; }, setNight, get night() { return night; } };
 
 boot().catch(err => {
   console.error(err);

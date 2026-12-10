@@ -15,8 +15,8 @@
 export const BIOMES = Object.freeze({
   awhitu:   Object.freeze({ grass: 'grass', alt: 'ironsand',       gravel: 'gravel_track', altOn: Object.freeze([1, 0]),    sky: 'sky_coastal', skyU: 0.605, skyV0: 0.098, skyTop: 1.0, horizon: 0xd8c4aa }),
   kenepuru: Object.freeze({ grass: 'grass', alt: 'ironsand',       gravel: 'gravel_track', altOn: Object.freeze([0.8, 0]),  sky: 'sky_coastal', skyU: 0.605, skyV0: 0.098, skyTop: 1.0, horizon: 0xd8c4aa }),
-  kumano:   Object.freeze({ grass: 'grass', alt: 'kumano_cobble',  gravel: 'gravel_track', altOn: Object.freeze([0.7, 1]),  sky: 'sky_alpine',  skyU: 0.364, skyV0: 0.06, skyTop: 1.0, horizon: 0xc9cbc6 }),
-  ghandruk: Object.freeze({ grass: 'grass', alt: 'ghandruk_slate', gravel: 'gravel_track', altOn: Object.freeze([0.8, 1]),  sky: 'sky_alpine',  skyU: 0.364, skyV0: 0.06, skyTop: 1.0, horizon: 0xc9cbc6 }),
+  kumano:   Object.freeze({ grass: 'grass', alt: 'kumano_cobble',  gravel: 'gravel_track', altOn: Object.freeze([0.7, 1]),  sky: 'sky_alpine',  skyU: 0.364, skyV0: 0.16, skyTop: 1.1, horizon: 0xc9cbc6 }),
+  ghandruk: Object.freeze({ grass: 'grass', alt: 'ghandruk_slate', gravel: 'gravel_track', altOn: Object.freeze([0.8, 1]),  sky: 'sky_alpine',  skyU: 0.364, skyV0: 0.16, skyTop: 1.1, horizon: 0xc9cbc6 }),
 });
 
 export function biomeFor(areaId) {

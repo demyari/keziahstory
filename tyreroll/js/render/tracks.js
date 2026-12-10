@@ -29,6 +29,7 @@
 import * as THREE from '../../vendor/three.module.min.js';
 import { patching } from './shaderPatch.js';
 import { receiveBaked } from './bakedShadow.js';
+import { loadTexture, fallbackTexture, averageColour } from './assets.js';
 
 const srgb = (c) => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
 const lin = (h) => [srgb(((h >> 16) & 255) / 255), srgb(((h >> 8) & 255) / 255), srgb((h & 255) / 255)];
@@ -73,6 +74,8 @@ export class Tracks {
     this._nor = new Float32Array(n * VERTS * 3);
     this._age = new Float32Array(n * VERTS * 3);     // birth time, life, (2 m lattice height - 0.5 m lattice height)
     this._alpha = new Float32Array(n * 2);            // core alpha at each end (before the tail fade)
+    this._skid = new Float32Array(n * VERTS * 3);     // the skid picture: across (0..1), metres along, track width
+    this._skidAlong = 0;
     const idx = new (n * VERTS > 65535 ? Uint32Array : Uint16Array)(n * IDX);
     for (let s = 0; s < n; s++) {
       const v = s * VERTS, o = s * IDX;
@@ -86,6 +89,8 @@ export class Tracks {
     const g = new THREE.BufferGeometry();
     const dyn = (arr, size) => { const a = new THREE.BufferAttribute(arr, size); a.setUsage(THREE.DynamicDrawUsage); return a; };
     this._aPos = dyn(this._pos, 3); this._aCol = dyn(this._col, 4); this._aNor = dyn(this._nor, 3); this._aAge = dyn(this._age, 3);
+    this._aSkid = dyn(this._skid, 3);
+    g.setAttribute('aSkid', this._aSkid);
     g.setAttribute('position', this._aPos);
     g.setAttribute('color', this._aCol);
     g.setAttribute('normal', this._aNor);
@@ -96,6 +101,13 @@ export class Tracks {
     this._uNow = { value: 0 };
     // xz = centre of the terrain's fine (0.5 m) detail patch = the tyre, z = its half size, w = blend width
     this._uFine = { value: new THREE.Vector4(0, 0, this.fineHalf, 3) };
+    // the tread print (assets decal_tyre_skid) pressed into the ribbon, as detail over its own colour: off till loaded
+    this._uSkid = { value: fallbackTexture('albedo') }; this._uSkidMean = { value: new THREE.Vector3(1, 1, 1) }; this._uSkidK = { value: 0 };
+    loadTexture('decal_tyre_skid', 'albedo').then((tex) => {
+      const m = averageColour(tex);
+      if (!m) return;
+      this._uSkid.value = tex; this._uSkidMean.value.set(m[0], m[1], m[2]); this._uSkidK.value = 0.85;
+    }).catch((e) => console.error(e));
     const mat = new THREE.MeshLambertMaterial({
       vertexColors: true, transparent: true, depthWrite: false,
       polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6,
@@ -103,8 +115,10 @@ export class Tracks {
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uTrackNow = this._uNow;
       shader.uniforms.uTrackFine = this._uFine;
+      shader.uniforms.uSkid = this._uSkid; shader.uniforms.uSkidMean = this._uSkidMean; shader.uniforms.uSkidK = this._uSkidK;
       shader.vertexShader = patching(shader.vertexShader, 'tyre tracks vertex')
-        .after('#include <common>', 'attribute vec3 aAge;\nuniform float uTrackNow;\nuniform vec4 uTrackFine;')
+        .after('#include <common>', 'attribute vec3 aAge;\nattribute vec3 aSkid;\nvarying vec3 vSkid;\nuniform float uTrackNow;\nuniform vec4 uTrackFine;')
+        .after('#include <begin_vertex>', 'vSkid = aSkid;')
         .after('#include <color_vertex>', `
           if (aAge.y > 0.0) vColor.a *= 1.0 - smoothstep(aAge.y * 0.45, aAge.y, uTrackNow - aAge.x);`)
         // sit on whichever lattice the terrain is drawing here (0.5 m near the tyre, 2 m beyond)
@@ -116,6 +130,15 @@ export class Tracks {
         .after('#include <project_vertex>', `
           mvPosition.xyz -= normalize(mvPosition.xyz) * min(0.25, 0.07 + 0.002 * length(mvPosition.xyz));
           gl_Position = projectionMatrix * mvPosition;`).src;
+      // the print: one picture every two track widths along, its middle half only (its ends fade out)
+      shader.fragmentShader = patching(shader.fragmentShader, 'tyre tracks fragment')
+        .after('#include <common>', 'uniform sampler2D uSkid;\nuniform vec3 uSkidMean;\nuniform float uSkidK;\nvarying vec3 vSkid;')
+        .after('#include <color_fragment>', `
+          if (uSkidK > 0.0) {
+            vec2 sq = vec2(0.5 * vSkid.y / max(2.0 * vSkid.z, 0.05), 0.15 + 0.7 * vSkid.x);
+            vec4 sk = textureGrad(uSkid, vec2(0.25 + fract(sq.x * 2.0) * 0.5, sq.y), dFdx(sq), dFdy(sq));
+            diffuseColor.rgb *= mix(vec3(1.0), clamp(sk.rgb / uSkidMean, 0.3, 2.2), uSkidK * sk.a);
+          }`).src;
       receiveBaked(shader, 'tyre tracks');
     };
     mat.customProgramCacheKey = () => 'tyreroll-tracks';
@@ -314,6 +337,9 @@ export class Tracks {
     }
     this._colour(c, st, sA, aA);
     this._colour(c + 16, st, sB, aB);
+    const a0 = this._skidAlong, a1 = a0 + this._sectionGap(p, p + 12);
+    this._skidAlong = a1 > 1e5 ? 0 : a1;
+    this._skidSection(slot * VERTS, A, a0); this._skidSection(slot * VERTS + 4, B, a1);
     this._alpha[slot * 2] = aA; this._alpha[slot * 2 + 1] = aB;
     this._mark(slot);
   }
@@ -325,13 +351,28 @@ export class Tracks {
     for (let v = 0; v < 4; v++) { nor[p + v * 3] = nB[0]; nor[p + v * 3 + 1] = nB[1]; nor[p + v * 3 + 2] = nB[2]; this._age[p + v * 3 + 2] = B[12 + v]; }
     this._colour(c, st, sB, aB);
     this._alpha[slot * 2 + 1] = aB;
+    const v0 = slot * VERTS, a1 = this._skid[v0 * 3 + 1] + this._sectionGap(slot * VERTS * 3, p);
+    this._skidSection(v0 + 4, B, a1); this._skidAlong = a1;
     this._mark(slot);
+  }
+
+  /** Metres between the middles of two cross-sections (their 2nd and 3rd points), from offsets into the positions. */
+  _sectionGap(pa, pb) {
+    const q = this._pos;
+    const ax = (q[pa + 3] + q[pa + 6]) / 2, az = (q[pa + 5] + q[pa + 8]) / 2, bx = (q[pb + 3] + q[pb + 6]) / 2, bz = (q[pb + 5] + q[pb + 8]) / 2;
+    return Math.hypot(bx - ax, bz - az);
+  }
+  /** One cross-section's skid coordinates: across 0..1, `along` metres, the width between its edge points. */
+  _skidSection(v, S, along) {
+    const w = Math.hypot(S[9] - S[0], S[11] - S[2]), k = this._skid;
+    for (let i = 0; i < 4; i++) { const o = (v + i) * 3; k[o] = i / 3; k[o + 1] = along; k[o + 2] = w; }
   }
 
   _copyStartToPrevEnd(slot, prev) {
     const a = slot * VERTS * 3, b = prev * VERTS * 3 + 12, pos = this._pos;
     for (let k = 0; k < 12; k++) pos[b + k] = pos[a + k];
     for (let v = 0; v < 4; v++) this._age[b + v * 3 + 2] = this._age[a + v * 3 + 2];
+    for (let k = 0; k < 12; k++) this._skid[b + k] = this._skid[a + k];
     this._mark(prev);
   }
 
@@ -358,7 +399,7 @@ export class Tracks {
   _full() {
     this._lo = -1; this._hi = -1; this._wrapDirty = false;
     if (!this._ranges) {
-      this._ranges = [this._aPos, this._aCol, this._aNor, this._aAge].map((attr) => {
+      this._ranges = [this._aPos, this._aCol, this._aNor, this._aAge, this._aSkid].map((attr) => {
         const st = { attr, r: { start: 0, count: 0 }, pending: false, full: false };
         attr.onUploadCallback = () => { st.pending = false; st.full = false; };
         return st;

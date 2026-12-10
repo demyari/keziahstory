@@ -9,3 +9,7 @@ storybook/.raw-img/
 
 # pictures and reports from tyreroll/tools/capture.cjs
 tyreroll/.capture/
+
+# Play Store upload key and its passwords (tyreroll-android/build.gradle.kts reads them; never committed)
+keystore.properties
+*.jks

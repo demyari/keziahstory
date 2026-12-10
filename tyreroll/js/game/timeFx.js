@@ -66,6 +66,22 @@ const STUFF_FEEL = { smash: feel(90, 1), knock: feel(50, 0.6), squash: feel(50, 
 const EVENT_FEEL = { bullHit: feel(110, 1), postSnap: feel(45, 0.6), animalHit: feel(50, 0.6), sheepHit: feel(50, 0.6), cowHit: feel(60, 0.6),
   gateBurst: feel(45, 0.6), treeFelled: feel(60, 0.6), wireHit: feel(0, 0.6), wireBreak: feel(0, 0.8) };
 const SPLAT = feel(90, 1);
+
+/** An impulse (N·s) this big or bigger is felt at the hit's full strength; a gentler one down to 45 % of it. */
+export const IMPULSE_FULL = 400;
+/** A thing sent flying this fast (m/s) or faster counts as the full hit, where the event has no impulse. */
+export const SPEED_FULL = 12;
+/**
+ * How strongly a hit is felt (0..1): its kind's buzz, scaled by how hard it really was (the event's impulse, else the
+ * speed it sent the thing at; an event with neither is felt at its kind's strength).
+ */
+export function impactBuzz(f, d) {
+  if (!f || !(f.buzz > 0)) return 0;
+  let k = f.buzz;
+  if (d && Number.isFinite(d.impulse) && d.impulse >= 0) k *= 0.45 + 0.55 * Math.min(1, d.impulse / IMPULSE_FULL);
+  else if (d && Number.isFinite(d.speed) && d.speed >= 0) k *= 0.45 + 0.55 * Math.min(1, d.speed / SPEED_FULL);
+  return Math.min(1, k);
+}
 export function impactFeel(type, d) {
   if (typeof type !== 'string') return null;
   if (type === 'stuff') return d && typeof d.what === 'string' && Object.hasOwn(STUFF_FEEL, d.what) ? STUFF_FEEL[d.what] : null;

@@ -4,6 +4,13 @@ import * as THREE from '../../vendor/three.module.min.js';
 import { Spring } from './punch.js';
 
 export const CAMERA_MODES = ['hilltop', 'chase', 'drone'];
+/** The chase camera's field of view (degrees) at speed sp (m/s): wider as it goes faster, and past 22 m/s a further
+ *  push of up to 8 degrees, so real speed is felt. The push scales with the motion setting (0: none). */
+export function chaseFov(sp, motion = 1) {
+  const s = Number.isFinite(sp) && sp > 0 ? sp : 0, k = Number.isFinite(motion) ? Math.max(0, Math.min(1, motion)) : 1;
+  return 48 + Math.min(18, s * 0.5) + Math.min(8, Math.max(0, s - 22) * 0.5) * k;
+}
+
 /** Whether the hilltop camera is zoomed in like binoculars: on below 55% of the normal field of view, off again above
  *  70% (the gap keeps it from flickering at the edge). Plain numbers in, so it is tested without three.js. */
 export function binocularView(wasOn, mode, fov, baseFov) {
@@ -268,7 +275,7 @@ export class CameraRig {
       this.look.set(p.x + this._d.x * 4, p.y + radius * 0.5, p.z + this._d.z * 4);
       if (fresh) this._wasLook.copy(this.look);
       if (cut) this.lookSmooth.copy(this.look); else easeVec(this.lookSmooth, this._wasLook, this.look, RATE.chaseLook, dt);
-      const target = 48 + Math.min(18, sp * 0.5);
+      const target = chaseFov(sp, this.motionScale);
       if (fresh) this._wasFov = target;
       this.fov = cut ? target : ease(this.fov, this._wasFov, target, RATE.chaseFov, dt);
       this._wasFov = target;

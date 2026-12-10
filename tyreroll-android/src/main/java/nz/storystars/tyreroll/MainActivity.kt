@@ -40,6 +40,7 @@ class MainActivity : Activity() {
     private val main = Handler(Looper.getMainLooper())
     private var focus: AudioFocusRequest? = null
     private var hasFocus = false
+    private lateinit var games: GameServices
     private var dead = false // the page's renderer has gone: nothing more may be asked of this WebView
 
     /** Run some script in the page, unless the WebView has gone (then nothing). */
@@ -56,7 +57,11 @@ class MainActivity : Activity() {
         volumeControlStream = android.media.AudioManager.STREAM_MUSIC
 
         web = WebView(this)
-        web.setBackgroundColor(Color.parseColor("#8EC5E8"))
+        // (the loading picture's own colour, as the window's: nothing flashes white or blue before the game draws)
+        web.setBackgroundColor(BOOT_COLOUR)
+        web.overScrollMode = View.OVER_SCROLL_NEVER
+        web.isVerticalScrollBarEnabled = false
+        web.isHorizontalScrollBarEnabled = false
         web.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true // best scores (localStorage)
@@ -64,6 +69,8 @@ class MainActivity : Activity() {
             allowFileAccess = false
             allowContentAccess = false
             setSupportZoom(false)
+            builtInZoomControls = false
+            displayZoomControls = false
             textZoom = 100
         }
         web.webViewClient = object : WebViewClient() {
@@ -114,8 +121,14 @@ class MainActivity : Activity() {
             }
         }
         web.addJavascriptInterface(net, "TyreNet")
-        // The phone's vibration (the page decides when; see HapticsBridge)
+        // The phone's vibration (the page decides when): AndroidBridge's physics haptics, and the older TyreHaptics
+        web.addJavascriptInterface(AndroidBridge(this), "AndroidBridge")
         web.addJavascriptInterface(HapticsBridge(this), "TyreHaptics")
+        // Google Play Games (sign-in, leaderboards, achievements, cloud save): does nothing until the project id is set
+        games = GameServices(this) { type, data ->
+            main.post { js("window.tyreGamesEvent && window.tyreGamesEvent(${JSONObject.quote(type)}, ${JSONObject.quote(data)})", null) }
+        }
+        web.addJavascriptInterface(games, "TyreGames")
         // "Share a picture" from the result card: Android's share sheet (see ShareBridge, PictureProvider)
         web.addJavascriptInterface(ShareBridge(this), "TyreShare")
         // Whether the game wants the sound at all (not when the player has muted it), asked again on a tap after
@@ -123,13 +136,21 @@ class MainActivity : Activity() {
         web.addJavascriptInterface(AudioBridge(), "TyreAudio")
 
         val frame = FrameLayout(this)
-        frame.setBackgroundColor(Color.parseColor("#8EC5E8"))
+        frame.setBackgroundColor(BOOT_COLOUR)
         frame.addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         setContentView(frame)
 
+        // Edge to edge, into the camera cutout's strip too: the page keeps its buttons clear of it (safe-area insets)
+        if (Build.VERSION.SDK_INT >= 28) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= 30) WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                    else WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
         if (Build.VERSION.SDK_INT >= 30) {
             window.setDecorFitsSystemWindows(false)
         }
+        hideSystemBars()
         if (Build.VERSION.SDK_INT >= 33) {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { goBack() }
         }
@@ -237,6 +258,7 @@ class MainActivity : Activity() {
     companion object {
         const val HOST = "appassets.androidplatform.net"
         const val CRASH_WINDOW_MS = 10 * 60 * 1000L
+        val BOOT_COLOUR = Color.parseColor("#A08A61")
 
         // (kept for as long as the app's own process lives: the page's renderer is a separate process)
         val crashes = ArrayList<Long>()
@@ -256,6 +278,7 @@ class MainActivity : Activity() {
             "svg" -> "image/svg+xml"
             "webp" -> "image/webp"
             "jpg", "jpeg" -> "image/jpeg"
+            "mp3" -> "audio/mpeg"
             "woff2" -> "font/woff2"
             "woff" -> "font/woff"
             "ttf" -> "font/ttf"

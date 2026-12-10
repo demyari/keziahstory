@@ -160,14 +160,14 @@ export class Mayhem {
       case 'flame': B.emit(n, x, y, z, 0, 1.7, 0, 0.5 + size * 0.5, Math.random() < 0.5 ? 0xff7a14 : 0xffc21e, 0.6, -0.28, 1.2, FX.flame, Math.min(2.5, 0.7 + size * 0.35)); break;
       case 'smoke': B.emit(n, x, y, z, 0.6, 1.8, 0.2, 0.8, 0x3c3a38, 2.4, -0.1, 0.5, FX.smoke, 0.8); break;
       case 'steam': B.emit(n, x, y, z, 0, 2.2, 0, 1.5, 0xe8eef2, 1.3, -0.12, 0.8, FX.smoke, 0.7); break;
-      case 'water': P.emit(n * 2, x, y, z, vx * 0.2, 4.5, vz * 0.2, 4.5, 0xcfe8ff, 1.2, 1, 0.6, FX.spray, 1.3); break;
+      case 'water': P.emit(n * 2, x, y, z, vx * 0.2, 4.5, vz * 0.2, 4.5, 0xcfe8ff, 1.2, 1, 0.6, FX.spray, 1.3); B.emit(Math.ceil(n / 4), x, y, z, 0, 2, 0, 1.5, 0xd8ecff, 0.8, 0.6, 1, FX.splash, 1.6); break;
       case 'geyser':
         P.emit(90, x, y, z, 0, 15, 0, 3.2, 0xe6f4ff, 1.8, 1, 0.25, FX.spray, 1.5);
         B.emit(14, x, y + 1, z, 0, 5, 0, 2.5, 0xe8eef2, 1.4, -0.05, 0.8, FX.smoke, 0.8);
         break;
       case 'sparks': P.emit(n, x, y, z, 0, 3, 0, 8, 0xffe060, 0.5, 1, 0.5, FX.spark); break;
       case 'glass': P.emit(n * 2, x, y, z, 0, 2.6, 0, 7, 0xdff6fa, 1.0, 1, 0.8, FX.glass, 0.9); break;
-      case 'mud': P.emit(n, x, y, z, vx * 0.3, 3, vz * 0.3, 4.5, color, 1.2, 1, 1, FX.chip, 0.8); break;
+      case 'mud': P.emit(n, x, y, z, vx * 0.3, 3, vz * 0.3, 4.5, color, 1.2, 1, 1, FX.clods, 0.9); break;
       case 'dust': P.emit(n, x, y, z, 0, 1.2, 0, 1 + size * 2, color, 1.0, 0.5, 2); B.emit(Math.ceil(n / 5), x, y, z, 0, 0.8, 0, 1 + size * 1.5, color, 1.4, 0.05, 2.4, FX.dust, 0.7); break;
       case 'bats': P.emit(n, x, y + 0.6, z, 0, 4.5, 0, 6, 0x0c0c10, 2.2, -0.04, 0.6); break;
       case 'pop': for (let i = 0; i < 5; i++) P.emit(Math.ceil(n / 2), x, y + i * 0.3, z, 0, 3.5, 0, 7, PARTY[(Math.random() * PARTY.length) | 0], 1.6, 0.35, 1.6); break;

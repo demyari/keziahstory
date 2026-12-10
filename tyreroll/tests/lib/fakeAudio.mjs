@@ -67,6 +67,7 @@ export class FakeAudioContext {
     if (this.resumeMode === 'stay') return Promise.resolve();
     return Promise.resolve().then(() => { if (this.state !== 'closed') this._set('running'); });
   }
+  suspend() { this.suspendCalls = (this.suspendCalls || 0) + 1; return Promise.resolve().then(() => { if (this.state !== 'closed') this._set('suspended'); }); }
   createGain() { const n = new Node(this, 'gain'); n.gain = new Param(1); return n; }
   createDynamicsCompressor() { const n = new Node(this, 'compressor'); for (const k of ['threshold', 'knee', 'ratio', 'attack', 'release']) n[k] = new Param(0); return n; }
   createBiquadFilter() { const n = new Node(this, 'biquad'); n.type = 'lowpass'; n.frequency = new Param(350); n.Q = new Param(1); n.gain = new Param(0); return n; }

@@ -18,6 +18,7 @@
 //   surface   = max(ground, that)
 import * as THREE from '../../vendor/three.module.min.js';
 import { GROUNDS } from './grounds.js';
+import { trimPatch } from '../render/trim.js';
 
 const K_SIDE = 2.2, K_BACK = 2.5, BLEND = 6, E_STEP = 0.5;
 // the launch platform tips forward a little (about 6°), so even a wheel too heavy to push rolls off it by itself
@@ -364,7 +365,12 @@ const SNOW = C(0xf1f5f8), SNOW_SHADE = C(0xd9e4ec), TRACK = C(0x2f7fd0), LIP = C
 
 let _mat = null;
 function rampMaterial() {
-  if (!_mat) _mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  if (!_mat) {
+    _mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    // painted ply: the trim sheet's painted boards under the ramp's own colours (render/trim.js)
+    _mat.onBeforeCompile = (sh) => trimPatch(sh, 'ramps', { band: 'painted', k: 0.75 });
+    _mat.customProgramCacheKey = () => 'tyRampTrim';
+  }
   return _mat;
 }
 

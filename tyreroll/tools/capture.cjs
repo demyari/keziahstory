@@ -86,7 +86,10 @@ const PHONE_SIZES = [[915, 412], [780, 360], [960, 432], [1280, 720], [640, 360]
     page.on('requestfailed', (r) => report.errors.push('request failed: ' + r.url().replace(base, '')));
     page.on('response', (r) => { if (r.status() >= 400) report.errors.push(`HTTP ${r.status()}: ` + r.url().replace(base, '')); });
     const t0 = Date.now();
-    await page.goto(`${base}/index.html?gfx=${opt.gfx}${/(^|&)shake=/.test(query) ? '' : '&shake=' + opt.shake}${query ? '&' + query : ''}${opt.extra ? '&' + opt.extra : ''}`);
+    // (autores=0: software drawing here is slow, and the automatic resolution would blur every picture; a query that
+    // names autores itself wins)
+    const ar = /(^|&)autores=/.test(query + '&' + (opt.extra || '')) ? '' : '&autores=0';
+    await page.goto(`${base}/index.html?gfx=${opt.gfx}${ar}${/(^|&)shake=/.test(query) ? '' : '&shake=' + opt.shake}${query ? '&' + query : ''}${opt.extra ? '&' + opt.extra : ''}`);
     await page.waitForFunction(() => window.__tyre && ['title', 'aim', 'run'].includes(window.__tyre.state), null, { timeout: 300000 });
     report.loadMsSoftware = Date.now() - t0;
     return page;

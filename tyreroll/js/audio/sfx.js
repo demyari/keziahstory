@@ -575,6 +575,16 @@ export class Sfx {
   setVisible(visible) {
     this._visible = !!visible;
     if (this._visible) this.ensureRunning('visible', true);
+    else this._suspend();
+  }
+
+  /** Hidden (the app paused, the screen off, a call): the context is suspended, so nothing plays and the phone's audio
+   *  hardware can sleep. setVisible(true), a tap or a network event resumes it (ensureRunning). */
+  _suspend() {
+    const c = this.ctx;
+    if (!this.ok || this.offline || !c || c.state !== 'running' || typeof c.suspend !== 'function') return;
+    this.stats.suspends = (this.stats.suspends || 0) + 1;
+    try { Promise.resolve(c.suspend()).catch(() => {}); } catch (e) { /* (a context that cannot be suspended keeps going, silent) */ }
   }
 
   /** Call every frame with the real frame time: once a second, checks the audio is still running. */
