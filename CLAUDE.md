@@ -88,6 +88,20 @@ Keep this file short. Detail lives in the skills under `.claude/skills/` and in
     the left/right edge strips where Android's back gesture lives. Never colour alone.
 21. Animate only `transform` and `opacity` in the HTML layer.
 
+**Listening and maps (the user's rules, 2026-12-10)**
+
+22a. Listen to the user's instructions properly. Before any change, read again what they asked for, in their own
+     words, and check the finished work against every point of it. Do not swap in your own idea of what they meant.
+22b. Every map is interactive from edge to edge. No big stretch of plain grass or hill with nothing in it. Every part
+     of a map has things unique to that place, things to hit that speed the tyre up (blasts, jumps, kickers, slopes
+     that launch) and things that blow up. Whatever a map shows must be real: a train runs on tracks, a road has its
+     road furniture, a plane has a runway.
+22d. When the user gives ideas and ends with "etc" (or "and so on", "stuff like that"), the list is a start, not
+     the limit: use imagination and add many more of the same spirit. Never build only the examples given.
+     `tyreroll/docs/MAP-IDEAS.md` is the running list to draw from.
+22c. Every map change is checked against 22a and 22b before it is called done: a top-down picture of the whole map
+     and a count of things to hit in every 100 m square of land, not only along the runs. Report the empty squares.
+
 **Art and assets**
 
 22. One palette and one light story for the whole scene (see `tyreroll/docs/` once the

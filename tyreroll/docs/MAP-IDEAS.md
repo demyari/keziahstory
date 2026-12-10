@@ -1,0 +1,159 @@
+# Map ideas
+
+The running list for CLAUDE.md rules 22b and 22d: every map is interactive from edge to edge, with things unique to
+the place, things that speed the tyre up and things that blow up. Draw from this list for every map, and add to it.
+
+## 100 things for any map
+
+### Speed: things that throw the tyre faster
+1. Kicker ramps of planks on oil drums, angled down the hill
+2. Blast pads: a buried charge that goes off under the tyre and fires it on down the hill
+3. Pressure-relief geysers or steam vents that launch the tyre up and forward
+4. Water slides and slip lanes (wet tarps, ice sheets) with almost no friction
+5. Half-pipe gullies: the tyre swings up one side and down the other, gaining speed
+6. Banked berms round a bend, so the tyre carries its speed through the turn
+7. Conveyor belts at a quarry or a factory, running downhill
+8. Catapults and trebuchets that fling whatever lands in the bucket
+9. Wind machines and big fans that push the tyre along
+10. Rollers: a row of old logs or pipes the tyre rides across at speed
+11. Ski jumps
+12. Springboards and trampolines
+13. Ice rinks and frozen ponds
+14. Pinball bumpers: inflatables or haybale bumpers that bounce the tyre off harder than it came in
+15. Rail grinds: a pipe or fence rail the tyre runs along
+16. Boost rings: hoops of fire or water spray, worth points and a shove forward
+17. A truck's open ramp: a car-carrier or tow truck with its ramp down
+18. Mud chutes that are slippery when wet
+19. Tow-rope pickups: a tractor or speedboat drags the tyre for a stretch
+20. A flying fox, zipline or cable car the tyre hooks onto
+
+### Things that blow up
+21. Fuel drums, gas bottles and gas cylinders, in stacks that chain
+22. A fireworks factory or stall: one hit sets off a whole show
+23. A petrol station: pumps, then the underground tank
+24. LPG tanks at a farm or a restaurant
+25. A fuel tanker truck or rail tank wagon
+26. An ammunition-style quarry magazine full of blasting caps (cartoon TNT crates)
+27. Grain silos (dust explosion)
+28. A sawmill's sawdust hopper
+29. Fertiliser sheds
+30. Gas lamps along a street
+31. A hot-air balloon's burner
+32. Beehives that burst into a cloud of bees
+33. Paint tins that splat colour over everything nearby
+34. Soda vending machines that burst cans everywhere
+35. Pressure cookers and kettles at a food stall
+36. Spray-can crates at a hardware store
+37. Volcanic vents or old mine gas pockets that flare
+38. Generators at a work site
+39. A propane-fired barbecue at a camping ground
+40. A boat's outboard fuel tank
+
+### Moving things
+41. Trains on real tracks with sleepers, rails, overhead wires, level crossings and stations
+42. Planes on a runway, landing and taking off
+43. Helicopters lifting off a pad
+44. Cars, trucks, buses and motorbikes on roads with signs, lines, crash barriers and bus stops
+45. Tractors in fields, harvesters, quad bikes
+46. Boats, rafts, jet skis and ferries on the water
+47. Cable cars and chairlifts going up and down
+48. Roller-coaster cars on a track
+49. Paragliders and hang gliders drifting down the hill
+50. Hot-air balloons rising and drifting
+51. Drones that buzz about and can be knocked out of the air
+52. Delivery scooters and bicycles
+53. A runaway shopping trolley line or a rolling log pile set off by the tyre
+
+### Set pieces to smash through
+54. A festival with stalls, lanterns, banners and a stage
+55. A market or a bazaar
+56. A wedding marquee
+57. A sports ground with goals, stands and a crowd
+58. A campground with tents, caravans and barbecues
+59. A construction site with scaffolding, a crane, portaloos and cement mixers
+60. A quarry with rock piles, a crusher and dump trucks
+61. A car wreckers' yard with stacked cars
+62. A glasshouse or greenhouse row (smash the glass)
+63. A pottery or ceramics yard (rows of pots)
+64. A sawmill with log stacks
+65. A dairy with milk tankers and churns
+66. A circus tent
+67. A drive-in cinema with cars and a screen
+68. A golf course with buggies and flags
+69. A school sports day with an egg-and-spoon race line
+70. A film set with fake building fronts
+71. A domino line of things that fall in a chain
+72. A bowling lane of giant pins at the bottom of a run
+73. A maze of hay bales or hedges
+
+### Animals and people
+74. Herds that scatter when the tyre comes
+75. Birds that burst up into the air
+76. Fishermen on the banks
+77. Picnickers who run
+78. A marching band or a parade
+79. Joggers and cyclists on the roads
+80. Workers at a site who dive out of the way
+81. A wedding party
+82. Farm dogs that chase the tyre
+83. Monkeys, deer or other animals unique to the place
+
+### Ground and land
+84. Ramps built from the ground itself: road embankments, dam walls, spoil heaps
+85. A cliff with a ledge to land on
+86. A dry riverbed chute
+87. A crater or a bowl to circle round inside
+88. Sand dunes
+89. Bridges of every kind, including ones the tyre can roll across
+90. Tunnels the tyre goes through
+91. Stepping-stone rocks across a river
+92. Landslides of loose scree
+
+### Chain reactions, weather and extras
+93. Domino chains: one thing knocks over the next down the hill
+94. A dam wall or a water tower that bursts and sends a wave down
+95. Snowballs that grow as they roll
+96. Avalanche slopes the tyre sets off
+97. Fires that spread through dry grass and stacks
+98. Lightning rods and storm towers
+99. Bells, gongs and drums that ring when hit (points and a sound)
+100. Hidden secrets: a golden item somewhere off the runs worth a big bonus
+
+## Japan (Mount Fuji, the Toll Road kept)
+
+Fixes first:
+- The bullet train runs on real track: ballast, sleepers, two lines of rails, overhead wire masts, a station with a
+  platform and waiting passengers, a level crossing with barrier arms and bells
+- No empty hill: every 100 m square of land has something to hit
+
+To add:
+- A summer festival (matsuri) on the empty green slopes: food stalls, lantern lines, taiko drums, a stage, a
+  portable shrine carried by a crowd, and a fireworks launch site that goes up in a chain
+- Hot-spring steam vents and an onsen with pools (vents launch the tyre)
+- A ski field on the upper flank: ski jump, chairlift, piste markers, snowmobiles, snow cannons
+- A theme-park roller coaster with its cars running on the track
+- The maglev test line on its concrete guideway, a train shooting along it
+- A cable car up from the lake (cabins on the wire)
+- Swan pedal boats and tour boats on the lake
+- Paragliders drifting down off the ash
+- A sake brewery with barrel stacks that roll and burst
+- Daruma dolls that wobble back up, giant ones in a row
+- A row of lucky-cat statues and capsule-toy machines
+- Vending-machine clusters that burst cans
+- A petrol station by the valley road (pumps, underground tank)
+- A konbini with gas bottles out the back
+- Rice-cake pounding stalls, ramen stalls, takoyaki stalls
+- A temple bell (rings when hit) and a giant gong
+- A sumo ring with wrestlers
+- Koi ponds with stepping stones
+- A pachinko parlour full of steel balls that spill
+- A bamboo forest with water features (shishi-odoshi)
+- A torii-gate gauntlet down a run, one after another
+- Snow sheds and snow tunnels on the hairpin road
+- Kei trucks, delivery scooters and buses on the roads
+- Sika deer and macaques that scatter
+- Mountain huts with fuel drums and a bulldozer on the climbers' trail
+- An ash landslide set off by the tyre
+- Lake shore: fishing boats, kayaks, campers with barbecues
+- Cherry trees in bloom along the roads
+- A wind-chime festival line that rings when the tyre passes through
