@@ -15,7 +15,7 @@
 //                   boatshed, the jetty and moorings. Kenepuru Road clings round the bay just above the water and leaves
 //                   by the east edge. Headlands west (x ~ -820) and east (x ~ 770) reach down into the sound; the water
 //                   is 30-45 m deep further out, with a mussel farm and a salmon farm.
-import { resampleSpline, stampPolyline, stampDisc, polyToPoints, round1, pointInPolygon, polygonBounds, segIntersect } from './geom.js';
+import { resampleSpline, stampPolyline, stampDisc, polyToPoints, round1, pointInPolygon, polygonBounds, segIntersect, distToSegment } from './geom.js';
 import { smoothstep, lerp, clamp, mulberry32, hashSeed } from './noise.js';
 import { startArea, finishArea, flattenPad, flattenRect, flattest, site, edgeRim, F, G, N, CELL, X0, heightAtGrid, road } from './areaKit.js';
 import { monotoneTable, rasterPaddocks } from './build.js';
@@ -344,7 +344,8 @@ export function buildKenepuru(seed) {
   const track = road(A, trackCtrl, false, resampleSpline);
   // (the road is cut in after the track, so the road stays level where they meet)
   const mainRoad = road(A, ctrl, false, resampleSpline);
-  features.push({ type: 'road', name: 'Kenepuru Road', surface: 'gravel', points: polyToPoints(mainRoad, 2), width: 4.6 });
+  // (1.31: log trucks down from the skid site, rental campervans, the locals' utes)
+  features.push({ type: 'road', name: 'Kenepuru Road', surface: 'gravel', points: polyToPoints(mainRoad, 2), width: 4.6, lane: 1.5, traffic: true, cars: 4, mix: ['logTruck', 'ute', 'campervan', 'car'] });
   features.push({ type: 'road', name: 'Woolshed track', surface: 'gravel', points: polyToPoints(track, 2), width: 4.4 });
 
   // ---------- 4. the bay: beach, jetty, boatshed, baches, moorings, the farms on the water ----------
@@ -366,6 +367,33 @@ export function buildKenepuru(seed) {
     }
   }
   features.push({ type: 'moorings', name: 'Moorings', points: moor });
+  // the mail boat and the water taxi (1.31): each calls at the jetty's end and goes round its own loop of the Sound, clear
+  // of the moorings, the mussel and salmon farms and the yachts' water. A closed curve through the given points, every 4 m.
+  {
+    const jdx = -Math.sin(jYaw), jdz = -Math.cos(jYaw), tip = { x: jBase.x + jdx * 52, z: jBase.z + jdz * 52 };
+    const loop = (ctrl) => {
+      const out = [], n = ctrl.length;
+      for (let k = 0; k < n; k++) {
+        const p0 = ctrl[(k + n - 1) % n], p1 = ctrl[k], p2 = ctrl[(k + 1) % n], p3 = ctrl[(k + 2) % n];
+        const m = Math.max(2, Math.round(Math.hypot(p2.x - p1.x, p2.z - p1.z) / 4));
+        for (let q = 0; q < m; q++) {
+          const t = q / m, t2 = t * t, t3 = t2 * t;
+          const cr = (a0, a1, a2, a3) => 0.5 * (2 * a1 + (a2 - a0) * t + (2 * a0 - 5 * a1 + 4 * a2 - a3) * t2 + (3 * a1 - a0 - 3 * a2 + a3) * t3);
+          out.push({ x: round1(cr(p0.x, p1.x, p2.x, p3.x)), z: round1(cr(p0.z, p1.z, p2.z, p3.z)) });
+        }
+      }
+      return out;
+    };
+    // (the mail boat crosses just past the jetty's end, 8 m out, then goes out east round the headland and the east
+    // bay and comes back past the farm's moorings; the water taxi runs round the west bay among the moored boats.
+    // along(u, v): u metres out past the jetty's end, v across it, + to the west)
+    const along = (u, v) => ({ x: tip.x + jdx * u + jdz * v, z: tip.z + jdz * u - jdx * v });
+    features.push({ type: 'boatRoute', name: 'Pelorus mail boat', kind: 'mailBoat', points: loop([
+      along(13, 16), along(13, -8), along(48, -14), { x: -120, z: -765 }, { x: 40, z: -793 }, { x: 250, z: -770 }, { x: 400, z: -695 }, { x: 540, z: -675 },
+      { x: 575, z: -740 }, { x: 420, z: -795 }, { x: 200, z: -812 }, { x: 0, z: -815 }, { x: -200, z: -790 }, { x: -330, z: -725 }, along(40, 26)]) });
+    features.push({ type: 'boatRoute', name: 'Water taxi', kind: 'waterTaxi', points: loop([
+      { x: -420, z: -690 }, { x: -580, z: -720 }, { x: -600, z: -820 }, { x: -470, z: -840 }, { x: -400, z: -770 }]) });
+  }
   features.push({ type: 'musselFarm', name: 'Mussel farm', x: 170, z: -905, y: 0, yaw: Math.PI / 2, rows: 6, len: 150 });
   features.push({ type: 'salmonFarm', name: 'Salmon farm', x: -470, z: -910, y: 0 });
 
@@ -393,7 +421,7 @@ export function buildKenepuru(seed) {
     ['Woolshed Paddock', 'Yards Paddock', 'Dam Paddock', 'East Bench'],
     ['Bench Top', 'Shearers Face', 'Kānuka Face', 'Back Spur'],
     ['Big Face', 'Gully Head', 'Bluff Paddock', 'Ponga Corner'],
-    ['Saddle Block', 'Skyline', 'Trig Paddock', 'Tank Paddock', 'Tops'],
+    ['Saddle Block', 'Skyline', 'Airstrip Paddock'],
   ];
   const paddocks = [], fences = [];
   const longPick = new Set(['2:2', '5:1', '6:3']);
@@ -409,9 +437,11 @@ export function buildKenepuru(seed) {
     }
     let c = 0;
     for (const [sa, sb] of segs) {
-      const n = Math.max(1, Math.round((sb - sa) / 230));
-      const cols = [];
+      let n = Math.max(1, Math.round((sb - sa) / 230));
+      let cols = [];
       for (let q = 0; q <= n; q++) cols.push(Math.round(sa + ((sb - sa) * q) / n));
+      // (the top row: one long paddock in the east, the topdressing strip along it with no fence across it)
+      if (b === rows.length - 2) { cols = [-180, 65, 310, 800]; n = 3; }
       for (let q = 0; q < n; q++, c++) {
         const xa = cols[q], xb = cols[q + 1];
         const poly = [...latticeRow(b, xa, xb), ...latticeRow(b + 1, xa, xb).reverse()];
@@ -430,6 +460,31 @@ export function buildKenepuru(seed) {
     }
   }
   features.push(...fences);
+
+  // ---------- 5b. the topdressing strip (1.31): a mown grass airstrip along the tops, level across, its fall along it
+  // eased, white-painted tyres down its edges (props). The Fletcher loads super from the bin at the east end, rolls west
+  // down the strip, lifts off and turns down over the farm, spreading.
+  const STRIP = { x0: 360, x1: 780, z: 500, hw: 9, blend: 16 };
+  {
+    const L = STRIP.x1 - STRIP.x0, n = Math.round(L / 2), raw = new Float32Array(n + 1);
+    for (let k = 0; k <= n; k++) raw[k] = heightAtGrid(h, STRIP.x0 + k * 2, STRIP.z);
+    let prof = raw;
+    for (let pass = 0; pass < 4; pass++) {                 // (a 60 m running mean, four times over: a smooth fall along it)
+      const nx = new Float32Array(n + 1);
+      for (let k = 0; k <= n; k++) { let sum = 0, c = 0; for (let q = Math.max(0, k - 15); q <= Math.min(n, k + 15); q++) { sum += prof[q]; c++; } nx[k] = sum / c; }
+      prof = nx;
+    }
+    const pAt = (x) => { const q = clamp((x - STRIP.x0) / 2, 0, n), k = Math.min(n - 1, q | 0); return prof[k] + (prof[k + 1] - prof[k]) * (q - k); };
+    const R = (L / 2) + STRIP.hw + STRIP.blend;
+    stampDisc(grid, (STRIP.x0 + STRIP.x1) / 2, STRIP.z, R, (idx) => {
+      const x = X0 + (idx % N) * CELL, z = X0 + ((idx / N) | 0) * CELL;
+      const d = Math.hypot(Math.max(0, STRIP.x0 - x, x - STRIP.x1), Math.max(0, Math.abs(z - STRIP.z) - STRIP.hw));
+      if (d >= STRIP.blend) return;
+      h[idx] = lerp(pAt(x), h[idx], smoothstep(0, STRIP.blend, d));
+    });
+    features.push({ type: 'farmStrip', name: 'Topdressing strip', x0: STRIP.x0, x1: STRIP.x1, z: STRIP.z, hw: STRIP.hw,
+      y0: round1(pAt(STRIP.x0)), y1: round1(pAt(STRIP.x1)) });
+  }
 
   // ---------- 6. launch spots ----------
   const sites = [];
@@ -601,6 +656,35 @@ export function buildKenepuru(seed) {
   const lb = { x: tx0 + 14, z: coastZ(tx0 + 14) + 6 };
   features.push({ type: 'farmhouseSite', name: 'Farmhouse', x: round1(fh.x), z: round1(fh.z), y: round1(fhY), yaw: 0, w: 15, d: 11, letterbox: { x: round1(lb.x), z: round1(lb.z) } });
 
+  // ---------- 8b. kickers over the whole hill (1.31): the water tables a bulldozer cuts across a farm track, the
+  // benches it leaves, a culvert's hump: earth ramps a tyre takes off from, on the open grass and the clear-fell
+  placeKickers(A, sites, zone, seed);
+
+  // ---------- 8c. the topdresser's flight (1.31): from the loading bin at the east end of the strip, west down it on its
+  // wheels (the strip's own height every 4 m), off it climbing 10 %, round to the left and straight down over the
+  // spur, the woolshed and the bay at 60 m or more over the ground, and away down the Sound far past the edge (where it
+  // turns round, out of sight, and comes back the same way to land). pace: as the Twin Otter's.
+  {
+    const g = (x, z) => heightAtGrid(h, clamp(x, -1020, 1020), clamp(z, -1020, 1020));
+    const pts = [], ys = [], pace = [];
+    const xs = STRIP.x1 - 8, xe = STRIP.x0, lift = xs - 300;
+    for (let x = xs; x >= xe - 0.01; x -= 4) {
+      const y = (x > lift ? g(x, STRIP.z) : g(x, STRIP.z) + 0.1 * (lift - x)) + 0.15;   // (+0.15: the grid's heights are 2 m apart, the wheels never in the grass)
+      pts.push({ x, z: STRIP.z }); ys.push(y); pace.push(1 + 1.2 * smoothstep(xs, lift, x));
+    }
+    const air = [];
+    for (let k = 1; k <= 10; k++) { const a = Math.PI / 2 + (k / 10) * Math.PI / 2; air.push({ x: xe + 200 * Math.cos(a), z: STRIP.z - 200 + 200 * Math.sin(a) }); }
+    for (let z = STRIP.z - 260; z >= -5400; z -= 60) air.push({ x: xe - 200, z });
+    let s0 = 0, p0 = pts[pts.length - 1], y0 = ys[ys.length - 1];
+    for (const p of air) {
+      s0 += Math.hypot(p.x - p0.x, p.z - p0.z); p0 = p;
+      const y = Math.max(y0 + 0.1 * s0, g(p.x, p.z) + 60 * smoothstep(0, 160, s0));
+      pts.push(p); ys.push(y); pace.push(2.2 + 0.4 * smoothstep(0, 300, s0));
+    }
+    features.push({ type: 'flightPath', name: 'Topdresser', kind: 'topdresser', points: pts.map((p) => ({ x: round1(p.x), z: round1(p.z) })),
+      ys: ys.map((y) => Math.round(y * 100) / 100), pace: pace.map((v) => Math.round(v * 100) / 100) });
+  }
+
   // ---------- 9. ground ----------
   const pmap = rasterPaddocks(paddocks, 4);
   const out = finishArea(A, {
@@ -625,4 +709,64 @@ export function buildKenepuru(seed) {
   });
   out.areaData = { kenepuru: true };
   return out;
+}
+
+/**
+ * Earth kickers (1.31) one to a 100 m square where the ground suits: grass or the clear-fell, falling 6-70 %, not on
+ * a road, a beach, in the bush or the pines, not across a fence, clear of the buildings, the spots and the first 110 m
+ * down from each spot (where its own ski jump stands).
+ */
+function placeKickers(A, sites, zone, seed) {
+  const { h, flags, features } = A;
+  const rnd = mulberry32(hashSeed(seed, 131));
+  const hAt = (x, z) => heightAtGrid(h, x, z);
+  const idxAt = (x, z) => { const i = Math.round((x - X0) / CELL), j = Math.round((z - X0) / CELL); return i < 0 || j < 0 || i >= N || j >= N ? -1 : j * N + i; };
+  const keepOut = [];
+  for (const s of sites) keepOut.push([s.position.x, s.position.z, 45]);
+  const lanes = sites.map((s) => {
+    const hd = Number.isFinite(s.heading) ? s.heading : 0, dx = -Math.sin(hd), dz = -Math.cos(hd);
+    return { x0: s.position.x, z0: s.position.z, x1: s.position.x + dx * 110, z1: s.position.z + dz * 110 };
+  });
+  const fenceSegs = [];
+  for (const f of features) {
+    if (f.type === 'fence' && Array.isArray(f.points)) for (let k = 1; k < f.points.length; k++) fenceSegs.push([f.points[k - 1], f.points[k]]);
+    else if (f.type === 'woolshedSite' || f.type === 'farmhouseSite') keepOut.push([f.x, f.z, 40]);
+    else if (f.type === 'baches') for (const q of f.houses) keepOut.push([q.x, q.z, 16]);
+    else if (f.type === 'jetty' || f.type === 'boatshed') keepOut.push([f.x, f.z, 24]);
+    else if (f.type === 'pond') keepOut.push([f.x, f.z, (f.bankR || f.r || 20) + 8]);
+    else if (f.type === 'trig') keepOut.push([f.x, f.z, 14]);
+    else if (f.type === 'farmStrip') for (let x = f.x0 - 20; x <= f.x1 + 20; x += 10) keepOut.push([x, f.z, f.hw + 26]);
+    else if (f.type === 'troughSite' || f.type === 'gate') keepOut.push([f.x, f.z, 8]);
+  }
+  const SP = 100, out = [];
+  for (let gz = -960; gz <= 960; gz += SP) for (let gx = -960; gx <= 960; gx += SP) {
+    for (let tries = 0; tries < 8; tries++) {
+      const x = gx + (rnd() - 0.5) * SP * 0.8, z = gz + (rnd() - 0.5) * SP * 0.8;
+      if (Math.abs(x) > 925 || Math.abs(z) > 925) continue;
+      const gxs = (hAt(x + 6, z) - hAt(x - 6, z)) / 12, gzs = (hAt(x, z + 6) - hAt(x, z - 6)) / 12, sl = Math.hypot(gxs, gzs);
+      if (sl < 0.06 || sl > 0.7) continue;
+      const dx = -gxs / sl, dz = -gzs / sl, hy = hAt(x, z);
+      if (hy < 4) continue;
+      const m0 = (hAt(x + dx * 6, z + dz * 6) - hAt(x - dx * 6, z - dz * 6)) / 12;
+      const lip = 0.36 + rnd() * 0.14, L = 6 + rnd() * 2.5, W = 6.5 + rnd() * 1.5;
+      let bad = false, lo = Infinity, hi = -Infinity;
+      for (let a = -4; a <= L + 10 && !bad; a += 2) for (let u = -W / 2 - 3; u <= W / 2 + 3; u += 2) {
+        const px = x + dx * a - dz * u, pz = z + dz * a + dx * u, k = idxAt(px, pz);
+        if (k < 0 || flags[k] & (F.SEALED | F.GRAVEL | F.POND | F.SCRUB) || zone[k] === 1 || zone[k] === 3 || zone[k] === 4 || h[k] < 3) { bad = true; break; }
+        if (a === 0 && Math.abs(u) <= W / 2) { lo = Math.min(lo, h[k]); hi = Math.max(hi, h[k]); }
+      }
+      if (bad || hi - lo > W * 0.2) continue;
+      const tall = hy + m0 * L + (lip - m0) * L / 2 - hAt(x + dx * L, z + dz * L);
+      if (tall < 1.0 || tall > 3.0) continue;
+      const mx = x + dx * L / 2, mz = z + dz * L / 2;
+      if (keepOut.some(([kx, kz, r]) => Math.hypot(kx - mx, kz - mz) < r + L / 2)) continue;
+      if (lanes.some((l) => distToSegment(mx, mz, l.x0, l.z0, l.x1, l.z1) < 14 + L / 2)) continue;
+      if (fenceSegs.some(([p, q]) => distToSegment(mx, mz, p.x, p.z, q.x, q.z) < W / 2 + L / 2 + 6)) continue;
+      if (out.some((o) => Math.hypot(o.x - x, o.z - z) < 60)) continue;
+      out.push({ type: 'kicker', kind: 'kicker', name: zone[idxAt(x, z)] === 2 ? 'Skid track bank' : 'Water table', x: round1(x), z: round1(z),
+        dx: Math.round(dx * 1000) / 1000, dz: Math.round(dz * 1000) / 1000, L: round1(L), W: round1(W), lip: Math.round(lip * 100) / 100 });
+      break;
+    }
+  }
+  features.push(...out);
 }

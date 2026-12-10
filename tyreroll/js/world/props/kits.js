@@ -39,7 +39,7 @@ class Occ {
 }
 
 /** The tools every kit's layout uses. */
-function kitTools(P) {
+export function kitTools(P) {
   const T = P.terrain, rng = P.rng, S = P.stuff, occ = new Occ();
   const slope = (x, z, e = 1.5) => Math.hypot(T.heightAt(x + e, z) - T.heightAt(x - e, z), T.heightAt(x, z + e) - T.heightAt(x, z - e)) / (2 * e);
   const groundId = (x, z) => { const g = T.groundAt(x, z); return g ? g.id : ''; };
@@ -766,7 +766,31 @@ const GHANDRUK_SCENES = [
   [1, ['prayerWheel', 1, 2]],
 ];
 
+// (1.31: the Sounds station's own: drums and fuel, hay and wool, the bach's cray pots, the forestry's two-stroke, the
+// farm dump down the gully; no garden gnomes or pumpkins, which are Awhitu's)
+const SOUNDS_SCENES = [
+  [6, ['redDrum', 2, 4], ['gasBottle', 0, 1]],
+  [3, ['oilDrum', 2, 3], ['chainsawFuel', 0, 1]],
+  [5, ['hayBale', 2, 4], ['woolBale', 0, 1]],
+  [3, ['woolBale', 1, 2], ['fleece', 1, 3]],
+  [3, ['crayPot', 2, 3], ['fishBin', 0, 1]],
+  [3, ['chainsawFuel', 1, 2], ['pineStump', 0, 1]],
+  [2, ['outboardTank', 1, 2], ['crayPot', 0, 1]],
+  [2, ['carWreck', 1, 1], ['oldTyre', 1, 3]],
+  [3, ['oldTyre', 3, 5]],
+  [2, ['fridge', 0, 1], ['oldTyre', 1, 2], ['oilDrum', 0, 1]],
+  [2, ['fireworks', 1, 2], ['redDrum', 1, 2]],
+  [2, ['picnicTable', 1, 1], ['chillyBin', 1, 2], ['gasBottle', 0, 1]],
+  [2, ['docTrap', 1, 2]],
+];
+
 export const ROAM_KITS = {
+  sounds: {
+    pool: { redDrum: 90, gasBottle: 22, fireworks: 16, burningDrum: 12, oilDrum: 30, hayBale: 36, woolBale: 16, crayPot: 20, chainsawFuel: 24, outboardTank: 14, fleece: 14, roadCone: 12, beachBall: 8 },
+    scenes: SOUNDS_SCENES,
+    fill: fillStock(SOUNDS_SCENES),
+    cluster: { redDrum: 0.62, oilDrum: 0.5, hayBale: 0.55, woolBale: 0.5, crayPot: 0.6, chainsawFuel: 0.4, gasBottle: 0.3, roadCone: 0.78, fleece: 0.5 },
+  },
   kumano: {
     pool: { redDrum: 80, sakeBarrel: 44, oilDrum: 26, gasBottle: 18, fireworks: 14, burningDrum: 12, riceStook: 30, kakiCrate: 24, paperLantern: 14, roadCone: 24, jizo: 8, taiko: 4, stoneLantern: 6, scarecrow: 6, pumpkin: 16 },
     scenes: KUMANO_SCENES,

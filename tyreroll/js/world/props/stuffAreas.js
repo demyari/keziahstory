@@ -21,6 +21,7 @@ const PLANKS = [14, [WOOD, DARK, 0xa8845a], 0.22, 4];
 const STRAWBITS = [14, [STRAW, 0xc8a850, 0xe0d090], 0.14, 3];
 
 import { NEPAL_STUFF } from './stuffNepal.js';
+import { SOUNDS_STUFF } from './stuffSounds.js';
 
 export const AREA_STUFF = {
   // ------------------------------------------------------------------ Kumano (Japan)
@@ -542,4 +543,6 @@ export const AREA_STUFF = {
   },
   // ------------------------------------------------------------------ Nepal's Khumbu (1.30: stuffNepal.js)
   ...NEPAL_STUFF,
+  // ------------------------------------------------------------------ Kenepuru, filled edge to edge (1.31: stuffSounds.js)
+  ...SOUNDS_STUFF,
 };

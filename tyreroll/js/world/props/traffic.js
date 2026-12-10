@@ -60,6 +60,19 @@ export const VEHICLE = {
     award: { key: 'busBoom', pts: 1400, hit: 'BLEW UP THE BUS!! Everyone got off first', line: 'Buses blown up', group: 'farm', destructive: true, cost: 90000 } },
   plane: { hx: 7.9, hy: 1.6, hz: 1.0, y: 1.7, speed: 30, name: 'Twin Otter', boom: 0, fly: true, unstoppable: true,
     award: { key: 'planeHit', pts: 1600, hit: 'CLIPPED BY THE PLANE!!', line: 'Plane hits', group: 'farm' } },
+  // (1.31, Kenepuru: log trucks down Kenepuru Road from the skid site, and the rental campervans on their way round the Sounds)
+  logTruck: { hx: 7.6, hy: 1.7, hz: 1.25, y: 1.7, speed: 9, name: 'Log truck', boom: 12,
+    award: { key: 'logTruckBoom', pts: 1500, hit: 'BLEW UP A LOG TRUCK!! Logs everywhere', line: 'Log trucks blown up', group: 'farm', destructive: true, cost: 400000 } },
+  campervan: { hx: 3.0, hy: 1.4, hz: 1.05, y: 1.4, speed: 9, name: 'Campervan', boom: 11,
+    award: { key: 'campervanBoom', pts: 1200, hit: 'BLEW UP A RENTAL CAMPERVAN!!', line: 'Campervans blown up', group: 'farm', destructive: true, cost: 120000 } },
+  // (the Pelorus mail boat on its run round the Sound, calling at the jetty; the water taxi among the moorings; the
+  // Fletcher topdresser off the strip on the tops, down over the farm)
+  mailBoat: { hx: 8.6, hy: 1.4, hz: 2.4, y: 0.7, speed: 5.5, name: 'Mail boat', boom: 12, boat: true,
+    award: { key: 'mailBoatBoom', pts: 1800, hit: 'SANK THE MAIL BOAT!! The letters are floating', line: 'Mail boats sunk', group: 'farm', destructive: true, cost: 900000 } },
+  waterTaxi: { hx: 4.4, hy: 1.0, hz: 1.4, y: 0.5, speed: 8, name: 'Water taxi', boom: 10, boat: true,
+    award: { key: 'waterTaxiBoom', pts: 1300, hit: 'SANK THE WATER TAXI!!', line: 'Water taxis sunk', group: 'farm', destructive: true, cost: 160000 } },
+  topdresser: { hx: 4.9, hy: 1.2, hz: 0.8, y: 1.3, speed: 20, name: 'Fletcher topdresser', boom: 0, fly: true, unstoppable: true,
+    award: { key: 'topdresserHit', pts: 1700, hit: 'CLIPPED BY THE TOPDRESSER!!', line: 'Topdresser hits', group: 'farm' } },
   raft: { hx: 2.4, hy: 0.45, hz: 1.0, y: 0.25, speed: 4.5, name: 'River raft', boom: 6, boat: true,
     award: { key: 'raftBoom', pts: 1000, hit: 'Popped the raft!! Everybody swims', line: 'Rafts popped', group: 'farm', destructive: true, cost: 8000 } },
 };
@@ -205,6 +218,52 @@ function yachtGeo() {
   g.add(jib, null, 0xe84a3a);
   return g.build();
 }
+/** The Pelorus mail boat (faces +X): a 17 m white launch, a long wheelhouse with a blue band, the mail flag, a tender. */
+function mailBoatGeo() {
+  const g = new GeoBuilder(), W = 0xf4f4f0, B = 0x1e4fa8;
+  g.add(new THREE.BoxGeometry(14.4, 1.6, 4.6), mat(-0.8, 0.5, 0), W);
+  g.add(new THREE.ConeGeometry(2.3, 2.6, 4, 1), mat(7.6, 0.52, 0, 0, Math.PI / 4, -Math.PI / 2, 1, 1, 0.85), W);
+  g.add(new THREE.BoxGeometry(14.4, 0.3, 4.64), mat(-0.8, -0.2, 0), 0x8a1a1a);                    // antifouling at the waterline
+  g.add(new THREE.BoxGeometry(14.42, 0.24, 4.66), mat(-0.8, 1.1, 0), B);                            // the blue band
+  g.add(new THREE.BoxGeometry(7.0, 1.9, 3.6), mat(0.4, 2.25, 0), W);                                // the long wheelhouse, passengers' saloon
+  g.add(new THREE.BoxGeometry(7.02, 0.6, 3.64), mat(0.4, 2.55, 0), GLASS);
+  g.add(new THREE.BoxGeometry(2.2, 1.0, 3.0), mat(2.6, 3.7, 0), W);                                 // the bridge on top
+  g.add(new THREE.BoxGeometry(2.22, 0.45, 3.04), mat(2.6, 3.8, 0), GLASS);
+  g.add(new THREE.CylinderGeometry(0.07, 0.07, 3.4, 5), mat(1.8, 5.9, 0), 0xd8d8d0);              // mast
+  g.add(new THREE.BoxGeometry(0.9, 0.6, 0.03), mat(1.35, 7.2, 0), 0xc8281e);                         // the red mail flag
+  g.add(new THREE.BoxGeometry(2.6, 0.5, 1.4), mat(-6.2, 1.55, 0), 0xf28a1a);                        // the tender on the back deck
+  for (const z of [1.4, -1.4]) g.add(new THREE.BoxGeometry(0.6, 0.6, 0.6), mat(-4.4, 1.6, z), 0x8a6a3a);   // mail sacks and freight
+  return g.build();
+}
+/** A water taxi (faces +X): a fast aluminium cat, yellow cabin, outboards. */
+function waterTaxiGeo() {
+  const g = new GeoBuilder(), Y = 0xf2c21a;
+  for (const z of [0.9, -0.9]) g.add(new THREE.BoxGeometry(8.4, 0.8, 0.9), mat(0, 0.2, z), 0xb8c0c8);
+  g.add(new THREE.BoxGeometry(8.0, 0.2, 2.7), mat(0, 0.7, 0), 0xb8c0c8);
+  g.add(new THREE.BoxGeometry(4.2, 1.4, 2.4), mat(0.6, 1.5, 0), Y);
+  g.add(new THREE.BoxGeometry(4.22, 0.55, 2.44), mat(0.6, 1.75, 0), GLASS);
+  g.add(new THREE.BoxGeometry(4.4, 0.12, 2.6), mat(0.6, 2.26, 0), 0xf4f4f0);
+  for (const z of [0.6, -0.6]) g.add(new THREE.BoxGeometry(0.45, 0.9, 0.35), mat(-4.3, 0.75, z), 0x2a2a2e);
+  return g.build();
+}
+/** The Fletcher FU-24 topdresser (faces +X): yellow, low straight wing, the hopper ahead of the cockpit, fixed wheels. */
+function topdresserGeo() {
+  const g = new GeoBuilder(), Y = 0xf2c21a, D = 0x2a2a2e;
+  g.add(new THREE.BoxGeometry(6.6, 1.25, 1.15), mat(-0.4, 1.7, 0), Y);                              // fuselage
+  g.add(new THREE.BoxGeometry(1.4, 0.95, 0.95), mat(3.5, 1.65, 0), 0xd8d8d0);                      // cowling
+  g.add(new THREE.CylinderGeometry(0.1, 0.1, 0.3, 6), mat(4.3, 1.65, 0, 0, 0, Math.PI / 2), D);
+  g.add(new THREE.BoxGeometry(0.06, 2.6, 0.16), mat(4.45, 1.65, 0), D);                             // the propeller, a blur
+  g.add(new THREE.BoxGeometry(1.8, 0.14, 12.8), mat(0.8, 1.2, 0), Y);                               // the low wing
+  g.add(new THREE.BoxGeometry(0.3, 0.05, 12.8), mat(1.7, 1.15, 0), D);
+  g.add(new THREE.BoxGeometry(1.4, 0.7, 1.0), mat(1.8, 2.55, 0), Y);                                // the hopper
+  g.add(new THREE.BoxGeometry(1.3, 0.75, 0.95), mat(0.4, 2.6, 0), 0x9ac8e0);                       // canopy
+  g.add(new THREE.BoxGeometry(1.0, 0.1, 3.8), mat(-3.4, 2.0, 0), Y);                                // tailplane
+  prism(g, [[-3.9, 2.2], [-2.8, 2.2], [-3.5, 3.5], [-4.0, 3.5]], 0.12, Y);                          // fin
+  g.add(new THREE.BoxGeometry(0.2, 0.08, 8.0), mat(0.2, 1.08, 0), 0xe8e4d4);                        // the spreader under the belly
+  for (const z of [1.5, -1.5]) { g.add(new THREE.BoxGeometry(0.1, 0.9, 0.1), mat(1.2, 0.75, z), D); wheel(g, 1.2, z, 0.34, 0.2); }
+  wheel(g, -3.6, 0, 0.16, 0.1);
+  return g.build();
+}
 /** A Tata truck (faces +X): the bonneted cab painted every colour, the high wooden body, the lettering board over the cab. */
 const TATA_PAINT = [0xe8b21a, 0xd8401e, 0x2e8a4a, 0x2a5ab8, 0xc8281e];
 function truckGeo(paint) {
@@ -227,6 +286,38 @@ function truckGeo(paint) {
   g.add(new THREE.BoxGeometry(7.4, 0.4, 1.6), mat(0.1, 0.75, 0), 0x2a2a2e);                         // chassis
   ends(g, 3.9, -3.68, 0.9, 1.1);
   for (const x of [2.9, -1.6, -2.7]) for (const z of [1.0, -1.0]) wheel(g, x, z, 0.52, 0.34);
+  return g.build();
+}
+/** A log truck and trailer (faces +X): the cab, the headboard, pine logs on the bolsters of truck and trailer. */
+function logTruckGeo(paint) {
+  const g = new GeoBuilder();
+  prism(g, [[5.0, 0.6], [7.55, 0.6], [7.6, 1.5], [7.1, 1.8], [6.6, 1.85], [6.5, 3.1], [5.0, 3.15]], 2.4, paint);
+  prism(g, [[5.15, 2.0], [6.45, 2.0], [6.45, 2.95], [5.15, 2.97]], 2.44, GLASS);
+  pane(g, 6.6, 1.85, 6.5, 3.1, 2.1, GLASS);
+  g.add(new THREE.BoxGeometry(0.2, 2.4, 2.4), mat(4.8, 2.3, 0), DARK);                              // the headboard
+  g.add(new THREE.BoxGeometry(14.8, 0.4, 1.4), mat(0, 0.8, 0), 0x2a2a2e);                            // chassis, truck and trailer
+  for (const [x0, x1] of [[-0.2, 4.6], [-7.5, -1.2]]) {
+    for (const x of [x0 + 0.6, x1 - 0.6]) for (const z of [1.15, -1.15]) g.add(new THREE.BoxGeometry(0.14, 1.8, 0.14), mat(x, 2.0, z), DARK);   // the stanchions
+    const L = x1 - x0, xm = (x0 + x1) / 2;
+    for (const [y, zs] of [[1.45, [-0.78, 0, 0.78]], [2.12, [-0.4, 0.4]], [2.75, [0]]]) for (const z of zs)
+      g.add(new THREE.CylinderGeometry(0.36, 0.36, L, 8), mat(xm, y, z, 0, 0, Math.PI / 2), 0x9a7a52);
+    for (const z of [-0.78, 0, 0.78]) g.add(new THREE.CylinderGeometry(0.3, 0.3, 0.02, 8), mat(x1 + 0.01, 1.45, z, 0, 0, Math.PI / 2), 0xd8c098);
+  }
+  ends(g, 7.6, -7.55, 0.95, 1.15);
+  for (const x of [6.7, 3.2, 2.0, -2.6, -3.8, -6.2]) for (const z of [1.05, -1.05]) wheel(g, x, z, 0.52, 0.34);
+  return g.build();
+}
+/** A rental campervan (faces +X): the van's cab, the box behind it, the stripe, the windows. */
+function campervanGeo(paint) {
+  const g = new GeoBuilder();
+  prism(g, [[-3.0, 0.5], [3.0, 0.5], [3.0, 1.4], [2.4, 2.1], [1.9, 2.2], [1.8, 2.9], [-3.0, 2.9]], 2.1, 0xf4f4f0);
+  g.add(new THREE.BoxGeometry(6.0, 0.35, 2.14), mat(0, 1.25, 0), paint);
+  prism(g, [[1.85, 1.5], [2.35, 1.5], [2.35, 2.05], [1.9, 2.1]], 2.14, GLASS);
+  pane(g, 2.4, 2.1, 3.0, 1.4, 1.9, GLASS);
+  for (const x of [-2.2, -0.6, 0.9]) for (const z of [1.06, -1.06]) g.add(new THREE.BoxGeometry(1.0, 0.5, 0.02), mat(x, 2.15, z), GLASS);
+  g.add(new THREE.BoxGeometry(0.6, 0.2, 1.4), mat(-1.0, 3.0, 0), 0xd8d8d0);                         // the air-con on the roof
+  ends(g, 3.0, -3.0, 0.8, 0.95);
+  for (const x of [2.1, -1.9]) for (const z of [0.92, -0.92]) wheel(g, x, z, 0.4, 0.26);
   return g.build();
 }
 /** A bus: long and tall, two-tone, a roof rack piled with bags (faces +X). */
@@ -429,7 +520,7 @@ export class TrafficSystem {
         wx: 0, wy: 0, wz: 0, wt: 0, ns: false, bob: opts.bob || 0, sys: this,
         driver: null, dState: 'in', dx0: 0, dy: 0, dz0: 0, dvx: 0, dvy: 0, dvz: 0, dspin: 0, dt: 0,
       };
-      v.mesh = new THREE.Mesh(geo(kind + paint, () => ({ car: carGeo, ute: uteGeo, quad: quadGeo, tinny: tinnyGeo, launch: launchGeo, yacht: yachtGeo, train: trainGeo, truck: truckGeo, bus: busGeo, plane: planeGeo, raft: raftGeo })[kind](paint)), M.lambert);
+      v.mesh = new THREE.Mesh(geo(kind + paint, () => ({ car: carGeo, ute: uteGeo, quad: quadGeo, tinny: tinnyGeo, launch: launchGeo, yacht: yachtGeo, train: trainGeo, truck: truckGeo, bus: busGeo, plane: planeGeo, raft: raftGeo, logTruck: logTruckGeo, campervan: campervanGeo, mailBoat: mailBoatGeo, waterTaxi: waterTaxiGeo, topdresser: topdresserGeo })[kind](paint)), M.lambert);
       v.mesh.name = 'traffic:' + kind;
       // cars and utes: a close model and a far one beside this middle one (carModels.js); the eye picks (_lod)
       if (kind === 'car' || kind === 'ute') {
@@ -468,7 +559,7 @@ export class TrafficSystem {
       if (pts.length < 2) continue;
       const r = makeRoute(pts, false);
       if (r.len < 200) continue;
-      if (road.sealed) {
+      if (road.sealed || road.traffic) {
         this.routes.push(r);
         const lane = road.lane ?? Math.min(road.hw - 1.4, 1.9);
         if (road.hide) r.hide = road.hide;
@@ -479,8 +570,8 @@ export class TrafficSystem {
         const pace = mix ? Math.min(...mix.map((m) => (VEHICLE[m] || VEHICLE.car).speed)) : VEHICLE.car.speed;
         for (let k = 0; k < (road.cars ?? 4); k++) {
           const kind = mix ? (VEHICLE[mix[k % mix.length]] ? mix[k % mix.length] : 'car') : k % 4 === 2 ? 'ute' : 'car';
-          const paint = kind === 'truck' || kind === 'bus' ? TATA_PAINT[(k * 2 + 1) % TATA_PAINT.length] : CAR_PAINT[(k * 3 + 1) % CAR_PAINT.length];
-          add(kind, r, { lane, paint, speed: pace, driver: 'car', dOff: kind === 'ute' ? UTE_SEAT : kind === 'car' ? CAR_SEAT : BIG_SEAT, giveFrac: road.giveFrac });
+          const paint = kind === 'truck' || kind === 'bus' ? TATA_PAINT[(k * 2 + 1) % TATA_PAINT.length] : kind === 'campervan' ? [0x2ab8b0, 0x8a3ab8, 0xe86a1a][k % 3] : CAR_PAINT[(k * 3 + 1) % CAR_PAINT.length];
+          add(kind, r, { lane, paint, speed: pace, driver: 'car', dOff: kind === 'ute' ? UTE_SEAT : kind === 'car' ? CAR_SEAT : kind === 'logTruck' ? [5.8, 1.0, 0.5] : kind === 'campervan' ? [2.0, 0.4, 0.45] : BIG_SEAT, giveFrac: road.giveFrac });
         }
       } else if (road.cars !== 0) {
         // the farm track has gates across it: the farmer works the two longest stretches between them
@@ -516,7 +607,7 @@ export class TrafficSystem {
         r.tlen = r.tau[pts.length - 1];
       }
       this.routes.push(r);
-      add('plane', r, {});
+      add(f.kind === 'topdresser' ? 'topdresser' : 'plane', r, {});
     }
     // rafts down the river and back (the river leaves the map at both ends: they turn round out of sight)
     for (const f of T.features || []) {
@@ -528,6 +619,15 @@ export class TrafficSystem {
       r.water = Number.isFinite(f.waterY) ? f.waterY : null;
       this.routes.push(r);
       for (let k = 0; k < 3; k++) add('raft', r, { bob: 1, lane: 3 });       // (keeping to one side: the ones coming the other way pass 6 m off)
+    }
+    // boats on their own routes round the water (Kenepuru's mail boat and water taxi): closed loops
+    for (const f of T.features || []) {
+      if (f.type !== 'boatRoute' || !VEHICLE[f.kind] || !VEHICLE[f.kind].boat) continue;
+      const pts = featurePoints(f);
+      if (!pts || pts.length < 8) continue;
+      const r = makeRoute(pts, true);
+      this.routes.push(r);
+      add(f.kind, r, { bob: 1 });
     }
     // boats: two out on the Tasman beyond the beach, two on the harbour
     const loops = [['launch', -960, 150, 40, 260, 0.05], ['tinny', -945, 650, 25, 140, -0.08], ['yacht', -300, -910, 200, 45, 0.05], ['yacht', 450, -945, 160, 35, -0.04], ['tinny', 100, -880, 90, 40, 0], ['launch', 820, -930, 120, 50, 0.3]];

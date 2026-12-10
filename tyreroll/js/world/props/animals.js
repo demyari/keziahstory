@@ -283,6 +283,12 @@ const MESHES = {
   monk: () => personGeo({ top: 0x7a1e1e, legs: 0x7a1e1e, skin: 0xb8845a, hair: 0x2a2420 }),
   cricketer: () => personGeo({ top: 0xf6f6f0, legs: 0xf6f6f0, skin: 0xb8845a, hair: 0x1a1a1a }),
   dancer: () => personGeo({ top: 0xe8961a, legs: 0x7a1e1e, skin: 0xb8845a, hat: 0xc8281e }),
+  // Kenepuru (1.31): the forestry crew in hi-vis and hard hats, trampers, mountain bikers, a kids' rugby team, farmers
+  forester: () => personGeo({ top: 0xf28a1a, legs: 0x2a3a5a, hat: 0xf6f6f0 }),
+  tramper: () => personGeo({ top: 0x2e6a4a, legs: 0x3a3a3a, hat: 0xc8281e }),
+  biker: () => personGeo({ top: 0x2ab8e8, legs: 0x1c1c1c, hat: 0xe8e8e8 }),
+  rugbyKid: () => personGeo({ top: 0x141414, legs: 0xf6f6f0 }),
+  swanndri: () => personGeo({ top: 0x2a3a5a, legs: 0x1c1c1c, hat: 0x5a4632 }),
 };
 const meshKey = (a) => a.look || (a.kind === 'cow' ? (a.breed === 'Angus' ? 'cowAngus' : 'cowHereford') : a.kind);
 

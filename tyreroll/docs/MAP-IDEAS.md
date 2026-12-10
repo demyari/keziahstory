@@ -219,3 +219,31 @@ macaques, cherry trees, snow sheds on the hairpins, an ash landslide.
 - Glacier tables (boulders on ice stalks), ice towers that topple, a crevasse field with snow bridges that give way.
 - A climbing wall at the lodge; fixed ropes up the icefall; an expedition's gear dump with barrels that roll.
 - A Tihar oil lamp row; Losar fireworks over the village; kites flying over the terraces in Dashain.
+
+## Kenepuru (the Marlborough Sounds, 1.31)
+
+The land keeps its shape (the spur between two bush gullies, the bench with the woolshed, the bay, the pine block and
+the clear-fell, the headlands); 1.30 counted 225 of its 100 m squares with nothing to speed a tyre up and 48 with
+nothing that blows up. 1.31 fills every square with things that are really there on a Sounds station:
+
+### To build in 1.31
+- Kickers over the whole hill: farm-track water tables, bulldozed benches, culvert humps; ski-style jumps off the
+  ridge's tops.
+- The forestry: a skid site in the clear-fell with log stacks that roll, a hauler tower with its skyline rope, a log
+  loader, slash piles that burn, diesel tanks; log trucks on Kenepuru Road (campervans and utes too).
+- The station: the shearing gang at the woolshed, wool bales, the sheep dip and yards, the overhead diesel tank, a hay
+  barn, baleage in its plastic that rolls, a dog-tucker cage and the heading dogs' kennels, a topdressing plane's
+  fertiliser bin on the ridge strip, possum traps on the bush edge, a long drop.
+- The bay: the camping ground (campervans, tents, a long drop, a kayak rack), a rope swing off the jetty, kids
+  bombing, the boat ramp with trailers, a kids' rugby game on the flat, crayfish pots and fish bins, rainwater tanks
+  and gas bottles at every bach, a fish-and-chip caravan.
+- The water: the mail boat calling at the jetty, water taxis, the mussel barge working the lines; seals on the rocks.
+- The ridge: the Queen Charlotte Track with mountain bikers and trampers, the DOC trap line and its signs, the trig,
+  a cell tower, the topdressing strip.
+- Fun letterboxes along the road (a microwave, a fridge, a milk can, a kiwi), cattle stops, road cones, a grader.
+
+### Still to try
+- A swing bridge over the east gully stream and a waterfall; glow-worms in the gully; a hut with a long-drop.
+- Wild pigs and a pig hunter's dogs; red deer on the clear-fell; goats on the bluffs; kererū and tūī in the bush.
+- A dog trial course on the bench; a hāngī at the bay; Guy Fawkes on the beach; a Christmas pōhutukawa in flower.
+- A helicopter lifting fence posts; a digger cutting a new track; a stock truck loading at the yards.

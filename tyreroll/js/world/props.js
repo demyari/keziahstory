@@ -16,7 +16,7 @@
 // onContact info: { force (N), impulse (N·s), point {x,y,z}, normal {x,y,z} = direction the PROP is pushed
 // (from the tyre into the collider, as tyreBody.js reports it), relSpeed, dt, penetration? }. Box `yaw` follows THREE's rotation.y:
 // local +X = (cos yaw, 0, −sin yaw), local +Z = (sin yaw, 0, cos yaw).
-import { buildEdgeWall } from './props/edgeWall.js';
+import { buildEdgeWall, EDGE_WALL } from './props/edgeWall.js';
 import * as THREE from '../../vendor/three.module.min.js';
 import {
   Rng, SpatialGrid, featurePoints, featurePos, featureYaw, featureRadius, toXZ,
@@ -36,7 +36,8 @@ import { buildShade } from './props/shade.js';
 import { ExtrasSystem } from './props/extras.js';
 import { TrafficSystem } from './props/traffic.js';
 import { addBeachgoers } from './props/beach.js';
-import { layoutKit } from './props/kits.js';
+import { layoutKit, ROAM_KITS } from './props/kits.js';
+import { soundsExtras } from './props/soundsExtras.js';
 import { soundsBuildings, soundsTrees } from './props/sounds.js';
 
 export { WIRE };
@@ -500,12 +501,15 @@ export class Props {
       // and where they go out of sight: the Kumano Expressway's)
       if (Number.isFinite(f.lane)) road.lane = f.lane;
       if (Number.isFinite(f.cars)) road.cars = f.cars;
+      if (f.traffic === true) road.traffic = true;          // (a gravel road with traffic on it all the same: Kenepuru Road)
       if (Array.isArray(f.mix) && f.mix.every((m) => typeof m === 'string')) road.mix = f.mix.slice();
       if (Number.isFinite(f.giveFrac)) road.giveFrac = f.giveFrac;
       if (f.carsFrom && Number.isFinite(f.carsFrom.x) && Number.isFinite(f.carsFrom.z)) road.carsFrom = { x: f.carsFrom.x, z: f.carsFrom.z };
       if (Array.isArray(f.hide)) road.hide = f.hide.filter((q) => q && [q.x0, q.z0, q.x1, q.z1, q.hw].every(Number.isFinite));
       this.roads.push(road);
-      for (let i = 0; i < pts.length - 1; i++) this.roadIndex.add(pts[i].x, pts[i].z, pts[i + 1].x, pts[i + 1].z, { hw, sealed });
+      // (a gravel road with traffic: nothing set down where the widest of it passes, a log truck's side 1.25 m out from its lane)
+      const keep = road.traffic && road.lane ? Math.max(hw, road.lane + 1.25 + 0.3) : hw;
+      for (let i = 0; i < pts.length - 1; i++) this.roadIndex.add(pts[i].x, pts[i].z, pts[i + 1].x, pts[i + 1].z, { hw: keep, sealed });
     }
 
     // ponds
@@ -526,6 +530,17 @@ export class Props {
     this.extras = new ExtrasSystem(this);
     // (Awhitu's farm, and the Sounds' station, are laid out here; the other places by their own kit: props/kits.js)
     this.kit = (T.area && T.area.kit) || 'nz';
+    if (this.kit === 'sounds') this.roamKit = ROAM_KITS.sounds;          // (1.31: the Sounds' own loose stuff, not Awhitu's)
+    if (this.kit === 'sounds') {
+      // (1.31: nothing laid out behind the edge wall, where no tyre can reach, nor on an earth kicker's run-up and lip:
+      // a 2 m grid of the run-ups, looked up for the place and four points pad metres round it)
+      const INNER = EDGE_WALL.r - EDGE_WALL.half - 1, runUp = new Set(), key = (x, z) => (Math.floor(x / 2) + 600) * 2000 + Math.floor(z / 2) + 600;
+      for (const k of feats) if (k.type === 'kicker') {
+        for (let a = -5; a <= k.L + 13; a += 1) for (let u = -k.W / 2 - 4; u <= k.W / 2 + 4; u += 1) runUp.add(key(k.x + k.dx * a - k.dz * u, k.z + k.dz * a + k.dx * u));
+      }
+      this.trackOut = (x, z, pad = 0) => Math.max(Math.abs(x), Math.abs(z)) > INNER - pad || runUp.has(key(x, z))
+        || (pad > 0 && (runUp.has(key(x + pad, z)) || runUp.has(key(x - pad, z)) || runUp.has(key(x, z + pad)) || runUp.has(key(x, z - pad))));
+    }
     if (this.kit === 'nz' || this.kit === 'sounds') {
       this._buildings(feats);
       this._fences(feats);
@@ -536,6 +551,11 @@ export class Props {
       this._loose(feats);
       this._animals(feats);
       this._stuff(feats);
+      // (1.31: the Sounds' station filled edge to edge, and no tree on a kicker's run-up: props/soundsExtras.js)
+      if (this.kit === 'sounds') {
+        for (const k of feats) if (k.type === 'kicker') this.trees.never((t) => { const rx = t.x - k.x, rz = t.z - k.z, al = rx * k.dx + rz * k.dz; return al > -4 && al < k.L + 12 && Math.abs(rx * k.dz - rz * k.dx) < k.W / 2 + 3 + (t.r || 0); });
+        this.soundsExtras = soundsExtras(this, feats);
+      }
     } else layoutKit(this, feats, this.kit);
     // No paddock is cut in two across the first stretch below a launch spot: that is where the ski jump stands. (Done
     // here, by taking the wire out once everything is placed, so that the rest of the farm is laid out exactly the same.)
@@ -605,6 +625,8 @@ export class Props {
 
   _buildings(feats) {
     this.footprints = [];
+    // (Kenepuru's topdressing strip is the plane's: nothing set down on it, and 4 m past each edge)
+    for (const f of feats) if (f.type === 'farmStrip') for (let x = f.x0 - 10; x <= f.x1 + 10; x += 6) this.footprints.push({ x, z: f.z, r: f.hw + 4 });
     const ws = feats.find(f => typeIncludes(f, 'woolshed'));
     const fh = feats.find(f => typeIncludes(f, 'farmhouse', 'homestead'));
     const far = (x, z) => !this._inClear(x, z, 40) && this._nearFall(x, z, 500) > 45 && !this._inWater(x, z, 2) && this._roadClear(x, z) > 14;
