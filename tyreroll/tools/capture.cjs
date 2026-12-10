@@ -5,6 +5,7 @@
 //
 // Scenarios
 //   screens    title, garage (top and bottom), spot picker, aim, two moments of a run, result
+//   panels     each garage bench (rim, air, lead, shop), the manual throw, pause, Settings, Goals, the two-player lobby
 //   run        a fixed throw from a fixed spot with a fixed seed: shots and state at set times
 //   sizes      title, garage, aim and run HUD at each phone size (clipped and overlapping UI shows up here)
 //   closeups   one close picture of each kind of model on the hill
@@ -133,6 +134,37 @@ const PHONE_SIZES = [[915, 412], [780, 360], [960, 432], [1280, 720], [640, 360]
       await page.evaluate(() => window.__tyre.fastForward(200));
       await page.waitForFunction(() => window.__tyre.state === 'result', null, { timeout: 120000 });
       await settle(page, 1500); await shot(page, dir, '6-result'); await checkTargets(page, 'result');
+      await page.close();
+    },
+    // the screens 'screens' does not reach: each garage bench, the manual throw (power, pad, Send it!), pause,
+    // Settings, Goals and the two-player lobby
+    async panels() {
+      const dir = outDir('panels'); let page = await open(opt.size, 'throws=10&go=garage');
+      await settle(page, 1200);
+      for (const tab of ['rim', 'air', 'lead', 'shop']) {
+        await page.evaluate((t) => window.__tyre.menu.showTab(t), tab);
+        await settle(page, 500); await shot(page, dir, `1-garage-${tab}`); await checkTargets(page, `garage ${tab}`);
+      }
+      await page.close();
+      page = await open(opt.size, `throws=10&go=aim&site=${opt.site}&tyre=${opt.tyre}&seed=${opt.seed}`);
+      await settle(page, 2500);
+      await page.evaluate(() => window.__tyre.flick.setMode('manual'));
+      await settle(page, 600); await shot(page, dir, '2-aim-manual'); await checkTargets(page, 'aim manual');
+      await page.evaluate(() => window.__tyre.flick.setMode('swipe'));
+      await page.evaluate(() => window.__tyre.pause());
+      await settle(page, 600); await shot(page, dir, '3-pause'); await checkTargets(page, 'pause');
+      await page.getByText('Settings', { exact: true }).last().click();
+      await settle(page, 600); await shot(page, dir, '4-settings'); await checkTargets(page, 'settings');
+      await page.close();
+      page = await open(opt.size, 'throws=10');
+      await settle(page, 1200);
+      await page.locator('.tr-goals-btn').click();
+      await settle(page, 600); await shot(page, dir, '5-goals'); await checkTargets(page, 'goals');
+      await page.close();
+      page = await open(opt.size, 'throws=10');
+      await settle(page, 1200);
+      await page.getByText('Two players', { exact: true }).click();
+      await settle(page, 600); await shot(page, dir, '6-lobby'); await checkTargets(page, 'lobby');
       await page.close();
     },
     async diag() {

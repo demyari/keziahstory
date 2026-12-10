@@ -16,6 +16,7 @@ export const HAPTIC_KINDS = {
   throw: { prim: 'tick', min: 0 },        // it leaves the hand (k: power)
   best: { prim: 'rise', min: 0 },         // a personal best
   ui: { prim: 'tick', min: 0 },           // a setting was changed (so the player feels what they chose)
+  press: { prim: 'tick', min: 0 },        // a chunky button pressed down (the UI's press feedback, ui/dom.js)
 };
 /** At least this long between two (Android: an actuator rings on for 20-50 ms; under 50 ms apart they blur). */
 export const MIN_GAP_MS = 100;

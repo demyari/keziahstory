@@ -23,7 +23,8 @@
 // Gesture (free aim): drag the upper background sideways = aim. Touch the tyre (or the lower part of the screen), optionally pull back,
 // and fling upward = throw. Release speed over the last ~120 ms -> power, release direction -> small aim nudge.
 
-import { el, storeGet, storeSet, clamp } from './dom.js';
+import { el, storeGet, storeSet, clamp, artIcon } from './dom.js';
+import { GRIP_ART } from './art.js';
 import { VSlider, OrientationPad, loftGlyph, spinGlyph, powerGlyph } from './controls.js';
 import { LEARN_THROWS, aimStage, unlocksNow } from '../game/learning.js';
 import { RAMP_LEVELS, RAMP_NORMAL } from '../world/ramps.js';
@@ -484,7 +485,8 @@ export class FlickInput {
           class: (on ? 'is-on' : '') + (on && this.custom ? ' is-custom' : ''),
           title: p.blurb,
           onclick: () => this.applyPreset(id),
-        }, p.label + (on && this.custom ? '*' : ''));
+        }, GRIP_ART[id] ? artIcon(GRIP_ART[id], '.tr-grip-ico') : null,
+        el('span.tr-preset-label', { text: p.label + (on && this.custom ? '*' : '') }));
       }));
     }
     this.setAimLabel();

@@ -18,7 +18,9 @@
   html, body { margin: 0; height: 100%; overflow: hidden; background: #8EC5E8; touch-action: none; overscroll-behavior: none; -webkit-user-select: none; user-select: none; }
   #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
   #boot { position: fixed; inset: 0; display: grid; place-items: center; font: 600 18px system-ui, sans-serif; color: #fff;
-    background: linear-gradient(180deg, #8EC5E8 0%, #cfe6f2 55%, #6aa848 56%, #3f7d2c 100%); z-index: 50; transition: opacity .4s; }
+    background: radial-gradient(ellipse at 50% 50%, rgba(0,0,0,0) 30%, rgba(0,0,0,.5) 100%), url("assets/ui/hero_splash.webp") center / cover no-repeat,
+      linear-gradient(180deg, #8EC5E8 0%, #cfe6f2 55%, #6aa848 56%, #3f7d2c 100%); z-index: 50; transition: opacity .4s; }
+  #boot > div { text-align: center; padding: 14px 22px; border-radius: 12px; background: rgba(30, 22, 15, .78); text-shadow: 0 1px 2px #000; }
   #boot .spin { width: 64px; height: 64px; border-radius: 50%; margin: 0 auto 14px; background: radial-gradient(circle, #c9ced6 0 22%, #222 23% 60%, #111 61% 64%, transparent 65%); animation: s 1s linear infinite; }
   @keyframes s { to { transform: rotate(360deg); } }
   #boot.gone { opacity: 0; pointer-events: none; }

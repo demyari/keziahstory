@@ -13,7 +13,8 @@
 //   onPlay()                  optional; Play on the title. Return true when it went somewhere itself (the first run
 //                             goes straight to the hill); otherwise Play opens the garage
 
-import { el, ensureUiRoot, storeGet, storeSet, clamp, tyreIcon, scrollBox } from './dom.js';
+import { el, ensureUiRoot, storeGet, storeSet, clamp, tyreIcon, scrollBox, medalCoin, artIcon } from './dom.js';
+import { TAB_ART, AREA_ART } from './art.js';
 import { MEDALS, spotMedals, medalTier, nextMedal } from '../data/spotMedals.js';
 import { SLOTS, TIERS, itemsFor, cosmeticById } from '../data/cosmetics.js';
 
@@ -46,8 +47,9 @@ export function categoryOf(tyre) {
 
 const fmt1 = (v) => (Math.round(v * 10) / 10).toString();
 
-// two levels: pick the tyre; then, if you like, Tune it (rim, air and lead on one page). And the shop: looks only.
-const GARAGE_TABS = [['tyre', 'Tyre'], ['tune', 'Tune'], ['shop', 'Shop']];
+// the workshop: a bench for each part (tyre, rim, air, lead), each tab showing its picture and what is picked; and
+// the shop: looks only. (1.30: the four benches came back from 1.25's one Tune page, each with its own picture.)
+const GARAGE_TABS = [['tyre', 'Tyre'], ['rim', 'Rim'], ['air', 'Air'], ['lead', 'Lead'], ['shop', 'Shop']];
 const WEIGHT_KINDS = [
   ['none', 'None', 'No lead on it'],
   ['balanced', 'Balanced', 'Lead all the way round: heavier, harder to stop'],
@@ -394,22 +396,29 @@ export class Menu {
   }
 
   _buildGarage() {
-    // the transparent window over the 3D wheel: name, size, three quick meters and the numbers
-    this.meterFills = {};
-    const meter = (id, label) => el('div.tr-meter', {}, el('span.tr-meter-k', { text: label }),
-      el('span.tr-meter-bar', {}, (this.meterFills[id] = el('span.tr-meter-fill'))));
-    this.meters = el('div.tr-meters', {}, meter('bounce', 'Bounce'), meter('roll', 'Roll'), meter('heft', 'Heft'));
+    // the transparent window over the 3D wheel: name, size, and the spec sheet: a bar for each of how it rolls
+    // (bounce, roll, heft) and of what it is (size, width, weight, air), each with its number
+    this.specs = {};
+    const spec = (id, label, fun = false) => {
+      const fill = el('span.tr-spec-fill'), v = el('span.tr-spec-v');
+      this.specs[id] = { fill, v };
+      return el('div.tr-spec', { class: fun ? 'is-fun' : '' }, el('span.tr-spec-k', { text: label }), el('span.tr-spec-bar', { 'aria-hidden': 'true' }, fill), v);
+    };
+    this.specSheet = el('div.tr-specsheet', {},
+      spec('bounce', 'Bounce', true), spec('size', 'Size'), spec('roll', 'Roll', true), spec('width', 'Width'),
+      spec('heft', 'Heft', true), spec('mass', 'Weight'), spec('air', 'Air'));
     this.previewWin = el('div.tr-preview-window', {},
       el('div.tr-preview-label', {}, el('span.tr-preview-name'), el('span.tr-preview-size')),
-      el('div.tr-preview-foot', {}, this.meters, el('div.tr-statstrip')));
+      el('div.tr-preview-foot', {}, this.specSheet));
 
     // a page per tab: nothing scrolls sideways and each tab shows what is currently picked
     this.tab = 'tyre';
     this.tabBtns = {}; this.tabVals = {}; this.pages = {};
-    const tabBar = el('div.tr-tabs', { role: 'tablist', 'aria-label': 'Garage', 'data-n': String(this.tabs.length) }, ...this.tabs.map(([id, label]) => {
+    const tabBar = el('div.tr-tabs', { role: 'tablist', 'aria-label': 'Garage', 'data-n': String(this.tabs.length), style: `--n: ${this.tabs.length}` }, ...this.tabs.map(([id, label]) => {
       this.tabVals[id] = el('span.tr-tab-v');
+      const ico = TAB_ART[id] ? artIcon(TAB_ART[id], '.tr-tab-ico') : el('span.tr-tab-ico.tr-coin', { 'aria-hidden': 'true' });
       return (this.tabBtns[id] = el('button.tr-tab', { type: 'button', role: 'tab', onclick: () => this._setTab(id) },
-        el('span.tr-tab-k', { text: label }), this.tabVals[id]));
+        ico, el('span.tr-tab-txt', {}, el('span.tr-tab-k', { text: label }), this.tabVals[id])));
     }));
 
     // tyre: type, tyre, size
@@ -448,12 +457,11 @@ export class Menu {
     this.weightAmt = el('div.tr-opts.tr-amounts', { role: 'radiogroup', 'aria-label': 'How much weight' },
       ...WEIGHT_AMOUNTS.map(([v, label]) => this._opt('tr-chip', v, () => { this.sel.weightAmount = v; this._changed(); }, label)));
     this.weightAmtField = el('div.tr-field', {}, el('div.tr-label', { text: 'How much' }), this.weightAmt);
-    // Tune: everything that changes how the picked tyre behaves, top to bottom
+    // rim, air and lead: a bench each
     const head = (text) => el('h3.tr-tune-head', { text });
-    this.pages.tune = this._scroller('.tr-page.tr-tune',
-      el('section.tr-tune-sec', {}, head('Rim'), this.rimGrid),
-      el('section.tr-tune-sec', {}, head('Air'), this.psiField),
-      el('section.tr-tune-sec', {}, head('Lead weights'), this.weightRow, this.weightAmtField));
+    this.pages.rim = this._scroller('.tr-page.tr-tune', el('section.tr-tune-sec', {}, head('Rim'), this.rimGrid));
+    this.pages.air = this._scroller('.tr-page.tr-tune', el('section.tr-tune-sec', {}, head('Air pressure'), this.psiField));
+    this.pages.lead = this._scroller('.tr-page.tr-tune', el('section.tr-tune-sec', {}, head('Lead weights'), this.weightRow, this.weightAmtField));
 
     // the shop: looks for the tyre, bought with credits. A tap tries one on (the wheel in the window shows it); Buy keeps
     // it and puts it on. Owned ones go on with one tap. Nothing here changes how the tyre rolls.
@@ -476,7 +484,7 @@ export class Menu {
     this.garageNextBtn = next;
 
     const panel = el('div.tr-panel.tr-garage-panel', {},
-      el('header.tr-panel-head.tr-garage-head', {}, this._backBtn(() => this._garageBack()), tabBar, this._settingsBtn()),
+      el('header.tr-panel-head.tr-garage-head', {}, this._backBtn(() => this._garageBack()), el('h2.tr-garage-title', { text: 'Garage' }), tabBar, this._settingsBtn()),
       ...this.tabs.map(([id]) => {
         const box = scrollBox(this.pages[id]);
         box.setAttribute('role', 'tabpanel');
@@ -490,8 +498,8 @@ export class Menu {
     this._setTab(this.tab);
   }
 
-  /** Open a garage tab ('tyre' | 'tune' | 'shop'): for ?go=shop and scripted checks. */
-  showTab(id) { this._setTab(id); if (id === 'shop') this._renderShop(); }
+  /** Open a garage tab ('tyre' | 'rim' | 'air' | 'lead' | 'shop'; 'tune' opens the rim): for ?go= and scripted checks. */
+  showTab(id) { this._setTab(id === 'tune' ? 'rim' : id); if (id === 'shop') this._renderShop(); }
 
   _setTab(id) {
     this.tab = this.pages[id] ? id : 'tyre';
@@ -646,10 +654,9 @@ export class Menu {
     const S = this.sel, tyre = this._tyre(), spec = this.spec;
     const rim = S.mount ? this._rimChoices(S.tyreId).find((r) => r.id === S.rimId) : null;
     this.tabVals.tyre.textContent = tyre ? shortName(tyre) : '';
-    // (Tune: the rim and the air; the lead only when there is some)
-    const psi = spec && spec.pressureRange ? `${Math.round(spec.airPressureKPa * 0.145038)} psi` : '';
-    const lead = S.weightKind && S.weightKind !== 'none' ? (WEIGHT_KINDS.find((k) => k[0] === S.weightKind) || WEIGHT_KINDS[0])[1] : '';
-    this.tabVals.tune.textContent = [rim ? rim.name || rim.id : 'No rim', psi, lead].filter(Boolean).join(' · ');
+    this.tabVals.rim.textContent = rim ? rim.name || rim.id : 'None';
+    this.tabVals.air.textContent = spec && spec.pressureRange ? `${Math.round(spec.airPressureKPa * 0.145038)} psi` : spec && spec.solid ? 'Solid' : 'None';
+    this.tabVals.lead.textContent = (WEIGHT_KINDS.find((k) => k[0] === S.weightKind) || WEIGHT_KINDS[0])[1];
     if (this.tabVals.shop) this.tabVals.shop.textContent = `${this.wallet.credits.toLocaleString('en-NZ')} cr`;
   }
 
@@ -726,29 +733,30 @@ export class Menu {
     const size = tyre && tyre.sizes ? tyre.sizes[this.sel.sizeIndex] : null;
     this.previewWin.querySelector('.tr-preview-name').textContent = tyre ? tyre.name : '';
     this.previewWin.querySelector('.tr-preview-size').textContent = size ? size.label || '' : '';
-    const strip = this.previewWin.querySelector('.tr-statstrip');
-    // (the unit is set smaller than the number, so that "1016 mm" fits a tile 43 px wide on a small phone)
-    const tile = (k, v) => {
+    const set = (id, f, v) => {
+      const sp = this.specs[id];
+      sp.fill.style.transform = `scaleX(${clamp(f, 0, 1).toFixed(3)})`;
+      // (the unit is set smaller than the number)
       const m = /^(\S+) (\S+)$/.exec(v);
-      return el('div.tr-stat', {}, m ? el('div.tr-stat-v', {}, m[1], el('small', { text: m[2] })) : el('div.tr-stat-v', { text: v }), el('div.tr-stat-k', { text: k }));
+      sp.v.replaceChildren(...(m ? [m[1], el('small', { text: m[2] })] : [v]));
     };
     if (!spec) {
-      strip.replaceChildren(tile('Diam.', '—'), tile('Mass', '—'));
-      for (const f of Object.values(this.meterFills)) f.style.width = '0%';
+      for (const id of Object.keys(this.specs)) set(id, 0, '—');
       return;
     }
     const dM = 2 * (spec.outerRadius || 0);
     const kpa = spec.airPressureKPa || 0;
     const mounted = kpa > 0;
     const mass = spec.mass || 0;
-    strip.replaceChildren(
-      tile('Diam.', `${Math.round(dM * 100)} cm`),
-      tile('Width', `${Math.round((spec.width || 0) * 1000)} mm`),
-      tile('Mass', mass >= 1000 ? `${fmt1(mass / 1000)} t` : `${mass >= 10 ? Math.round(mass) : fmt1(mass)} kg`),
-      tile('Air', mounted ? `${Math.round(kpa * 0.145038)} psi` : spec.solid ? 'Solid' : 'None'),
-    );
-    const m = hillOMeter(spec, mounted || !!spec.solid);
-    for (const k of ['bounce', 'roll', 'heft']) this.meterFills[k].style.width = `${Math.round(m[k] * 100)}%`;
+    const psi = Math.round(kpa * 0.145038);
+    // bars on the scale of every tyre in the garage: a bike's to an earthmover's (sizes and weights on a log scale)
+    const logBar = (v, lo, hi) => (v > 0 ? (Math.log(v) - Math.log(lo)) / (Math.log(hi) - Math.log(lo)) : 0);
+    set('size', logBar(dM, 0.25, 4), `${Math.round(dM * 100)} cm`);
+    set('width', logBar(spec.width || 0, 0.02, 1.2), `${Math.round((spec.width || 0) * 1000)} mm`);
+    set('mass', logBar(mass, 0.3, 5000), mass >= 1000 ? `${fmt1(mass / 1000)} t` : `${mass >= 10 ? Math.round(mass) : fmt1(mass)} kg`);
+    set('air', mounted ? psi / 130 : 0, mounted ? `${psi} psi` : spec.solid ? 'Solid' : 'None');
+    const fun = hillOMeter(spec, mounted || !!spec.solid);
+    for (const k of ['bounce', 'roll', 'heft']) set(k, fun[k], `${Math.round(fun[k] * 10)}/10`);
   }
 
   _emitPreview() {
@@ -827,6 +835,8 @@ export class Menu {
       if (this.area === a.id || !this.onArea) return;
       try { this.onArea(a.id); } catch (e) { console.error(e); }
     }, el('span.tr-area-name', { text: a.name }), el('span.tr-area-place', { text: a.place || '' }))), (id) => id === this.area);
+    // (each place's postcard behind its name)
+    for (const b of this.areaRow.children) if (AREA_ART[b.dataset.id] && !b.style.backgroundImage) b.style.backgroundImage = `url("${AREA_ART[b.dataset.id]}")`;
   }
 
   /** Which area's spots are showing (after main.js has built its hill). */
@@ -860,7 +870,7 @@ export class Menu {
       },
       el('span.tr-site-name', { text: s.name || s.id }),
       el('span.tr-site-meta', {}, pips, s.bigAir ? el('span.tr-site-tag', { text: 'Ski jump' }) : null,
-        won ? el('span.tr-coin-medal.is-won', { class: `is-${won.id}`, role: 'img', 'aria-label': `${won.name} medal`, text: won.letter }) : null));
+        won ? medalCoin(won, true, { role: 'img', 'aria-label': `${won.name} medal` }) : null));
     }), (id) => id === this.sel.siteId);
     this._renderSpotCard(this.sites.find((x) => x.id === this.sel.siteId) || null, best(this.sel.siteId));
     this._restoreScroll();
@@ -885,7 +895,7 @@ export class Menu {
       const won = tier >= m.tier, chip = medalChipText(m, won, thr[i]);
       return el('span.tr-spot-medal', { class: `is-${m.id}${won ? ' is-won' : ''}`, role: 'listitem',
         'aria-label': `${m.name}: ${thr[i].toLocaleString('en-NZ')} points${won ? ', won' : ''}` },
-        el('span.tr-coin-medal', { class: `is-${m.id}${won ? ' is-won' : ''}`, 'aria-hidden': 'true', text: chip.coin }),
+        medalCoin(m, won, { 'aria-hidden': 'true' }),
         el('span.tr-spot-medal-v', { 'aria-hidden': 'true', text: chip.value }));
     }));
   }

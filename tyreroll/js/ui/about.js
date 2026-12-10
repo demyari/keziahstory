@@ -38,7 +38,7 @@ export class AboutPanel {
       const btn = el('button.tr-btn.tr-btn-ghost.tr-btn-sm', { type: 'button', onclick: () => this._toggleText(lic, c.licenceFile, btn, 'Licence text') }, 'Licence text');
       return el('div.tr-about-credit', {},
         el('div', {}, el('b', { text: c.name }), ` — ${c.what}, by ${c.by}. ${c.licence}.`),
-        el('div.tr-about-url', { text: c.url }),
+        c.url ? el('div.tr-about-url', { text: c.url }) : null,
         c.licenceFile ? btn : null, lic);
     });
 

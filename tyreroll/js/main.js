@@ -26,7 +26,7 @@ import { drawSharePicture, sharePicture, SHARE_W, SHARE_H } from './ui/sharePic.
 import { FlickInput, throwCount, overrideThrows } from './ui/flick.js';
 import { aimStage, firstRunPick, throwsFromText, LEARN_THROWS } from './game/learning.js';
 import { bestAtSpot, rampsTakeMedals, runCounts, cheersFor } from './data/spotMedals.js';
-import { ensureUiRoot } from './ui/dom.js';
+import { ensureUiRoot, bindPressFeedback } from './ui/dom.js';
 import { Scoring, COMBO_WINDOW } from './game/scoring.js';
 import { Wallet, creditsFor } from './game/wallet.js';
 import { applyLook, lookItems, trailOf, trailColour, puffColours, cosmeticById } from './data/cosmetics.js';
@@ -840,6 +840,9 @@ function siteById(id) { return terrain.launchSites.find(s => s.id === id) || ter
 
 function setupUi() {
   const root = ensureUiRoot();
+  // chunky buttons press down 2 px and tick on the phone. Not the ones whose action has its own, stronger feel: a
+  // settings choice (its preview tick) and Send it! (the throw's): a press tick under 100 ms before would drop it.
+  bindPressFeedback(root, (b) => { if (b.matches('.tr-btn') && !b.matches('.tr-set-opt, .tr-send')) haptics.play('press', 0.3); });
   let muted = false;
   try { muted = localStorage.getItem('tyreroll.muted') === '1'; } catch (e) {}
   sfx.setMuted(muted);

@@ -189,37 +189,6 @@ html, body { overscroll-behavior: none; }
 }
 .tr-preview-size:empty { display: none; }
 .tr-preview-foot { display: flex; flex-direction: column; gap: 5px; }
-.tr-statstrip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
-.tr-stat {
-  background: var(--tr-glass);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  border: 1px solid var(--tr-line);
-  border-radius: 12px;
-  padding: 5px 4px;
-  text-align: center;
-  min-width: 0;
-}
-.tr-stat-v { font-size: 15px; font-weight: 900; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tr-stat-v small { font-size: 0.7em; font-weight: 800; margin-left: 2px; }
-.tr-stat-k { font-size: 10.5px; font-weight: 700; color: var(--tr-text-dim); text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-
-/* three quick bars over the preview: bounce, roll, heft */
-.tr-meters {
-  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px;
-  padding: 5px 10px; border-radius: 12px;
-  background: var(--tr-glass); border: 1px solid var(--tr-line);
-  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
-}
-.tr-meter { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.tr-meter-k { font-size: 10.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; color: var(--tr-text-dim); }
-.tr-meter-bar { flex: 1 1 auto; height: 8px; border-radius: 999px; background: rgba(0, 0, 0, 0.45); overflow: hidden; }
-.tr-meter-fill {
-  display: block; height: 100%; width: 0; border-radius: 999px;
-  background: linear-gradient(90deg, var(--tr-good), var(--tr-accent) 60%, var(--tr-accent-2));
-  transition: width 0.35s cubic-bezier(.2, .9, .3, 1.3);
-}
-
 .tr-split > .tr-panel { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
 .tr-panel-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px 6px; }
 .tr-panel-title { margin: 0; font-size: 20px; font-weight: 900; letter-spacing: -0.01em; white-space: nowrap; }
@@ -850,12 +819,6 @@ html, body { overscroll-behavior: none; }
 @media (orientation: landscape) {
   .tr-split { grid-template-rows: minmax(0, 1fr); grid-template-columns: 38% minmax(0, 1fr); }
   .tr-preview-window { padding-bottom: 0; }
-  .tr-statstrip { gap: 4px; }
-  .tr-stat { padding: 4px 3px; border-radius: 10px; container-type: inline-size; }
-  /* (sized to the tile, so "205 mm" is not cut to "20..." on a narrow phone; a WebView without container units keeps 14px) */
-  .tr-stat-v { font-size: 14px; font-size: clamp(11px, 27cqw, 14px); }
-  .tr-stat-k { font-size: 9.5px; letter-spacing: 0.02em; }
-  .tr-meters { gap: 8px; padding: 4px 8px; }
   /* wide panel: up to four tyres side by side, picture over name */
   .tr-cardgrid, .tr-cardgrid[data-n="3"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .tr-card { flex-direction: column; justify-content: center; text-align: center; gap: 2px; padding: 5px 4px; min-height: 68px; }
@@ -903,7 +866,6 @@ html, body { overscroll-behavior: none; }
 }
 @media (max-width: 380px) {
   .tr-hud-v, .tr-hud-score-v { font-size: 20px; }
-  .tr-stat-v { font-size: 14px; }
   .tr-tab-k { font-size: 13px; }
 }
 @media (min-width: 900px) and (orientation: landscape) {
@@ -1174,3 +1136,279 @@ html, body { overscroll-behavior: none; }
 
 /* Ramps switched on: a throw just for fun (no medals, no records), said on the spot card and the result card */
 .tr-spot-ramps { margin: 6px 0 0; font-size: 13px; font-weight: 800; color: var(--tr-accent); }
+
+/* =====================================================================================================================
+   Workshop look (1.30): a Kiwi rural shed. Timber-framed boards (assets/ui/panel_frame.webp, 9-slice), hi-vis
+   enamel plates for the main buttons (btn_primary.webp) and red pills for the rest (btn_secondary.webp), an iron
+   slider channel with a tyre for a knob, a brass ring round the grip pad, postcards for the places and the picture
+   medals. Pictures: assets/manifest.json ("ui"); the 9-slice insets below are the manifest's (tests/ui-art.test.mjs).
+   Everything here overrides the glass look above; layout rules above still apply.
+   ===================================================================================================================== */
+:root {
+  --tr-slice-panel: 98 121 98 121;
+  --tr-slice-primary: 62 81 70 81 fill;
+  --tr-slice-secondary: 60 122 64 122 fill;
+  --tr-timber: rgba(46, 33, 22, 0.93);
+  --tr-timber-2: rgba(30, 22, 15, 0.95);
+  --tr-plank: #4b3826;
+  --tr-plank-2: #3a2b1d;
+  --tr-plank-edge: rgba(255, 226, 170, 0.22);
+  --tr-glass: rgba(34, 25, 17, 0.84);
+  --tr-line: rgba(255, 226, 170, 0.2);
+  --tr-text-dim: rgba(255, 244, 224, 0.78);
+  --tr-shadow: 0 10px 26px rgba(0, 0, 0, 0.42);
+  --tr-font: "Trebuchet MS", "Segoe UI", Roboto, "Noto Sans", system-ui, sans-serif;
+}
+/* numbers never jiggle as they count */
+.tr-hud-v, .tr-hud-score-v, .tr-res-total, .tr-res-p, .tr-res-val, .tr-spot-best b, .tr-spec-v, .tr-vs-value,
+.tr-shop-price, .tr-credit-read, .tr-combo-x, .tr-tick-pts, .tr-psi-read, .tr-flick-power, .tr-spot-medal-v,
+.tr-bill-row b, .tr-goals-count, .tr-tab-v { font-variant-numeric: tabular-nums; }
+
+/* ---------- framed boards: every panel, modal, tally board and the title ---------- */
+.tr-panel, .tr-title-card {
+  border: 12px solid transparent;
+  border-radius: 0;
+  border-image-source: url("../assets/ui/panel_frame.webp");
+  border-image-slice: var(--tr-slice-panel);
+  border-image-width: 20px 24px;
+  border-image-outset: 8px;
+  border-image-repeat: stretch;
+  background:
+    repeating-linear-gradient(180deg, rgba(255, 220, 160, 0.035) 0 2px, transparent 2px 38px),
+    linear-gradient(180deg, var(--tr-timber), var(--tr-timber-2));
+  background-clip: padding-box;
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+  box-shadow: none;
+}
+.tr-title-card { padding: 26px 18px 20px; max-width: 480px; }
+.tr-lobby-title, .tr-panel-title, .tr-set-head .tr-lobby-title { text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45); }
+
+/* the title and loading screen: the splash picture behind the board */
+.tr-title-screen {
+  background:
+    radial-gradient(ellipse at 50% 45%, rgba(0, 0, 0, 0) 30%, rgba(0, 0, 0, 0.45) 100%),
+    url("../assets/ui/hero_splash.webp") center / cover no-repeat, #2a2a1e;
+}
+.tr-title-card { background-color: transparent; }
+
+/* ---------- buttons: enamel plates ---------- */
+.tr-btn { transition: transform 0.06s ease-out; }
+.tr-btn:active, .tr-btn.is-pressed { transform: translateY(2px); }
+.tr-btn-primary, .tr-btn-ghost {
+  background: none;
+  border: 0 solid transparent;
+  border-radius: 0;
+  box-shadow: none;
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+  border-image-repeat: stretch;
+}
+.tr-btn-primary {
+  border-image-source: url("../assets/ui/btn_primary.webp");
+  border-image-slice: var(--tr-slice-primary);
+  border-image-width: 14px 18px 16px 18px;
+  color: #2a1a00;
+  text-shadow: 0 1px 0 rgba(255, 246, 200, 0.6);
+  padding: 2px 26px 4px;
+}
+.tr-btn-primary:active, .tr-btn-primary.is-pressed { box-shadow: none; }
+.tr-btn-xl { border-image-width: 18px 23px 20px 23px; padding: 2px 52px 5px; }
+.tr-btn-ghost {
+  border-image-source: url("../assets/ui/btn_secondary.webp");
+  border-image-slice: var(--tr-slice-secondary);
+  border-image-width: 14px 26px 15px 26px;
+  color: #fff;
+  text-shadow: 0 1px 0 rgba(60, 14, 0, 0.9), 0 0 3px rgba(60, 14, 0, 0.7);
+  padding: 1px 24px 3px;
+}
+.tr-btn-ghost:hover { background: none; }
+.tr-btn-sm.tr-btn-ghost { padding: 1px 20px 3px; }
+.tr-btn:disabled { opacity: 0.55; filter: grayscale(0.6); }
+/* square tool buttons (back, cog, camera): an iron plate with rivets */
+.tr-btn-icon, .tr-menu-settings.tr-btn-ghost {
+  border: 2px solid #15100b; border-radius: 10px; border-image: none;
+  background:
+    radial-gradient(circle at 7px 7px, #c9b99a 0 2px, transparent 2.5px),
+    radial-gradient(circle at calc(100% - 7px) 7px, #c9b99a 0 2px, transparent 2.5px),
+    radial-gradient(circle at 7px calc(100% - 7px), #c9b99a 0 2px, transparent 2.5px),
+    radial-gradient(circle at calc(100% - 7px) calc(100% - 7px), #c9b99a 0 2px, transparent 2.5px),
+    linear-gradient(180deg, #5d5f62, #36383b);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 3px 0 #120d08;
+  color: #fff; padding: 0; min-width: 48px; text-shadow: 0 1px 0 #000;
+}
+.tr-menu-settings.tr-btn-ghost { font-size: 22px; }
+
+/* ---------- workshop cards: chips, tyre cards, spots, settings choices ---------- */
+.tr-chip, .tr-card, .tr-site, .tr-shopcard, .tr-set-opt, .tr-tab {
+  background: linear-gradient(180deg, var(--tr-plank), var(--tr-plank-2));
+  border: 2px solid var(--tr-plank-edge);
+  box-shadow: inset 0 1px 0 rgba(255, 236, 200, 0.16), 0 3px 0 rgba(0, 0, 0, 0.45);
+  color: #fff;
+  transition: transform 0.06s ease-out;
+}
+.tr-chip.is-pressed, .tr-card.is-pressed, .tr-site.is-pressed, .tr-shopcard.is-pressed, .tr-set-opt.is-pressed,
+.tr-tab.is-pressed, .tr-area.is-pressed { transform: translateY(2px); }
+.tr-chip.is-on, .tr-card.is-on, .tr-site.is-on, .tr-set-opt.is-on, .tr-tab.is-on, .tr-shopcard.is-worn {
+  background: linear-gradient(180deg, #ffd84a, #f2a90f);
+  border-color: #8a5200;
+  color: #2a1a00;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 3px 0 #7a4600;
+}
+.tr-card.is-on .tr-card-name, .tr-site.is-on .tr-site-name { color: #2a1a00; }
+.tr-site.is-on .tr-pip { background: rgba(42, 26, 0, 0.25); }
+.tr-site.is-on .tr-pip.is-on { background: #b23c12; box-shadow: none; }
+.tr-shopcard.is-worn .tr-shop-tier { color: rgba(42, 26, 0, 0.8); }
+.tr-tabs { background: rgba(0, 0, 0, 0.35); border-radius: 12px; }
+
+/* ---------- garage: tabs with pictures, the spec sheet ---------- */
+.tr-garage-head { flex-wrap: wrap; }
+.tr-garage-head > .tr-tabs { order: 3; flex: 1 1 100%; }
+.tr-garage-head > .tr-garage-title { flex: 1 1 auto; margin: 0; font-size: 20px; font-weight: 900; text-shadow: 0 2px 0 rgba(0, 0, 0, 0.45); }
+.tr-tabs, .tr-tabs[data-n] { grid-template-columns: repeat(var(--n, 4), minmax(0, 1fr)); }
+.tr-tab { min-height: 58px; padding: 3px 2px; gap: 0; border-radius: 10px; }
+.tr-tab-ico { width: 28px; height: 28px; object-fit: contain; display: block; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.5)); }
+.tr-tab-ico.tr-coin { width: 24px; height: 24px; margin: 2px 0; }
+.tr-tab-k, .tr-tabs[data-n="5"] .tr-tab-k { font-size: 13px; }
+.tr-tab-v { font-size: 10.5px; -webkit-line-clamp: 1; overflow-wrap: normal; white-space: nowrap; text-overflow: ellipsis; display: block; }
+.tr-tab.is-on .tr-tab-v { color: rgba(42, 26, 0, 0.82); }
+
+.tr-specsheet {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 12px;
+  padding: 7px 10px; border-radius: 10px;
+  background: linear-gradient(180deg, rgba(46, 33, 22, 0.9), rgba(30, 22, 15, 0.92));
+  border: 2px solid var(--tr-plank-edge);
+}
+.tr-spec { display: grid; grid-template-columns: 3.9em minmax(0, 1fr) auto; align-items: center; gap: 6px; min-width: 0; }
+.tr-spec-k { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; color: var(--tr-text-dim); white-space: nowrap; }
+.tr-spec-bar { position: relative; height: 9px; border-radius: 999px; overflow: hidden; background: rgba(0, 0, 0, 0.55); box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.6); }
+.tr-spec-fill {
+  position: absolute; inset: 0; transform-origin: 0 50%; transform: scaleX(0);
+  background: repeating-linear-gradient(-45deg, #ffc21a 0 6px, #ffb000 6px 12px);
+  transition: transform 0.35s cubic-bezier(.2, .9, .3, 1.2);
+}
+.tr-spec.is-fun .tr-spec-fill { background: linear-gradient(90deg, #7ee06a, #ffc21a 60%, #ff7a00); }
+.tr-spec-v { font-size: 12.5px; font-weight: 900; white-space: nowrap; min-width: 3.1em; text-align: right; }
+.tr-spec-v small { font-size: 0.78em; font-weight: 800; margin-left: 1px; }
+
+/* ---------- place postcards ---------- */
+.tr-arearow { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.tr-area {
+  position: relative; overflow: hidden; justify-content: flex-end; min-height: 84px; padding: 6px 9px;
+  border: 3px solid #f3ead8; border-radius: 6px;
+  background: #3a2b1d center / cover no-repeat;
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.5);
+  transition: transform 0.06s ease-out;
+}
+.tr-area::before { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0, 0, 0, 0) 25%, rgba(0, 0, 0, 0.82) 100%); }
+.tr-area > * { position: relative; }
+.tr-area-name { text-shadow: 0 1px 2px #000; }
+.tr-area-place { text-shadow: 0 1px 2px #000; opacity: 1; color: #f3ead8; }
+.tr-area.is-on { border-color: #ffc21a; box-shadow: 0 0 0 3px #2a1a00, 0 3px 0 rgba(0, 0, 0, 0.5); background-color: #3a2b1d; }
+.tr-area.is-on .tr-area-name::before { content: "\2713\00a0"; color: #ffc21a; }
+
+/* ---------- medals: the picture, with its letter on a tag ---------- */
+.tr-coin-medal, .tr-coin-medal.is-won {
+  position: relative; width: 30px; height: 30px; border: 0; border-radius: 0; background: none;
+  display: inline-block; vertical-align: middle; flex: none;
+}
+.tr-medal-art { width: 100%; height: 100%; display: block; object-fit: contain; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.6)); }
+.tr-coin-medal:not(.is-won) .tr-medal-art { opacity: 0.4; filter: grayscale(1); }
+.tr-medal-letter {
+  position: absolute; right: -3px; bottom: -2px; min-width: 15px; height: 15px; padding: 0 3px; border-radius: 999px;
+  font-size: 10px; font-weight: 900; line-height: 15px; text-align: center; color: #fff; background: #1d150e;
+  border: 1px solid rgba(255, 226, 170, 0.6);
+}
+.tr-res-medal .tr-coin-medal { border: 0; }
+.tr-site-meta .tr-coin-medal { width: 26px; height: 26px; }
+
+/* ---------- throw controls ---------- */
+.tr-flick { --tr-chips-h: 62px; }
+.tr-throw-presets .tr-chip { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; padding: 2px 2px 3px; border-radius: 12px; min-height: 62px; line-height: 1.05; }
+.tr-preset { background: linear-gradient(180deg, rgba(75, 56, 38, 0.94), rgba(58, 43, 29, 0.94)); }
+.tr-grip-ico { width: 34px; height: 34px; object-fit: contain; display: block; pointer-events: none; }
+.tr-preset-label { font-size: 12.5px; font-weight: 900; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+
+.tr-vs, .tr-pad {
+  background: linear-gradient(180deg, rgba(46, 33, 22, 0.88), rgba(30, 22, 15, 0.9));
+  border: 2px solid var(--tr-plank-edge);
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.45);
+}
+.tr-vs { width: 60px; border-radius: 14px; }
+.tr-vs-track {
+  width: 24px; border-radius: 0; background: none;
+  border: 0 solid transparent;
+  border-image: url("../assets/ui/slider_track.webp") 70 58 70 58 fill / 12px 9px stretch;
+}
+.tr-vs-fill { left: 8px; right: 8px; border-radius: 3px; background: linear-gradient(0deg, #ff7a00, #ffc21a); opacity: 0.85; }
+.tr-vs-thumb {
+  width: 36px; height: 36px; margin: 0 0 -18px -18px; border: 0; border-radius: 50%; box-shadow: none;
+  background: url("../assets/ui/slider_knob.webp") center / contain no-repeat;
+  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.55));
+}
+.tr-pad { width: 104px; border-radius: 16px; }
+.tr-pad-svg {
+  width: 92px; height: 92px; display: grid; place-items: center;
+  background: url("../assets/ui/pad_ring.webp") center / contain no-repeat;
+}
+.tr-pad-svg svg { width: 70px; height: 70px; }
+.tr-pad.is-drag { border-color: #ffc21a; }
+
+/* ---------- HUD plates and the tally board ---------- */
+.tr-hud-stat, .tr-flick-aim, .tr-ramp, .tr-flick-hint span, .tr-hud-ground, .tr-hud-air, .tr-tick, .tr-toast {
+  background: linear-gradient(180deg, rgba(46, 33, 22, 0.9), rgba(30, 22, 15, 0.92));
+  border: 2px solid var(--tr-plank-edge);
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+.tr-hud-stat { border-radius: 10px; }
+.tr-hud-v { color: #ffd84a; text-shadow: 0 2px 0 rgba(0, 0, 0, 0.5); }
+.tr-hud-score {
+  background: none; border: 0 solid transparent; border-radius: 0;
+  border-image: url("../assets/ui/btn_primary.webp") 62 81 70 81 fill / 12px 15px 13px 15px stretch;
+  padding: 6px 12px 8px;
+}
+.tr-tick { border-left: 6px solid #ffc21a; }
+.tr-tick.is-big { border-left-color: #ff7a00; }
+.tr-res-line { border-bottom: 1px dashed rgba(255, 226, 170, 0.22); }
+.tr-res-total { color: #ffd84a; text-shadow: 0 3px 0 rgba(0, 0, 0, 0.55); }
+.tr-spot-card {
+  background: linear-gradient(180deg, rgba(46, 33, 22, 0.9), rgba(30, 22, 15, 0.92));
+  border: 2px solid var(--tr-plank-edge); border-radius: 10px;
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+.tr-spot-medal { gap: 4px; }
+
+/* ---------- small and short screens ---------- */
+@media (orientation: landscape) and (max-height: 520px) {
+  .tr-panel { border-image-width: 16px 20px; border-image-outset: 6px; border-width: 10px; }
+  /* the title board: the name and Play on the left, everything else on the right (stacked, it ran off a 390 px screen) */
+  .tr-title-card {
+    max-width: 760px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-auto-flow: dense;
+    align-items: center; justify-items: center; column-gap: 18px; row-gap: 8px; padding: 14px 16px;
+  }
+  .tr-title-card > .tr-title, .tr-title-card > .tr-btn-xl { grid-column: 1; }
+  .tr-title-card > :not(.tr-title):not(.tr-btn-xl) { grid-column: 2; }
+  .tr-title-card > .tr-title { grid-row: 1 / span 2; align-self: end; }
+  .tr-title-card > .tr-btn-xl { grid-row: 3 / span 2; align-self: start; }
+  /* the garage: tabs in the header row (there is the width), no title */
+  .tr-garage-head > .tr-garage-title { display: none; }
+  .tr-garage-head > .tr-tabs { order: 0; flex: 1 1 auto; }
+  .tr-tab { min-height: 48px; flex-direction: row; gap: 4px; }
+  .tr-tab-ico { width: 24px; height: 24px; }
+  .tr-tab-txt { display: flex; flex-direction: column; min-width: 0; align-items: flex-start; }
+  .tr-flick { --tr-chips-h: 56px; }
+  .tr-throw-presets .tr-chip { min-height: 56px; }
+  .tr-grip-ico { width: 28px; height: 28px; }
+  .tr-area { min-height: 60px; }
+  .tr-arearow { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (orientation: portrait) {
+  .tr-split { grid-template-rows: 30% minmax(0, 1fr); }
+  .tr-area { min-height: 70px; }
+}
+@media (max-width: 380px) {
+  .tr-tab-ico { width: 24px; height: 24px; }
+  .tr-preset-label { font-size: 11.5px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tr-spec-fill { transition: none; }
+}

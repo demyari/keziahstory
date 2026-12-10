@@ -1,4 +1,5 @@
 // Small DOM + storage helpers shared by the UI modules.
+import { MEDAL_ART } from './art.js';
 
 /** Returns div#ui (creates it and appends to body if missing). Also ensures css/game.css is loaded. */
 export function ensureUiRoot() {
@@ -111,4 +112,39 @@ export function scrollBox(scroller) {
   scroller._cue = update;
   if (typeof requestAnimationFrame !== 'undefined') requestAnimationFrame(update);
   return box;
+}
+
+/**
+ * A spot medal: its picture with its letter on a tag (B, S, G: never the picture or colour alone). Unwon medals are
+ * shown faded. m is a spotMedals.js MEDALS entry. The node keeps the class tr-coin-medal (is-bronze.., is-won).
+ */
+export function medalCoin(m, won = true, attrs = {}) {
+  return el('span.tr-coin-medal', { class: `is-${m.id}${won ? ' is-won' : ''}`, ...attrs },
+    el('img.tr-medal-art', { src: MEDAL_ART[m.id], alt: '', draggable: false, decoding: 'async' }),
+    el('span.tr-medal-letter', { text: m.letter }));
+}
+
+/** An art icon (decorative: the button it sits in carries the words). */
+export function artIcon(src, cls = '') {
+  return el(`img.tr-art${cls}`, { src, alt: '', draggable: false, decoding: 'async', 'aria-hidden': 'true' });
+}
+
+/**
+ * Press feedback for every chunky button under root: a press-down class while held (CSS moves it 2 px, rule 21:
+ * transform only) and a light tick on the phone (onPress, given by main.js from js/game/haptics.js).
+ */
+const PRESSABLE = '.tr-btn, .tr-chip, .tr-tab, .tr-card, .tr-area, .tr-site, .tr-set-opt, .tr-shopcard';
+export function bindPressFeedback(root, onPress = null) {
+  let held = null;
+  const up = () => { if (held) { held.classList.remove('is-pressed'); held = null; } };
+  root.addEventListener('pointerdown', (e) => {
+    const b = e.target && e.target.closest ? e.target.closest(PRESSABLE) : null;
+    if (!b || b.disabled || !root.contains(b)) return;
+    up();
+    held = b;
+    b.classList.add('is-pressed');
+    if (onPress) try { onPress(b); } catch (err) { console.error(err); }
+  }, true);
+  for (const t of ['pointerup', 'pointercancel', 'pointerleave']) root.addEventListener(t, up, true);
+  return up;
 }

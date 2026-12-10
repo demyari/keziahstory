@@ -1,0 +1,188 @@
+{
+  "textures": {
+    "tyre_tread": {
+      "albedo": "assets/textures/tyre_tread_albedo.webp",
+      "normal": "assets/textures/tyre_tread_normal.webp",
+      "size": [
+        1024,
+        1024
+      ],
+      "wrapS": "ClampToEdgeWrapping",
+      "wrapT": "RepeatWrapping",
+      "notes": "Tile along V (circumference) around tyre tread; U spans shoulder-to-shoulder."
+    },
+    "grass": {
+      "albedo": "assets/textures/grass_albedo.webp",
+      "normal": "assets/textures/grass_normal.webp",
+      "size": [
+        1024,
+        1024
+      ],
+      "wrapS": "RepeatWrapping",
+      "wrapT": "RepeatWrapping"
+    },
+    "rural_trim": {
+      "albedo": "assets/textures/rural_trim_albedo.webp",
+      "normal": "assets/textures/rural_trim_normal.webp",
+      "size": [
+        1024,
+        1024
+      ],
+      "wrapS": "RepeatWrapping",
+      "wrapT": "ClampToEdgeWrapping",
+      "bands_threejs_uv_flipY_true": {
+        "corrugated_iron": {
+          "vMin": 0.6641,
+          "vMax": 1.0
+        },
+        "macrocarpa_timber": {
+          "vMin": 0.333,
+          "vMax": 0.6641
+        },
+        "painted_white_signage": {
+          "vMin": 0.0,
+          "vMax": 0.333
+        }
+      },
+      "bands_pixel_y_top_down": {
+        "corrugated_iron": [
+          0,
+          344
+        ],
+        "macrocarpa_timber": [
+          344,
+          683
+        ],
+        "painted_white_signage": [
+          683,
+          1024
+        ]
+      }
+    }
+  },
+  "sprites": {
+    "foliage_grass_tuft": {
+      "path": "assets/textures/foliage_grass_tuft.webp",
+      "size": [
+        512,
+        512
+      ],
+      "pivot": "bottom-center"
+    },
+    "foliage_flax_bush": {
+      "path": "assets/textures/foliage_flax_bush.webp",
+      "size": [
+        512,
+        512
+      ],
+      "pivot": "bottom-center"
+    },
+    "fx_dust_puff": {
+      "path": "assets/textures/fx_dust_puff.webp",
+      "size": [
+        512,
+        512
+      ],
+      "pivot": "center"
+    },
+    "fx_water_splash": {
+      "path": "assets/textures/fx_water_splash.webp",
+      "size": [
+        512,
+        512
+      ],
+      "pivot": "bottom-center"
+    }
+  },
+  "ui": {
+    "hero_splash": "assets/ui/hero_splash.webp",
+    "area_postcards": {
+      "awhitu": "assets/ui/area_awhitu.webp",
+      "kumano": "assets/ui/area_kumano.webp",
+      "ghandruk": "assets/ui/area_ghandruk.webp",
+      "kenepuru": "assets/ui/area_kenepuru.webp"
+    },
+    "chrome": {
+      "panel_frame": {
+        "path": "assets/ui/panel_frame.webp",
+        "size": [
+          636,
+          390
+        ],
+        "nine_slice_px": {
+          "top": 98,
+          "right": 121,
+          "bottom": 98,
+          "left": 121
+        }
+      },
+      "btn_primary": {
+        "path": "assets/ui/btn_primary.webp",
+        "size": [
+          508,
+          220
+        ],
+        "nine_slice_px": {
+          "top": 62,
+          "right": 81,
+          "bottom": 70,
+          "left": 81
+        }
+      },
+      "btn_secondary": {
+        "path": "assets/ui/btn_secondary.webp",
+        "size": [
+          508,
+          200
+        ],
+        "nine_slice_px": {
+          "top": 60,
+          "right": 122,
+          "bottom": 64,
+          "left": 122
+        }
+      },
+      "slider_track": {
+        "path": "assets/ui/slider_track.webp",
+        "size": [
+          171,
+          380
+        ]
+      },
+      "slider_knob": {
+        "path": "assets/ui/slider_knob.webp",
+        "size": [
+          251,
+          252
+        ]
+      },
+      "pad_ring": {
+        "path": "assets/ui/pad_ring.webp",
+        "size": [
+          380,
+          297
+        ]
+      }
+    },
+    "icons": {
+      "garage_tabs": {
+        "tyre": "assets/ui/icon_tyre.webp",
+        "rim": "assets/ui/icon_rim.webp",
+        "air": "assets/ui/icon_air.webp",
+        "weights": "assets/ui/icon_weights.webp"
+      },
+      "throw_grips": {
+        "bowl": "assets/ui/grip_bowl.webp",
+        "lob": "assets/ui/grip_lob.webp",
+        "frisbee": "assets/ui/grip_frisbee.webp",
+        "tumble": "assets/ui/grip_tumble.webp",
+        "wobbler": "assets/ui/grip_wobbler.webp"
+      },
+      "spot_medals": {
+        "bronze": "assets/ui/medal_bronze.webp",
+        "silver": "assets/ui/medal_silver.webp",
+        "gold": "assets/ui/medal_gold.webp"
+      }
+    }
+  }
+}

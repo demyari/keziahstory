@@ -16,7 +16,7 @@
 
 import { RING_SEGMENTS, litSegments } from '../game/combo.js';
 import { AirHold, ComboHold } from './hudHold.js';
-import { el, ensureUiRoot, storeGet, storeSet, scrollBox } from './dom.js';
+import { el, ensureUiRoot, storeGet, storeSet, scrollBox, medalCoin } from './dom.js';
 import { spotMedals, bestAtSpot, medalWon, billOnCard } from '../data/spotMedals.js';
 import { shareData } from './sharePic.js';
 import { lineRecords, mergeBests, rareFeats, revealPlan, RevealPacer, LINE_BESTS_KEY, topMoments } from '../game/highlights.js';
@@ -348,14 +348,14 @@ export class Hud {
     this.resHeadline.textContent = r.headline || 'Good as gold';
     // (two-player hides the score column and its stamp, so a medal won here goes under the headline instead)
     const dl = !vs && ctx.daily ? ctx.daily : null;      // (the daily challenge: today's best and the streak, under the headline)
-    this.resSub.replaceChildren(...(vs && medal ? [el('span.tr-res-medal', {}, el('span.tr-coin-medal.is-won', { class: `is-${medal.id}`, 'aria-hidden': 'true', text: medal.letter }), `${medal.name} medal here`)]
+    this.resSub.replaceChildren(...(vs && medal ? [el('span.tr-res-medal', {}, medalCoin(medal, true, { 'aria-hidden': 'true' }), `${medal.name} medal here`)]
       : dl ? [el('span.tr-res-daily', { text: `Daily · ${dl.label}` }), ' ', el('span', { text: dl.newBest && dl.tries > 1 ? `New best today: ${dl.best}` : `Best today: ${dl.best}` }),
         dl.streak > 1 ? el('span', { text: ` · ${dl.streak} days in a row` }) : null, !counts ? el('span', { text: ' · Ramps on: no medals' }) : null].filter(Boolean)
       : !counts ? [el('span.tr-res-ramps', { text: `${ctx.steepRamp ? 'Steep launch ramp' : 'Ramps on'}: just for fun, no medals or records` })] : []));
     // a new medal at this spot goes on the stamp too (a medal is always a personal best: it beats the spot's best)
     this.resPB.replaceChildren(...[
       el('span', { text: overallBest && prevOverall > 0 ? 'New all-time record!' : 'Personal best!' }),       // (the share picture says the same)
-      medal ? el('span.tr-res-medal', {}, el('span.tr-coin-medal.is-won', { class: `is-${medal.id}`, 'aria-hidden': 'true', text: medal.letter }), `${medal.name} medal here`) : null,
+      medal ? el('span.tr-res-medal', {}, medalCoin(medal, true, { 'aria-hidden': 'true' }), `${medal.name} medal here`) : null,
     ].filter(Boolean));
     this.resPB.hidden = !personalBest;
     this.resPB.classList.remove('is-stamp', 'is-wait', 'is-on');      // (a card taken down mid-reveal left it see-through)

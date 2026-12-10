@@ -125,8 +125,9 @@ a heavy rimmed truck wheel sinks), and believable responses to fences/posts/tree
 ### UI, input, scoring, audio — `js/ui/*.js`, `js/game/scoring.js`, `js/audio/sfx.js`
 
 - `js/ui/menu.js`: `class Menu` — DOM overlay. Screens: title → garage → launch site picker → aim/flick. The garage has
-  three tabs: Tyre (type, tyre, size), Tune (rim, air pressure, lead weights) and Shop; each tab says what is picked
-  on it. The Shop sells looks (`js/data/cosmetics.js`: 123 items in eight slots, priced by tier) with the credits in
+  five tabs, each with its picture: Tyre (type, tyre, size), Rim, Air (pressure), Lead (weights) and Shop; each tab
+  says what is picked on it. Over the wheel, a spec sheet of bars with their numbers (bounce, roll, heft; size,
+  width, weight, air). The Shop sells looks (`js/data/cosmetics.js`: 123 items in eight slots, priced by tier) with the credits in
   `js/game/wallet.js`. A tap tries a look on (the garage wheel shows it, nothing else does); Buy keeps it. The look
   travels in the selection (`selection.look`) and only ever reaches a wheel spec's `.visual` (`applyLook`, called by
   main.js `specFor`) and the effect colours (`lookItems`, worked out once a throw: fire and smoke in
@@ -136,6 +137,11 @@ a heavy rimmed truck wheel sinks), and believable responses to fences/posts/tree
   bronze/silver/gold medals (`js/data/spotMedals.js`; each coin carries a letter, never colour alone).
   Emits callbacks: `onStart({ tyreId, sizeIndex, rimId, siteId })`; `onPlay()` lets main take the first Play straight
   to a throw (the first run, `js/game/learning.js`).
+- The look (1.30, "workshop"): `css/game.css` ends with the workshop theme over the older glass rules. Panels are
+  framed with `assets/ui/panel_frame.webp` (CSS 9-slice), main buttons are `btn_primary.webp` plates and the rest
+  `btn_secondary.webp` pills, with the insets from `assets/manifest.json` (a test keeps them equal). `js/ui/art.js`
+  lists the pictures (places, garage tabs, grips, medals); `dom.js medalCoin()` draws a medal with its letter, and
+  `dom.js bindPressFeedback()` gives every button its 2 px press and, through `haptics.play('press')`, a tick.
 - `js/ui/flick.js`: `class FlickInput(element)` — swipe-up gesture (touch + mouse). Measures swipe speed/direction/curve →
   `{ power 0..1, aimYaw (rad), spin (topspin/backspin -1..1), lean (rad) }`. Also a power meter mode for accessibility.
   Keeps the player's throw count: for the first `LEARN_THROWS` throws only the swipe and its hints show; then loft,
