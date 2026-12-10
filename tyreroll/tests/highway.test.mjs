@@ -120,9 +120,15 @@ test('the aim camera stays under the tunnel roof (1.26: it stood above the roof 
   for (const [R, hold, back] of [[0.3, 1.0, 0], [0.33, 1.4, 0], [0.55, 2.0, 0], [0.55, 2.0, 4], [0.33, 3.5, 0]]) {
     rig.setAim(site, site.heading, R, hold, back);
     const roof = T.heightAt(rig.eye.x, rig.eye.z) + HIGHWAY.tubeH;
-    assert.ok(rig.eye.y < roof - 0.8, `radius ${R}, hold ${hold}, back ${back}: the camera ${(rig.eye.y - roof).toFixed(2)} m from the roof`);
-    assert.ok(rig.eye.y > T.heightAt(rig.eye.x, rig.eye.z) + 2.5, 'and well off the road');
+    // (1.34: the high ready view ducks to 0.35 m under the roof's underside, never lower than 1.15 m over the road)
+    assert.ok(rig.eye.y <= roof - 0.35 + 1e-6, `radius ${R}, hold ${hold}, back ${back}: the camera ${(rig.eye.y - roof).toFixed(2)} m from the roof`);
+    assert.ok(rig.eye.y >= T.heightAt(rig.eye.x, rig.eye.z) + 1.15 - 1e-6, 'and off the road');
   }
+  // a very steep launch ramp in the tunnel puts the pad 5.75 m up: 3.6 m over that would be through the roof, so it ducks
+  const high = { ...site, position: { ...site.position, y: site.position.y + 5.75 } };
+  rig.setAim(high, site.heading, 0.33, 1.4, 0);
+  const roofHigh = T.heightAt(rig.eye.x, rig.eye.z) + HIGHWAY.tubeH;
+  assert.ok(rig.ducked && rig.eye.y <= roofHigh - 0.35 + 1e-6, `ducked: ${(rig.eye.y - roofHigh).toFixed(2)} m from the roof`);
 });
 
 test("the Toll Road spot's roof height is the tunnel's", () => assert.equal(site.roof, HIGHWAY.tubeH));

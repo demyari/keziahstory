@@ -123,16 +123,27 @@ export function critStep(x, target, vel, i, w, dt) {
   vel[i] = (c - w * (y + c * dt)) * e;
   return target + yt;
 }
-/** The ready view (spec): 3.4 m behind the tyre and 1.55 m above it; a bigger tyre pushes it back and up a little. */
+/**
+ * The ready view (1.34): high over the pad, so the tyre, the launch ramp and the yellow path down the hill are all in
+ * the picture: 3.6 m above the pad and 4.8 m behind it, looking at a point 12 m down range, 18 to 22 degrees down.
+ * Dragging the ramp lifts it another PEEK. Under a ceiling (the Toll Road tunnel) it ducks to DUCK below the
+ * underside, never lower than LOW over the ground, and comes in to PULL of the distance.
+ */
+export const READY = Object.freeze({ up: 3.6, back: 4.8, ahead: 12, pitchMin: 18, pitchMax: 22, peek: 0.45, duck: 0.35, low: 1.15, pull: 0.8 });
+/** A bigger tyre pushes the ready view back and up a little. */
 export function readyOffsets(R = 0.35, extraBack = 0) {
   const big = Math.max(0, R - 0.35);
-  return { back: 3.4 + big * 2.6 + extraBack, up: 1.55 + big * 1.3 };
+  return { back: READY.back + big * 2.6 + extraBack, up: READY.up + big * 1.3 };
 }
+const TAN_MIN = Math.tan(READY.pitchMin * Math.PI / 180), TAN_MAX = Math.tan(READY.pitchMax * Math.PI / 180);
 
 export class CameraRig {
   constructor(camera, terrain) {
     this.camera = camera;
     this.terrain = terrain;
+    this.peek = false;            // (1.34) the ramp is being dragged: lift the ready view a little
+    this.ceilingAt = null;        // (1.34) (x, z) -> the underside of whatever roof is over (x, z), or Infinity
+    this.ducked = false;
     this.mode = 'hilltop';
     this.eye = new THREE.Vector3();
     this.look = new THREE.Vector3();
@@ -216,25 +227,37 @@ export class CameraRig {
     this._pose();
   }
 
-  /** Where the aim camera should be for a heading (the camera eases there in aim()). */
+  /** Where the aim camera should be for a heading (the camera eases there in aim()). holdHeight: unused since 1.34
+   *  (the view is set from the pad, not from where the tyre is held). */
   turnAim(site, heading, wheelRadius, holdHeight = wheelRadius, extraBack = 0) {
-    // Behind and well above the thrower: the held tyre at the bottom of the picture, and the hill below laid out
-    // beyond it, so that the band showing where the tyre will go can be read on the ground.
+    void holdHeight;
     const fx = -Math.sin(heading), fz = -Math.cos(heading);
-    const p = site.position;
-    // (Clean-Slate M1: 3.4 m behind and 1.55 m above the tyre as it sits on the pad, at holdHeight)
+    const p = site.position, T = this.terrain;
     const o = readyOffsets(wheelRadius, extraBack);
-    const ex = p.x - fx * o.back, ez = p.z - fz * o.back;
-    const ground = this.terrain.heightAt(ex, ez);
-    // (but never closer than 2.6 m to the ground under the camera: on a pad with the road rising behind it, 1.55 m
-    // over the tyre would put the camera at the height of a person's chest, and the tests hold it off the road)
-    this.eye.set(ex, Math.max(ground + 2.6, p.y + holdHeight + o.up), ez);
-    // under a roof (the Toll Road starts in a tunnel): keep under it, or the picture is the grass on top of the hill
-    if (site.roof > 0) this.eye.y = Math.min(this.eye.y, ground + site.roof - 1.2);
-    // look down the hill, a good way past the tyre
-    const ahead = 40 + wheelRadius * 8;
-    const ay = this.terrain.heightAt(p.x + fx * ahead, p.z + fz * ahead);
-    this.look.set(p.x + fx * ahead, Math.min(ay, p.y) + 1.5, p.z + fz * ahead);
+    const want = p.y + o.up + (this.peek ? READY.peek : 0);
+    // the ceiling over a place: the tunnel's roof (asked of the props), or the spot's own roof height
+    const ceil = (x, z) => {
+      let c = this.ceilingAt ? this.ceilingAt(x, z) : Infinity;
+      if (!(c < Infinity) && site.roof > 0) c = T.heightAt(x, z) + site.roof;
+      return c;
+    };
+    let back = o.back;
+    let ex = p.x - fx * back, ez = p.z - fz * back, ground = T.heightAt(ex, ez);
+    let y = Math.max(ground + 2.6, want);
+    let c = Math.min(ceil(ex, ez), ceil(p.x, p.z));
+    this.ducked = y > c - READY.duck;
+    if (this.ducked) {
+      // under a roof: in closer, and under it (never lower than LOW over the ground)
+      back *= READY.pull;
+      ex = p.x - fx * back; ez = p.z - fz * back; ground = T.heightAt(ex, ez);
+      c = Math.min(ceil(ex, ez), ceil(p.x, p.z));
+      y = Math.max(ground + READY.low, Math.min(want, c - READY.duck));
+    }
+    this.eye.set(ex, y, ez);
+    // look 12 m down the yellow path, at the ground there, 18 to 22 degrees down
+    const ahead = READY.ahead, lx = p.x + fx * ahead, lz = p.z + fz * ahead, dist = back + ahead;
+    const ly = Math.min(y - dist * TAN_MIN, Math.max(y - dist * TAN_MAX, T.heightAt(lx, lz)));
+    this.look.set(lx, ly, lz);
   }
 
   /** Aim state, each frame: ease toward the pose set by turnAim. */

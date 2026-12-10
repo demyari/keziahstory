@@ -104,6 +104,8 @@ export class Shell {
     this.pops = el('div.sh-pops', { 'aria-live': 'polite' });
     this.toastEl = el('div.sh-toast', { role: 'status', hidden: true });
     this.bannerEl = el('div.sh-banner', { role: 'status', hidden: true });
+    // (1.34) the handle on the 3D launch ramp: drawn only, the touch goes through to the touch layer, which drags the ramp
+    this.rampChip = el('div.sh-rampchip', { 'aria-hidden': 'true', hidden: true }, el('span.sh-rampchip-i', { text: '✥' }), el('span', { text: 'Drag ramp' }));
     this.rampBtn = press('sh-pill.sh-btnpill.sh-ramp', [el('span.sh-ramp-l', { text: 'Ramp' }), el('b.sh-ramp-v', { text: 'Normal' })], call('onRampTier'), { aria: 'Launch ramp height', hidden: true });
     this.rampsToggle = press('sh-pill.sh-btnpill.sh-ramps', [el('span.sh-ramp-l', { text: 'Jumps' }), el('b.sh-ramp-v', { text: 'Off' })], call('onRampsToggle'), { aria: 'Ramps and kickers on the hill', hidden: true });
 
@@ -195,7 +197,7 @@ export class Shell {
     this.roadScrim.style.pointerEvents = 'none';
     this.roadOpen = false;
 
-    this.root.append(this.wordmark, this.finger, this.rankPill, this.nextCard, this.gearBtn, this.dist, this.pops, this.bottom, this.rampBtn, this.rampsToggle,
+    this.root.append(this.rampChip, this.wordmark, this.finger, this.rankPill, this.nextCard, this.gearBtn, this.dist, this.pops, this.bottom, this.rampBtn, this.rampsToggle,
       this.overBar, this.overHint, this.pinLayer, this.shedCard, this.endCard, this.toastEl, this.bannerEl, this.roadScrim, this.roadCard, this.gearScrim, this.gearCard);
     this.setView(SHELL.READY_HILLTOP, {});
   }
@@ -285,6 +287,15 @@ export class Shell {
   setFinger(pos) {
     if (!pos || this.finger.hidden) return;
     this.finger.style.transform = `translate(${Math.round(pos.x)}px, ${Math.round(pos.y)}px)`;
+  }
+
+  /** The launch ramp's drag handle on the 3D ramp: pos in CSS px (or null); dragging: it is being dragged now. */
+  setRampChip(pos, dragging = false) {
+    const on = !!pos;
+    if (this.rampChip.hidden === on) this.rampChip.hidden = !on;
+    if (!on) return;
+    this.rampChip.classList.toggle('is-dragging', !!dragging);
+    place(this.rampChip, Math.round(Math.max(60, Math.min(innerWidth - 60, pos.x))), Math.round(Math.max(80, Math.min(innerHeight - 140, pos.y))));
   }
 
   /** The diegetic ramp buttons beside the 3D ramp: pos in CSS px (or null), { tier, jumps } labels. */

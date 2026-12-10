@@ -209,3 +209,25 @@ test('a slingshot pull that is cancelled, or let back under the threshold, puts 
   layer.fire('pointermove', 150, 604, 480);
   assert.equal(got.poses[got.poses.length - 1].aimYaw, r.aimYaw, 'under the threshold: no pull shown');
 });
+
+test('the launch ramp: a touch on it (or its handle) drags the ramp, before the tyre or the sky can take it', () => {
+  const drags = [];
+  const { r, layer, got } = rig({ onRampDrag: (phase, fx, fy) => drags.push([phase, +fx.toFixed(3), +fy.toFixed(3)]) });
+  r.rampHit = (x, y) => y > 380 && y < 560;            // the ramp on screen: in front of (above) the tyre at y 600
+  const poses = got.poses.length;
+  stroke(layer, line(195, 470, 260, 430, 6));
+  assert.equal(drags[0][0], 'start'); assert.equal(drags.at(-1)[0], 'end');
+  assert.ok(drags.filter((d) => d[0] === 'move').length >= 5, 'every move is passed on (the yellow path follows live)');
+  assert.deepEqual(drags.at(-1).slice(1), [+(260 / 390).toFixed(3), +(430 / 844).toFixed(3)]);
+  assert.equal(got.throws.length, 0, 'no throw');
+  assert.equal(got.poses.length, poses, 'and the aim did not swing');
+  // a drag on the tyre itself is still a flick, and the sky still aims
+  stroke(layer, line(195, 600, 195, 380, 6), 8);
+  assert.equal(got.throws.length, 1);
+  stroke(layer, line(100, 200, 200, 200, 6));
+  assert.ok(got.poses.length > poses);
+  // a cancelled drag says so (the ramp goes back)
+  drags.length = 0;
+  layer.fire('pointerdown', 195, 470, 5000); layer.fire('pointermove', 230, 470, 5010); layer.fire('pointercancel', 230, 470, 5020);
+  assert.equal(drags.at(-1)[0], 'cancel');
+});

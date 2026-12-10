@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.min.js';
+import * as cam from '../js/render/cameraRig.js';
 import { CameraRig, SHAKE } from '../js/render/cameraRig.js';
 
 const flat = { heightAt: () => 0 };
@@ -459,4 +460,46 @@ test('an upright phone sees more of the hill either side: the view widens, up to
   assert.ok(tablet > 70 && tablet < 80, `tablet upright ${tablet.toFixed(1)}`);
   assert.equal(phone, 60 * PORTRAIT_MAX, 'a tall phone: as wide as allowed');
   assert.equal(viewFov(60, NaN), 60);
+});
+
+test('the ready view (1.34): 3.6 m over the pad, 4.8 m behind, looking down 18-22 degrees at a point 12 m down the yellow path', () => {
+  const READY = cam.READY;
+  for (const slope of [0, 0.15, 0.4]) {                 // flat, a hillside, a steep one (falling toward -Z)
+    const hill = { heightAt: (x, z) => -z * slope };
+    const rig = new CameraRig(new THREE.PerspectiveCamera(60, 2, 0.1, 5000), hill);
+    const site = { position: new THREE.Vector3(0, 0, 0) };
+    rig.turnAim(site, 0, 0.35, 0.8);
+    assert.ok(Math.abs(rig.eye.y - 3.6) < 1e-6, `slope ${slope}: ${rig.eye.y} m over the pad`);
+    assert.ok(Math.abs(rig.eye.z - 4.8) < 1e-6, 'behind the tyre');
+    assert.ok(Math.abs(rig.look.z + 12) < 1e-6, '12 m down range');
+    const pitch = Math.atan2(rig.eye.y - rig.look.y, rig.eye.z - rig.look.z) * 180 / Math.PI;
+    assert.ok(pitch >= 18 - 1e-6 && pitch <= 22 + 1e-6, `slope ${slope}: ${pitch.toFixed(1)} degrees down`);
+  }
+  assert.equal(READY.up, 3.6); assert.equal(READY.back, 4.8); assert.equal(READY.ahead, 12);
+});
+
+test('the ready view lifts 0.45 m to peek while the ramp is dragged, and ducks under a ceiling (the Toll Road tunnel), then rises again', () => {
+  const rig = new CameraRig(new THREE.PerspectiveCamera(60, 2, 0.1, 5000), flat);
+  const site = { position: new THREE.Vector3(0, 0, 0) };
+  rig.turnAim(site, 0, 0.35, 0.8);
+  const open = rig.eye.clone();
+  rig.peek = true; rig.turnAim(site, 0, 0.35, 0.8);
+  assert.ok(Math.abs(rig.eye.y - open.y - 0.45) < 1e-6, 'aim peek');
+  rig.peek = false;
+  // a roof 3 m over the road: under it, 0.35 m below its underside, and a little closer
+  rig.ceilingAt = (x, z) => 3;
+  rig.turnAim(site, 0, 0.35, 0.8);
+  assert.ok(Math.abs(rig.eye.y - (3 - 0.35)) < 1e-6, `ducked to ${rig.eye.y}`);
+  assert.ok(rig.eye.z < open.z, 'and pulled in closer');
+  // a very low roof: never lower than 1.15 m over the ground
+  rig.ceilingAt = () => 1.2;
+  rig.turnAim(site, 0, 0.35, 0.8);
+  assert.ok(Math.abs(rig.eye.y - 1.15) < 1e-6);
+  // out in the open again: back up (the camera eases there, it does not jump)
+  rig.ceilingAt = () => Infinity;
+  rig.turnAim(site, 0, 0.35, 0.8);
+  assert.ok(Math.abs(rig.eye.y - open.y) < 1e-6);
+  rig.posSmooth.set(open.x, 1.2, 1); rig._wasMode = 'aim'; rig._wasPos.copy(rig.posSmooth); rig._wasLook.copy(rig.look);
+  rig.aim(1 / 60);
+  assert.ok(rig.posSmooth.y > 1.2 && rig.posSmooth.y < open.y, 'eased, not snapped');
 });

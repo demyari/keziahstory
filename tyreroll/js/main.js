@@ -35,6 +35,7 @@ import { SHELL, SHELL_STATES, ShellMachine, shellOf } from './ui/shellState.js';
 import { TouchRig } from './ui/touchRig.js';
 import { Workbench, SpotPins, studioHide, studioShow } from './render/shellProps.js';
 import { SettingsModal, returnStateOf, inputModeFor, guard } from './ui/settingsModal.js';
+import { clampMove, rampClear, pickGround } from './game/rampMove.js';
 import { recordRun, spotMedal } from './game/records.js';
 import { loadProgress, saveProgress, checkParams, recordRun as progressRun, missionCard, unlocked, ftue, affordable, rankFor, shedTyre, ownsItem, buyItem, SHED_TYRES, RIM_PRICES, UNLOCKS, MAX_RANK, RANK_BANNER_MS, ACTIVE, nextUnlock, nextHeader, rankRoad, lockLabel, resetCareer, isSignature, missionDoneText } from './game/progression.js';
 import { loadPicks, savePicks, throwSelection, shedStats } from './game/selection.js';
@@ -624,6 +625,7 @@ async function boot() {
   await buildWorld(startArea(), (t) => { bootText.textContent = t; });
   particles = new Particles(scene);
   rig = new CameraRig(camera, terrain);
+  rig.ceilingAt = ceilingAt;             // (1.34: the ready view ducks under a tunnel's roof)
   // The player's settings. A phone that asks for reduced motion starts with the shake off; ?shake=0..1 is for checks
   // (it is not stored).
   try { reducedMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) {}
@@ -1325,8 +1327,10 @@ function setupUi() {
   root.appendChild(touchLayer);
   touch = new TouchRig(touchLayer, {
     getTyreScreenBounds: () => (tyreScreen.ok ? tyreScreen : null),
+    rampHit,
     fov: () => ({ vFov: camera.fov, aspect: camera.aspect }),
     on: {
+      onRampDrag: (phase, fx, fy) => onRampDrag(phase, fx, fy),
       onFirstTouch: () => { if (!firstTouched) { firstTouched = true; coldBoot = false; shell.dropWordmark(); syncShell(); } },
       onPose: (p) => {
         throwParams = { ...throwParams, ...p, power: p.power };
@@ -1458,6 +1462,143 @@ function setupUi() {
 
 /** The ramp buttons beside the launch ramp (from Rank 3): where the ramp is on screen. */
 const _rampV = new THREE.Vector3();
+
+// ---------- dragging the launch ramp (1.34) ----------
+// A touch on the launch ramp (or its handle) drags it, and the tyre on it, anywhere within 12 m of the spot's own pad
+// that is clear of buildings, walls and fences (game/rampMove.js). While the finger moves only the ramp's mesh is moved
+// (cheap, every frame) and the yellow path is worked out again; when it is let go the ramp is set down properly
+// (shadows, loose stuff put away, grass). Not in two-player or the daily challenge (the same for everyone).
+const rampOffsets = new Map();     // spot id -> { dx, dz } from its own pad, for this session
+let rampDrag = null;               // { g0, x0, z0, blocked }
+const rampScreen = { ok: false, q: new Float32Array(8), cx: 0, cy: 0 };
+const _ceilQ = [], _rampQ = [];
+/** The underside of whatever roof is over (x, z) (a tunnel, a bridge), or Infinity: for the ready view. */
+function ceilingAt(x, z) {
+  if (!props || !terrain) return Infinity;
+  const n = props.queryColliders(x, z, 0.5, _ceilQ), g = terrain.groundHeightAt(x, z);
+  let c = Infinity;
+  for (let i = 0; i < n; i++) {
+    const k = _ceilQ[i];
+    if (k.type !== 'box' || !(k.hx > 0)) continue;
+    const bottom = k.cy - k.hy;
+    if (!(bottom > g + 2.5) || bottom >= c) continue;
+    const cs = Math.cos(k.yaw || 0), sn = Math.sin(k.yaw || 0);
+    const lx = (x - k.cx) * cs - (z - k.cz) * sn, lz = (x - k.cx) * sn + (z - k.cz) * cs;
+    if (Math.abs(lx) <= k.hx && Math.abs(lz) <= k.hz) c = bottom;
+  }
+  return c;
+}
+function rampBlockers(x, z, r) { const n = props.queryColliders(x, z, r, _rampQ); _rampQ.length = n; return _rampQ; }
+const groundOnly = (x, z) => terrain.groundHeightAt(x, z);
+function rampMovable() { return state === 'aim' && !!site && !!stands[0] && !!rampSet && !mpOn() && !daily && !mpThrow && !spotLaunch && !worldBusy; }
+/** Is this touch on my launch ramp or its handle (and not on the tyre, which keeps its flick)? */
+function rampHit(x, y) {
+  if (!rampMovable() || !rampScreen.ok) return false;
+  if (tyreScreen.ok && Math.hypot(x - tyreScreen.x, y - tyreScreen.y) < tyreScreen.r * 1.8 + 12) return false;
+  if (Math.abs(x - rampScreen.cx) < 44 && Math.abs(y - rampScreen.cy) < 30) return true;           // the handle
+  const q = rampScreen.q;
+  let inside = false;
+  for (let i = 0, j = 3; i < 4; j = i++) {
+    const xi = q[i * 2], yi = q[i * 2 + 1], xj = q[j * 2], yj = q[j * 2 + 1];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+/** The ramp's slope and handle on screen (for rampHit and the handle), each aim frame. */
+function placeRampScreen() {
+  rampScreen.ok = false;
+  const st = stands[0];
+  if (!rampMovable() || !st) return;
+  const d = launchRampDef(site, aimYaw, site.launch, st.level);
+  const sx = -d.dz, sz = d.dx, q = rampScreen.q;
+  const pts = [[0, -d.W / 2], [0, d.W / 2], [d.L, d.W / 2], [d.L, -d.W / 2]];
+  for (let i = 0; i < 4; i++) {
+    const [a, s0] = pts[i], x = d.x + d.dx * a + sx * s0, z = d.z + d.dz * a + sz * s0;
+    _rampV.set(x, terrain.heightAt(x, z), z).project(camera);
+    if (_rampV.z > 1) return;
+    q[i * 2] = (_rampV.x + 1) / 2 * innerWidth; q[i * 2 + 1] = (1 - _rampV.y) / 2 * innerHeight;
+  }
+  const a = d.L * 0.55, hx = d.x + d.dx * a, hz = d.z + d.dz * a;
+  _rampV.set(hx, terrain.heightAt(hx, hz) + 0.3, hz).project(camera);
+  if (_rampV.z > 1) return;
+  rampScreen.cx = (_rampV.x + 1) / 2 * innerWidth; rampScreen.cy = (1 - _rampV.y) / 2 * innerHeight;
+  rampScreen.ok = true;
+}
+/** Where a finger at (fx, fy) (0..1) meets the hill itself (not the ramps), as seen by `cam` (the camera as it was
+ *  when the drag began: the real one follows the ramp, and a finger held still must not keep moving it). */
+let dragCam = null;
+function fingerOnGround(fx, fy, cam = camera) {
+  cam.updateMatrixWorld();
+  rayDir.set(fx * 2 - 1, 1 - fy * 2, 0.5).unproject(cam).sub(cam.position);
+  return pickGround(cam.position, rayDir, groundOnly);
+}
+/** Stand my launch ramp (and the tyre on it) at (x, z): the mesh and the surface only, cheap enough for every move. */
+function moveStandTo(x, z) {
+  site.position.x = x; site.position.z = z;
+  stands[0].site = site;
+  rampSet.update(0, launchRampDef(site, aimYaw, site.launch, stands[0].level));
+  standOnRamp();
+  turnAim();
+}
+function onRampDrag(phase, fx, fy) {
+  if (phase === 'start') {
+    if (!rampMovable()) return;
+    camera.updateMatrixWorld();
+    if (!dragCam) dragCam = camera.clone(); else dragCam.copy(camera);
+    const g0 = fingerOnGround(fx, fy, dragCam);
+    if (!g0) return;
+    rampDrag = { g0, x0: site.position.x, z0: site.position.z, blocked: false };
+    rig.peek = true; turnAim();
+    shell && shell.setRampChip && shell.setRampChip({ x: rampScreen.cx, y: rampScreen.cy }, true);
+    sfx.ui('pop'); haptics.play('ui', 0.4);
+    return;
+  }
+  if (!rampDrag) return;
+  if (phase === 'move') {
+    if (!rampMovable()) return;
+    const g = fingerOnGround(fx, fy, dragCam);
+    if (!g) return;
+    const home = siteById(selection.siteId).position;
+    const to = clampMove(home, rampDrag.x0 + g.x - rampDrag.g0.x, rampDrag.z0 + g.z - rampDrag.g0.z);
+    const trial = { ...site, position: { x: to.x, y: site.position.y, z: to.z } };
+    if (!rampClear(launchRampDef(trial, aimYaw, site.launch, stands[0].level), rampBlockers, groundOnly)) {
+      if (!rampDrag.blocked) { rampDrag.blocked = true; sfx.thud(0.2); haptics.play('ui', 0.3); }     // (it will not go there: felt and heard)
+      return;
+    }
+    rampDrag.blocked = false;
+    moveStandTo(to.x, to.z);
+    return;
+  }
+  // let go (or cancelled: back where it was)
+  const d = rampDrag;
+  rampDrag = null;
+  rig.peek = false;
+  if (!rampMovable()) return;
+  if (phase === 'cancel') moveStandTo(d.x0, d.z0);
+  const moved = Math.hypot(site.position.x - d.x0, site.position.z - d.z0) > 0.05;
+  if (moved) {
+    const home = siteById(selection.siteId).position;
+    rampOffsets.set(selection.siteId, { dx: site.position.x - home.x, dz: site.position.z - home.z });
+    setRamps(selection.siteId, !!selection.ramps, [{ site, aim: aimYaw, level: stands[0].level }]);
+    standOnRamp();
+    if (terrain.setAnchor) terrain.setAnchor(site.position.x, site.position.z);
+    if (spot) solveSpot();
+    sfx.thud(0.35); haptics.play('ui', 0.5);
+  }
+  turnAim();
+}
+/** For checks: drag my launch ramp by (dx, dz) metres in the world, as a finger would (returns where it ended up). */
+function dragRampBy(dx, dz) {
+  if (!rampMovable()) return null;
+  rampDrag = { g0: { x: 0, z: 0 }, x0: site.position.x, z0: site.position.z, blocked: false };
+  const home = siteById(selection.siteId).position;
+  const to = clampMove(home, site.position.x + dx, site.position.z + dz);
+  const trial = { ...site, position: { x: to.x, y: site.position.y, z: to.z } };
+  const ok = rampClear(launchRampDef(trial, aimYaw, site.launch, stands[0].level), rampBlockers, groundOnly);
+  if (ok) moveStandTo(to.x, to.z);
+  onRampDrag('end', 0, 0);
+  return { ok, x: site.position.x, z: site.position.z };
+}
 function refreshRampButton(force = false) {
   if (!shell) return;
   if (state !== 'aim' || !site || !shell.h || !shell.h.rampButton) { if (force || !shell.rampBtn.hidden) shell.setRampButton(null); return; }
@@ -1548,6 +1689,9 @@ function prepareRound(sel, keep = false) {
   // two players throwing together stand side by side, each on their own launch ramp: host on the left, joiner on the right
   // (taking turns, they share the one ramp)
   const mine = sideBySide() ? sideStep(baseSite, mp.isHost ? -1 : 1) : { ...baseSite, position: { ...baseSite.position } };
+  // (1.34: where the player dragged the launch ramp to at this spot, kept for the session; not in two-player or the daily)
+  const moved = !mpOn() && !daily ? rampOffsets.get(baseSite.id) : null;
+  if (moved) { mine.position.x += moved.dx; mine.position.z += moved.dz; }
   const who = [{ site: mine, aim: 0, level: myRampLevel() }];
   if (sideBySide()) who.push({ site: sideStep(baseSite, mp.isHost ? 1 : -1), aim: 0, level: ghost.rl });
   setRamps(baseSite.id, !!sel.ramps, who);
@@ -3086,6 +3230,10 @@ function frame(now) {
   if (touch) touch.update(realDt);
   syncShell();
   if (state === 'aim') refreshRampButton();
+  if (state === 'aim') placeRampScreen(); else rampScreen.ok = false;
+  // (a ramp drag that the touch layer dropped, a menu opening over it: set the ramp down where it is)
+  if (rampDrag && (!touch || !touch.g || touch.g.kind !== 'ramp')) onRampDrag('end', 0, 0);
+  if (shell && shell.setRampChip) shell.setRampChip(rampScreen.ok && shell.h && shell.h.rampButton ? { x: rampScreen.cx, y: rampScreen.cy } : null, !!rampDrag);
   if (speedLines) speedLines.update(state === 'run' && body ? speedLineTarget(body.stats.speed, rig.mode, settings.motion) : 0, realDt);
 
   if (lookCam) {
@@ -3272,7 +3420,7 @@ function demoResult({ records = 2, feat = FEAT_TABLE[0] && FEAT_TABLE[0].id, pb 
     for (const [k, v] of keep) { try { if (v === null) localStorage.removeItem(k); else safeStore.setItem(k, v); } catch (_) {} }
   }
 }
-window.__tyre = { bootMarks, aimAt(x, z) { if (state !== 'aim') return null; setSpot({ x, y: terrain.heightAt(x, z), z }); return spotFinish(); }, get spot() { return spot ? { ...spot, answer: spotAnswer, solving: !!spotJob, marker: spotMarker.state, pending: !!spotPending, swipePower: spotSwipe } : null; }, pickSpot, setAimMode(m) { if (m !== 'spot') clearSpot(); }, get spotLaunchWaiting() { return !!spotLaunch; }, loadArea, buildings() { return props.wrecks ? props.wrecks.list.map((w) => ({ id: w.id, name: w.name, x: w.x, y: w.y, z: w.z, r: w.r, top: w.top, J: w.J, down: w.down })) : []; }, wreck(id, dx = 0, dz = 1) { return props.wrecks ? props.wrecks.force(id, dx, dz) : null; }, failNextBuild() { failNextBuild = true; }, get area() { return areaId; }, get worldBusy() { return worldBusy; }, hill() { return { colliders: props.colliders.length, puppet: props.puppet, broken: brokenOn(props) }; }, get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, get myLook() { return myLook; }, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppetOn; }, setRamps, swivelRamp, setRampLevel, get rampLevel() { return stands[0] ? stands[0].level : rampChoice; }, get rampChoice() { return rampChoice; }, get stands() { return stands; }, edgeWall() { const W = props.edgeWall; return W ? { ...EDGE_WALL, pieces: W.pieces.length, broken: W.pieces.filter((c) => c.broken).length, gates: W.gates, triangles: W.triangles } : null; }, get rampSet() { return rampSet; }, get runEnd() { return runEnd; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get shell() { return shell; }, get shellState() { return shellM ? shellM.state : null; }, get shellLog() { return shellM ? shellM.log.slice() : []; }, get touch() { return touch; }, get prog() { return prog; }, setProg(o) { prog = { ...prog, ...o }; saveProg(); refreshWallet(); shellKey = -1; syncShell(); return prog; }, get picks() { return picks; }, openShed, closeShed, shedCycle, shedCategory, shedAction, openOverlook, closeOverlook, overlookPick, overlookBiome, openGear, closeGear, openRankRoad, closeRankRoad: () => shell.closeRoad('code'), get roadOpen() { return !!(shell && shell.roadOpen); }, rollAgain, goReady, get bench() { return bench; }, get pins() { return pins; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get settings() { return settings; }, setShake, setMusic, changeSetting, get haptics() { return haptics; }, get timeFx() { return timeFx; }, get speedLines() { return speedLines; }, get throws() { return throwCount(); }, overrideThrows, get music() { return music; }, get voice() { return voice; }, get games() { return games; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get scenery() { return cutouts ? { kinds: cutouts.userData.scenery, triangles: cutouts.userData.triangles } : null; }, sceneryAt(id, i) { return cutouts ? cutouts.userData.at(id, i) : null; }, get tracks() { return tracks; }, get limits() { return limits; }, startAim, startDaily, get daily() { return daily; }, launch, finishRun, pause: () => pauser.request('test'), resume: () => pauser.resume(), get paused() { return pauser.paused; }, get about() { return aboutSec; }, playOut, bestBit: () => startBestBit(), stopBestBit, get bestBitInfo() { return { on: bestBit.on, t: bestBit.t, moment: bestBit.m, taped: tape.n, calm: !!bestBit.calm }; }, snapshot, demoResult, shareThrow, get shareCanvas() { return shareCanvas; }, hold(on = true) { holdSim = !!on; }, get veil() { return veilEl ? veilEl.className : ''; }, get ambience() { return { sea: seaK, wait: sheepCalls.wait, on: !pauser.paused }; }, snapAmbience, get perf() { return perf; }, get particles() { return particles; }, get sfx() { return sfx; }, get wheel() { return wheel; }, get baked() { return baked; }, get contact() { return contact; }, get flashLights() { return flashLights; }, get ribbon() { return ribbon ? { shown: ribbon.shown, visible: ribbon.mesh.visible, color: ribbon.material.color.getHex() } : null; }, get models() { return modelsUsed; }, setNight, get night() { return night; } };
+window.__tyre = { bootMarks, aimAt(x, z) { if (state !== 'aim') return null; setSpot({ x, y: terrain.heightAt(x, z), z }); return spotFinish(); }, get spot() { return spot ? { ...spot, answer: spotAnswer, solving: !!spotJob, marker: spotMarker.state, pending: !!spotPending, swipePower: spotSwipe } : null; }, pickSpot, setAimMode(m) { if (m !== 'spot') clearSpot(); }, get spotLaunchWaiting() { return !!spotLaunch; }, loadArea, buildings() { return props.wrecks ? props.wrecks.list.map((w) => ({ id: w.id, name: w.name, x: w.x, y: w.y, z: w.z, r: w.r, top: w.top, J: w.J, down: w.down })) : []; }, wreck(id, dx = 0, dz = 1) { return props.wrecks ? props.wrecks.force(id, dx, dz) : null; }, failNextBuild() { failNextBuild = true; }, get area() { return areaId; }, get worldBusy() { return worldBusy; }, hill() { return { colliders: props.colliders.length, puppet: props.puppet, broken: brokenOn(props) }; }, get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, get myLook() { return myLook; }, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppetOn; }, setRamps, swivelRamp, setRampLevel, get rampLevel() { return stands[0] ? stands[0].level : rampChoice; }, get rampChoice() { return rampChoice; }, get stands() { return stands; }, edgeWall() { const W = props.edgeWall; return W ? { ...EDGE_WALL, pieces: W.pieces.length, broken: W.pieces.filter((c) => c.broken).length, gates: W.gates, triangles: W.triangles } : null; }, get rampSet() { return rampSet; }, dragRampBy, get rampScreen() { return { ...rampScreen, q: [...rampScreen.q] }; }, get rampOffsets() { return Object.fromEntries(rampOffsets); }, ceilingAt, get camDucked() { return rig ? rig.ducked : false; }, get runEnd() { return runEnd; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get shell() { return shell; }, get shellState() { return shellM ? shellM.state : null; }, get shellLog() { return shellM ? shellM.log.slice() : []; }, get touch() { return touch; }, get prog() { return prog; }, setProg(o) { prog = { ...prog, ...o }; saveProg(); refreshWallet(); shellKey = -1; syncShell(); return prog; }, get picks() { return picks; }, openShed, closeShed, shedCycle, shedCategory, shedAction, openOverlook, closeOverlook, overlookPick, overlookBiome, openGear, closeGear, openRankRoad, closeRankRoad: () => shell.closeRoad('code'), get roadOpen() { return !!(shell && shell.roadOpen); }, rollAgain, goReady, get bench() { return bench; }, get pins() { return pins; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get settings() { return settings; }, setShake, setMusic, changeSetting, get haptics() { return haptics; }, get timeFx() { return timeFx; }, get speedLines() { return speedLines; }, get throws() { return throwCount(); }, overrideThrows, get music() { return music; }, get voice() { return voice; }, get games() { return games; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get scenery() { return cutouts ? { kinds: cutouts.userData.scenery, triangles: cutouts.userData.triangles } : null; }, sceneryAt(id, i) { return cutouts ? cutouts.userData.at(id, i) : null; }, get tracks() { return tracks; }, get limits() { return limits; }, startAim, startDaily, get daily() { return daily; }, launch, finishRun, pause: () => pauser.request('test'), resume: () => pauser.resume(), get paused() { return pauser.paused; }, get about() { return aboutSec; }, playOut, bestBit: () => startBestBit(), stopBestBit, get bestBitInfo() { return { on: bestBit.on, t: bestBit.t, moment: bestBit.m, taped: tape.n, calm: !!bestBit.calm }; }, snapshot, demoResult, shareThrow, get shareCanvas() { return shareCanvas; }, hold(on = true) { holdSim = !!on; }, get veil() { return veilEl ? veilEl.className : ''; }, get ambience() { return { sea: seaK, wait: sheepCalls.wait, on: !pauser.paused }; }, snapAmbience, get perf() { return perf; }, get particles() { return particles; }, get sfx() { return sfx; }, get wheel() { return wheel; }, get baked() { return baked; }, get contact() { return contact; }, get flashLights() { return flashLights; }, get ribbon() { return ribbon ? { shown: ribbon.shown, visible: ribbon.mesh.visible, color: ribbon.material.color.getHex() } : null; }, get models() { return modelsUsed; }, setNight, get night() { return night; } };
 
 boot().catch(err => {
   console.error(err);

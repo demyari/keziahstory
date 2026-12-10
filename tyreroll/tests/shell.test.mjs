@@ -57,10 +57,10 @@ test('critically damped camera spring: 0.55 s gets most of the way, never oversh
   assert.ok(a.max <= 10 + 1e-9);
   assert.ok(Math.abs(a.x - b.x) < 1e-6 && Math.abs(a.x - c.x) < 1e-6);
 });
-test('ready view: 3.4 m behind and 1.55 m above for a car tyre', () => {
-  assert.deepEqual(readyOffsets(0.35), { back: 3.4, up: 1.55 });
+test('ready view (1.34): 4.8 m behind and 3.6 m above the pad for a car tyre', () => {
+  assert.deepEqual(readyOffsets(0.35), { back: 4.8, up: 3.6 });
   const big = readyOffsets(1.6);
-  assert.ok(big.back > 3.4 && big.up > 1.55);
+  assert.ok(big.back > 4.8 && big.up > 3.6);
 });
 test('under a sheet of its own (the 1v1 lobby) the shell shows nothing to tap (review 1.31)', () => {
   const all = { shed: true, stance: true, overlook: true, rampButton: true };
