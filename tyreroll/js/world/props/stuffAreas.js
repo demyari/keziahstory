@@ -20,6 +20,8 @@ const VERMILION = 0xd8401e, GOLD = 0xd8a830;
 const PLANKS = [14, [WOOD, DARK, 0xa8845a], 0.22, 4];
 const STRAWBITS = [14, [STRAW, 0xc8a850, 0xe0d090], 0.14, 3];
 
+import { NEPAL_STUFF } from './stuffNepal.js';
+
 export const AREA_STUFF = {
   // ------------------------------------------------------------------ Kumano (Japan)
   sakeBarrel: {
@@ -538,4 +540,6 @@ export const AREA_STUFF = {
     parts: [B(0x26262c, 0, 0.75, 0, 1.0, 0.32, 0.6), B(STEEL, 0, 0.93, 0, 0.9, 0.04, 0.5), B(0x26262c, -0.45, 0.3, 0, 0.05, 0.6, 0.55), B(0x26262c, 0.45, 0.3, 0, 0.05, 0.6, 0.55), C(0x2a6ac8, 0.7, 0.35, 0, 0.15, 0.7)],
     spill: [6, [0x8a3a2a, 0x6a2a1a], 0.1, 4], award: aw('bachBbq', 150, 'Snags everywhere!', 'Bach barbies wrecked', true),
   },
+  // ------------------------------------------------------------------ Nepal's Khumbu (1.30: stuffNepal.js)
+  ...NEPAL_STUFF,
 };

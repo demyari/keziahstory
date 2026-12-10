@@ -44,6 +44,8 @@ function clear(def, others, allowRoad = false) {
     const gr = terrain.groundAt(x, z);
     if (gr.isWater) return 'water';
     if (!allowRoad && /Road/.test(gr.id) && Math.abs(u) <= hw + 1) return 'road';
+    // (never on a runway or where the plane taxis, even when a road is allowed: Nepal's Lukla, props.trackOut)
+    if (props.trackOut && props.trackOut(x, z, 0) && Math.abs(u) <= hw + 1) return "the plane's way";
     if (!scrubOK && gr.id === 'scrub' && Math.abs(u) <= hw && s >= 0 && s <= def.L) return 'scrub';
     // (junk, tents and the like are cleared away for a ramp; fences, trees, buildings and stock are not)
     const nc = props.queryColliders(x, z, 1.6, cols);

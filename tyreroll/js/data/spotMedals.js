@@ -48,13 +48,6 @@ export const SPOT_MEDALS = {
   fjLava: [2200, 8100, 19000],
   fjHairpins: [3300, 6900, 14000],
   fjPagoda: [1300, 2300, 6100],
-  // Ghandruk (Nepal): `node tools/spot-scores.cjs 300 1 3 npRidge,...`
-  npRidge: [3900, 9500, 22000],
-  npVillage: [4700, 9500, 23000],
-  npTerraces: [3100, 5900, 14000],
-  npStupa: [5000, 7200, 14000],
-  npBridge: [4800, 7100, 14000],
-  npTrail: [3700, 5800, 15000],
   // Kenepuru (Marlborough Sounds): `node tools/spot-scores.cjs 300 1 3 msSaddle,...`
   msSaddle: [6000, 16000, 45000],
   msBush: [800, 1800, 14000],

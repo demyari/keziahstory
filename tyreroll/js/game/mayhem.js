@@ -384,7 +384,10 @@ export class Mayhem {
       case 'traffic':
         // (traffic.js) honk: a gentle bump, and the driver shoves the tyre out of the way; wreck: it blew up (the bang is
         // its own 'stuff' boom); fly: the driver thrown clear
-        if (d.what === 'honk' && d.train) {
+        if (d.what === 'honk' && d.plane) {
+          sfx.whoosh(1); sfx.whoosh(0.8); sfx.thud(1); rig.addShake(1);
+          if (b) { b.kick(d.kx, d.ky, d.kz); if (this.hud && this.hud.toast) this.hud.toast('✈️ CLIPPED BY THE TWIN OTTER!!', 2200); }
+        } else if (d.what === 'honk' && d.train) {
           sfx.play('trainHorn', 1); sfx.thud(1); sfx.whoosh(1); rig.addShake(1);
           if (b) { b.kick(d.kx, d.ky, d.kz); if (this.hud && this.hud.toast) this.hud.toast('🚄 HIT BY THE BULLET TRAIN!!', 2200); }
         } else if (d.what === 'honk') {

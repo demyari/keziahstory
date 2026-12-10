@@ -69,7 +69,7 @@ export function rareFeats(result, table = FEAT_TABLE) {
     if (!f.needs.every((id) => have.has(id))) continue;
     if (f.id === 'harbourrun' && stats.waterFeat === false) continue;   // (rare at Awhitu only: placeWords.js)
     const tier = tierFor(f.pct);
-    // (the water at the bottom is the place's own: the Manukau at Awhitu, the Modi Khola at Ghandruk...)
+    // (the water at the bottom is the place's own: the Manukau at Awhitu, the Dudh Kosi in the Khumbu...)
     const desc = f.id === 'harbourrun' && result && result.stats && result.stats.water ? `Rolled into ${result.stats.water}` : f.desc;
     if (tier) hit.push({ id: f.id, name: f.name, desc, pct: f.pct, combo: f.needs.length > 1, needs: f.needs, tier: { id: tier.id, name: tier.name } });
   }

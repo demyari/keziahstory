@@ -7,9 +7,10 @@
 //   ROAM_KITS[kit]               the loose stuff dealt out each roll in that place (roam.js)
 //
 // All of it from the props' own seeded generator: the same seed lays out the same hill on both phones.
-import { featurePoints, mat, THREE } from './util.js';
+import { featurePoints, mat, THREE, segsCross } from './util.js';
 import { layoutHighway } from './highway.js';
 import { fujiBuildings, fujiSetPieces } from './fujiExtras.js';
+import { layoutKhumbu } from './khumbu.js';
 import { FenceSystem } from './fences.js';
 import { STUFF } from './stuffData.js';
 import { AnimalSystem } from './animals.js';
@@ -90,7 +91,8 @@ function kitTools(P) {
     return true;
   };
   // a wall (stuffAreas.js: stoneWall, bambooFence, dryStoneWall, fieldWall) along pts: planned now, laid at the end (buildWalls)
-  const wall = (pts, type, name) => { (P.wallLines ||= []).push({ pts, type, name }); planFence(pts); };
+  // (own: a field's own wall, laid through the disc that keeps the other walls off that field, P.noWalls)
+  const wall = (pts, type, name, own = false) => { (P.wallLines ||= []).push({ pts, type, name, own }); planFence(pts); };
   // a fence or a wall, whichever kind says ({ wall: typeId } or { type, hot, name } for wire)
   const barrier = (pts, kind, opts = {}) => {
     if (kind.wall) wall(pts, kind.wall, kind.name);
@@ -106,7 +108,7 @@ function kitTools(P) {
  * end plus a quarter of the step, so its stones go into the hill at the top and its 0.5 m footing covers the bottom.
  * P.wallSpans: the pieces' ends, for _nearFenceLine (nothing else is set down on a wall).
  */
-function buildWalls(P, blocked) {
+function buildWalls(P, blocked, blockedOwn = blocked) {
   const T = P.terrain, S = P.stuff, out = P.wallSpans = [];
   for (const ln of P.wallLines || []) {
     const pts = ln.pts, H = 2 * STUFF[ln.type].body[2];
@@ -135,7 +137,7 @@ function buildWalls(P, blocked) {
       // its foot: no more than 0.45 m above the lower end (the footing covers that) and low enough that 0.3 m of
       // it still shows at the upper end; a quarter of the step up from the lower end when both can be had
       const y = Math.min(lo + 0.45, Math.max(hi + 0.3 - H, lo + (hi - lo) * 0.25));
-      if (c > 0.5 && y >= hi + 0.3 - H - 1e-6 && !blocked(mx, mz)) {
+      if (c > 0.5 && y >= hi + 0.3 - H - 1e-6 && !(ln.own ? blockedOwn : blocked)(mx, mz)) {
         S.add(ln.type, mx, mz, Math.atan2(-dz, dx), { y, sx: c / 2.4 });
         out.push({ a: { x: p.x, z: p.z }, b: { x: q.x, z: q.z }, type: ln.type, name: ln.name });
       }
@@ -178,7 +180,7 @@ function contourFences(P, K, spec) {
     return false;
   };
   const lineOk = (x, z) => !nearEarly(x, z) && Math.abs(x) < 990 && Math.abs(z) < 990 && !stop.has(K.groundId(x, z)) && !P._inWater(x, z, 0.4) && !P._inClear(x, z, 2)
-    && !P._inLaneStart(x, z, 2) && !P._inBuilding(x, z, 2.5) && P._roadClear(x, z) > 2.5 && K.slope(x, z) < 0.9 && !K.nearPlanned(x, z, 10);
+    && !P._inLaneStart(x, z, 2) && !P._inBuilding(x, z, 2.5) && P._roadClear(x, z) > 2.5 && K.slope(x, z) < 0.9 && !K.nearPlanned(x, z, spec.clear ?? 10);
   const at = (fl, s) => {
     for (let k = 1; k < fl.length; k++) if (fl[k].s >= s) { const a = fl[k - 1], b = fl[k], t = (s - a.s) / ((b.s - a.s) || 1), l = Math.hypot(b.x - a.x, b.z - a.z) || 1; return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, fx: (b.x - a.x) / l, fz: (b.z - a.z) / l }; }
     return null;
@@ -206,6 +208,45 @@ function contourFences(P, K, spec) {
     return out;
   };
   let made = 0;
+  // spec.fill (Nepal): a second pass that only fills the gaps: wherever a run has gone `fill` m without a wall across it
+  // (fields, lodges and the like left no room for the contour walls), a wall across it where there is room, kept only
+  // spec.clear m from the walls already planned; spec.only: the spot ids it does this for (all if not given)
+  if (spec.fill) {
+    const crossAt = (fl) => {
+      const out = [];
+      for (const ln of P.wallLines || []) {
+        const q = ln.pts;
+        for (let k = 1; k < fl.length; k++) {
+          const a = fl[k - 1], b = fl[k];
+          let hit = false;
+          for (let j = 1; j < q.length && !hit; j++) hit = segsCross(a.x, a.z, b.x, b.z, q[j - 1].x, q[j - 1].z, q[j].x, q[j].z);
+          if (hit) { out.push(b.s); break; }
+        }
+      }
+      return out;
+    };
+    P.fallLines.forEach((fl, si) => {
+      const site = P.sites && P.sites[si];
+      if (!fl || fl.length < 2 || (site && (site.bigAir || site.road)) || (spec.only && !(site && spec.only.has(site.id)))) return;
+      const end = Math.min(fl[fl.length - 1].s, spec.reach || 500) - 10;
+      const yTop = T.heightAt(fl[0].x, fl[0].z), deep = fl.find((q) => q.s >= 90 && yTop - T.heightAt(q.x, q.z) >= 40);
+      if (!deep) return;
+      const xs = crossAt(fl);
+      for (let s = deep.s; s < end; s += 10) {
+        if (xs.some((c) => Math.abs(c - s) < spec.fill / 2)) continue;
+        const p = at(fl, s);
+        if (!p || !lineOk(p.x, p.z) || K.nearPlanned(p.x, p.z, spec.clear ?? 4)) continue;
+        const y0 = T.heightAt(p.x, p.z), half = (spec.half || 90) * (0.75 + 0.5 * hash(si, s));
+        const pts = [...trace(p.x, p.z, y0, -1, half, p.fx, p.fz).reverse(), { x: p.x, z: p.z }, ...trace(p.x, p.z, y0, 1, half, p.fx, p.fz)];
+        let len = 0;
+        for (let k = 1; k < pts.length; k++) len += Math.hypot(pts[k].x - pts[k - 1].x, pts[k].z - pts[k - 1].z);
+        if (len < 30) continue;
+        K.barrier(pts, spec.kinds[0]);
+        made++; xs.push(s);
+      }
+    });
+    return made;
+  }
   P.fallLines.forEach((fl, si) => {
     if (!fl || fl.length < 2) return;
     const end = Math.min(fl[fl.length - 1].s, spec.reach || 560);
@@ -238,7 +279,7 @@ function contourFences(P, K, spec) {
   // ... and the field edges that run down the hill, either side of each run (the sides of the "paddocks" the cross
   // fences close off): a tyre that drifts off the line meets them at a slant. They may meet the cross fences (posts
   // within 1.4 m are shared; where no post happens to be near, the wires cross between posts), so only the other checks
-  // apply. One spot's side fence can run near a neighbouring spot's run (at npBridge and npStupa, within 6 m for 35-50 m).
+  // apply. One spot's side fence can run near a neighbouring spot's run (at the old Nepal's npBridge and npStupa, within 6 m for 35-50 m).
   if (spec.side) {
     const sideOk = (x, z) => !nearEarly(x, z) && Math.abs(x) < 990 && Math.abs(z) < 990 && !stop.has(K.groundId(x, z)) && !P._inWater(x, z, 0.4) && !P._inClear(x, z, 2)
       && !P._inLaneStart(x, z, 2) && !P._inBuilding(x, z, 2.5) && P._roadClear(x, z) > 2.5 && K.slope(x, z) < 0.9;
@@ -333,7 +374,7 @@ export function layoutKit(P, feats, kit) {
   const noWall = P.noWalls || [];
   const blocked = (x, z) => noWall.some((d) => (x - d[0]) ** 2 + (z - d[1]) ** 2 < d[2] * d[2]) || P._inWater(x, z, 0.4) || P._inClear(x, z, 0.5) || P._inLaneStart(x, z, 0) || P._inBuilding(x, z, 0) || P._roadClear(x, z) < 0.6;
   P.fences.build(blocked, 2800, []);
-  buildWalls(P, blocked);
+  buildWalls(P, blocked, (x, z) => P._inWater(x, z, 0.4) || P._inClear(x, z, 0.5) || P._inLaneStart(x, z, 0) || P._inBuilding(x, z, 0) || P._roadClear(x, z) < 0.6);
   P._postGrid = null;
   P.trees.build();
   P.loose = new LooseSystem(P);
@@ -673,164 +714,8 @@ function layoutKumano(P, feats, K, B) {
   fujiSetPieces(P, feats, K, B, fx);
 }
 
-// ====================================================================================================== Ghandruk
-function layoutGhandruk(P, feats, K, B) {
-  const { T, rng, put, local, animalHerd, tree, groundId, slope } = K;
-  const tmask = (T.areaData || {}).tmask;
-  const tm = (x, z) => {
-    if (!tmask) return 0;
-    const i = Math.round((x - X0) / CELL), j = Math.round((z - X0) / CELL);
-    return i < 0 || j < 0 || i >= N || j >= N ? 0 : tmask[j * N + i];
-  };
-  const f = (t) => feats.find((q) => has(q, t));
-  const all = (t) => feats.filter((q) => has(q, t));
-  const PEOPLE = {
-    villager: { look: 'villager', name: 'Villager' },
-    trekker: { look: 'trekker', name: 'Trekker', award: { key: 'trekker', pts: 140, hit: 'Bowled a trekker! Namaste', line: 'Trekkers bowled', group: 'animal' } },
-    porter: { look: 'porter', name: 'Porter', award: { key: 'porter', pts: 160, hit: 'Sorry, porter-ji!', line: 'Porters bumped', group: 'animal' } },
-  };
-  const BUFFALO = { look: 'buffalo', name: 'Water buffalo', award: { key: 'buffalo', pts: 260, hit: 'Bumped a buffalo!', line: 'Buffalo bumped', group: 'animal' },
-    pop: { key: 'buffaloPop', pts: 600, hit: 'Buffalo exploded!!', line: 'Buffalo exploded', group: 'animal' }, roast: 'Buffalo momo!' };
-  const YAK = { look: 'yak', name: 'Yak', award: { key: 'yak', pts: 280, hit: 'Bowled a yak!', line: 'Yaks bowled', group: 'animal' },
-    pop: { key: 'yakPop', pts: 620, hit: 'Yak exploded!!', line: 'Yaks exploded', group: 'animal' }, roast: 'Yak steak!' };
-  const MULE = { look: 'mule', name: 'Pack mule', award: { key: 'mule', pts: 200, hit: 'Bumped a mule!', line: 'Mules bumped', group: 'animal' },
-    pop: { key: 'mulePop', pts: 380, hit: 'Mule sent flying!', line: 'Mules sent flying', group: 'animal' }, roast: 'Singed a mule!' };
-
-  // ---------- buildings
-  const gompa = f('gompa'), stupa = f('stupa'), bridge = f('suspensionBridge'), village = f('village');
-  if (gompa) B.gompa(gompa.x, gompa.z, gompa.yaw || 0, gompa.w || 16, gompa.d || 12);
-  if (stupa) B.stupa(stupa.x, stupa.z, 0, 1);
-  if (bridge) B.suspensionBridge(bridge.x0, bridge.z0, bridge.y0, bridge.x1, bridge.z1, bridge.y1);
-  const houses = village ? village.houses || [] : [];
-  for (const h of houses) {
-    if (h.kind === 'tin') B.tinShed(h.x, h.z, h.yaw, h.w, h.d);
-    else B.stoneHouse(h.x, h.z, h.yaw, h.w, h.d, h.kind === 'lodge');
-  }
-  for (const w of all('maniWall')) { const pts = featurePoints(w); if (pts && pts.length > 1) B.maniWall(pts); }
-  // prayer flags (no collider: the tyre goes through them; they are drawn with the other fixed extras)
-  const fl = f('prayerFlags');
-  for (const l of fl ? fl.lines || [] : []) B.flagLine(P.extras.fixed, l.a, l.b, mat, THREE);
-  // ---------- walls across the runs, before anything else is set down: dry stone walls along the terrace lips and field
-  // walls down the sides of the fields (the village keeps its goats and buffalo out of the millet). They smash: stuffAreas.js
-  contourFences(P, K, { kinds: [{ wall: 'dryStoneWall', name: 'Dry stone wall' }], gap: [120, 150], half: 90, side: [35, 55], sideKind: { wall: 'fieldWall', name: 'Field wall' },
-    stop: new Set(['water', 'scrub', 'sand', 'shell']) });
-  // ---------- on the runs, between the walls: a set piece every 45-70 m (runPieces). Only things a tyre goes through or
-  // knocks flying (pumpkins burst at a touch; baskets, packs and drums are light): a prayer wheel or a millet stack stood
-  // across the line stopped a car tyre dead, measured on Kumano's equivalents.
-  runPieces(P, K, [
-    // pumpkins left out on the terrace edge
-    (x, z, ax, az, fx, fz) => { rowAcross(K, 'pumpkin', x, z, ax, az, 7, 1.8); rowAcross(K, 'pumpkin', x + fx * 2.5, z + fz * 2.5, ax, az, 6, 1.8); },
-    // porters resting: their doko and the trekkers' packs
-    (x, z, ax, az, fx, fz) => { rowAcross(K, 'doko', x, z, ax, az, 5, 2.2, { r: 0.4 }); rowAcross(K, 'trekkerPack', x + fx * 3, z + fz * 3, ax, az, 4, 2.4, { r: 0.3 }); },
-    // the water drums carried up for the lodge
-    (x, z, ax, az, fx, fz) => { rowAcross(K, 'waterDrum', x, z, ax, az, 6, 2.0, { r: 0.3 }); rowAcross(K, 'pumpkin', x + fx * 3, z + fz * 3, ax, az, 4, 2.4); },
-    // the kitchen's gas, waiting to be carried up, with the baskets it came in
-    (x, z, ax, az, fx, fz) => { rowAcross(K, 'gasCylinder', x, z, ax, az, 2, 3.0, { r: 0.2 }); rowAcross(K, 'doko', x - fx * 3, z - fz * 3, ax, az, 5, 2.2, { r: 0.4 }); },
-  ]);
-
-  // ---------- the gompa: a row of prayer wheels along its front, butter-lamp drums, monks' doko
-  if (gompa) {
-    const y = gompa.yaw || 0, hz = (gompa.d || 12) / 2;
-    for (let k = 0; k < 12; k++) { const p = local(gompa.x, gompa.z, y, -5.5 + k, hz + 2.2); put('prayerWheel', p.x, p.z, 0, { r: 0.3, force: true }); }
-    for (const [lx, lz, t] of [[9.5, 2, 'waterDrum'], [9.5, 3, 'waterDrum'], [-9.5, 2, 'doko'], [-9.5, -2, 'gasCylinder'], [10, -3, 'redDrum'], [10.8, -3.4, 'redDrum']]) {
-      const p = local(gompa.x, gompa.z, y, lx, lz); put(t, p.x, p.z, 0, { r: 0.4 });
-    }
-    animalHerd('person', gompa.x, gompa.z + hz + 8, 6, 2, { look: 'porter', name: 'Monk' });
-  }
-  // the stupa: prayer wheels round its base, butter-lamp drums, trekkers taking photos
-  if (stupa) {
-    for (let k = 0; k < 16; k++) { const a = k / 16 * TAU; put('prayerWheel', stupa.x + Math.cos(a) * 6.6, stupa.z + Math.sin(a) * 6.6, 0, { r: 0.3, force: true }); }
-    animalHerd('person', stupa.x, stupa.z, 14, 3, PEOPLE.trekker);
-  }
-
-  // ---------- the village: blue water drums (the barrels of the hills), doko, gas, millet stacks, packs at the lodges
-  for (const h of houses) {
-    const y = h.yaw, hx = h.w / 2, hz = h.d / 2;
-    const spots = [[hx + 1.6, hz - 0.5], [hx + 1.6, -hz + 0.8], [-hx - 1.6, hz - 0.5], [-hx - 1.6, -hz + 0.8], [0, -hz - 2], [hx - 1, hz + 2.6], [-hx + 1, hz + 2.6], [hx + 3.2, 0], [-hx - 3.2, 0]];
-    for (let i = spots.length - 1; i > 0; i--) { const j = rng.int(0, i); const t = spots[i]; spots[i] = spots[j]; spots[j] = t; }
-    const kinds = h.kind === 'lodge'
-      ? ['trekkerPack', 'trekkerPack', 'waterDrum', 'gasCylinder', 'redDrum', 'doko', 'oilDrum']
-      : h.kind === 'tin' ? ['waterDrum', 'oilDrum', 'gasCylinder', 'redDrum'] : ['waterDrum', 'doko', 'milletStack', 'redDrum', 'gasCylinder', 'pumpkin'];
-    let n = 0;
-    for (const [lx, lz] of spots) {
-      if (n >= kinds.length) break;
-      const type = kinds[n], p = local(h.x, h.z, y, lx, lz);
-      if (put(type, p.x, p.z, y, { r: type === 'milletStack' ? 1.0 : 0.35 })) {
-        n++;
-        if (type === 'waterDrum' || type === 'redDrum') for (let k = 0; k < rng.int(1, 3); k++) { const q = local(h.x, h.z, y, lx + rng.range(-1, 1), lz + rng.range(-1, 1)); put(type, q.x, q.z, 0, { r: 0.3 }); }
-      }
-    }
-    if (h.kind === 'lodge') animalHerd('person', h.x, h.z, h.w, rng.int(1, 3), PEOPLE.trekker);
-    else if (rng.chance(0.5)) animalHerd('person', h.x, h.z, h.w, 1, PEOPLE.villager);
-    if (rng.chance(0.4)) animalHerd('chicken', h.x, h.z, h.w, rng.int(3, 6));
-    if (rng.chance(0.25)) animalHerd('goat', h.x, h.z, h.w + 4, rng.int(2, 3));
-    if (rng.chance(0.2)) animalHerd('dog', h.x, h.z, h.w, 1, { name: 'Village dog' });
-    if (rng.chance(0.3)) animalHerd('cow', h.x, h.z, h.w + 6, 1, BUFFALO);
-  }
-  // the trails: porters and mules on them, trekkers resting beside them with their packs
-  for (const r of P.roads) {
-    for (let k = 0; k < Math.min(10, r.pts.length / 20); k++) {
-      const p = r.pts[rng.int(0, r.pts.length - 1)];
-      const who = rng.pick(['porter', 'porter', 'trekker', 'mule']);
-      if (who === 'mule') animalHerd('alpaca', p.x, p.z, 6, rng.int(2, 4), MULE);
-      else animalHerd('person', p.x, p.z, 6, 1, PEOPLE[who]);
-      if (rng.chance(0.4)) put(rng.pick(['trekkerPack', 'doko', 'waterDrum']), p.x + rng.range(-8, 8), p.z + rng.range(-8, 8), rng.range(0, TAU), { r: 0.4 });
-    }
-  }
-
-  // ---------- the terraces: millet stacks on the treads, doko left at the end of a row, buffalo grazing the stubble
-  let stacks = 0, dk = 0, people = 0;
-  for (let t = 0; t < 7000 && stacks < 110; t++) {
-    const x = rng.range(-900, 900), z = rng.range(-700, 600);
-    if (tm(x, z) < 0.8 || groundId(x, z) !== 'pasture') continue;
-    if (Math.abs(T.heightAt(x + 1.2, z) - T.heightAt(x - 1.2, z)) > 0.5 || Math.abs(T.heightAt(x, z + 1.2) - T.heightAt(x, z - 1.2)) > 0.5) continue;
-    if (put('milletStack', x, z, rng.range(0, TAU), { r: 1.0, maxSlope: 0.3 })) {
-      stacks++;
-      if (dk < 60 && rng.chance(0.5) && put('doko', x + rng.range(-3, 3), z + rng.range(-3, 3), 0, { r: 0.4, maxSlope: 0.35 })) dk++;
-      if (people < 12 && rng.chance(0.1)) people += animalHerd('person', x, z, 6, 1, PEOPLE.villager);
-      if (rng.chance(0.05)) animalHerd('cow', x, z, 20, rng.int(2, 3), BUFFALO, false);
-    }
-  }
-  // yaks up on the ridge, goats on the steep grass
-  for (let t = 0, herds = 0; t < 500 && herds < 4; t++) {
-    const x = rng.range(-900, 900), z = rng.range(650, 980);
-    if (T.heightAt(x, z) < 380 || slope(x, z) > 0.6) continue;
-    if (animalHerd('cow', x, z, 22, rng.int(3, 6), YAK, true) >= 2) herds++;
-  }
-  for (let t = 0, herds = 0; t < 500 && herds < 6; t++) {
-    const x = rng.range(-950, 950), z = rng.range(-650, 900), s = slope(x, z);
-    if (s < 0.35 || s > 0.8 || groundId(x, z) !== 'longGrass') continue;
-    if (animalHerd('goat', x, z, 14, rng.int(3, 5), {}, true) >= 2) herds++;
-  }
-  animalHerd('magpie', 0, 200, 300, 10, { look: 'crow', name: 'House crow', award: { key: 'crow', pts: 150, hit: 'Got the crow!', line: 'Crows got', group: 'animal' }, roast: 'Toasted a crow!' });
-
-  // ---------- trees: the forest patches the hill reports, then a sprinkle over the open grass
-  const SP = { rhododendron: 'rhododendron', pine: 'deodar', alder: 'alder', bamboo: 'bamboo' };
-  const patches = all('forest');
-  let area = 0;
-  for (const p of patches) area += p.r * p.r;
-  const BUDGET = 2100;
-  for (const p of patches) {
-    const sp = SP[p.species] || 'alder', n = Math.round(BUDGET * (p.r * p.r) / Math.max(1, area));
-    const gap = sp === 'bamboo' ? 1.6 : 2.8;
-    for (let t = 0, made = 0; t < n * 4 && made < n; t++) {
-      const a = rng.range(0, TAU), d = Math.sqrt(rng.next()) * p.r;
-      const x = p.x + Math.cos(a) * d, z = p.z + Math.sin(a) * d;
-      // (a few of another kind among them)
-      const kind = sp === 'rhododendron' && rng.chance(0.2) ? 'deodar' : sp === 'deodar' && rng.chance(0.15) ? 'rhododendron' : sp;
-      if (tree(kind, x, z, p.name ? p.name.toLowerCase() : 'forest', gap, 1.3)) made++;
-    }
-  }
-  for (let t = 0, n = 0; t < 3000 && n < 260; t++) {
-    const x = rng.range(-950, 950), z = rng.range(-950, 950);
-    if (groundId(x, z) !== 'longGrass' || tm(x, z) > 0.2) continue;
-    const hh = T.heightAt(x, z);
-    if (tree(hh > 300 ? 'rhododendron' : hh > 120 ? (rng.chance(0.5) ? 'alder' : 'deodar') : 'bamboo', x, z, 'hillside', 3, 1.2)) n++;
-  }
-  for (const h of houses) if (rng.chance(0.4)) { const a = rng.range(0, TAU), d = rng.range(h.w, h.w * 1.6); tree(rng.chance(0.5) ? 'bamboo' : 'alder', h.x + Math.cos(a) * d, h.z + Math.sin(a) * d, 'garden', 2.5); }
-}
-
-const LAYOUTS = { kumano: layoutKumano, ghandruk: layoutGhandruk };
+// (Nepal 1.30: the Khumbu, props/khumbu.js; the kit keeps its old name, 'ghandruk': saved progress and two-player messages know the place by it)
+const LAYOUTS = { kumano: layoutKumano, ghandruk: (P, feats, K, B) => layoutKhumbu(P, feats, K, B, { contourFences, runPieces, rowAcross }) };
 
 // ====================================================================================================== roaming stuff
 /**

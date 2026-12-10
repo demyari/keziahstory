@@ -4,7 +4,7 @@
 //   placeWords(siteId) -> { water, waterLong, splash: [headlines], splashLabel, waterLine, waterMedal, waterMedalDesc,
 //                           legend, fenceWon: [headlines], waterFeat }
 //   waterFeat: whether reaching the water is the rare 'All the way down' feat. Its rarity (featRarity.js) was measured
-//   at Awhitu, where few throws reach the harbour; at Ghandruk 1 throw in 3 from some spots reaches the river.
+//   at Awhitu, where few throws reach the harbour; at Ghandruk (now Khumbu) 1 throw in 3 from some spots reaches the river.
 import { areaOfSite } from '../world/areas.js';
 
 export const PLACE_WORDS = {
@@ -19,9 +19,9 @@ export const PLACE_WORDS = {
     legend: 'Fuji Legend', fenceWon: ['The wall won', 'The stone wall wins'], waterFeat: false,
   },
   ghandruk: {
-    water: 'the Modi Khola', waterLong: 'the Modi Khola', splash: ['Into the Modi Khola!', 'River splashdown!', 'Gone fishing!'],
-    splashLabel: 'SPLASH! Into the Modi Khola!', waterLine: ['River splashdown', 'Modi Khola'], waterMedal: 'River Hero',
-    legend: 'Ghandruk Legend', fenceWon: ['The wall won', 'The stone wall wins'], waterFeat: false,
+    water: 'the Dudh Kosi', waterLong: 'the Dudh Kosi', splash: ['Into the Dudh Kosi!', 'River splashdown!', 'Gone fishing!'],
+    splashLabel: 'SPLASH! Into the Dudh Kosi!', waterLine: ['River splashdown', 'Dudh Kosi'], waterMedal: 'River Hero',
+    legend: 'Khumbu Legend', fenceWon: ['The wall won', 'The stone wall wins'], waterFeat: false,
   },
   kenepuru: {
     water: 'the Sound', waterLong: 'Kenepuru Sound', splash: ['Into the Sound!', 'Kenepuru splashdown!', 'Gone fishing!'],

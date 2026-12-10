@@ -26,13 +26,14 @@ const HONK_COOL = 1.6;
 const MOVING_IN = 2;         // m/s: a tyre going into a vehicle at least this fast did the hitting (and scores the honk)
 const TURN = 3;              // s: turning round at the end of a road or a stretch of farm track
 const SNAP = 1;              // s: a watcher's traffic clock further out than this jumps to the thrower's (16 m at car speed)
+const FLY_GONE = 5300;       // m: the plane turns round out here, past the fog's reach (4200 m) from anywhere on the map
 const EDGE = EDGE_WALL.gate - 0.25;   // m: past this a vehicle has gone into a gateway in the edge wall, out of sight (edgeWall.js)
 const SOFT = { mu: 0.5, restitution: 0.25, stiffness: 6.0e4, damping: 3.0e3 };
 const G = 9.81;
 const RIDE = 0.03;           // m: wheels sit this far above the ground's own height (the drawn hill is a coarser cut of it)
 const _off = new THREE.Vector3();
 // where the driver sits (forward, up, right of the vehicle's origin): head under the roof, on the right (NZ)
-const CAR_SEAT = [0.0, -0.05, 0.4], UTE_SEAT = [0.75, 0.32, 0.42];
+const CAR_SEAT = [0.0, -0.05, 0.4], UTE_SEAT = [0.75, 0.32, 0.42], BIG_SEAT = [2.2, 0.9, 0.5];
 const TAU = Math.PI * 2;
 
 // size of the solid box (half extents), how fast it goes, what it is called and what blowing it up scores
@@ -52,6 +53,15 @@ export const VEHICLE = {
   // (1.28, Fuji: three cars of shinkansen on the embankment. Unstoppable: a tyre that meets it is flung, the train runs on)
   train: { hx: 37.5, hy: 1.9, hz: 1.7, y: 1.8, speed: 36, name: 'Bullet train', boom: 0, rail: true, unstoppable: true,
     award: { key: 'trainHit', pts: 1500, hit: 'HIT BY THE BULLET TRAIN!!', line: 'Bullet train hits', group: 'farm' } },
+  // (1.30, Nepal: the valley highway's painted Tata trucks and buses, the Twin Otter in and out of Lukla, rafts on the river)
+  truck: { hx: 3.9, hy: 1.5, hz: 1.2, y: 1.5, speed: 11, name: 'Tata truck', boom: 11,
+    award: { key: 'truckBoom', pts: 1300, hit: 'BLEW UP A TATA TRUCK!! Horn OK Please', line: 'Trucks blown up', group: 'farm', destructive: true, cost: 60000 } },
+  bus: { hx: 5.2, hy: 1.6, hz: 1.25, y: 1.6, speed: 10, name: 'Night bus', boom: 11,
+    award: { key: 'busBoom', pts: 1400, hit: 'BLEW UP THE BUS!! Everyone got off first', line: 'Buses blown up', group: 'farm', destructive: true, cost: 90000 } },
+  plane: { hx: 7.9, hy: 1.6, hz: 1.0, y: 1.7, speed: 30, name: 'Twin Otter', boom: 0, fly: true, unstoppable: true,
+    award: { key: 'planeHit', pts: 1600, hit: 'CLIPPED BY THE PLANE!!', line: 'Plane hits', group: 'farm' } },
+  raft: { hx: 2.4, hy: 0.45, hz: 1.0, y: 0.25, speed: 4.5, name: 'River raft', boom: 6, boat: true,
+    award: { key: 'raftBoom', pts: 1000, hit: 'Popped the raft!! Everybody swims', line: 'Rafts popped', group: 'farm', destructive: true, cost: 8000 } },
 };
 const DRIVER_FLY = { key: 'driverFly', pts: 500, hit: 'The driver went flying! They are fine', line: 'Drivers sent flying', group: 'farm' };
 const HONK = { key: 'honked', pts: 60, hit: 'Honked at and shoved', line: 'Honked at', group: 'farm' };
@@ -195,6 +205,86 @@ function yachtGeo() {
   g.add(jib, null, 0xe84a3a);
   return g.build();
 }
+/** A Tata truck (faces +X): the bonneted cab painted every colour, the high wooden body, the lettering board over the cab. */
+const TATA_PAINT = [0xe8b21a, 0xd8401e, 0x2e8a4a, 0x2a5ab8, 0xc8281e];
+function truckGeo(paint) {
+  const g = new GeoBuilder();
+  // the cab and bonnet seen side on
+  prism(g, [[1.6, 0.6], [3.85, 0.6], [3.9, 1.35], [3.3, 1.55], [2.75, 1.6], [2.65, 2.75], [1.6, 2.8]], 2.3, paint);
+  prism(g, [[1.75, 1.85], [2.62, 1.85], [2.62, 2.6], [1.75, 2.62]], 2.34, GLASS);
+  pane(g, 2.75, 1.6, 2.65, 2.75, 2.0, GLASS);
+  g.add(new THREE.BoxGeometry(0.5, 0.5, 2.4), mat(2.2, 3.0, 0), 0xf2c21a);                         // the board over the cab
+  g.add(new THREE.BoxGeometry(0.05, 0.26, 2.0), mat(2.46, 3.0, 0), 0xc8281e);
+  // the body: deck, tall wooden sides painted in panels, the tailboard with HORN OK PLEASE
+  g.add(new THREE.BoxGeometry(5.2, 0.2, 2.4), mat(-1.05, 1.2, 0), DARK);
+  for (const z of [1.17, -1.17]) {
+    g.add(new THREE.BoxGeometry(5.2, 1.5, 0.08), mat(-1.05, 2.0, z), 0x8a5a2a);
+    for (const [x, c] of [[-3.0, 0xd8401e], [-1.9, 0x2e8a4a], [-0.8, 0xe8b21a], [0.3, 0x2a5ab8]]) g.add(new THREE.BoxGeometry(0.9, 0.9, 0.02), mat(x, 2.05, z * 1.04), c);
+  }
+  g.add(new THREE.BoxGeometry(0.08, 1.5, 2.4), mat(-3.62, 2.0, 0), 0xe8b21a);
+  g.add(new THREE.BoxGeometry(0.02, 0.3, 1.6), mat(-3.67, 2.1, 0), 0xc8281e);
+  g.add(new THREE.BoxGeometry(5.2, 0.5, 2.2), mat(-1.05, 2.5, 0), 0x5a6a3a);                        // a load under a tarp
+  g.add(new THREE.BoxGeometry(7.4, 0.4, 1.6), mat(0.1, 0.75, 0), 0x2a2a2e);                         // chassis
+  ends(g, 3.9, -3.68, 0.9, 1.1);
+  for (const x of [2.9, -1.6, -2.7]) for (const z of [1.0, -1.0]) wheel(g, x, z, 0.52, 0.34);
+  return g.build();
+}
+/** A bus: long and tall, two-tone, a roof rack piled with bags (faces +X). */
+function busGeo(paint) {
+  const g = new GeoBuilder();
+  prism(g, [[-5.2, 0.55], [5.2, 0.55], [5.25, 1.5], [5.05, 2.85], [-5.2, 2.85]], 2.4, paint);
+  g.add(new THREE.BoxGeometry(10.3, 0.5, 2.44), mat(0, 1.15, 0), 0xf2f2ee);                         // the stripe along it
+  prism(g, [[-4.8, 1.75], [4.6, 1.75], [4.6, 2.55], [-4.8, 2.55]], 2.44, GLASS);
+  pane(g, 5.25, 1.5, 5.05, 2.85, 2.1, GLASS);
+  g.add(new THREE.BoxGeometry(8.6, 0.12, 2.0), mat(-0.4, 3.0, 0), DARK);                           // the roof rack
+  for (const [x, z, c] of [[-3.5, 0.4, 0xc8281e], [-2.4, -0.5, 0x2a5ab8], [-1.2, 0.3, 0x3a7a3a], [0.2, -0.3, 0xe8b21a], [1.6, 0.5, 0x8a5a2a], [2.8, -0.4, 0xd8401e]])
+    g.add(new THREE.BoxGeometry(1.0, 0.55, 0.8), mat(x, 3.33, z), c);
+  ends(g, 5.25, -5.2, 0.95, 1.12);
+  for (const x of [3.6, -3.4]) for (const z of [1.02, -1.02]) wheel(g, x, z, 0.5, 0.32);
+  return g.build();
+}
+/** The Twin Otter (faces +X): the boxy fuselage, the high straight wing, two engines, the fixed undercarriage, the tail. */
+function planeGeo() {
+  const g = new GeoBuilder();
+  const WHITE = 0xf4f4f0, RED = 0xc8281e, BLUE = 0x1e4fa8;
+  prism(g, [[-7.6, 1.9], [-3.0, 1.0], [4.4, 1.0], [6.4, 1.3], [7.9, 1.9], [7.4, 2.5], [5.6, 2.95], [4.4, 3.0], [-3.0, 3.0], [-7.6, 2.7]], 1.8, WHITE);
+  g.add(new THREE.BoxGeometry(11.5, 0.22, 1.84), mat(-0.5, 1.55, 0), RED);                          // the cheat line
+  prism(g, [[5.65, 2.55], [6.85, 2.2], [7.3, 2.35], [6.0, 2.85]], 1.5, GLASS);                       // cockpit glass
+  for (const x of [-1.5, 0, 1.5, 3.0]) for (const z of [0.91, -0.91]) g.add(new THREE.BoxGeometry(0.6, 0.45, 0.02), mat(x, 2.3, z), GLASS);
+  g.add(new THREE.BoxGeometry(2.0, 0.22, 19.8), mat(2.6, 3.15, 0), WHITE);                          // the wing
+  g.add(new THREE.BoxGeometry(2.02, 0.05, 6), mat(2.6, 3.28, 7.4), RED);
+  g.add(new THREE.BoxGeometry(2.02, 0.05, 6), mat(2.6, 3.28, -7.4), RED);
+  for (const z of [3.0, -3.0]) {
+    g.add(new THREE.CylinderGeometry(0.45, 0.4, 3.0, 8), mat(3.6, 2.95, z, 0, 0, Math.PI / 2), WHITE);   // engine
+    g.add(new THREE.CylinderGeometry(0.12, 0.12, 0.3, 6), mat(5.2, 2.95, z, 0, 0, Math.PI / 2), DARK);
+    g.add(new THREE.BoxGeometry(0.06, 2.6, 0.22), mat(5.32, 2.95, z), DARK);                         // the propeller, still
+    g.add(new THREE.BoxGeometry(0.4, 1.4, 0.08), mat(2.8, 2.3, z * 0.5, z > 0 ? 0.5 : -0.5, 0, 0), STEEL_GREY);   // wing strut
+  }
+  // the tail: fin and tailplane
+  prism(g, [[-7.6, 2.6], [-5.6, 2.9], [-6.6, 5.0], [-7.7, 5.0]], 0.15, BLUE);
+  g.add(new THREE.BoxGeometry(1.5, 0.12, 6.4), mat(-6.8, 2.9, 0), WHITE);
+  // the fixed undercarriage: the nose wheel and the main legs
+  g.add(new THREE.CylinderGeometry(0.05, 0.05, 0.9, 5), mat(5.6, 0.75, 0), STEEL_GREY);
+  wheel(g, 5.6, 0, 0.32, 0.2);
+  for (const z of [1.6, -1.6]) { g.add(new THREE.BoxGeometry(0.12, 1.2, 1.6), mat(0.6, 0.85, z * 0.6, z > 0 ? -0.75 : 0.75, 0, 0), STEEL_GREY); wheel(g, 0.6, z, 0.42, 0.28); }
+  return g.build();
+}
+const STEEL_GREY = 0x8a9096;
+/** A white-water raft: the orange tube, six paddlers in red helmets and blue jackets (faces +X). */
+function raftGeo() {
+  const g = new GeoBuilder();
+  for (const z of [0.82, -0.82]) g.add(new THREE.CylinderGeometry(0.28, 0.28, 4.4, 8), mat(0, 0.28, z, 0, 0, Math.PI / 2), 0xf28a1a);
+  for (const x of [2.2, -2.2]) g.add(new THREE.CylinderGeometry(0.28, 0.28, 1.9, 8), mat(x, 0.28, 0, Math.PI / 2, 0, 0), 0xf28a1a);
+  g.add(new THREE.BoxGeometry(4.2, 0.1, 1.6), mat(0, 0.08, 0), 0x2a2a2e);
+  for (const x of [1.3, 0, -1.3]) for (const z of [0.72, -0.72]) {
+    g.add(new THREE.BoxGeometry(0.3, 0.5, 0.32), mat(x, 0.75, z), 0x2a5ab8);
+    g.add(new THREE.IcosahedronGeometry(0.15, 0), mat(x, 1.12, z), 0xe2ad88);
+    g.add(new THREE.SphereGeometry(0.16, 6, 4, 0, TAU, 0, Math.PI / 2), mat(x, 1.17, z), 0xc8281e);
+    g.add(new THREE.BoxGeometry(0.06, 0.06, 1.0), mat(x + 0.1, 0.7, z * 1.5, 0.6 * Math.sign(z), 0, 0), 0xf2c21a);
+  }
+  g.add(new THREE.BoxGeometry(0.3, 0.6, 0.3), mat(-2.0, 0.8, 0), 0x2a5ab8);                          // the guide at the back
+  return g.build();
+}
 /** The driver: blue singlet, black shorts, gumboots. Feet at y = 0, facing +X. seated: legs forward. */
 function driverGeo(seated, hat) {
   const g = new GeoBuilder();
@@ -220,6 +310,16 @@ function makeRoute(pts, loop) {
   for (let i = 1; i < n; i++) r.pts[i].s = r.pts[i - 1].s + Math.hypot(r.pts[i].x - r.pts[i - 1].x, r.pts[i].z - r.pts[i - 1].z);
   r.len = r.pts[n - 1].s + (loop ? Math.hypot(r.pts[0].x - r.pts[n - 1].x, r.pts[0].z - r.pts[n - 1].z) : 0);
   return r;
+}
+/** The distance along a paced route (makeRoute + r.tau) at tau taxiing metres along it. */
+function tauToS(r, tau) {
+  const P = r.pts, n = P.length, tt = r.tau;
+  if (tau <= 0) return 0;
+  if (tau >= tt[n - 1]) return r.len;
+  let lo = 0, hi = n - 1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (tt[m] <= tau) lo = m; else hi = m; }
+  const u = tt[hi] > tt[lo] ? (tau - tt[lo]) / (tt[hi] - tt[lo]) : 0;
+  return P[lo].s + (P[hi].s - P[lo].s) * u;
 }
 /** Where s along the route is: writes out.x, out.z, out.dx, out.dz. */
 function routeAt(r, s, out) {
@@ -327,7 +427,7 @@ export class TrafficSystem {
         wx: 0, wy: 0, wz: 0, wt: 0, ns: false, bob: opts.bob || 0, sys: this,
         driver: null, dState: 'in', dx0: 0, dy: 0, dz0: 0, dvx: 0, dvy: 0, dvz: 0, dspin: 0, dt: 0,
       };
-      v.mesh = new THREE.Mesh(geo(kind + paint, () => ({ car: carGeo, ute: uteGeo, quad: quadGeo, tinny: tinnyGeo, launch: launchGeo, yacht: yachtGeo, train: trainGeo })[kind](paint)), M.lambert);
+      v.mesh = new THREE.Mesh(geo(kind + paint, () => ({ car: carGeo, ute: uteGeo, quad: quadGeo, tinny: tinnyGeo, launch: launchGeo, yacht: yachtGeo, train: trainGeo, truck: truckGeo, bus: busGeo, plane: planeGeo, raft: raftGeo })[kind](paint)), M.lambert);
       v.mesh.name = 'traffic:' + kind;
       // cars and utes: a close model and a far one beside this middle one (carModels.js); the eye picks (_lod)
       if (kind === 'car' || kind === 'ute') {
@@ -372,7 +472,14 @@ export class TrafficSystem {
         if (road.hide) r.hide = road.hide;
         this._swerves(r, lane);
         this._noMeet(r);
-        for (let k = 0; k < (road.cars ?? 4); k++) add(k % 4 === 2 ? 'ute' : 'car', r, { lane, paint: CAR_PAINT[(k * 3 + 1) % CAR_PAINT.length], speed: VEHICLE.car.speed, driver: 'car', dOff: k % 4 === 2 ? UTE_SEAT : CAR_SEAT, giveFrac: road.giveFrac });
+        // (all going the same speed on one road, so none ever catches another up: the slowest kind on it sets the pace)
+        const mix = road.mix && road.mix.length ? road.mix : null;
+        const pace = mix ? Math.min(...mix.map((m) => (VEHICLE[m] || VEHICLE.car).speed)) : VEHICLE.car.speed;
+        for (let k = 0; k < (road.cars ?? 4); k++) {
+          const kind = mix ? (VEHICLE[mix[k % mix.length]] ? mix[k % mix.length] : 'car') : k % 4 === 2 ? 'ute' : 'car';
+          const paint = kind === 'truck' || kind === 'bus' ? TATA_PAINT[(k * 2 + 1) % TATA_PAINT.length] : CAR_PAINT[(k * 3 + 1) % CAR_PAINT.length];
+          add(kind, r, { lane, paint, speed: pace, driver: 'car', dOff: kind === 'ute' ? UTE_SEAT : kind === 'car' ? CAR_SEAT : BIG_SEAT, giveFrac: road.giveFrac });
+        }
       } else if (road.cars !== 0) {
         // the farm track has gates across it: the farmer works the two longest stretches between them
         const parts = this._between(r, pts).sort((a, b) => b.len - a.len);
@@ -390,6 +497,35 @@ export class TrafficSystem {
       r.railY = Number.isFinite(f.y) ? f.y : T.heightAt(pts[0].x, pts[0].z);
       this.routes.push(r);
       for (let k = 0; k < 2; k++) add('train', r, { lane: 2.2 });
+    }
+    // the plane: in and out along its flight path (traffic and flight both run there and back: it lands up the runway
+    // and takes off down it, as at Lukla), its height at each point of the path given with it
+    for (const f of T.features || []) {
+      if (f.type !== 'flightPath') continue;
+      const pts = featurePoints(f);
+      if (!pts || pts.length < 2 || !Array.isArray(f.ys) || f.ys.length !== pts.length) continue;
+      const r = makeRoute(pts, false);
+      r.ys = Float32Array.from(f.ys);
+      // (pace: how much faster than its taxiing speed it goes there; tau is the route measured in taxiing metres, so a
+      // clock time still gives one place on it, the same on both phones)
+      if (Array.isArray(f.pace) && f.pace.length === pts.length && f.pace.every((v) => v > 0.2 && v < 10)) {
+        r.tau = new Float32Array(pts.length);
+        for (let k = 1; k < pts.length; k++) r.tau[k] = r.tau[k - 1] + (r.pts[k].s - r.pts[k - 1].s) * 2 / (f.pace[k - 1] + f.pace[k]);
+        r.tlen = r.tau[pts.length - 1];
+      }
+      this.routes.push(r);
+      add('plane', r, {});
+    }
+    // rafts down the river and back (the river leaves the map at both ends: they turn round out of sight)
+    for (const f of T.features || []) {
+      if (f.type !== 'river') continue;
+      const pts = (featurePoints(f) || []).filter((p) => Math.abs(p.x) < 1100 && Math.abs(p.z) < 1100);
+      if (pts.length < 2) continue;
+      const r = makeRoute(pts, false);
+      if (r.len < 300) continue;
+      r.water = Number.isFinite(f.waterY) ? f.waterY : null;
+      this.routes.push(r);
+      for (let k = 0; k < 3; k++) add('raft', r, { bob: 1, lane: 3 });       // (keeping to one side: the ones coming the other way pass 6 m off)
     }
     // boats: two out on the Tasman beyond the beach, two on the harbour
     const loops = [['launch', -960, 150, 40, 260, 0.05], ['tinny', -945, 650, 25, 140, -0.08], ['yacht', -300, -910, 200, 45, 0.05], ['yacht', 450, -945, 160, 35, -0.04], ['tinny', 100, -880, 90, 40, 0], ['launch', 820, -930, 120, 50, 0.3]];
@@ -485,10 +621,12 @@ export class TrafficSystem {
     const rng = new Rng((this.seed * 2654435761) ^ 0x7a11);
     for (let k = 0; k < this.list.length; k++) {
       const v = this.list[k], r = v.route;
-      const C = r.loop ? r.len : r.len * 2 + 2 * v.speed * TURN;
+      const C = r.loop ? r.len : (r.tau ? r.tlen : r.len) * 2 + 2 * v.speed * TURN;
       v.s0 = rng.next() * C;
       // (the second train on the line runs half a round behind the first: always the other way, never inside it)
       if (r.railY !== undefined && k > 0 && this.list[k - 1].route === r) { v.s0 = (this.list[k - 1].s0 + C / 2) % C; continue; }
+      // (the rafts down a river: a third of a round apart, so two going the same way are never on top of each other)
+      if (r.water !== undefined && k > 0 && this.list[k - 1].route === r) { v.s0 = (this.list[k - 1].s0 + C / 3) % C; continue; }
       if (r.loop || !r.noMeet) continue;
       for (let tries = 0; tries < 400 && !this._clear(v, k); tries++) v.s0 = rng.next() * C;
     }
@@ -551,12 +689,13 @@ export class TrafficSystem {
     if (r.loop) s = ((v.s0 + v.speed * t) % r.len + r.len) % r.len;
     else {
       // there and back, with a turn at each end: TURN seconds standing at the end, swinging round across the road
-      const L = r.len, P = v.speed * TURN, C = 2 * L + 2 * P;
+      const L = r.tau ? r.tlen : r.len, P = v.speed * TURN, C = 2 * L + 2 * P;
       const u = ((v.s0 + v.speed * t) % C + C) % C;
       if (u < L) s = u;
       else if (u < L + P) { s = L; turn = (u - L) / P; }
       else if (u < 2 * L + P) { s = 2 * L + P - u; back = true; }
       else { s = 0; turn = (u - 2 * L - P) / P; back = true; }
+      if (r.tau) s = tauToS(r, s);
     }
     routeSmooth(r, s, _at);
     let dx = _at.dx, dz = _at.dz;
@@ -579,7 +718,17 @@ export class TrafficSystem {
     v.dx = dx; v.dz = dz;
     v.yaw = Math.atan2(-dz, dx);
     const T = this.terrain;
-    if (S.boat) { v.y = (this.props.waterLevel || 0) + 0.12 * Math.sin(this.t * 1.3 + v.idx * 2.1); v.pitch = 0; v.roll = 0; }
+    if (S.boat) { v.y = (r.water ?? (this.props.waterLevel || 0)) + 0.12 * Math.sin(this.t * 1.3 + v.idx * 2.1); v.pitch = 0; v.roll = 0; }
+    else if (S.fly) {
+      // (the height along its path, and its nose up or down with the climb; on the runway it rolls on its wheels)
+      const ys = r.ys, P2 = r.pts, n = P2.length;
+      let lo = 0, hi = n - 1;
+      if (s >= P2[n - 1].s) lo = n - 2; else while (hi - lo > 1) { const m = (lo + hi) >> 1; if (P2[m].s <= s) lo = m; else hi = m; }
+      const sa = P2[lo].s, sb = P2[Math.min(n - 1, lo + 1)].s, u = sb > sa ? clamp((s - sa) / (sb - sa), 0, 1) : 0;
+      const ya = ys[lo], yb = ys[Math.min(n - 1, lo + 1)];
+      v.y = ya + (yb - ya) * u;
+      v.pitch = Math.atan2((yb - ya) * (back ? -1 : 1), Math.max(1, sb - sa)); v.roll = 0;
+    }
     else if (S.rail) { v.y = r.railY; v.pitch = 0; v.roll = 0; }                 // (on the level track, on past the map's edge too)
     else {
       // standing on its wheels: the road under the front and back axles tips it nose up or down, the road under the
@@ -596,7 +745,8 @@ export class TrafficSystem {
     }
     // past the edge of the map (where the sealed road runs on out of the district) it is out of sight and out of reach
     // (the train: once all of it is past the wall)
-    v.away = Math.max(Math.abs(v.x), Math.abs(v.z)) - (S.rail ? S.hx : 0) > EDGE;
+    // (the plane: once it is so far out in the haze that no one on the map could see it)
+    v.away = Math.max(Math.abs(v.x), Math.abs(v.z)) - (S.rail ? S.hx : 0) > (S.fly ? FLY_GONE : EDGE);
     // (gone into a tunnel where it turns round, out of sight: the road's hide boxes)
     if (r.hide) for (let k = 0; k < r.hide.length && !v.away; k++) { const q = r.hide[k]; if (segDist(v.x, v.z, q.x0, q.z0, q.x1, q.z1) < q.hw) v.away = true; }
     const c = v.collider;
@@ -632,7 +782,7 @@ export class TrafficSystem {
       kx = nx * push + v.vx * 0.3; kz = nz * push + v.vz * 0.3;
     }
     P._event('traffic', { what: 'honk', collider: v.collider, kind: 'traffic', id: 'honk' + v.collider.id + '_' + v.honks, name: v.S.name,
-      x: v.x, y: v.y + 1, z: v.z, kx, ky: train ? 12 : 3.2, kz, boat: !!v.S.boat, train: train || undefined,
+      x: v.x, y: v.y + 1, z: v.z, kx, ky: train ? 12 : 3.2, kz, boat: !!v.S.boat, train: (train && !v.S.fly) || undefined, plane: (train && !!v.S.fly) || undefined,
       // (the train scores however it happened, the tyre into it or it into the tyre)
       award: v.honks > 2 ? undefined : train ? v.S.award : v.tyreIn >= MOVING_IN ? HONK : undefined });
   }

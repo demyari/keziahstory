@@ -178,3 +178,28 @@ To add:
 
 Still to do: the maglev, the cable car, paragliders, the coaster cars and the chairlift chairs moving, deer and
 macaques, cherry trees, snow sheds on the hairpins, an ash landslide.
+
+## Nepal (the Khumbu, 1.30; the area keeps its id 'ghandruk')
+
+### Built in 1.30
+- Lukla's runway: tarmac at 12 % down the hill on its shelf, markings, threshold bars, edge lights that pop, windsocks;
+  the terminal, the tower, the hangar, the apron with the fuel bowser, avgas drums, baggage carts, porters waiting.
+  The Twin Otter taxis, takes off down the runway, flies out over the valley and comes back (it flings the tyre).
+- Base camp on the glacier: expedition tents, the puja altar, oxygen bottles and fuel that go up, the rescue helicopter.
+  The glacier a ragged tongue down to its lake; seracs, blue ice and crevasse ladders that throw the tyre; cairns.
+- The moraine ridge of rubble, cairns along its crest. The landslide: scree chutes, loose boulders, dynamite boxes,
+  gabions holding its toe, the road crew's diggers, warning signs.
+- Namche's lodges (mattress piles, gear racks, solar heaters, dishes), Tengboche's gompa (the great drum, prayer wheels,
+  butter lamps, long horns, the sand mandala, monks), the stupa, chortens, mani walls, prayer flag lines.
+- The valley highway: trucks and buses, tea houses with chai stalls and petrol in bottles, speed humps, milestones.
+  The mule trail with porters and mule trains. Rafts on the Dudh Kosi, hot springs and kayaks on its banks.
+- 232 farms over the open hill (khumbuFields.js): potato fields in stone walls, mustard with beehives, buckwheat stooks,
+  barley with straw heaps, marigolds with a Tihar firecracker stall, rice terraces with channels, polytunnels, apple
+  orchards, round yak pens with their herders' huts, school yards with the volleyball net and the Dashain swing,
+  helipads with beacons, water mills whose race throws the tyre, micro-hydro powerhouses that blow.
+- 249 kickers and ski jumps over the whole hill; mossy logs in the forests.
+
+### Still to try
+- A material ropeway across the gorge with loads riding it; a zipline; a suspension bridge the tyre can roll over.
+- Ama Dablam's base, a frozen waterfall, an avalanche cone with snow that slows; a yeti statue (Khumjung's scalp!).
+- A cricket match on the valley floor; a Mani Rimdu dance at the gompa; a porter race on the trail.

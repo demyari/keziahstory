@@ -68,10 +68,10 @@ export const AREAS = [
     },
   },
   {
-    id: 'ghandruk', name: 'Ghandruk', place: 'Annapurna foothills, Nepal',
-    blurb: 'A stone village on a ridge under the Himalaya. Millet terraces, prayer flags and a long drop to the river.',
+    id: 'ghandruk', name: 'Khumbu', place: 'Everest region, Nepal',
+    blurb: 'From base camp on the glacier down past Lukla\'s runway, Namche, the monastery and the rice to the Dudh Kosi. Yaks, prayer flags and a plane to dodge.',
     build: buildGhandruk, kit: 'ghandruk', siteIds: NP_SITES.map((s) => s.id),
-    look: { ...NP_LOOK, groundNames: { pasture: 'Millet terrace', longGrass: 'Hill grass', rock: 'Stone wall', sand: 'River shingle', mud: 'Trail mud' } },
+    look: { ...NP_LOOK, groundNames: { pasture: 'Terrace', longGrass: 'Hill grass', rock: 'Moraine rock', sand: 'Glacial silt', mud: 'Trail mud', shell: 'Glacier ice', ash: 'Scree', scrub: 'Juniper' } },
   },
   {
     id: 'kenepuru', name: 'Kenepuru', place: 'Marlborough Sounds, Aotearoa',

@@ -293,7 +293,7 @@ test('big lob headline', () => {
 
 test("another place's result names its own water and legend, not the Manukau and Awhitu (seen in a Nepal capture)", async () => {
   const { rareFeats } = await import('../js/game/highlights.js');
-  const cases = [['npTrail', /Modi Khola/, 'Ghandruk Legend'], ['fjTea', /Kawaguchi/, 'Fuji Legend'], ['msBach', /Kenepuru Sound|the Sound/, 'Kenepuru Legend']];
+  const cases = [['npMuleTrail', /Dudh Kosi/, 'Khumbu Legend'], ['fjTea', /Kawaguchi/, 'Fuji Legend'], ['msBach', /Kenepuru Sound|the Sound/, 'Kenepuru Legend']];
   for (const [id, water, legend] of cases) {
     const s = new Scoring({ tyreSpec: carSpec, site: { id, name: id, difficulty: 3 } });
     s.update(0.1, { distance: 900 });
@@ -320,7 +320,7 @@ test('the fence that won is named as the one the tyre hit, not one fixed fence p
   // (the headline picks one of two lines by the score: try several distances so both come up)
   const seen = new Set();
   for (let d = 20; d < 60; d += 1) {
-    const s = new Scoring({ tyreSpec: carSpec, site: { id: 'npTrail', name: 'Trail', difficulty: 3 } });
+    const s = new Scoring({ tyreSpec: carSpec, site: { id: 'npMuleTrail', name: 'Trail', difficulty: 3 } });
     s.update(0.1, { distance: d });
     s.onPropEvent('wireTwang', { id: 1, name: 'No. 8 high-tensile wire (7-wire post & batten) — Terrace fence' });
     const r = s.finish({});
@@ -338,6 +338,6 @@ test("the river (Nepal) or the lake (Japan) at the bottom of the hill is not a l
     s.onBodyEvent('splash', { speed: 8, position: { x: 0, y: 0, z: -720 } });
     return rareFeats(s.finish({}));
   };
-  for (const id of ['npVillage', 'fjTea', 'msBach']) assert.ok(!run(id).some((f) => f.id === 'harbourrun'), id);
+  for (const id of ['npRice', 'fjTea', 'msBach']) assert.ok(!run(id).some((f) => f.id === 'harbourrun'), id);
   assert.ok(run('trig').some((f) => f.id === 'harbourrun'), 'still a feat at Awhitu');
 });
