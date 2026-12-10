@@ -1006,7 +1006,7 @@ const settingsModal = new SettingsModal({
 function openGear(mode) {
   if (!shell) return;
   settingsModal.open(mode, returnStateOf({ state }));
-  guard('sound', () => { sfx.ui('pop'); haptics.play('ui', 0.3); });
+  if (settingsModal.isOpen) guard('sound', () => { sfx.ui('pop'); haptics.play('ui', 0.3); });   // (no card, no sound)
 }
 function closeGear(reason = 'code') {
   if (!shell) return false;
@@ -1041,7 +1041,7 @@ function resetCareerTap() {
   saveProg();
   refreshWallet(); shellKey = -1; syncShell();
   if (state === 'aim' && !mpOn()) goReady(false);
-  if (state === 'shed') { shedView.items = shedItems(shedView.cat); shedView.i = Math.min(shedView.i, shedView.items.length - 1); shedShow(false); }   // (not the old career's labels)
+  if (state === 'shed') { shedView.items = shedItems(shedView.cat); shedView.i = Math.max(0, shedView.items.findIndex((x) => shedEquipped(x))); shedShow(false); }   // (not the old career's labels)
   shell.toast('Career reset: Rank 1 · Ute Radial', 2000);
   sfx.ui('record'); haptics.play('ui', 0.6);
 }
@@ -1365,8 +1365,8 @@ function setupUi() {
     onSound: () => sfx.ui('pop'),
     onSetting: (k, v) => onGearSetting(k, v),
     onResume: () => pauser.resume(),
-    onRestart: () => { unpause(); closeGear(); touch.setMode('off'); cleanupRun(); if (!(daily && startDaily(daily.day))) startAim({ ...selection, seed: 0 }); sfx.ui('pop'); },
-    onQuit: () => { daily = null; unpause(); closeGear(); cleanupRun(); goReady(true); sfx.ui('pop'); },
+    onRestart: () => { unpause(); closeGear(); touch.setMode('off'); cleanupRun(); if (!(daily && startDaily(daily.day))) startAim({ ...selection, seed: 0 }); },   // (closing the card makes the one sound)
+    onQuit: () => { daily = null; unpause(); closeGear(); cleanupRun(); goReady(true); },
     onShed: () => openShed(),
     onMap: () => openOverlook(),
     onStance: (id) => {

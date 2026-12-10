@@ -184,8 +184,8 @@ export class Music {
   }
   /** A tune not made at the start (a place's own chase tune): made now, first in the queue after the job in hand. */
   _need(song) {
-    if (!LAYERS[song] || this.needed.has(song)) return;
-    this.needed.add(song);
+    if (!LAYERS[song]) return;
+    this.needed.delete(song); this.needed.add(song);   // (the last one asked for goes first: _kick walks them in order)
     this._kick();
   }
 
@@ -266,7 +266,7 @@ export class Music {
       if (song === 'roll' && this.bed.rollOd) this._bedLayer(deck, 1, when, false);
       return;
     }
-    if (!this.buf[song].length && LAYERS[song]) this._need(song);
+    if (LAYERS[song] && !JOB_SONGS.has(song) && this.buf[song].filter(Boolean).length < LAYERS[song].length) this._need(song);
     for (let i = 0; i < n; i++) if (this.buf[song][i]) this._source(deck, i, when, 0);
   }
   /** One bed of a deck: 0 the tune's own (cruise), 1 NZ's overdrive. late: it joins a bed already playing, in step. */

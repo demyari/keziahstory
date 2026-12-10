@@ -49,6 +49,6 @@ export function finishHow(r) {
 }
 
 /** What a "dead wall smash" can stop against: walls and buildings, not the things a tyre knocks over (1.33). */
-export const WALL_KINDS = new Set(['edgeWall', 'boundary', 'building', 'lighthouse', 'pagoda', 'stupa', 'tunnel', 'bridge', 'rock']);
+export const WALL_KINDS = new Set(['edgeWall', 'boundary', 'house', 'woolshed', 'shed', 'shrine', 'gompa', 'wall', 'pagoda', 'stupa', 'lighthouse', 'building']);   // (the kinds the colliders carry: world/props)
 export const WALL_HIT_SPEED = 8;   // m/s: slower is a bump, not a smash
 export function isWallHit(kind, speed) { return WALL_KINDS.has(kind) && speed >= WALL_HIT_SPEED; }

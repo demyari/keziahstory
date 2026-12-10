@@ -154,8 +154,15 @@ test('the finish stinger lets go of its gain when it has played (one node a meda
 test('a dead stop counts as a dud only against a wall or a building, not a trough, a fence or a sheep', async () => {
   const scene = await import('../js/audio/musicScene.js');
   assert.equal(typeof scene.isWallHit, 'function');
-  for (const k of ['edgeWall', 'boundary', 'building', 'lighthouse', 'pagoda', 'stupa', 'tunnel', 'bridge', 'rock']) assert.ok(scene.isWallHit(k, 9), k);
-  for (const k of ['trough', 'post', 'gate', 'tree', 'bale', 'person', 'traffic', undefined, '']) assert.ok(!scene.isWallHit(k, 20), String(k));
+  for (const k of ['edgeWall', 'house', 'woolshed', 'shed', 'shrine', 'gompa', 'wall', 'pagoda', 'lighthouse']) assert.ok(scene.isWallHit(k, 9), k);
+  for (const k of ['trough', 'post', 'gate', 'tree', 'bale', 'person', 'traffic', 'tunnel', 'bridge', 'rock', 'trig', 'ute', undefined, '']) assert.ok(!scene.isWallHit(k, 20), String(k));
+  // every building the world really makes (the kinds its colliders carry), so the list cannot drift from the map
+  const fs = await import('node:fs'), path = await import('node:path');
+  const dir = new URL('../js/world/', import.meta.url).pathname, kinds = new Set();
+  const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else if (p.endsWith('.js')) for (const m of fs.readFileSync(p, 'utf8').matchAll(/collider\('([a-zA-Z]+)'/g)) kinds.add(m[1]); } };
+  walk(dir);
+  assert.ok(kinds.size >= 6, [...kinds].join(' '));
+  for (const k of kinds) if (!['trig', 'ute'].includes(k)) assert.ok(scene.isWallHit(k, 9), `the world's '${k}' is a building`);
   assert.ok(!scene.isWallHit('building', 5), 'a soft bump is not a smash');
   assert.ok(!scene.isWallHit('building', NaN));
 });
@@ -167,5 +174,13 @@ test('going to Kumano puts its tune at the front of the queue, ahead of pieces n
   music._need('rollJp');
   assert.deepEqual(music.queue.slice(0, 6).map((k) => k.split('/')[0]), Array(6).fill('rollJp'), music.queue.join(' '));
   assert.deepEqual(music.queue.slice(6), ['menu/later1', 'roll/later2']);
+  music.queue.length = 0; music.busy = false;
+});
+
+test('back and forth between places: the tune of the place the game is in now is made first', async () => {
+  const { music } = await rig();
+  music.busy = true;
+  music._need('rollNp'); music._need('rollJp'); music._need('rollNp');
+  assert.deepEqual(music.queue.slice(0, 6).map((k) => k.split('/')[0]), Array(6).fill('rollNp'), music.queue.join(' '));
   music.queue.length = 0; music.busy = false;
 });
