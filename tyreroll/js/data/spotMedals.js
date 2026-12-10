@@ -48,6 +48,15 @@ export const SPOT_MEDALS = {
   fjLava: [2200, 8100, 19000],
   fjHairpins: [3300, 6900, 14000],
   fjPagoda: [1300, 2300, 6100],
+  // Khumbu (Nepal, 1.30): not measured, a middling Fuji spot's medals for now
+  npRice: [3000, 7000, 18000],
+  npAirstrip: [3000, 7000, 18000],
+  npMonastery: [3000, 7000, 18000],
+  npMoraine: [3000, 7000, 18000],
+  npGlacier: [3000, 7000, 18000],
+  npLandslide: [3000, 7000, 18000],
+  npMuleTrail: [3000, 7000, 18000],
+  npSwingBridge: [3000, 7000, 18000],
   // Kenepuru (Marlborough Sounds): `node tools/spot-scores.cjs 300 1 3 msSaddle,...`
   msSaddle: [6000, 16000, 45000],
   msBush: [800, 1800, 14000],
