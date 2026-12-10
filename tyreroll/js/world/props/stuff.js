@@ -25,6 +25,7 @@
 // cap), boom (radius) and toast (what a big blast says).
 import { THREE, GeoBuilder, materials, mat, clamp, rampKeepOut } from './util.js';
 import { STUFF } from './stuffData.js';
+import { modelGeometry, geoBox } from './modelGeo.js';
 
 const G = 9.81;
 const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _v = new THREE.Vector3(), _ax = new THREE.Vector3(), _s = new THREE.Vector3();
@@ -68,6 +69,20 @@ function bevelled(pts) {
   e.translate(-(b.min.x + b.max.x) / 2, -(b.min.y + b.max.y) / 2, -(b.min.z + b.max.z) / 2);
   e.scale(1 / (b.max.x - b.min.x), 1 / (b.max.y - b.min.y), 1 / (b.max.z - b.min.z));
   return e;
+}
+
+// the kinds drawn from a glTF model when it has loaded (render/models.js): as tall as the parts below, in the model's
+// own proportions, feet on y = 0, the same collider (its body).
+export const STUFF_MODELS = Object.freeze({ roadCone: 'road_cone' });
+/** A type's mesh: its glTF model if it has one and that has loaded, otherwise built from its parts list. */
+export function stuffMesh(type, T) {
+  const own = stuffGeo(T);
+  const id = STUFF_MODELS[type];
+  // (its own proportions, as tall as the built-in one)
+  const g = id ? modelGeometry(id, geoBox(own), { copy: { x: 'y', z: 'y' } }) : null;
+  if (!g) return own;
+  own.dispose();
+  return g;
 }
 
 /** Build a type's mesh from its parts list: [shape, colour, x, y, z, sx, sy, sz, rx, ry, rz] (feet on y = 0). */
@@ -216,7 +231,7 @@ export class StuffSystem {
     for (const [key, arr] of groups) {
       const type = arr[0].type;
       const T = STUFF[type];
-      if (!geos.has(type)) geos.set(type, stuffGeo(T));
+      if (!geos.has(type)) geos.set(type, stuffMesh(type, T));
       const mesh = new THREE.InstancedMesh(geos.get(type), T.double ? M.lambertDouble : M.lambert, arr.length);
       mesh.name = 'stuff_' + key;
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);

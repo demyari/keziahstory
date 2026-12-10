@@ -2,22 +2,38 @@
 <!-- Dev tool: look at one wheel up close. tools/wheel-viewer.html?tyre=dumpTruck&rim=tractorSteel&size=1
      &pattern=allterrain|highway|slick|tractor|tractorrev|whitewall|worn puts a photographed tread on (tyres without
      big lugs; data/treadArt.js). Left: three-quarter view. Right: tread-on view. (Serve the tyreroll folder: npm start.)
-     window.__done is set once the pictures have arrived and been drawn. -->
+     ?shed=roadRadial|tractorLug|semiSlick|whitewall|mudder (or any shed tyre) shows that shed tyre as the game draws
+     it: the five with a glTF model (assets/models/wheel_*.glb) from the model, scaled to the physics tyre; &models=0
+     builds it in code instead. &tread=red|... &rim2=gold|... put a look's colours on (data/cosmetics.js ids without
+     the slot). A faint ring at the physics radius and two lines at ± half the width show the collider (&ring=0: off).
+     window.__done is set once the pictures have arrived and been drawn; window.__wheel is what was built. -->
+<script type="importmap">{"imports":{"three":"../vendor/three.module.min.js","three/addons/":"../vendor/addons/"}}</script>
 <meta charset="utf-8">
 <title>Wheel viewer</title>
 <style>html,body{margin:0;background:#8fb3cf;overflow:hidden}canvas{display:block}</style>
 <canvas id="c"></canvas>
 <script type="module">
 import * as THREE from '../vendor/three.module.min.js';
-import { buildWheelSpec, rimsFor, TYRES } from '../js/data/tyres.js';
+import { buildWheelSpec, rimsFor, TYRES, wheelModelFor } from '../js/data/tyres.js';
 import { buildWheelMesh } from '../js/render/wheelMesh.js';
+import { preloadModels } from '../js/render/models.js';
+import { SHED_TYRES } from '../js/game/progression.js';
+import { lookItems } from '../js/data/cosmetics.js';
 import { configureAssets, loadManifest, loadTexture } from '../js/render/assets.js';
 import { TREAD_ART, SIDEWALL_ART } from '../js/data/treadArt.js';
 const q = new URLSearchParams(location.search);
-const tyreId = q.get('tyre') || 'car', size = +(q.get('size') || 0);
+const shed = q.get('shed') ? SHED_TYRES.find((x) => x.id === q.get('shed')) : null;
+const tyreId = shed ? shed.tyreId : q.get('tyre') || 'car', size = +(q.get('size') || 0);
 const t = TYRES.find((x) => x.id === tyreId);
-const rim = q.get('rim') || t.preferredRim || (rimsFor(tyreId)[0] || {}).id || 'none';
+const rim = q.get('rim') || (shed && shed.rimId) || t.preferredRim || (rimsFor(tyreId)[0] || {}).id || 'none';
 const spec = buildWheelSpec(tyreId, rim, size);
+if (shed && q.get('models') !== '0') {
+  await preloadModels();
+  const look = { ...(shed.look || {}) };
+  if (q.get('tread')) look.tread = 'tread.' + q.get('tread');
+  if (q.get('rim2')) look.rim = 'rim.' + q.get('rim2');
+  spec.model = wheelModelFor(shed.id, rim, lookItems(look), shed.look);
+}
 const pattern = q.get('pattern');
 if (pattern) spec.visual = { ...(spec.visual || {}), treadArt: pattern };
 const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true });
@@ -30,8 +46,20 @@ scene.add(new THREE.HemisphereLight(0xdfeeff, 0x4a5a3a, 1.5));
 const sun = new THREE.DirectionalLight(0xfff2dd, 2.2); sun.position.set(3, 5, 4); scene.add(sun);
 const R = spec.outerRadius;
 const mk = (x, yaw) => { const g = buildWheelMesh(spec); g.position.set(x, 0, 0); g.rotation.set(0, 0, Math.PI / 2); const h = new THREE.Group(); h.add(g); h.rotation.y = yaw; h.position.x = x; g.position.set(0, 0, 0); scene.add(h); return h; };
-mk(-R * 1.25, Math.PI / 2 - 0.75);      // three-quarter
+const left = mk(-R * 1.25, Math.PI / 2 - 0.75);      // three-quarter
 mk(R * 1.25, 0.12);                      // nearly tread-on
+window.__wheel = left.children[0].userData.wheel;
+// the collider: a ring at the physics radius round the tread-on wheel, and its two faces (± width / 2)
+if (q.get('ring') !== '0') {
+  const ringMat = new THREE.LineBasicMaterial({ color: 0xff2bd6, depthTest: false, transparent: true, opacity: 0.9 });
+  const ring = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(Array.from({ length: 96 }, (_, i) => new THREE.Vector3(0, Math.cos(i / 96 * Math.PI * 2) * R, Math.sin(i / 96 * Math.PI * 2) * R))), ringMat);
+  ring.position.x = R * 1.25; ring.rotation.y = 0.12; ring.renderOrder = 9; scene.add(ring);
+  for (const sgn of [-1, 1]) {
+    const W = spec.width / 2 * sgn;
+    const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(W, -R * 1.1, 0), new THREE.Vector3(W, R * 1.1, 0)]), ringMat);
+    l.position.x = R * 1.25; l.rotation.y = 0.12; l.renderOrder = 9; scene.add(l);
+  }
+}
 const cam = new THREE.PerspectiveCamera(32, innerWidth / innerHeight, 0.01, 200);
 const d = (R * 2.55) / (Math.tan(THREE.MathUtils.degToRad(16)) * cam.aspect);
 cam.position.set(0, R * 0.2, d); cam.lookAt(0, 0, 0);

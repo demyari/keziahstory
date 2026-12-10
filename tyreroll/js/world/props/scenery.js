@@ -2,6 +2,7 @@
 // farmhouse, ute, trig beacon, lighthouse, cattle stops and letterbox posts. (Trees and bushes live in flora.js.)
 import { WreckSystem } from './wrecks.js';
 import { THREE, GeoBuilder, materials, buildingMaterial, instanced, mat, clamp } from './util.js';
+import { drawModel, modelBox } from './modelGeo.js';
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
 const _v = new THREE.Vector3(), _q2 = new THREE.Quaternion();
@@ -250,6 +251,17 @@ export class StaticBuilder {
     const F = this.frame(x, hi, z, yaw);
     const sub = hi - lo + 1.1; // piles: raised board, taller on the downhill side
     const fl = 1.1, eave = 4.3, ridge = 6.6, hx = w / 2, hz = d / 2;
+    // assets/models/woolshed.glb when it has loaded: its walls (the red iron) fitted onto this shed's walls, its feet on
+    // the highest ground under it, up to the top of the collider; its ramp end (+Z in the model) to the yards' side (+X).
+    // Piles below it to the lowest ground, so it never floats on a slope. The collider is the same as the built-in one's.
+    const walls = modelBox('woolshed', (p) => p.name === 'shed_red'), all = walls && modelBox('woolshed');
+    if (walls) {
+      const ref = { min: [walls.min[0], 0, walls.min[2]], max: [walls.max[0], all.max[1], walls.max[2]] };
+      if (hi - lo > 0.02) this.box(F, 0, (0.15 - (hi - lo + 0.3)) / 2, 0, w - 0.4, hi - lo + 0.45, d - 0.4, 0x4a3b2c);
+      drawModel(this.gb, 'woolshed', F.m, { min: [-hx, 0, -hz], max: [hx, ridge + 0.4, hz] }, { turn: 1, ref });
+      this.collider('woolshed', 'Corrugated-iron woolshed', F, 0, (ridge + 0.4 - sub + fl) / 2, 0, hx + 0.3, (ridge + 0.4 + sub - fl) / 2, hz + 0.3, IRON);
+      return { y: hi, floor: hi + fl };
+    }
     const red1 = 0x9c3b2b, red2 = 0x8b3326, iron1 = 0x9aa0a4, iron2 = 0x868c90;
     // subfloor slats / piles
     this.box(F, 0, fl - sub / 2, 0, w - 0.2, sub, d - 0.2, 0x4a3b2c);
@@ -374,6 +386,11 @@ export class StaticBuilder {
   ute(x, z, yaw) {
     const gy = this.props.terrain.heightAt(x, z);
     const F = this.frame(x, gy, z, yaw);
+    // assets/models/farm_ute.glb when it has loaded: its nose (+Z in the model) to the front (+X), fitted to the collider
+    if (drawModel(this.gb, 'farm_ute', F.m, { min: [-2.65, 0, -0.93], max: [2.65, 1.9, 0.93] }, { turn: 1 })) {
+      this.collider('ute', 'Farm ute', F, 0, 0.95, 0, 2.65, 0.95, 0.93, { mu: 0.45, restitution: 0.4, stiffness: 6e5, damping: 6e3 });
+      return;
+    }
     const body = 0xe9e9e6;
     this.box(F, 0, 0.75, 0, 5.2, 0.5, 1.8, body);
     this.box(F, 1.0, 1.4, 0, 1.9, 0.85, 1.7, body);

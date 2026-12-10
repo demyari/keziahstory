@@ -184,6 +184,20 @@ export class GeoBuilder {
     if (g !== geometry) g.dispose();
     return this;
   }
+  /**
+   * A glTF model already baked to plain arrays (render/modelKit.js bakeParts): positions placed by matrix, each vertex
+   * its own colour (linear, as the builder keeps them). Normals are worked out again in build(), like everything else.
+   */
+  addColoured(pos, col, matrix) {
+    for (let i = 0; i < pos.length; i += 3) {
+      _v.set(pos[i], pos[i + 1], pos[i + 2]);
+      if (matrix) _v.applyMatrix4(matrix);
+      this.pos.push(_v.x, _v.y, _v.z);
+    }
+    for (let i = 0; i < col.length; i++) this.col.push(col[i]);
+    this._fxPush(pos.length / 3);
+    return this;
+  }
   // Raw quad / triangle helpers (world coords)
   tri(a, b, c, color) {
     _c.set(color);

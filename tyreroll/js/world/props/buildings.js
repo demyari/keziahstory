@@ -8,6 +8,8 @@
 //   B.bach / boatshed / jetty / mooredBoat / musselLine                     (Kenepuru)
 // Each takes the ground position, a yaw (THREE yaw: the frame's local +X runs along it) and its size.
 import { MATERIALS, wrapWrecks, shadeHex } from './scenery.js';
+import { drawModel, modelBox } from './modelGeo.js';
+import { modelParts } from '../../render/modelKit.js';
 
 const { TIMBER, CONCRETE, IRON, ROCK } = MATERIALS;
 const VERMILION = 0xc8401e;
@@ -169,12 +171,21 @@ export class Buildings {
     // the posts stand either side of the path (the frame's local z), the beams across it
     const sb = this.sb, gy = this.T.heightAt(x, z);
     const F = sb.frame(x, gy, z, yaw);
+    // assets/models/torii_gate.glb when it has loaded: its posts (across the model's X) onto the colliders' posts (the
+    // frame's z, ±span / 2), its top level with the built-in kasagi's, as deep as it is scaled wide
+    const posts = toriiPosts();
+    if (posts) {
+      const top = modelBox('torii_gate').max[1];
+      drawModel(sb.gb, 'torii_gate', F.m, { min: [-0.3, 0, -span / 2], max: [0.3, h + 0.46, span / 2] },
+        { turn: 1, ref: { min: [-posts, 0, -0.3], max: [posts, top, 0.3] }, copy: { x: 'z' } });
+    }
     for (const lz of [-span / 2, span / 2]) {
-      sb.cyl(F, 0, h / 2, lz, 0.24, h, 8, VERMILION);
-      sb.cyl(F, 0, 0.2, lz, 0.32, 0.4, 8, 0x2a2a2a);
+      if (!posts) sb.cyl(F, 0, h / 2, lz, 0.24, h, 8, VERMILION);
+      if (!posts) sb.cyl(F, 0, 0.2, lz, 0.32, 0.4, 8, 0x2a2a2a);
       const p = sb.toWorld(F, 0, 0, lz);
       this.props.addCollider({ type: 'cylinder', x: p.x, z: p.z, y0: gy - 0.3, y1: gy + h, r: 0.26, mass: Infinity, material: { ...TIMBER }, stiffness: TIMBER.stiffness, damping: TIMBER.damping, kind: 'torii', name: 'Torii gate', broken: false });
     }
+    if (posts) return;
     sb.box(F, 0, h - 0.75, 0, 0.3, 0.35, span + 1.0, VERMILION);                          // nuki
     sb.box(F, 0, h + 0.05, 0, 0.42, 0.45, span + 2.2, VERMILION);                         // kasagi
     sb.box(F, 0, h + 0.36, 0, 0.5, 0.2, span + 2.6, 0x1e1e1e);
@@ -407,3 +418,19 @@ export class Buildings {
 }
 
 export { PRAYER };
+
+// the torii model's posts: how far either side of its middle they stand (the mean |x| of the vermilion's lowest ring:
+// a post is a cylinder, so its corners are only at its ends, and the beams are all above 3 m)
+let _posts = { parts: null, x: 0 };
+function toriiPosts() {
+  const parts = modelParts('torii_gate');
+  if (!parts) return 0;
+  if (_posts.parts === parts) return _posts.x;
+  let sum = 0, n = 0;
+  for (const p of parts) {
+    if (p.name !== 'torii_vermilion') continue;
+    for (let i = 0; i < p.pos.length; i += 3) if (p.pos[i + 1] < 1.0) { sum += Math.abs(p.pos[i]); n++; }
+  }
+  _posts = { parts, x: n ? sum / n : 0 };
+  return _posts.x;
+}

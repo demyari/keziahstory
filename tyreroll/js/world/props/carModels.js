@@ -9,6 +9,19 @@
 //   crumple(geo, lx, ly, lz, r, depth)      a copy of geo pushed in around a point (in the car's own frame): a crash
 import { THREE, GeoBuilder, materials, mat } from './util.js';
 import { shine } from '../../render/envMap.js';
+import { modelGeometry } from './modelGeo.js';
+import { hexLinear } from '../../render/modelKit.js';
+
+// The ute from assets/models/farm_ute.glb when it has loaded (render/models.js): its nose (+Z in the model) to the
+// front (+X), fitted to the traffic ute's collider (traffic.js KINDS.ute: 5.2 by 1.7 by 1.9 m, wheels on y = 0); its
+// teal paint the ute's own paint. near: in the four groups carMaterials() draws (details, paint, glass, lamps), so its
+// paint and glass shine and its lamps glow like the built-in close model's. null when not loaded.
+export const UTE_BOX = Object.freeze({ min: [-2.6, 0, -0.95], max: [2.6, 1.7, 0.95] });
+const UTE_SLOT = { ute_teal: 1, glass_dark: 2, headlight_warm: 3, taillight_red: 3 };
+export function modelUte(paint, near) {
+  const lin = hexLinear(paint);
+  return modelGeometry('farm_ute', UTE_BOX, { turn: 1 }, (p) => (p.name === 'ute_teal' ? lin : null), near ? (p) => UTE_SLOT[p.name] ?? 0 : null);
+}
 
 const DARK = 0x1c1c1e, CHROME = 0xb8bcc0, HEAD = 0xfff6dc, TAIL = 0xd81c14, PLATE = 0xf2f2ea, TRIM = 0x2a2a2e;
 const INSIDE = 0x34343a, SEAT = 0x4a4440, GLASS = 0x8a9aa4;
@@ -155,6 +168,8 @@ export function nearCarGeo(paint) {
 
 /** The ute, close up: cab, tray with its load, bull bar. */
 export function nearUteGeo(paint) {
+  const m = modelUte(paint, true);
+  if (m) return m;
   const p = new Parts();
   const W = 1.86, hw = W / 2;
   const s = new THREE.Shape();

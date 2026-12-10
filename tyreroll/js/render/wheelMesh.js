@@ -4,6 +4,12 @@
 //   updateWheelDeform(group, d)  d = { active, px, py, pz, nx, ny, nz, bulge?, oval?, ovalAxis? } | null
 //   disposeWheel(group)
 //
+// A spec with .model (data/tyres.js wheelModelFor: the five shed wheels) is drawn from its glTF model when that has
+// loaded (render/models.js): scaled to the physics tyre (the user's rule, modelKit.wheelScale: the width along the
+// axle by spec.width / sectionWidth, the radius by spec.outerRadius / outerRadius), its axle turned onto +Y. Its rubber
+// squashes on the ground like the built-in wheel's (aDef worked out from the model's own shape) and its rim does not:
+// 2 draw calls. Without the model (Node, safe mode, a file that would not load) the wheel is built in code as below.
+//
 // At most 4 draw calls: tread, sidewall (+ liner), rim (everything metal/wood, one vertex-coloured material) and,
 // for wire-spoked wheels, a faint shimmer disc that fades in when the spokes become thinner than a pixel.
 // The rubber meshes share one set of deformation uniforms (see wheel/deform.js); the rim never deforms.
@@ -17,6 +23,7 @@ import { treadTexture, sidewallTexture, envCube, spokeStreakTexture } from './wh
 import { makeDeformUniforms, applyDeform, updateWheelDeform, deformPoint } from './wheel/deform.js';
 import { loadTexture, fallbackTexture, averageColour } from './assets.js';
 import { TREAD_ART, SIDEWALL_ART } from '../data/treadArt.js';
+import { modelParts, modelMeta, bakeWheel, hexLinear, liftRubber } from './modelKit.js';
 
 export { updateWheelDeform, deformPoint };
 
@@ -107,6 +114,8 @@ function dressSidewall(mat, own) {
 }
 
 export function buildWheelMesh(spec) {
+  const fromModel = spec.model ? modelWheel(spec) : null;
+  if (fromModel) return fromModel;
   const v = spec.visual || {};
   const look = tyreLook(spec);
   const shape = tyreShape(spec, look);
@@ -190,7 +199,24 @@ export function buildWheelMesh(spec) {
     }
   }
 
-  // ---- wheel weights: lumps of lead where the physics has them (the lopsided lump is on the wheel's local +X) ----
+  { const w = addWeights(group, spec, shape.W, own); tris += w.tris; draws += w.draws; }
+
+  group.userData.deform = { uniforms, ovalEnabled: !spec.hasRim };
+  group.userData.own = own;
+  group.userData.wheel = {
+    triangles: tris, drawCalls: draws,
+    outerRadius: shape.R, width: shape.W,
+    maxDeflection: uniforms.uWdDims.value.z,
+    hubHalfWidth: rimInfo ? rimInfo.hubHalfWidth : 0,       // > width / 2 on spoked bike wheels: the hub sticks out
+    treadLayout: look.layout || look.texKind,
+    treadArt: look.art,
+  };
+  return group;
+}
+
+/** Lumps of lead where the physics has them (the lopsided lump is on the wheel's local +X). */
+function addWeights(group, spec, W, own) {
+  let tris = 0, draws = 0;
   const wt = spec.weights;
   if (wt && wt.mass > 0 && wt.kind !== 'none') {
     const matLead = new THREE.MeshPhongMaterial({ color: 0x8d9299, shininess: 60, specular: 0x666666 });
@@ -203,23 +229,68 @@ export function buildWheelMesh(spec) {
       const k = Math.cbrt((wt.mass * share) / 11340 / (2.4 * 0.8));
       const a = 2.4 * k, b = 0.8 * k, c = k;
       const lump = new THREE.Mesh(new THREE.BoxGeometry(b, c, a), matLead);
-      const r = Math.max(b / 2, wt.radius - b / 2), y = face * Math.max(0, shape.W * 0.5 * (spec.hasRim ? 0.62 : 0.3) - c / 2 + (spec.hasRim ? c * 0.6 : 0));
+      const r = Math.max(b / 2, wt.radius - b / 2), y = face * Math.max(0, W * 0.5 * (spec.hasRim ? 0.62 : 0.3) - c / 2 + (spec.hasRim ? c * 0.6 : 0));
       lump.position.set(Math.cos(ang) * r, y, -Math.sin(ang) * r);
       lump.rotation.y = ang;
       lump.name = 'weight'; lump.castShadow = true;
       group.add(lump); tris += 12; draws++;
     }
   }
+  return { tris, draws };
+}
 
+/** The wheel from its glTF model (spec.model), or null if the model is not loaded. */
+function modelWheel(spec) {
+  const id = spec.model.id, parts = modelParts(id), meta = modelMeta(id);
+  if (!parts || !meta || !(spec.outerRadius > 0) || !(spec.width > 0)) return null;
+  const m = spec.model;
+  const rubber = (h) => (h == null ? null : liftRubber(hexLinear(h)));
+  const B = bakeWheel(parts, meta, spec.width, spec.outerRadius, { tread: rubber(m.tread), wall: rubber(m.wall), rim: m.rim == null ? null : hexLinear(m.rim) });
+  const group = new THREE.Group();
+  group.name = 'wheel';
+  // the squash: the model's own bead and lug tops (scaled), so the lugs, not the carcass, meet the ground
+  const shape = { ri: B.bead, R: B.outer, W: B.halfWidth * 2, sh: Math.max(0.01, B.outer - B.bead) };
+  const uniforms = makeDeformUniforms(spec, shape);
+  const matTread = applyDeform(new THREE.MeshPhongMaterial({ color: 0xffffff, vertexColors: true, shininess: 14, specular: 0x343434 }), uniforms, 'p', specPatch);
+  addRim(matTread, 0.55);
+  const matDepth = applyDeform(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }), uniforms, 'd');
+  const env = envCube();
+  const matRim = new THREE.MeshPhongMaterial({
+    color: 0xffffff, vertexColors: true, shininess: 60, specular: 0x8a8a8a,
+    envMap: env, combine: THREE.MixOperation, reflectivity: env ? 0.28 : 0,
+  });
+  addRim(matRim, 0.6);
+  matRim.onBeforeCompile = specPatch;
+  matRim.customProgramCacheKey = () => 'wheelRimModel1';
+  const own = { textures: [], materials: [matTread, matDepth, matRim], disposed: false };
+  const geo = (b, def) => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(b.pos, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(b.nrm, 3));
+    g.setAttribute('color', new THREE.BufferAttribute(b.col, 3));
+    if (def) g.setAttribute('aDef', new THREE.BufferAttribute(def, 2));
+    g.computeBoundingSphere();
+    return g;
+  };
+  const tread = new THREE.Mesh(geo(B.rubber, B.rubber.def), matTread);
+  tread.geometry.boundingSphere.radius *= 1.5;            // (the squash can move vertices outside the rest shape)
+  tread.name = 'tread'; tread.castShadow = true; tread.customDepthMaterial = matDepth;
+  group.add(tread);
+  let tris = B.rubber.count / 3, draws = 1;
+  if (B.rim.count) {
+    const rim = new THREE.Mesh(geo(B.rim, null), matRim);
+    rim.name = 'rim'; rim.castShadow = true;
+    group.add(rim); tris += B.rim.count / 3; draws++;
+  }
+  { const w = addWeights(group, spec, spec.width, own); tris += w.tris; draws += w.draws; }
   group.userData.deform = { uniforms, ovalEnabled: !spec.hasRim };
   group.userData.own = own;
   group.userData.wheel = {
     triangles: tris, drawCalls: draws,
-    outerRadius: shape.R, width: shape.W,
-    maxDeflection: uniforms.uWdDims.value.z,
-    hubHalfWidth: rimInfo ? rimInfo.hubHalfWidth : 0,       // > width / 2 on spoked bike wheels: the hub sticks out
-    treadLayout: look.layout || look.texKind,
-    treadArt: look.art,
+    outerRadius: spec.outerRadius, width: spec.width,
+    maxDeflection: uniforms.uWdDims.value.z, hubHalfWidth: 0,
+    treadLayout: 'model', treadArt: null,
+    model: id, modelOuter: B.outer, modelHalfWidth: B.halfWidth, modelBead: B.bead,
   };
   return group;
 }

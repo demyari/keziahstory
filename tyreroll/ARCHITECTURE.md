@@ -235,7 +235,24 @@ All DOM/CSS: mobile-first, portrait and landscape, safe-area insets, big touch t
   by the Tread cosmetic slot.
 - **Trim sheet** (`render/trim.js`): corrugated iron, timber and painted bands on buildings, fences and ramps
   (world-space, `textureGrad`).
-- **Cut-outs** (`render/cutouts.js`): RGBA plants and roadside things, instanced, alphaTest 0.35.
+- **Cut-outs**: replaced in 1.31 by 3D scenery (`render/scenery3d.js`): low-poly plants and roadside things, instanced.
+- **glTF models** (1.32; `assets/models/manifest.json`, `render/models.js`, `render/modelKit.js`,
+  `world/props/modelGeo.js`):
+  - Loading: boot loads every model with three's vendored GLTFLoader while the hill is made, and waits for it (up to
+    6 s) before the props. Under Node, with `?models=0`, or when a file fails, nothing is loaded and everything is
+    built in code as before.
+  - Materials: the models' PBR materials are dropped. Each part's base colour becomes a vertex colour on the game's
+    own Lambert/Phong materials, so models sit in the stylised light and each kind of prop stays one draw call.
+  - Fitting: models are turned a quarter turn (+Z in the files, +X in the game) and fitted onto the game's own boxes.
+    The sheep and cones are scaled evenly to the built-in length or height. The utes and woolshed are fitted to their
+    colliders axis by axis. The torii's posts land on the collider posts. No collider changes (`tests/models.test.mjs`
+    builds whole areas with and without the models and compares every collider).
+  - Wheels: the five shed wheels (`data/tyres.js` `GARAGE_WHEEL_MODELS`, on their own rims only) are scaled by the
+    user's rule (`modelKit.wheelScale`: spec.width / sectionWidth along the axle, spec.outerRadius / outerRadius
+    across it) and squash on the ground through `aDef` worked out from their own rubber. A bought tread pattern or
+    words switches back to the built-in wheel, which can show them; colour looks go on the model.
+  - Sheep level of detail: the herd uses a lighter copy (vertex clustering, 420 triangles). Up to 24 sheep within
+    45 m of the eye use the whole model, in a second instanced mesh (`AnimalSystem._lod`).
 - **Decals**:
   - skid marks in `render/tracks.js`;
   - the bullseye on the target marker;

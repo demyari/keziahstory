@@ -1,7 +1,7 @@
 // Tyre Roll: Awhitu — glue: renderer, game states, physics stepping, camera, UI, scoring, audio.
 import { EDGE_WALL } from './world/props/edgeWall.js';
 import * as THREE from '../vendor/three.module.min.js';
-import { TYRES, RIMS, rimsFor, buildWheelSpec } from './data/tyres.js';
+import { TYRES, RIMS, rimsFor, buildWheelSpec, wheelModelFor } from './data/tyres.js';
 import { TyreBody } from './physics/tyreBody.js';
 import { throwLimits, throwPose } from './physics/throw.js';
 import { Terrain } from './world/terrain.js';
@@ -16,8 +16,10 @@ import { buildSky } from './render/sky.js';
 import { installGrade } from './render/light.js';
 import { installHeightFog } from './render/fog.js';
 import { installStylized, bounceFor } from './render/stylizedShader.js';
-import { applyModels } from './render/models.js';
-let modelsUsed = [];
+import { preloadModels, modelsReady } from './render/models.js';
+let modelsUsed = { loaded: [] };
+// ?models=0: every prop and wheel built in code (the glTF models are not loaded: render/models.js)
+const MODELS_ON = new URLSearchParams(location.search).get('models') !== '0';
 import { installFlashLights, FlashLights } from './render/flashLights.js';
 import { SkyEnv } from './render/envMap.js';
 import { biomeFor } from './render/biomes.js';
@@ -418,6 +420,7 @@ function firstLook() {
 async function buildWorld(id, say) {
   const _say = say; say = (t) => { bootMarks.push([t, Math.round(performance.now())]); _say(t); };
   say('Shaping the hills\u2026');
+  if (MODELS_ON) preloadModels();          // (the glTF models load while the hill is made; waited for before the props)
   if (failNextBuild) { failNextBuild = false; throw new Error('test: the hill failed to build'); }
   await nextFrame();
   // the exact-detail patch carries the close-up ground, so the far land can be coarser (keeps the scene near 250k triangles)
@@ -435,11 +438,11 @@ async function buildWorld(id, say) {
   if (firstLookDue) firstLook();
   say(terrain.area.kit === 'nz' ? 'Strainin\' the fences\u2026' : 'Putting things on the hill\u2026');
   await nextFrame();
+  // (the props and the wheels draw the glTF models that have arrived by now; whatever has not is built in code)
+  if (MODELS_ON) modelsUsed = await modelsReady();
   props = new Props(terrain);
   props.eye = camera.position;          // (traffic picks its near, middle or far models by the distance from it)
   scene.add(props.mesh);
-  // (glTF stand-ins for built-in props, if assets/models/manifest.json lists any: render/models.js)
-  { const pm = props.mesh; applyModels(pm, () => !!props && props.mesh === pm).then((d) => { if (props && props.mesh === pm) modelsUsed = d; }).catch((e) => console.warn('models:', e)); }
   setupShadows();
   say('Growing the grass\u2026');
   await nextFrame();
@@ -1011,9 +1014,9 @@ function shedEquipped(it) {
 /** The wheel the shed shows for an item: that tyre; the equipped tyre on that rim; or wearing that look. */
 function shedSpecFor(it) {
   const t = shedTyre(prog.equipped);
-  if (it.kind === 'tyre') return specFor({ tyreId: it.tyreId, rimId: it.rimId, sizeIndex: 0, look: it.look ? { ...wallet.look, ...it.look } : wallet.look, ...tuneOf() });
-  if (it.kind === 'rim') return specFor({ tyreId: t.tyreId, rimId: it.id, sizeIndex: 0, look: { ...wallet.look, ...(t.look || {}) }, ...tuneOf() });
-  return specFor({ tyreId: t.tyreId, rimId: prog.rims[t.id] || t.rimId, sizeIndex: 0, look: { ...wallet.look, ...(t.look || {}), [it.slot]: it.id }, ...tuneOf() });
+  if (it.kind === 'tyre') return specFor({ shedId: it.id, tyreId: it.tyreId, rimId: it.rimId, sizeIndex: 0, look: it.look ? { ...wallet.look, ...it.look } : wallet.look, ...tuneOf() });
+  if (it.kind === 'rim') return specFor({ shedId: t.id, tyreId: t.tyreId, rimId: it.id, sizeIndex: 0, look: { ...wallet.look, ...(t.look || {}) }, ...tuneOf() });
+  return specFor({ shedId: t.id, tyreId: t.tyreId, rimId: prog.rims[t.id] || t.rimId, sizeIndex: 0, look: { ...wallet.look, ...(t.look || {}), [it.slot]: it.id }, ...tuneOf() });
 }
 function tuneOf() { const s = throwSelection(prog, picks, '', undefined); return { psi: s.psi, weights: s.weights }; }
 function shedModel() {
@@ -1031,7 +1034,7 @@ function shedShow(sound = true) {
   const m = shedModel();
   shell.showShed(m);
   // the wheel on the axle: built again only when it is another wheel
-  const key = `${m.spec.name}|${m.spec.rimId}|${JSON.stringify(m.spec.visual && [m.spec.visual.tyreColor, m.spec.visual.sidewallColor, m.spec.visual.brand, m.spec.visual.rimPaint, m.spec.visual.treadArt])}|${m.spec.mass.toFixed(2)}`;
+  const key = `${m.spec.name}|${m.spec.rimId}|${JSON.stringify(m.spec.visual && [m.spec.visual.tyreColor, m.spec.visual.sidewallColor, m.spec.visual.brand, m.spec.visual.rimPaint, m.spec.visual.treadArt])}|${m.spec.mass.toFixed(2)}|${JSON.stringify(m.spec.model)}`;
   if (key !== shedView.key) {
     shedView.key = key;
     const old = bench.mount(buildWheelMesh(m.spec), m.spec.outerRadius);
@@ -1556,6 +1559,9 @@ function specFor(sel) {
     weights: sel.weights || undefined,
   });
   s.visual = applyLook(s.visual, sel.look);      // the look bought in the shop: the picture only, never the physics
+  // (the five shed wheels with a glTF model: drawn from it when it has loaded, render/wheelMesh.js; data/tyres.js says when)
+  const st = sel.shedId ? shedTyre(sel.shedId) : null;
+  s.model = st && st.id === sel.shedId && st.tyreId === sel.tyreId ? wheelModelFor(st.id, sel.rimId, lookItems(sel.look), st.look) : null;
   return s;
 }
 

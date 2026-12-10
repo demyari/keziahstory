@@ -16,7 +16,7 @@
 // Every vehicle's place is a function of the traffic clock and the roll's seed, so two phones agree without sending
 // positions; only the clock rides along with the thrower's updates.
 import { EDGE_WALL } from './edgeWall.js';
-import { nearCarGeo, nearUteGeo, farGeo, carMaterials, crumple, NEAR_M, FAR_M } from './carModels.js';
+import { nearCarGeo, nearUteGeo, farGeo, carMaterials, crumple, modelUte, NEAR_M, FAR_M } from './carModels.js';
 import { THREE, GeoBuilder, materials, mat, clamp, Rng, featurePoints } from './util.js';
 
 /** How hard a hit (m/s, see trafficContact) blows a vehicle up instead of getting a honk. */
@@ -110,6 +110,8 @@ function carGeo(paint) {
   return g.build();
 }
 function uteGeo(paint) {
+  const m = modelUte(paint, false);          // (the glTF ute when it has loaded: carModels.js)
+  if (m) return m;
   const g = new GeoBuilder();
   // the cab (facing +X), the tray behind it
   prism(g, [[-0.1, 0.42], [2.5, 0.42], [2.52, 0.95], [2.35, 1.08], [1.75, 1.14], [1.25, 1.86], [0.05, 1.88], [-0.1, 1.8]], 1.86, paint);

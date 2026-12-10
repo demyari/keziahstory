@@ -660,3 +660,34 @@ export function buildWheelSpec(tyreId, rimId = 'none', sizeIndex = 0, opts = {})
 
 export const TYRE_IDS = TYRES.map(t => t.id);
 export const RIM_IDS = RIMS.map(r => r.id);
+
+// ---- the five glTF wheels (assets/models/wheel_*.glb) and the shed tyres they are -------------------------------
+// keyed by the shed's tyre (game/progression.js SHED_TYRES): Road Radial and the Whitewall Cruiser are both car tyres,
+// but different wheels. The model's rim is part of it, so it is used only on the shed tyre's own rim: put a bought rim
+// on and the wheel is built in code again (render/wheelMesh.js), so the rim you paid for is the one you see.
+export const GARAGE_WHEEL_MODELS = Object.freeze({
+  roadRadial: Object.freeze({ model: 'wheel_ute_radial', rim: 'alloy' }),
+  tractorLug: Object.freeze({ model: 'wheel_tractor_lug', rim: 'tractorSteel' }),
+  semiSlick: Object.freeze({ model: 'wheel_racing_slick', rim: 'alloy' }),
+  whitewall: Object.freeze({ model: 'wheel_whitewall_cruiser', rim: 'chrome' }),
+  mudder: Object.freeze({ model: 'wheel_monster_mudder', rim: 'steel' }),
+});
+
+/**
+ * Which model a shed tyre is drawn with, and the look's colours on it: { id, tread, wall, rim } (sRGB hexes or null),
+ * or null for the built-in wheel. items: data/cosmetics.js lookItems(look), the look worn; own: the shed tyre's own
+ * look ({ slot: id }: the Whitewall's whitewalls are the model's own). A bought tread pattern or moulded words cannot
+ * go on a model, so with one of those on, the built-in wheel (which can show them) is used.
+ */
+export function wheelModelFor(shedId, rimId, items = null, own = null) {
+  const e = Object.hasOwn(GARAGE_WHEEL_MODELS, shedId) ? GARAGE_WHEEL_MODELS[shedId] : null;
+  if (!e || rimId !== e.rim) return null;
+  const worn = (slot) => {
+    const c = items && items[slot];
+    return c && c.key !== 'stock' && !(own && own[slot] === c.id) ? c : null;
+  };
+  const pattern = worn('pattern'), words = worn('words');
+  if ((pattern && pattern.art) || words) return null;
+  const hex = (slot) => { const c = worn(slot); return c && Number.isFinite(c.hex) ? c.hex : null; };
+  return { id: e.model, tread: hex('tread'), wall: hex('wall'), rim: hex('rim') };
+}

@@ -2,6 +2,7 @@
 // Hit → impulse/mass gives Δv; a big Δv bowls it (ballistic tumble, lie stunned, get up), then it
 // flees. Otherwise animals graze and amble inside their paddock (cheap: a few flops per animal).
 import { THREE, GeoBuilder, materials, instanced, mat, pointInPoly, clamp } from './util.js';
+import { modelGeometry, geoBox } from './modelGeo.js';
 
 // mass (kg), r (collider), standH (centre above the ground), run / walk (m/s), scare (m), tumbleDv (m/s that bowls it),
 // popDv (m/s of push that bursts it, given a hard enough hit), gib: colours of the bits, feathers: a bird
@@ -263,9 +264,24 @@ function macaqueGeo() {
   for (const z of [0.12, -0.12]) { g.add(new THREE.BoxGeometry(0.08, 0.3, 0.08), mat(0.12, 0.2, z, 0, 0, 0.3), fur); g.add(new THREE.BoxGeometry(0.22, 0.08, 0.09), mat(0.05, 0.05, z), fur); }
   return g.build();
 }
+// the sheep from assets/models/sheep.glb when it has loaded (render/models.js): its face (+Z in the model) turned to the
+// built-in sheep's +X, its hooves on y = 0, scaled evenly to the built-in sheep's length (so it fills what the herd's
+// colliders and walking were made for, in its own proportions). null when not loaded: the built-in sheep above.
+// The herd is drawn with a lighter copy of the model (SHEEP_FAR_TRIS) and the sheep near the eye (SHEEP_NEAR_M) with the
+// whole model (SHEEP_NEAR_MAX at once, a second instanced mesh: AnimalSystem._lod), so a field of sheep costs about
+// what the built-in ones did and a sheep beside the tyre is the full model.
+export const SHEEP_FAR_TRIS = 420, SHEEP_NEAR_M = 45, SHEEP_NEAR_MAX = 24;
+export function modelSheep(near = false) {
+  const own = sheepGeo(), b = geoBox(own);
+  b.min[1] = 0;            // (its hooves on the ground: the built-in sheep's legs stop a little above it)
+  // (its own proportions, as long nose to tail as the built-in sheep: the herd's colliders and walk were made for that)
+  const g = modelGeometry('sheep', b, { turn: 1, copy: { y: 'x', z: 'x' }, lighter: near ? 0 : SHEEP_FAR_TRIS });
+  own.dispose();
+  return g;
+}
 // which mesh an animal is drawn with, and how to make it
 export const MESHES = {
-  sheep: () => sheepGeo(), cowAngus: () => cowGeo(false), cowHereford: () => cowGeo(true),
+  sheep: () => modelSheep() || sheepGeo(), cowAngus: () => cowGeo(false), cowHereford: () => cowGeo(true),
   pig: pigGeo, goat: goatGeo, alpaca: alpacaGeo, dog: dogGeo,
   chicken: () => birdGeo(0xf2efe6, 0xf2efe6, 0xe0a020, 0xd8a020, { comb: 0xc0281c, tail: 0xe6e0d0 }),
   pukeko: () => birdGeo(0x2a3a8a, 0x1a2240, 0xc8281e, 0xc8502a, { leg: 0.12, tail: 0xf2f2f2, size: 1.1 }),
@@ -416,6 +432,14 @@ export class AnimalSystem {
       if (arr[0].night) { m.userData.night = true; m.visible = !!this.props.night; }
       this.group.add(m);
       this.meshes.push(m);
+      const nearGeo = key === 'sheep' ? modelSheep(true) : null;
+      if (nearGeo) {
+        const n = instanced(nearGeo, M.lambertRim, SHEEP_NEAR_MAX, 'sheepNear');
+        n.count = 0;
+        n.userData.far = m; m.userData.items = arr;
+        this.group.add(n);
+        (this.lods || (this.lods = [])).push(n);
+      }
       if (key === 'possum') {
         // eyes that shine back at the only light there is
         const e = instanced(possumEyesGeo(), new THREE.MeshBasicMaterial({ color: 0xfff0a0, fog: false }), arr.length, 'possumEyes');
@@ -666,6 +690,7 @@ export class AnimalSystem {
       if (a.dirty) this._write(a);
     }
     for (const m of this.meshes) m.instanceMatrix.needsUpdate = true;
+    this._lod();
   }
 
   _flee(a, fromX, fromZ) {
@@ -821,13 +846,42 @@ export class AnimalSystem {
     a.dirty = false;
     if (!a.mesh) return;
     if (a.dead || this._away(a)) { a.mesh.setMatrixAt(a.inst, _m.makeScale(0, 0, 0)); if (a.eyes) a.eyes.setMatrixAt(a.inst, _m); return; }
-    // T(center) · R(q) · T(0, -standH, 0)
-    _v.set(a.x, a.cy, a.z);
-    _m.compose(_v, a.q, _s);
-    _m2.makeTranslation(0, -a.S.standH, 0);
-    _m.multiply(_m2);
+    this._matrix(a, _m);
     a.mesh.setMatrixAt(a.inst, _m);
     if (a.eyes) a.eyes.setMatrixAt(a.inst, _m);
+  }
+  /** Where an animal is drawn: T(center) · R(q) · T(0, -standH, 0), into m. */
+  _matrix(a, m) {
+    _v.set(a.x, a.cy, a.z);
+    m.compose(_v, a.q, _s);
+    _m2.makeTranslation(0, -a.S.standH, 0);
+    return m.multiply(_m2);
+  }
+  /**
+   * The sheep near the eye move to the whole model (the near mesh) and leave the lighter one (their slot there is
+   * shrunk to nothing until they are far again). Every frame, after the herd has moved; no allocation.
+   */
+  _lod() {
+    const eye = this.props.eye;
+    if (!this.lods || !eye) return;
+    const r2 = SHEEP_NEAR_M * SHEEP_NEAR_M;
+    for (const near of this.lods) {
+      const far = near.userData.far;
+      let n = 0;
+      for (const a of far.userData.items) {
+        const dx = a.x - eye.x, dz = a.z - eye.z;
+        if (n < SHEEP_NEAR_MAX && dx * dx + dz * dz < r2 && !a.dead && !this._away(a)) {
+          near.setMatrixAt(n, this._matrix(a, _m));
+          if (far.instanceColor) { far.getColorAt(a.inst, _col); near.setColorAt(n, _col); }
+          far.setMatrixAt(a.inst, _m.makeScale(0, 0, 0));
+          a.lodNear = true; n++;
+        } else if (a.lodNear) { a.lodNear = false; this._write(a); }
+      }
+      near.count = n;
+      near.instanceMatrix.needsUpdate = true;
+      if (near.instanceColor) near.instanceColor.needsUpdate = true;
+      far.instanceMatrix.needsUpdate = true;
+    }
   }
 
   reset() {
