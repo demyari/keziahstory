@@ -1,7 +1,7 @@
 // node --test tests/pad.test.mjs — keyboard and game controller (ui/pad.js)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PadReader, PAD_KEYS, nearestInDirection, keyAction } from '../js/ui/pad.js';
+import { PadReader, PAD_KEYS, nearestInDirection, keyAction } from '../js/game/gamepad.js';
 
 // a standard-mapping pad: buttons[i].pressed, axes [lx, ly, rx, ry]
 const pad = (pressed = [], axes = [0, 0, 0, 0]) => ({ mapping: 'standard', connected: true, axes,

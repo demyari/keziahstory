@@ -39,15 +39,6 @@ test('the best at a spot is the best with any tyre, and junk in the saved bests 
   assert.equal(bestAtSpot(byCombo, ''), 0);
 });
 
-test('the medal chips use short numbers', async () => {
-  const { shortScore } = await import('../js/ui/menu.js');
-  assert.equal(shortScore(650), '650');
-  assert.equal(shortScore(1200), '1.2k');
-  assert.equal(shortScore(4000), '4k');
-  assert.equal(shortScore(15000), '15k');
-  assert.equal(shortScore(NaN), '');
-});
-
 test('the medal a throw has just won: the highest new one, none for a throw that wins nothing new', () => {
   const t = [1000, 4000, 12000];
   assert.equal(medalWon(0, 999, t), null);
@@ -57,13 +48,6 @@ test('the medal a throw has just won: the highest new one, none for a throw that
   assert.equal(medalWon(4500, 12000, t).id, 'gold');
   assert.equal(medalWon(NaN, 1500, t).id, 'bronze', 'a broken saved best counts as none');
   assert.equal(medalWon(0, NaN, t), null);
-});
-
-test('a won medal keeps its letter, with a tick beside it: never colour alone (review 11)', async () => {
-  const { medalChipText } = await import('../js/ui/menu.js');
-  assert.deepEqual(medalChipText(MEDALS[0], true, 2200), { coin: 'B', value: '✓ 2.2k' });
-  assert.deepEqual(medalChipText(MEDALS[1], true, 11000), { coin: 'S', value: '✓ 11k' });
-  assert.deepEqual(medalChipText(MEDALS[2], false, 39000), { coin: 'G', value: '39k' });
 });
 
 test('the next medal from a broken best counts from nothing (review 11 test gap)', () => {

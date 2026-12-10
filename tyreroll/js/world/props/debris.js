@@ -10,6 +10,7 @@
 //     kind: 'chunk' | 'plank' | 'sheet' | 'shard' | 'round' | 'tuft', an array to pick from, or left out: guessed from
 //     each piece's colour (glass blue: shard, wood brown: plank, grey metal: sheet, anything else: chunk)
 //   debris.update(dt)   debris.clear()   debris.mesh   debris.live (pieces moving)   debris.resting (pieces lying still)
+import { addRim } from '../../render/stylizedShader.js';
 import { THREE, GeoBuilder } from './util.js';
 import { patching } from '../../render/shaderPatch.js';
 
@@ -69,6 +70,7 @@ function shapesGeometry() {
 
 function debrisMaterial() {
   const m = new THREE.MeshPhongMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide, specular: 0xffffff, shininess: 70 });
+  addRim(m, 0.45);                       // (the stylised light's rim: debris catches the eye)
   m.onBeforeCompile = (sh) => {
     sh.vertexShader = patching(sh.vertexShader, 'debris vertex')
       .after('#include <common>', 'attribute float aShape;\nattribute vec2 iShape;\nvarying float vShine;')

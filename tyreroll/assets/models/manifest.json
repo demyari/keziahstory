@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "about": "Optional glTF stand-ins for built-in props (js/render/models.js). Each entry: id, file (a .glb in this folder), replaces (the instanced mesh name, e.g. sheep, ute), scale, yaw, lift. Empty: every prop is built in code.",
+  "models": []
+}

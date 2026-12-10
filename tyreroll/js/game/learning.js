@@ -7,7 +7,7 @@
 //   firstRunPick(tyres)     the selection a first Play starts from (null if the car tyre is missing)
 //   throwsFromText(text)    a ?throws= value as a count, or null
 //
-// Pure: no DOM, no storage (rule 6). The count itself is kept by the aim screen (js/ui/flick.js).
+// Pure: no DOM, no storage (rule 6). The count itself is kept in js/game/throws.js.
 
 export const LEARN_THROWS = 3;            // throws made with the simple screen before the full controls appear
 export const FIRST_SITE = 'trig';         // Trig Hill: difficulty 1, a long clear run straight down

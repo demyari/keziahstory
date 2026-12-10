@@ -109,6 +109,26 @@ function easeVec(v, from, to, rate, dt) {
 }
 const _shakeQ = new THREE.Quaternion();
 
+/**
+ * One exact step of a critically damped spring toward `target` (Clean-Slate M1: the shell's camera moves).
+ * y(t) = (y0 + (v0 + w*y0) t) e^(-w t): no overshoot, the same path whatever the frame time. Returns the new
+ * position and writes the new velocity into vel[i]. With w = SHELL_OMEGA the camera is 97% of the way in 0.55 s.
+ */
+export const SHELL_OMEGA = 10;
+export const SHELL_MOVE_S = 0.55;
+export function critStep(x, target, vel, i, w, dt) {
+  if (!(dt > 0)) return x;
+  const y = x - target, v = vel[i];
+  const c = v + w * y, e = Math.exp(-w * dt), yt = (y + c * dt) * e;
+  vel[i] = (c - w * (y + c * dt)) * e;
+  return target + yt;
+}
+/** The ready view (spec): 3.4 m behind the tyre and 1.55 m above it; a bigger tyre pushes it back and up a little. */
+export function readyOffsets(R = 0.35, extraBack = 0) {
+  const big = Math.max(0, R - 0.35);
+  return { back: 3.4 + big * 2.6 + extraBack, up: 1.55 + big * 1.3 };
+}
+
 export class CameraRig {
   constructor(camera, terrain) {
     this.camera = camera;
@@ -138,18 +158,48 @@ export class CameraRig {
     this._shakeT = 0;
     this.pull = 0;              // 0..1, eased: how far the aim camera is pulled in for the wind-up (PULL)
     this._pullTo = 0;
+    // the shell's views (shed, overlook, the orbit at the end of a run) and the swing back to the pad
+    this._sv = [0, 0, 0, 0, 0, 0];
+    this.springBack = 0;        // seconds left of springing (not easing) back into the aim view
+  }
+
+  /** Spring the camera toward eye, looking at look (both {x,y,z}), critically damped (SHELL_OMEGA). */
+  shell(dt, realDt, eye, look, fov = this.baseFov) {
+    this._menu = false;
+    if (this._wasMode !== 'shell') { this._wasMode = 'shell'; this._wasBody = null; }
+    const v = this._sv, w = SHELL_OMEGA;
+    const p = this.posSmooth, l = this.lookSmooth;
+    p.x = critStep(p.x, eye.x, v, 0, w, realDt); p.y = critStep(p.y, eye.y, v, 1, w, realDt); p.z = critStep(p.z, eye.z, v, 2, w, realDt);
+    l.x = critStep(l.x, look.x, v, 3, w, realDt); l.y = critStep(l.y, look.y, v, 4, w, realDt); l.z = critStep(l.z, look.z, v, 5, w, realDt);
+    this.fov += (fov - this.fov) * (1 - Math.exp(-w * realDt));
+    this.pull = 0; this._pullTo = 0;
+    this._pose();
+    this._shake(realDt);
+  }
+
+  /** Jump the shell spring to where the camera is now (so a spring starts from the picture on screen). */
+  shellFromHere() {
+    this.posSmooth.copy(this.camera.position);
+    this._sv.fill(0);
   }
 
   /** Aim view: the tyre is being pulled back for a wind-up, 0..1 (0 when it is let go or thrown). */
   windUp(p) { this._pullTo = p > 0 ? Math.min(1, p) : 0; }
 
   /** Stand behind the launch point, looking down the hill along heading (0 = toward -Z). */
-  setAim(site, heading, wheelRadius, holdHeight = wheelRadius, extraBack = 0) {
+  setAim(site, heading, wheelRadius, holdHeight = wheelRadius, extraBack = 0, spring = false) {
     this.turnAim(site, heading, wheelRadius, holdHeight, extraBack);
     this.hilltopEye.copy(this.eye);
-    this.posSmooth.copy(this.eye);
-    this.lookSmooth.copy(this.look);
-    this._wasMode = ''; this._wasBody = null;
+    if (spring) {
+      // (from the picture on screen: the shell's spring carries the camera back to the pad, M1)
+      this.posSmooth.copy(this.camera.position);
+      this._sv.fill(0);
+      this._wasMode = 'shell'; this._wasBody = null;
+    } else {
+      this.posSmooth.copy(this.eye);
+      this.lookSmooth.copy(this.look);
+      this._wasMode = ''; this._wasBody = null;
+    }
     this._menu = false;
     this.fov = this.baseFov;
     this.trauma = 0;
@@ -164,10 +214,13 @@ export class CameraRig {
     // beyond it, so that the band showing where the tyre will go can be read on the ground.
     const fx = -Math.sin(heading), fz = -Math.cos(heading);
     const p = site.position;
-    const back = 5.4 + wheelRadius * 3.6 + extraBack;
-    const ex = p.x - fx * back, ez = p.z - fz * back;
+    // (Clean-Slate M1: 3.4 m behind and 1.55 m above the tyre as it sits on the pad, at holdHeight)
+    const o = readyOffsets(wheelRadius, extraBack);
+    const ex = p.x - fx * o.back, ez = p.z - fz * o.back;
     const ground = this.terrain.heightAt(ex, ez);
-    this.eye.set(ex, Math.max(ground + 1.5, p.y + Math.max(6.6, holdHeight + 5.2 + wheelRadius * 1.6) + 1.3), ez);
+    // (but never closer than 2.6 m to the ground under the camera: on a pad with the road rising behind it, 1.55 m
+    // over the tyre would put the camera at the height of a person's chest, and the tests hold it off the road)
+    this.eye.set(ex, Math.max(ground + 2.6, p.y + holdHeight + o.up), ez);
     // under a roof (the Toll Road starts in a tunnel): keep under it, or the picture is the grass on top of the hill
     if (site.roof > 0) this.eye.y = Math.min(this.eye.y, ground + site.roof - 1.2);
     // look down the hill, a good way past the tyre
@@ -179,6 +232,18 @@ export class CameraRig {
   /** Aim state, each frame: ease toward the pose set by turnAim. */
   aim(dt, realDt = dt) {
     this._menu = false;
+    if (this._wasMode === 'shell') this.springBack = SHELL_MOVE_S * 1.6;
+    if (this.springBack > 0) {
+      // back from the shed, the map or a finished run: the same critically damped spring, then the usual easing
+      this.springBack -= realDt;
+      const v = this._sv, w = SHELL_OMEGA, p = this.posSmooth, l = this.lookSmooth;
+      p.x = critStep(p.x, this.eye.x, v, 0, w, realDt); p.y = critStep(p.y, this.eye.y, v, 1, w, realDt); p.z = critStep(p.z, this.eye.z, v, 2, w, realDt);
+      l.x = critStep(l.x, this.look.x, v, 3, w, realDt); l.y = critStep(l.y, this.look.y, v, 4, w, realDt); l.z = critStep(l.z, this.look.z, v, 5, w, realDt);
+      this.fov += (this.baseFov - this.fov) * (1 - Math.exp(-SHELL_OMEGA * realDt));
+      this._wasMode = 'aim'; this._wasPos.copy(this.eye); this._wasLook.copy(this.look);
+      this.apply(realDt);
+      return;
+    }
     if (this._wasMode !== 'aim') { this._wasMode = 'aim'; this._wasPos.copy(this.eye); this._wasLook.copy(this.look); }
     easeVec(this.posSmooth, this._wasPos, this.eye, RATE.aim, dt);
     easeVec(this.lookSmooth, this._wasLook, this.look, RATE.aim, dt);

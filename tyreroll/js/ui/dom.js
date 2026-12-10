@@ -133,7 +133,7 @@ export function artIcon(src, cls = '') {
  * Press feedback for every chunky button under root: a press-down class while held (CSS moves it 2 px, rule 21:
  * transform only) and a light tick on the phone (onPress, given by main.js from js/game/haptics.js).
  */
-const PRESSABLE = '.tr-btn, .tr-chip, .tr-tab, .tr-card, .tr-area, .tr-site, .tr-set-opt, .tr-shopcard';
+const PRESSABLE = '.tr-btn, .sh-btn, .sh-pill, .sh-round, .sh-seg-opt, .sh-stance-opt, .sh-pin, .tr-chat-q';
 export function bindPressFeedback(root, onPress = null) {
   let held = null;
   const up = () => { if (held) { held.classList.remove('is-pressed'); held = null; } };

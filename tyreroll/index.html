@@ -40,6 +40,8 @@
   #boot .rc-card .rc-why { font-size: 13px; color: #5A4A38; word-break: break-word; }
   #boot .rc-btn { display: block; width: 100%; min-height: 64px; margin-top: 8px; border: 0; border-radius: 32px; background: #E8A317; color: #2A2118; font: 800 19px system-ui, sans-serif; touch-action: manipulation; }
 </style>
+<!-- three.js and its add-ons, all vendored from r187 (no network): the add-ons import "three" by name -->
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js", "three/addons/": "./vendor/addons/" } }</script>
 <script src="js/boot/watchdog.js"></script>
 </head>
 <body>

@@ -6,7 +6,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { UI_ART, AREA_ART, TAB_ART, GRIP_ART, MEDAL_ART, RARITY_ART, BADGE_ART, COACH_ART, OVERLAY_ART, rarityFor } from '../js/ui/art.js';
 import { MEDALS } from '../js/data/spotMedals.js';
-import { PRESETS } from '../js/ui/flick.js';
+import { STANCES } from '../js/ui/touchRig.js';
 import { AREAS } from '../js/world/areas.js';
 
 const manifest = JSON.parse(readFileSync(new URL('../assets/manifest.json', import.meta.url), 'utf8'));
@@ -23,20 +23,10 @@ test('every UI picture exists and is one the manifest lists', () => {
   }
 });
 
-test('a picture for every medal, every grip and every place', () => {
+test('a picture for every medal, every stance and every place', () => {
   for (const m of MEDALS) assert.ok(MEDAL_ART[m.id], m.id);
-  for (const p of PRESETS) assert.ok(GRIP_ART[p.id], p.id);
+  for (const id of Object.keys(STANCES)) assert.ok(GRIP_ART[id], id);
   for (const a of AREAS) assert.ok(AREA_ART[a.id], a.id);
-});
-
-test('the 9-slice insets in game.css are the manifest\'s', () => {
-  for (const [name, cls] of [['panel_frame', '--tr-slice-panel'], ['btn_primary', '--tr-slice-primary'], ['btn_secondary', '--tr-slice-secondary']]) {
-    const n = manifest.ui.chrome[name].nine_slice_px;
-    const m = css.match(new RegExp(`${cls}:\\s*([\\d ]+)\\s*(?:fill)?;`));
-    assert.ok(m, `${cls} is set in game.css`);
-    assert.deepEqual(m[1].trim().split(/\s+/).map(Number), [n.top, n.right, n.bottom, n.left], name);
-    assert.match(css, new RegExp(`url\\("\\.\\./assets/ui/${name}\\.webp"\\)`), `${name} is used`);
-  }
 });
 
 test('every feat tier has a rarity stamp; only the rarest legendary feats are mythic', async () => {

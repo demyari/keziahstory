@@ -48,7 +48,7 @@ test('the aim screen keeps the count: saved, a page-only override for checks, an
   const store = new Map();
   globalThis.localStorage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)) };
   try {
-    const { throwCount, overrideThrows } = await import('../js/ui/flick.js');
+    const { throwCount, overrideThrows } = await import('../js/game/throws.js');
     assert.equal(throwCount(), 0, 'a new player');
     store.set('tyreroll.thrownOnce', '1');
     assert.equal(aimStage(throwCount()), 'full', 'an older build\'s player has thrown before');
@@ -67,7 +67,7 @@ test('a player of 1.10-1.15 with one or two saved throws is not sent back to the
   const store = new Map();
   globalThis.localStorage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)) };
   try {
-    const { throwCount, countThrow, overrideThrows } = await import('../js/ui/flick.js');
+    const { throwCount, countThrow, overrideThrows } = await import('../js/game/throws.js');
     overrideThrows(null);
     store.set('tyreroll.throws', '1'); store.set('tyreroll.thrownOnce', '1');
     assert.equal(aimStage(throwCount()), 'full', 'saved by an older build: past the first-run screen');

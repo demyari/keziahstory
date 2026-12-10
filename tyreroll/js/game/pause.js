@@ -1,4 +1,4 @@
-// Tyre Roll: Awhitu — when a run may be paused, and whether it is. Pure logic (the sheet is ui/pause.js).
+// Tyre Roll: Awhitu — when a run may be paused, and whether it is. Pure logic (the pause card is the shell's gear card, ui/shell.js).
 //
 //   canPause({ state, twoPlayer }) -> bool     only my own run, single-player: a two-player game never stops for one
 //                                              phone (the other player would be left waiting on a frozen tyre)

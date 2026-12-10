@@ -22,3 +22,18 @@ test('dispose: a picture from the asset cache (or a stand-in) is kept; the hill\
   assert.ok(!gone.has(cached), 'the cached picture is kept');
   assert.ok(!gone.has(stand), 'the stand-in is kept');
 });
+
+test('dispose: shared shapes and shared materials (render/shapes.js) are kept', async () => {
+  const { roundedBox } = await import('../js/render/shapes.js');
+  const g = roundedBox(1, 0.5, 0.4), own = new THREE.BufferGeometry();
+  const mat = new THREE.MeshLambertMaterial(); mat.userData.shared = true;
+  const gone = new Set();
+  for (const x of [g, own, mat]) x.addEventListener('dispose', () => gone.add(x));
+  const root = new THREE.Group();
+  root.add(new THREE.Mesh(g, mat), new THREE.Mesh(own, new THREE.MeshLambertMaterial()));
+  disposeTree(root);
+  assert.ok(gone.has(own));
+  assert.ok(!gone.has(g), 'shared shape kept');
+  assert.ok(!gone.has(mat), 'shared material kept');
+  assert.equal(roundedBox(1, 0.5, 0.4), g, 'the same shape is handed out again');
+});

@@ -57,29 +57,48 @@ const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _v = new THREE.
 const _m = new THREE.Matrix4(), _m2 = new THREE.Matrix4(), _s = new THREE.Vector3(1, 1, 1), _up = new THREE.Vector3(0, 1, 0);
 const G = 9.81;
 
+// Clean-Slate M3: sheep and cattle are built from icosahedron "puffs" (20 faces each, flat shaded), so they read as
+// soft, round, hand-made animals from the chase camera instead of boxes. About 220 triangles a sheep; one draw call
+// for every sheep (instanced), one per breed of cattle. The colliders and the physics are unchanged (SPEC above).
+const PUFF = new THREE.IcosahedronGeometry(1, 0);
+function puff(g, x, y, z, sx, sy, sz, color, ry = 0) { g.add(PUFF, mat(x, y, z, 0, ry, 0, sx, sy, sz), color); }
+// a leg: a narrow stretched puff (reads round from every side, 20 triangles)
+function leg(g, x, y, z, r, h, color) { g.add(PUFF, mat(x, y, z, 0, 0, 0, r, h, r), color); }
+
+export const SHEEP_TRIS = 220;
 function sheepGeo() {
   const g = new GeoBuilder();
-  g.add(new THREE.IcosahedronGeometry(1, 0), mat(0, 0.66, 0, 0, 0, 0, 0.56, 0.36, 0.38), 0xeee8d8);
-  g.add(new THREE.BoxGeometry(0.26, 0.22, 0.2), mat(0.6, 0.78, 0, 0, 0, -0.35), 0xd8cfc0);
-  g.add(new THREE.BoxGeometry(0.1, 0.1, 0.14), mat(0.73, 0.72, 0, 0, 0, -0.35), 0x5b5149);
-  g.add(new THREE.BoxGeometry(0.06, 0.04, 0.32), mat(0.55, 0.86, 0), 0xd8cfc0);
-  // leg pairs as thin slabs (reads as four legs from most angles, half the triangles)
-  for (const x of [0.3, -0.3]) for (const z of [0.15, -0.15]) g.add(new THREE.PlaneGeometry(0.08, 0.42), mat(x, 0.21, z, 0, Math.PI / 2 * (x > 0 ? 1 : 0.6), 0), 0x5d554c);
+  const wool = 0xf2ede0, wool2 = 0xe8e1cf, face = 0x4a423b, hoof = 0x5d554c;
+  // the fleece: a big middle puff and four smaller ones round it (a cloud, not a box)
+  puff(g, 0, 0.68, 0, 0.5, 0.34, 0.34, wool);
+  puff(g, 0.26, 0.74, 0.08, 0.28, 0.26, 0.26, wool2);
+  puff(g, -0.28, 0.72, -0.06, 0.3, 0.27, 0.27, wool2);
+  puff(g, 0.04, 0.84, -0.12, 0.3, 0.2, 0.22, wool);
+  puff(g, -0.06, 0.8, 0.14, 0.28, 0.2, 0.2, wool);
+  // the face: a dark puff, a woolly cap, two ears
+  puff(g, 0.56, 0.76, 0, 0.16, 0.13, 0.11, face);
+  puff(g, 0.5, 0.88, 0, 0.12, 0.08, 0.12, wool);
+  // four legs
+  for (const x of [0.24, -0.24]) for (const z of [0.13, -0.13]) leg(g, x, 0.26, z, 0.06, 0.22, hoof);
   return g.build();
 }
 
 function cowGeo(hereford) {
   const g = new GeoBuilder();
-  const body = hereford ? 0x7a3a1f : 0x1c1a19, white = 0xefe9df;
-  g.add(new THREE.BoxGeometry(1.7, 0.78, 0.72), mat(0, 1.08, 0), body);
-  g.add(new THREE.BoxGeometry(1.4, 0.2, 0.6), mat(0, 0.66, 0), hereford ? white : body);
-  g.add(new THREE.BoxGeometry(0.42, 0.5, 0.36), mat(1.0, 1.25, 0, 0, 0, -0.5), hereford ? white : body);
-  g.add(new THREE.BoxGeometry(0.2, 0.2, 0.28), mat(1.18, 1.02, 0), hereford ? 0xd9b7a6 : 0x2c2928);
-  g.add(new THREE.BoxGeometry(0.08, 0.06, 0.6), mat(0.95, 1.45, 0), body);
-  g.add(new THREE.BoxGeometry(0.05, 0.6, 0.05), mat(-0.86, 0.95, 0, 0, 0, 0.15), body);
-  for (const [x, z] of [[0.6, 0.24], [0.6, -0.24], [-0.6, 0.24], [-0.6, -0.24]]) {
-    g.add(new THREE.BoxGeometry(0.15, 0.62, 0.15), mat(x, 0.36, z), body);
-    if (hereford) g.add(new THREE.BoxGeometry(0.16, 0.12, 0.16), mat(x, 0.07, z), white);
+  const body = hereford ? 0x7a3a1f : 0x1c1a19, body2 = hereford ? 0x6c331b : 0x262321, white = 0xefe9df;
+  // barrel, shoulders and rump: three overlapping puffs
+  puff(g, 0, 1.06, 0, 0.84, 0.42, 0.38, body);
+  puff(g, 0.42, 1.12, 0, 0.42, 0.42, 0.37, body2);
+  puff(g, -0.48, 1.1, 0, 0.42, 0.4, 0.36, body2);
+  if (hereford) puff(g, 0, 0.78, 0, 0.6, 0.16, 0.3, white);            // the white belly
+  // head, muzzle, ears and horns
+  puff(g, 0.98, 1.22, 0, 0.26, 0.24, 0.2, hereford ? white : body);
+  puff(g, 1.18, 1.06, 0, 0.14, 0.12, 0.15, hereford ? 0xd9b7a6 : 0x2c2928);
+  puff(g, 0.96, 1.4, 0, 0.05, 0.05, 0.3, body2);
+  puff(g, -0.9, 0.98, 0, 0.04, 0.3, 0.04, body);                          // tail
+  for (const [x, z] of [[0.56, 0.2], [0.56, -0.2], [-0.56, 0.2], [-0.56, -0.2]]) {
+    leg(g, x, 0.36, z, 0.09, 0.36, body);
+    if (hereford) leg(g, x, 0.08, z, 0.095, 0.08, white);
   }
   return g.build();
 }
@@ -245,7 +264,7 @@ function macaqueGeo() {
   return g.build();
 }
 // which mesh an animal is drawn with, and how to make it
-const MESHES = {
+export const MESHES = {
   sheep: () => sheepGeo(), cowAngus: () => cowGeo(false), cowHereford: () => cowGeo(true),
   pig: pigGeo, goat: goatGeo, alpaca: alpacaGeo, dog: dogGeo,
   chicken: () => birdGeo(0xf2efe6, 0xf2efe6, 0xe0a020, 0xd8a020, { comb: 0xc0281c, tail: 0xe6e0d0 }),
@@ -388,7 +407,7 @@ export class AnimalSystem {
     for (const key of Object.keys(MESHES)) {
       const arr = todo.filter(a => meshKey(a) === key);
       if (!arr.length) continue;
-      const m = instanced(MESHES[key](), M.lambert, arr.length, key === 'sheep' ? 'sheep' : key === 'cowAngus' ? 'cattleAngus' : key === 'cowHereford' ? 'cattleHereford' : key);
+      const m = instanced(MESHES[key](), M.lambertRim, arr.length, key === 'sheep' ? 'sheep' : key === 'cowAngus' ? 'cattleAngus' : key === 'cowHereford' ? 'cattleHereford' : key);
       arr.forEach((a, i) => {
         a.mesh = m; a.inst = i;
         a.tint = a.tint0 != null ? a.tint0 : a.black ? 0x3a3532 : this._tint(0.88, 1.0, rng);

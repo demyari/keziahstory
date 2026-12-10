@@ -23,7 +23,7 @@ export const AREA_ART = Object.freeze({
 /** Garage tab icons. */
 export const TAB_ART = Object.freeze({ tyre: url('icon_tyre'), rim: url('icon_rim'), air: url('icon_air'), lead: url('icon_weights') });
 
-/** Throw grip icons, by flick.js PRESETS id (the two heavy holds borrow the nearest picture). */
+/** Throw grip icons, by stance (ui/touchRig.js STANCES; the old holds keep theirs). */
 export const GRIP_ART = Object.freeze({
   roll: url('grip_bowl'), lob: url('grip_lob'), frisbee: url('grip_frisbee'), tumble: url('grip_tumble'), wobbler: url('grip_wobbler'),
   shove: url('grip_bowl'), tip: url('grip_wobbler'),

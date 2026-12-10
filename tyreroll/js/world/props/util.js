@@ -1,6 +1,7 @@
 // Shared helpers for the props system: seeded RNG, feature normalisation, small 2D geometry,
 // a vertex-coloured geometry builder (merges low-poly parts without BufferGeometryUtils) and
 // the spatial hash grid used by Props.queryColliders.
+import { addRim } from '../../render/stylizedShader.js';
 import * as THREE from '../../../vendor/three.module.min.js';
 import { patching } from '../../render/shaderPatch.js';
 import { trimPatch } from '../../render/trim.js';
@@ -254,6 +255,8 @@ export function materials() {
   _mats = {
     lambert: new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }),
     lambertDouble: new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide }),
+    // (the animals: the same, with the stylised light's rim, render/stylizedShader.js)
+    lambertRim: addRim(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), 0.45),
     wire: wireMaterial(),
     power: new THREE.LineBasicMaterial({ color: 0x2a2a2a }),
     // fence timber: posts, strainers and battens show the trim sheet's macrocarpa grain (render/trim.js)

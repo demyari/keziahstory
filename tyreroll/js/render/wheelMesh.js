@@ -7,6 +7,7 @@
 // At most 4 draw calls: tread, sidewall (+ liner), rim (everything metal/wood, one vertex-coloured material) and,
 // for wire-spoked wheels, a faint shimmer disc that fades in when the spokes become thinner than a pixel.
 // The rubber meshes share one set of deformation uniforms (see wheel/deform.js); the rim never deforms.
+import { addRim } from './stylizedShader.js';
 import * as THREE from '../../vendor/three.module.min.js';
 import { patching } from './shaderPatch.js';
 import { Geo } from './wheel/geo.js';
@@ -139,6 +140,8 @@ export function buildWheelMesh(spec) {
   const matSide = applyDeform(new THREE.MeshPhongMaterial({
     color: sideMap ? 0xffffff : sideBase.hex, vertexColors: true, map: sideMap, shininess: spec.solid ? 18 : 38, specular: spec.solid ? 0x2a2a2a : 0x4c4c4c,
   }), uniforms, 'p', specPatch);
+  // (Clean-Slate M3: a Fresnel rim, so the tyre reads against any ground: render/stylizedShader.js)
+  addRim(matTread, 0.55); addRim(matSide, 0.5);
   const matDepth = applyDeform(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }), uniforms, 'd');
 
   const own = { textures: sideMap ? [sideMap] : [], materials: [matTread, matSide, matDepth], disposed: false };
@@ -173,6 +176,7 @@ export function buildWheelMesh(spec) {
       color: 0xffffff, vertexColors: true, shininess: rimInfo.shininess, specular: rimInfo.specular,
       envMap: env, combine: THREE.MixOperation, reflectivity: env ? rimInfo.reflectivity : 0,
     });
+    addRim(matRim, 0.6);
     matRim.onBeforeCompile = specPatch;
     matRim.customProgramCacheKey = () => 'wheelRim1';
     own.materials.push(matRim);

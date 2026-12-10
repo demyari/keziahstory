@@ -7,9 +7,14 @@ export function sharedTexture(t) { return !!(t && t.userData && (t.userData.shar
 
 export function disposeTree(root) {
   root.traverse((o) => {
-    if (o.geometry) o.geometry.dispose();
+    // (shared shapes, render/shapes.js, and shared materials belong to every hill: kept)
+    if (o.geometry && !(o.geometry.userData && o.geometry.userData.shared)) o.geometry.dispose();
     const ms = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
-    for (const m of ms) { for (const v of Object.values(m)) if (v && v.isTexture && !sharedTexture(v)) v.dispose(); m.dispose(); }
+    for (const m of ms) {
+      if (m.userData && m.userData.shared) continue;
+      for (const v of Object.values(m)) if (v && v.isTexture && !sharedTexture(v)) v.dispose();
+      m.dispose();
+    }
     if (o.isInstancedMesh && o.dispose) o.dispose();
   });
 }

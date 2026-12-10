@@ -1,0 +1,107 @@
+// The navigation shell's state machine (Clean-Slate M1), as plain data. No DOM, no three.js: Node tests import it.
+//
+// One live 3D scene; the shell only says which view of it is up and which few controls float over it.
+//   READY_HILLTOP   the tyre on its launch pad, ready to flick (the home screen)
+//   SHED_WORKBENCH  the woolshed workbench by the pad: the wheel on its axle stand
+//   RIDGE_OVERLOOK  high over the whole map: a signpost at every launch spot
+//   ROLLING_CHASE   the tyre is away
+//   RUN_END_ORBIT   the run is over: the camera circles the tyre where it stopped
+
+export const SHELL = Object.freeze({
+  READY_HILLTOP: 'READY_HILLTOP',
+  SHED_WORKBENCH: 'SHED_WORKBENCH',
+  RIDGE_OVERLOOK: 'RIDGE_OVERLOOK',
+  ROLLING_CHASE: 'ROLLING_CHASE',
+  RUN_END_ORBIT: 'RUN_END_ORBIT',
+});
+export const SHELL_STATES = Object.freeze(Object.values(SHELL));
+
+/** Where each state may go next. Anything else is refused (and says so: go() returns false). */
+export const TRANSITIONS = Object.freeze({
+  READY_HILLTOP: ['SHED_WORKBENCH', 'RIDGE_OVERLOOK', 'ROLLING_CHASE', 'READY_HILLTOP'],
+  SHED_WORKBENCH: ['READY_HILLTOP'],
+  RIDGE_OVERLOOK: ['READY_HILLTOP'],
+  ROLLING_CHASE: ['RUN_END_ORBIT', 'READY_HILLTOP'],
+  RUN_END_ORBIT: ['READY_HILLTOP', 'SHED_WORKBENCH', 'ROLLING_CHASE', 'RIDGE_OVERLOOK'],
+});
+
+/** The most floating controls READY_HILLTOP may ever show (spec: a strict 5-element HUD ceiling). */
+export const HUD_CEILING = 5;
+
+/**
+ * Which overlay elements show, for a state and what the player has unlocked.
+ * f: { ftue (first run, nothing but the finger prompt), shed, stance, overlook, coldBoot (wordmark still up), twoPlayer,
+ *      watching (two-player: their go) }
+ * The five HUD slots are rank, gear, shed, stance and map; everything else is a card or a label that belongs to one
+ * state only.
+ */
+export function hudFor(state, f = {}) {
+  const ready = state === SHELL.READY_HILLTOP;
+  const ftue = !!f.ftue;
+  const out = {
+    rank: ready && !ftue,
+    gear: !ftue && state !== SHELL.SHED_WORKBENCH && state !== SHELL.RIDGE_OVERLOOK,
+    shed: ready && !ftue && !!f.shed && !f.twoPlayer,
+    stance: ready && !ftue && !!f.stance,
+    map: ready && !ftue && f.overlook !== false && !f.twoPlayer,
+    wordmark: ready && !!f.coldBoot,
+    finger: ready && ftue,
+    distance: state === SHELL.ROLLING_CHASE || !!f.watching,
+    shedCard: state === SHELL.SHED_WORKBENCH,
+    overBar: state === SHELL.RIDGE_OVERLOOK,
+    pins: state === SHELL.RIDGE_OVERLOOK,
+    endCard: state === SHELL.RUN_END_ORBIT,
+    rampButton: ready && !ftue && !!f.rampButton,
+  };
+  return out;
+}
+
+/** How many of the five HUD slots a hudFor() answer uses (never more than HUD_CEILING). */
+export function hudCount(h) {
+  return ['rank', 'gear', 'shed', 'stance', 'map'].reduce((n, k) => n + (h[k] ? 1 : 0), 0);
+}
+
+export class ShellMachine {
+  constructor(initial = SHELL.READY_HILLTOP) {
+    this.state = initial;
+    this.prev = null;
+    this.onChange = null;          // (next, prev, opts)
+    this.log = [];                 // the last few changes, for checks
+  }
+
+  can(next) { return SHELL_STATES.includes(next) && TRANSITIONS[this.state].includes(next); }
+
+  /** Change state. Returns false (and changes nothing) when the move is not allowed from here. */
+  go(next, opts = {}) {
+    if (!this.can(next)) return false;
+    const prev = this.state;
+    this.prev = prev;
+    this.state = next;
+    this.log.push(`${prev}>${next}`);
+    if (this.log.length > 20) this.log.shift();
+    if (this.onChange) this.onChange(next, prev, opts);
+    return true;
+  }
+
+  /** Put the machine in a state without the transition rules (a hill swap, a two-player round starting). */
+  force(next, opts = {}) {
+    if (!SHELL_STATES.includes(next)) return false;
+    const prev = this.state;
+    this.prev = prev; this.state = next;
+    this.log.push(`${prev}>>${next}`);
+    if (this.log.length > 20) this.log.shift();
+    if (this.onChange) this.onChange(next, prev, opts);
+    return true;
+  }
+}
+
+/** The game's own states (main.js) as shell states. */
+export function shellOf(gameState) {
+  switch (gameState) {
+    case 'run': case 'mpwatch': return SHELL.ROLLING_CHASE;
+    case 'result': case 'mpwait': return SHELL.RUN_END_ORBIT;
+    case 'shed': return SHELL.SHED_WORKBENCH;
+    case 'overlook': return SHELL.RIDGE_OVERLOOK;
+    default: return SHELL.READY_HILLTOP;
+  }
+}

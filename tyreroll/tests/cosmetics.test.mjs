@@ -182,7 +182,7 @@ test('two players: my look goes to the other phone with my tyre, checked on arri
 
 test('the boosts are gone: no shop, no buttons, no physics or scoring hooks, no message', () => {
   assert.ok(!fs.existsSync(new URL('../js/game/boosts.js', import.meta.url)));
-  for (const f of ['../js/main.js', '../js/ui/menu.js', '../js/ui/hud.js', '../js/net/session.js', '../js/game/scoring.js', '../js/physics/tyreBody.js']) {
+  for (const f of ['../js/main.js', '../js/ui/shell.js', '../js/game/progression.js', '../js/net/session.js', '../js/game/scoring.js', '../js/physics/tyreBody.js']) {
     assert.doesNotMatch(code(f), /boost/i, `${f} still mentions boosts`);
   }
   assert.ok(typeof new Session({ onOpen: null }, {}, { setInterval: () => 0, clearInterval: () => {} }).sendBoost === 'undefined');
