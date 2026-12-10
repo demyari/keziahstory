@@ -198,8 +198,24 @@ macaques, cherry trees, snow sheds on the hairpins, an ash landslide.
   orchards, round yak pens with their herders' huts, school yards with the volleyball net and the Dashain swing,
   helipads with beacons, water mills whose race throws the tyre, micro-hydro powerhouses that blow.
 - 249 kickers and ski jumps over the whole hill; mossy logs in the forests.
+- The set pieces (khumbuExtras.js): a Saturday cricket match on the valley floor (pitch, stumps, sight screens,
+  scoreboard, roller, players in whites, the umpire, the drinks cooler, a crowd with their dokos set down); Namche's
+  Saturday market (Tibetan traders' stalls, loads, shoppers, porters) with a yeti statue in the square; the masked
+  Mani Rimdu dancers in a ring at the gompa; avalanche cones on the snow that throw the tyre; frozen waterfalls down
+  the rock steps that come down in a shower of ice; the pollution committee's rubbish bins and trail signs along the
+  mule trail; solar panels by the lodges that smash.
 
 ### Still to try
 - A material ropeway across the gorge with loads riding it; a zipline; a suspension bridge the tyre can roll over.
 - Ama Dablam's base, a frozen waterfall, an avalanche cone with snow that slows; a yeti statue (Khumjung's scalp!).
-- A cricket match on the valley floor; a Mani Rimdu dance at the gompa; a porter race on the trail.
+- A porter race on the trail; a mule train that bolts when hit, scattering its loads down the hill.
+- A material ropeway across the gorge with loads riding it; a zipline the tyre can ride; prayer wheels that spin and
+  ring; a giant prayer wheel house; a water-powered prayer wheel on the stream.
+- A rhododendron forest in flower; a bamboo bridge; a landslide that starts when the tyre hits the dynamite store.
+- An Everest View hotel terrace with a telescope; a sherpa museum's old oxygen tanks; a bakery's apple pie window.
+- A trekkers' permit checkpoint with a barrier arm; a TIMS card office; a hydro dam's spillway that throws the tyre.
+- A yak race on the high pasture; a dzo plough team; a potato harvest with sacks being carried down.
+- A school sports day (football posts, a tug of war rope, children's races); a wedding procession with a band.
+- Glacier tables (boulders on ice stalks), ice towers that topple, a crevasse field with snow bridges that give way.
+- A climbing wall at the lodge; fixed ropes up the icefall; an expedition's gear dump with barrels that roll.
+- A Tihar oil lamp row; Losar fireworks over the village; kites flying over the terraces in Dashain.

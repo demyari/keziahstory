@@ -15,6 +15,7 @@
 import { featurePoints, mat, THREE } from './util.js';
 import { N, CELL, X0 } from '../terrain/areaKit.js';
 import { khumbuFields } from './khumbuFields.js';
+import { khumbuExtras } from './khumbuExtras.js';
 import { EDGE_WALL } from './edgeWall.js';
 
 const TAU = Math.PI * 2;
@@ -39,7 +40,7 @@ export function layoutKhumbu(P, feats, K0, B, tools) {
     trekker: { look: 'trekker', name: 'Trekker', award: { key: 'trekker', pts: 140, hit: 'Bowled a trekker! Namaste', line: 'Trekkers bowled', group: 'animal' } },
     porter: { look: 'porter', name: 'Porter', award: { key: 'porter', pts: 160, hit: 'Sorry, porter-ji!', line: 'Porters bumped', group: 'animal' } },
     climber: { look: 'trekker', name: 'Climber', award: { key: 'climber', pts: 180, hit: 'Bowled a climber! Summit fever', line: 'Climbers bowled', group: 'animal' } },
-    monk: { look: 'porter', name: 'Monk', award: { key: 'monk', pts: 150, hit: 'Bumped a monk. He forgives you', line: 'Monks bumped', group: 'animal' } },
+    monk: { look: 'monk', name: 'Monk', award: { key: 'monk', pts: 150, hit: 'Bumped a monk. He forgives you', line: 'Monks bumped', group: 'animal' } },
   };
   const BUFFALO = { look: 'buffalo', name: 'Water buffalo', award: { key: 'buffalo', pts: 260, hit: 'Bumped a buffalo!', line: 'Buffalo bumped', group: 'animal' },
     pop: { key: 'buffaloPop', pts: 600, hit: 'Buffalo exploded!!', line: 'Buffalo exploded', group: 'animal' }, roast: 'Buffalo momo!' };
@@ -123,6 +124,8 @@ export function layoutKhumbu(P, feats, K0, B, tools) {
 
   // ---------- the farms and fields over the open hill (khumbuFields.js), before the walls and the rest fill in round them
   { const tmask0 = (T.areaData || {}).tmask; P.khumbuFields = khumbuFields(P, K, B, (x, z) => { if (!tmask0) return 0; const i = Math.round((x - X0) / CELL), j = Math.round((z - X0) / CELL); return i < 0 || j < 0 || i >= N || j >= N ? 0 : tmask0[j * N + i]; }); }
+  // ---------- the set pieces (khumbuExtras.js): cricket on the valley floor, the Saturday market, Mani Rimdu, avalanche cones, the trail's bins and signs
+  P.khumbuExtras = khumbuExtras(P, [...feats], K, { PEOPLE, around, at });
 
   // ---------- walls across the runs: dry stone walls along the rice terraces' lips, field walls down their sides
   contourFences(P, K, { kinds: [{ wall: 'dryStoneWall', name: 'Dry stone wall' }], gap: [120, 150], half: 90, side: [35, 55], sideKind: { wall: 'fieldWall', name: 'Field wall' },
@@ -424,7 +427,7 @@ function fillSquares(P, feats, K, iceAt) {
 // (inside the edge wall's inner face, with room for the biggest filler)
 const INNER = EDGE_WALL.r - EDGE_WALL.half - 1, STUFF_R_MAX = 3.5;
 // (how much room each kind of filler needs)
-const STUFF_R = { digger: 3.4, fuelBowser: 3.2, baggageCart: 1.2, blueIce: 3.4, crevasseLadder: 2.6, screeChute: 3.0, strawHeap: 1.5, kulo: 2.4, lodgeMattresses: 1.3, mossLog: 2.0, tatopani: 2.0, serac: 2.0,
+const STUFF_R = { solarPanels: 1.3, marketStall: 1.9, yetiStatue: 1.8, avalancheDebris: 3.4, frozenFall: 2.0, digger: 3.4, fuelBowser: 3.2, baggageCart: 1.2, blueIce: 3.4, crevasseLadder: 2.6, screeChute: 3.0, strawHeap: 1.5, kulo: 2.4, lodgeMattresses: 1.3, mossLog: 2.0, tatopani: 2.0, serac: 2.0,
   expeditionTent: 1.3, looseBoulder: 1.0, gabion: 1.1, avgasDrum: 0.35, petrolBottles: 0.7, kayak: 1.4 };
 
 /** The runway drawn: tarmac over the shelf, a kerb each side, the centre line, the threshold bars and the numbers' blocks. */

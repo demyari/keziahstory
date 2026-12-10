@@ -280,6 +280,9 @@ const MESHES = {
   villager: () => personGeo({ top: 0xb83a4a, legs: 0x3a3a44, skin: 0xc8946a, hair: 0x1a1a1a }),
   trekker: () => personGeo({ top: 0xf2c21a, legs: 0x3a4a5a, hat: 0xe86a1a }),
   porter: () => personGeo({ top: 0x6a6a5a, legs: 0x4a4a44, skin: 0xb8845a, hair: 0x1a1a1a }),
+  monk: () => personGeo({ top: 0x7a1e1e, legs: 0x7a1e1e, skin: 0xb8845a, hair: 0x2a2420 }),
+  cricketer: () => personGeo({ top: 0xf6f6f0, legs: 0xf6f6f0, skin: 0xb8845a, hair: 0x1a1a1a }),
+  dancer: () => personGeo({ top: 0xe8961a, legs: 0x7a1e1e, skin: 0xb8845a, hat: 0xc8281e }),
 };
 const meshKey = (a) => a.look || (a.kind === 'cow' ? (a.breed === 'Angus' ? 'cowAngus' : 'cowHereford') : a.kind);
 

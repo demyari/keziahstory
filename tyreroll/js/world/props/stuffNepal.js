@@ -93,6 +93,55 @@ export const NEPAL_STUFF = {
     parts: [C(0x26323c, 0, 0.04, 0, 0.24, 0.08), C(0xf6f2d8, 0, 0.09, 0, 0.13, 0.04)],
     award: aw('runwayLight', 60, 'Popped a runway light!', 'Runway lights popped', true),
   },
+  // ---------- 1.30, the set pieces (khumbuExtras.js; the valley floor's cricket uses Awhitu's pitch, stumps and screens)
+  drinksCooler: {
+    name: 'Drinks cooler', mass: 20, body: ['box', 0.45, 0.3, 0.3], smash: { J: 0, bits: [12, [0x2a5ab8, WHITE], 0.12, 3] }, snd: 'plastic',
+    parts: [B(0x2a5ab8, 0, 0.26, 0, 0.9, 0.5, 0.6), B(WHITE, 0, 0.55, 0, 0.94, 0.08, 0.64)],
+    spill: [16, [0xe8c21a, RED, 0x3aa85a, STEEL], 0.08, 3], award: aw('drinksCooler', 140, 'Drinks break, everybody!', 'Coolers spilt', true),
+  },
+  marketStall: {
+    // (Namche's Saturday market: Tibetan traders' tarps of shoes, cloth, noodles and Chinese thermoses)
+    name: 'Market stall', body: ['box', 1.3, 1.1, 1.0], smash: { J: 0, bits: [20, [0x2a5ab8, RED, WOOD, 0xe8c21a], 0.2, 4] }, snd: 'flap', giveFrac: 0.08,
+    parts: [B(WOOD, 0, 0.45, 0, 2.6, 0.9, 1.6), B(0x2a5ab8, 0, 2.2, 0, 3.0, 0.06, 2.2, 0.1, 0, 0), ...[[-1.3, -0.9], [1.3, -0.9], [-1.3, 0.9], [1.3, 0.9]].map(([x, z]) => C(DARK, x, 1.1, z, 0.04, 2.2)),
+      ...[-0.9, -0.3, 0.3, 0.9].map((x, i) => B(BRIGHT[i * 2], x, 1.0, 0.1, 0.45, 0.2, 1.0))],
+    spill: [16, BRIGHT, 0.12, 4], award: aw('marketStall', 260, 'Market stall flattened! Half price!', 'Market stalls flattened', true),
+  },
+  yetiStatue: {
+    // (Khumjung keeps a "yeti scalp" in its gompa; the lodges put up a yeti of their own)
+    name: 'Yeti statue', body: ['cyl', 1.1, 4.2], smash: { J: 0, bits: [36, [0xe8e4dc, 0xc8c0b0, 0x8a8478, BLACK], 0.35, 6] }, snd: 'crunch', giveFrac: 0.1,
+    parts: [B(STONE, 0, 0.3, 0, 2.2, 0.6, 2.2), S(0xe8e4dc, 0, 1.8, 0, 0.9, 1.4), S(0xe8e4dc, 0, 3.4, 0, 0.6, 1.1), S(0xc8c0b0, 0, 3.9, 0.1, 0.35, 0.9),
+      S(BLACK, -0.2, 3.55, 0.5, 0.08), S(BLACK, 0.2, 3.55, 0.5, 0.08), S(0xe8e4dc, -1.0, 2.2, 0.2, 0.3, 2.4), S(0xe8e4dc, 1.0, 2.2, 0.2, 0.3, 2.4),
+      S(0xe8e4dc, -0.4, 0.8, 0.2, 0.32, 1.6), S(0xe8e4dc, 0.4, 0.8, 0.2, 0.32, 1.6)],
+    award: aw('yetiStatue', 900, 'DECAPITATED THE YETI!!', 'Yetis toppled', true),
+  },
+  avalancheDebris: {
+    // (the cone of old snow and ice at the foot of a gully: up it and off)
+    name: 'Avalanche debris', zone: { r: 3.2, h: 1.0, vy: 8, push: 3, cap: 44, fx: 'dust', n: 20, color: 0xf6faff, again: true, cool: 1.5, wide: true }, snd: 'swish',
+    award: aw('avalanche', 110, 'Up the avalanche cone and off!', 'Avalanche cones jumped'),
+    parts: [S(0xf2f6fa, 0, 0.3, 0, 3.2, 0.25, 0.8), S(0xe4eef6, 0.8, 0.55, 0.4, 1.4, 0.45), S(0xf6faff, -0.9, 0.45, -0.3, 1.2, 0.4), S(ICE, 0.2, 0.7, -0.6, 0.6, 0.6)],
+  },
+  frozenFall: {
+    // (a waterfall frozen down a rock step: the tyre brings it all down)
+    name: 'Frozen waterfall', body: ['box', 1.6, 3.5, 0.8], smash: { J: 0, bits: [40, [ICE, 0xe8f4fa, 0x9ad0e8, WHITE], 0.3, 6] }, snd: 'glass', giveFrac: 0.1,
+    parts: [K(ICE, 0, 3.5, 0, 1.4, 7.0, Math.PI, 0, 0), K(0xe8f4fa, -0.8, 3.0, 0.2, 0.6, 6.0, Math.PI, 0, 0), K(0x9ad0e8, 0.8, 3.2, -0.1, 0.7, 6.4, Math.PI, 0, 0), S(ICE, 0, 0.3, 0.3, 1.6, 0.3, 0.7)],
+    award: aw('frozenFall', 500, 'Brought the frozen waterfall down!!', 'Frozen waterfalls brought down', true),
+  },
+  spccBin: {
+    // (the Sagarmatha Pollution Control Committee's bins along the trail: "carry in, carry out")
+    name: 'Rubbish bin', mass: 15, body: ['cyl', 0.35, 1.0], smash: { J: 0, bits: [10, [0x2e8a4a, STEEL], 0.12, 3] }, snd: 'tin',
+    parts: [C(0x2e8a4a, 0, 0.5, 0, 0.35, 1.0), C(0x1e6a3a, 0, 1.02, 0, 0.37, 0.06), B(WHITE, 0, 0.6, 0.35, 0.4, 0.25, 0.02)],
+    spill: [16, [WHITE, 0x3a7ae8, RED, 0xe8c21a, 0x6a6a5a], 0.1, 3], award: aw('spccBin', 90, 'Rubbish everywhere! Carry it out!', 'Bins knocked over', true),
+  },
+  trailSign: {
+    name: 'Trail sign', body: ['box', 0.6, 1.2, 0.1], topple: { J: 50 }, snd: 'wood',
+    parts: [C(WOOD, 0, 1.0, 0, 0.06, 2.0), B(0x2a5ab8, 0.35, 1.8, 0, 0.9, 0.22, 0.04), B(0x2a5ab8, -0.3, 1.45, 0, 0.8, 0.22, 0.04, 0, 0.4, 0), B(WHITE, 0.35, 1.8, 0.025, 0.7, 0.06, 0.01)],
+    award: aw('trailSign', 70, 'Knocked down the sign: EBC is that way', 'Trail signs knocked down'),
+  },
+  solarPanels: {
+    name: 'Solar panels', body: ['box', 1.6, 0.8, 0.9], smash: { J: 0, bits: [22, [0x1e2a4a, 0x3a5a8a, STEEL, WHITE], 0.15, 4] }, snd: 'glass',
+    parts: [B(0x1e2a4a, 0, 1.0, 0, 3.0, 0.06, 1.6, -0.5, 0, 0), B(STEEL, -1.4, 0.5, 0.5, 0.06, 1.0, 0.06), B(STEEL, 1.4, 0.5, 0.5, 0.06, 1.0, 0.06), B(STEEL, -1.4, 0.8, -0.5, 0.06, 1.6, 0.06), B(STEEL, 1.4, 0.8, -0.5, 0.06, 1.6, 0.06)],
+    award: aw('solarPanels', 220, 'Smashed the solar panels! Cold showers tonight', 'Solar panels smashed', true),
+  },
   waterMill: {
     // (the ghatta: a stone mill over a stream, the water through it turning the stone; in its race the tyre goes with it)
     name: 'Water mill race', zone: { r: 2.4, h: 0.8, push: 6, vy: 5, cap: 46, douse: true, fx: 'water', n: 18, color: 0xa8d0d8, again: true, cool: 1.0, wide: true }, snd: 'splash',
