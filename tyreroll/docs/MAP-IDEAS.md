@@ -247,7 +247,8 @@ nothing that blows up. 1.31 fills every square with things that are really there
   their run-ups kept clear of everything; nothing set down behind the edge wall.
 - The skid site: the hauler tower, log stacks, the loader, burn piles, chainsaw fuel, foresters; stumps and skid tracks
   all over the clear-fell.
-- Kenepuru Road two ways: log trucks, rental campervans, utes and cars in their own lanes, nothing parked in them.
+- Kenepuru Road two ways, 6.8 m of gravel with its hairpins and tight bends cut out wide (as real logging roads are):
+  log trucks, rental campervans, utes and cars in their own lanes, on the gravel and level, nothing parked in them.
 - The woolshed's gang, bales, press, fleeces, the overhead diesel tank, kennels and heading dogs.
 - The topdressing strip on the tops: mown, level across, white tyres down its edges, the loader's bin, super heaps and
   avgas at the east end; the yellow Fletcher loads there, rolls down the strip, lifts off and flies down over the farm

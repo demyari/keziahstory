@@ -149,7 +149,7 @@ export function soundsExtras(P, feats) {
 
   // ---------- the bay: a kids' rugby game on the flattest grass, the camping ground, the jetty's gear, kelp
   {
-    const s = flattest(-760, 760, -560, -150, 16, 70, 44, (x, z) => (groundId(x, z) === 'pasture' || groundId(x, z) === 'longGrass') && !(P.trackOut && P.trackOut(x, z, 3)));
+    const s = flattest(-760, 760, -560, -150, 16, 70, 44, (x, z) => (groundId(x, z) === 'pasture' || groundId(x, z) === 'longGrass') && !(P.placeOut && P.placeOut(x, z, 3)));
     if (s) {
       const A = (lx, lz) => local(s.x, s.z, 0, lx, lz);
       // (the field is 70 m along x and 44 across: the posts at the two ends, their crossbars across the field)

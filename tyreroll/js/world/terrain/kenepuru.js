@@ -343,9 +343,50 @@ export function buildKenepuru(seed) {
   trackCtrl.push({ x: ws.x + 34, z: ws.z - 30 }, { x: ws.x + 26, z: ws.z + 4 });
   const track = road(A, trackCtrl, false, resampleSpline);
   // (the road is cut in after the track, so the road stays level where they meet)
-  const mainRoad = road(A, ctrl, false, resampleSpline);
+  const mainRoad = road(A, ctrl, false, resampleSpline, 3.4);     // (6.8 m cut: two log trucks pass)
+  // (1.31: the hairpins are only some 30 m across, too tight for a 15 m log truck to keep to its lane: as on a real
+  // back-country road, every bend tighter than 32 m is cut out wider, 8 m either side of the middle and 24 m on past
+  // each end of the bend, on the road's own grade. The aprons go on the feature, so that nothing is set down on them)
+  const aprons = [], RP = mainRoad, tight = new Uint8Array(RP.n);
+  for (let k = 3; k < RP.n - 3; k++) {
+    const ax = RP.x[k - 3], az = RP.z[k - 3], bx = RP.x[k], bz = RP.z[k], cx = RP.x[k + 3], cz = RP.z[k + 3];
+    const cr = Math.abs((bx - ax) * (cz - az) - (bz - az) * (cx - ax)) / 2;
+    const R = (Math.hypot(bx - ax, bz - az) * Math.hypot(cx - bx, cz - bz) * Math.hypot(cx - ax, cz - az)) / (4 * cr || 1e-9);
+    if (R < 32) for (let q = Math.max(0, k - 6); q <= Math.min(RP.n - 1, k + 6); q++) tight[q] = 1;
+  }
+  // how wide, sample by sample: 8 m on a tight bend, easing back to the road's own 3.4 over 5 samples (20 m) each side
+  const wide = new Float32Array(RP.n);
+  for (let k = 0; k < RP.n; k++) if (tight[k]) for (let q = Math.max(0, k - 5); q <= Math.min(RP.n - 1, k + 5); q++) wide[q] = Math.max(wide[q], 1 - Math.abs(q - k) / 6);
+  const RH = RP.heights, SH = 6;
+  for (let k = 0; k < RP.n; k++) {
+    if (!(wide[k] > 0)) continue;
+    let b = k; while (b + 1 < RP.n && wide[b + 1] > 0) b++;
+    const a0 = Math.max(0, k - 1), b0 = Math.min(RP.n - 1, b + 1);
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (let q = a0; q <= b0; q++) { x0 = Math.min(x0, RP.x[q]); x1 = Math.max(x1, RP.x[q]); z0 = Math.min(z0, RP.z[q]); z1 = Math.max(z1, RP.z[q]); }
+    const pad = 8 + SH;
+    const i0 = Math.max(0, Math.floor((x0 - pad - X0) / CELL)), i1 = Math.min(N - 1, Math.ceil((x1 + pad - X0) / CELL));
+    const j0 = Math.max(0, Math.floor((z0 - pad - X0) / CELL)), j1 = Math.min(N - 1, Math.ceil((z1 + pad - X0) / CELL));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const x = X0 + i * CELL, z = X0 + j * CELL;
+      // the nearest point of the whole road (a run's neighbours too: never a height from round the next bend)
+      let d = Infinity, at = 0;
+      for (let q = Math.max(1, a0 - 8); q <= Math.min(RP.n - 1, b0 + 8); q++) {
+        const ax = RP.x[q - 1], az = RP.z[q - 1], vx = RP.x[q] - ax, vz = RP.z[q] - az, L2 = vx * vx + vz * vz || 1;
+        const u = Math.max(0, Math.min(1, ((x - ax) * vx + (z - az) * vz) / L2)), e = Math.hypot(x - ax - vx * u, z - az - vz * u);
+        if (e < d) { d = e; at = q - 1 + u; }
+      }
+      const q = Math.min(RP.n - 2, Math.floor(at)), u = at - q, w = wide[q] * (1 - u) + wide[q + 1] * u;
+      if (!(w > 0) || at < a0 - 0.01 || at > b0 + 0.01) continue;
+      const hw = 3.4 + (8 - 3.4) * w, r = RH[q] * (1 - u) + RH[q + 1] * u, idx = j * N + i;
+      if (d < hw) { A.h[idx] = r + 0.05 * (1 - Math.min(1, (d / hw) ** 2)); A.flags[idx] |= F.GRAVEL; }
+      else if (d < hw + SH) A.h[idx] = lerp(r, A.h[idx], smoothstep(hw, hw + SH, d));
+    }
+    for (let q = k; q <= b; q += 2) if (wide[q] >= 0.99) aprons.push({ x: round1(RP.x[q]), z: round1(RP.z[q]), r: 8 });
+    k = b;
+  }
   // (1.31: log trucks down from the skid site, rental campervans, the locals' utes)
-  features.push({ type: 'road', name: 'Kenepuru Road', surface: 'gravel', points: polyToPoints(mainRoad, 2), width: 4.6, lane: 1.5, traffic: true, cars: 4, mix: ['logTruck', 'ute', 'campervan', 'car'] });
+  features.push({ type: 'road', name: 'Kenepuru Road', surface: 'gravel', points: polyToPoints(mainRoad, 2), width: 6.8, lane: 1.7, aprons, traffic: true, cars: 4, mix: ['logTruck', 'ute', 'campervan', 'car'] });
   features.push({ type: 'road', name: 'Woolshed track', surface: 'gravel', points: polyToPoints(track, 2), width: 4.4 });
 
   // ---------- 4. the bay: beach, jetty, boatshed, baches, moorings, the farms on the water ----------
@@ -367,7 +408,7 @@ export function buildKenepuru(seed) {
     }
   }
   features.push({ type: 'moorings', name: 'Moorings', points: moor });
-  // the mail boat and the water taxi (1.31): each calls at the jetty's end and goes round its own loop of the Sound, clear
+  // the mail boat and the water taxi (1.31): each passes close by the jetty's end and goes round its own loop of the Sound, clear
   // of the moorings, the mussel and salmon farms and the yachts' water. A closed curve through the given points, every 4 m.
   {
     const jdx = -Math.sin(jYaw), jdz = -Math.cos(jYaw), tip = { x: jBase.x + jdx * 52, z: jBase.z + jdz * 52 };
@@ -670,7 +711,7 @@ export function buildKenepuru(seed) {
     const xs = STRIP.x1 - 8, xe = STRIP.x0, lift = xs - 300;
     for (let x = xs; x >= xe - 0.01; x -= 4) {
       const y = (x > lift ? g(x, STRIP.z) : g(x, STRIP.z) + 0.1 * (lift - x)) + 0.15;   // (+0.15: the grid's heights are 2 m apart, the wheels never in the grass)
-      pts.push({ x, z: STRIP.z }); ys.push(y); pace.push(1 + 1.2 * smoothstep(xs, lift, x));
+      pts.push({ x, z: STRIP.z }); ys.push(y); pace.push(0.25 + 1.95 * smoothstep(xs, lift, x));     // (rolls away from the bin at walking pace, lifts off at speed)
     }
     const air = [];
     for (let k = 1; k <= 10; k++) { const a = Math.PI / 2 + (k / 10) * Math.PI / 2; air.push({ x: xe + 200 * Math.cos(a), z: STRIP.z - 200 + 200 * Math.sin(a) }); }

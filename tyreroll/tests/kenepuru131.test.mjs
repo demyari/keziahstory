@@ -199,3 +199,38 @@ test('the topdresser: on its wheels on the strip, level across, nothing on it, t
   const v = P.traffic.list.find((q) => q.kind === 'topdresser');
   assert.ok(v && v.S.unstoppable && v.S.fly);
 });
+
+test('the rugby kids run about the pitch, and one the tyre hits is thrown across it (the pitch is kept clear of new things only)', () => {
+  const kids = P.animals.list.filter((q) => q.look === 'rugbyKid');
+  const mid = P.soundsExtras.rugby;
+  assert.ok(P._animalOk(mid.x, mid.z, true), 'a kid may stand in the middle of the pitch');
+  assert.ok(P._animalOk(mid.x + 30, mid.z + 20, true), 'and run out to the corner flag');
+  const at = kids.map((q) => [q.x, q.z]);
+  for (let k = 0; k < 400; k++) P.animals.update(0.05, null);
+  const moved = Math.max(...kids.map((q, i) => Math.hypot(q.x - at[i][0], q.z - at[i][1])));
+  assert.ok(moved > 1, `the kids moved at most ${moved.toFixed(2)} m in 20 s`);
+});
+
+test('Kenepuru Road is wide enough: every truck, campervan and ute keeps its body on the gravel and sits level on it', () => {
+  const feat = F.find((f) => f.type === 'road' && f.name === 'Kenepuru Road'), hw = feat.width / 2;
+  const pts = feat.points.map((p) => (Array.isArray(p) ? { x: p[0], z: p[1] } : p));
+  const aprons = feat.aprons || [];
+  // (on a hairpin the road is cut out wider for the trucks to swing across: a corner over an apron is on the gravel)
+  const off = (x, z) => { for (const a of aprons) if (Math.hypot(x - a.x, z - a.z) < a.r) return 0; let d = Infinity; for (let k = 1; k < pts.length; k++) d = Math.min(d, segD(x, z, pts[k - 1].x, pts[k - 1].z, pts[k].x, pts[k].z)); return d; };
+  const Tr = P.traffic, on = Tr.list.filter((v) => v.route.len > 300 && ['logTruck', 'campervan', 'ute', 'car'].includes(v.kind) && v.dOff);
+  assert.ok(on.length >= 3);
+  let worstOff = 0, worstRoll = 0, at = '';
+  for (let t = 0; t < 600; t += 0.5) for (const v of on) {
+    Tr._place(v, t);
+    const e = Math.hypot(v.x - v.route.pts[0].x, v.z - v.route.pts[0].z), f = Math.hypot(v.x - v.route.pts.at(-1).x, v.z - v.route.pts.at(-1).z);
+    if (e < 25 || f < 25 || Math.max(Math.abs(v.x), Math.abs(v.z)) > EDGE_WALL.gate - 10) continue;     // (gone into a gateway in the wall)          // (swinging round at the end of its run)
+    const S = v.S, ex = v.dx, ez = v.dz;
+    for (const [a, b] of [[S.hx, S.hz], [S.hx, -S.hz], [-S.hx, S.hz], [-S.hx, -S.hz]]) {
+      const d = off(v.x + ex * a + ez * b, v.z + ez * a - ex * b) - hw;
+      if (d > worstOff) { worstOff = d; at = `${v.kind} ${v.x.toFixed(0)},${v.z.toFixed(0)}`; }
+    }
+    if (Math.abs(v.roll || 0) > worstRoll) worstRoll = Math.abs(v.roll || 0);
+  }
+  assert.ok(worstOff < 0.6, `a body ${worstOff.toFixed(2)} m past the road's edge (${at})`);
+  assert.ok(worstRoll < 12 * Math.PI / 180, `a vehicle leaning ${(worstRoll * 180 / Math.PI).toFixed(1)} degrees`);
+});

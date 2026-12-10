@@ -312,7 +312,7 @@ export function layoutStuff(P, feats) {
   const can = (x, z, r, o) => {
     if (o.force) return true;
     if (P._inWater(x, z, 0.25) || P._inClear(x, z, r) || P._inLaneStart(x, z, r) || P._inBuilding(x, z, Math.min(r, 1.5))) return false;
-    if (P.trackOut && P.trackOut(x, z, Math.min(r, 1.5))) return false;     // (the Sounds: behind the edge wall, a kicker's run-up)
+    if ((P.trackOut && P.trackOut(x, z, Math.min(r, 1.5))) || (P.placeOut && P.placeOut(x, z, Math.min(r, 1.5)))) return false;     // (the Sounds: behind the edge wall, a kicker's run-up)
     if (!o.road && P._roadClear(x, z) < r + 0.4) return false;
     return !(P._nearFenceLine(x, z, r + 0.5) || slopeAt(T, x, z) > (o.steep ?? 0.38) || !occ.free(x, z, r));
   };

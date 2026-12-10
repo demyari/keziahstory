@@ -313,10 +313,10 @@ function paddyField(ground, waterD) {
 export const pts = polyToPoints;
 
 /** A road from control points: resampled, cut into the hill, and remembered for the distance fields. */
-export function road(A, ctrl, sealed, resample) {
+export function road(A, ctrl, sealed, resample, hw) {
   const pl = resample(ctrl, 4);
-  if (sealed) applyRoad(A.h, A.grid, pl, 3.2, 7, 0.08, 14, 1.6, A.flags, F.SEALED);
-  else applyRoad(A.h, A.grid, pl, 2.2, 6, 0.05, 10, 0.4, A.flags, F.GRAVEL);
+  if (sealed) applyRoad(A.h, A.grid, pl, hw || 3.2, 7, 0.08, 14, 1.6, A.flags, F.SEALED);
+  else applyRoad(A.h, A.grid, pl, hw || 2.2, hw ? 7 : 6, 0.05, 10, 0.4, A.flags, F.GRAVEL);     // (hw: a wider cut, a road trucks use)
   (sealed ? A.roads.sealed : A.roads.gravel).push(pl);
   return pl;
 }

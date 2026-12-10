@@ -419,6 +419,8 @@ export class Props {
   }
   _inBuilding(x, z, pad = 0) {
     for (const b of this.footprints) if ((x - b.x) ** 2 + (z - b.z) ** 2 < (b.r + pad) ** 2) return true;
+    const R = this.footRects;
+    if (R) for (let i = 0; i < R.length; i++) { const r = R[i]; if (Math.abs(x - r.x) < r.hx + pad && Math.abs(z - r.z) < r.hz + pad) return true; }
     return false;
   }
   _roadClear(x, z, sealedOnly = false) { return this.roadIndex.clearance(x, z, sealedOnly ? isSealed : null); }
@@ -426,7 +428,7 @@ export class Props {
   // generic "something solid can stand here"
   _placeOk(x, z, pad = 2) {
     return !this._inWater(x, z) && !this._inClear(x, z, pad) && !this._inLaneStart(x, z, pad) && !this._inBuilding(x, z, pad) && this._roadClear(x, z) > pad
-      && !(this.trackOut && this.trackOut(x, z, pad));
+      && !(this.trackOut && this.trackOut(x, z, pad)) && !(this.placeOut && this.placeOut(x, z, pad));
   }
   _animalOk(x, z, loose = false) {
     if (this._inWater(x, z, 0.2) || this._inClear(x, z, 1) || this._inBuilding(x, z, 0) || this.trackOut && this.trackOut(x, z, 1)) return false;
@@ -459,7 +461,7 @@ export class Props {
     this.sites = sites;
 
     // clear zones (terrain features + each site's own clearZone + a 20 m minimum)
-    this.clear = []; this.clearPolys = []; this.trackOut = null;   // (trackOut: a railway's track, set by the area's layout)
+    this.clear = []; this.clearPolys = []; this.trackOut = null; this.placeOut = null;   // (trackOut: a railway's track, set by the area's layout; placeOut: the Sounds' run-ups and pitch)
     const addClear = (cz, fallbackPos) => {
       if (!cz) return;
       const poly = featurePoints(cz);
@@ -501,7 +503,8 @@ export class Props {
       // and where they go out of sight: the Kumano Expressway's)
       if (Number.isFinite(f.lane)) road.lane = f.lane;
       if (Number.isFinite(f.cars)) road.cars = f.cars;
-      if (f.traffic === true) road.traffic = true;          // (a gravel road with traffic on it all the same: Kenepuru Road)
+      if (f.traffic === true) road.traffic = true;
+      if (Array.isArray(f.aprons)) for (const a of f.aprons) if ([a.x, a.z, a.r].every(Number.isFinite)) this.clear.push({ x: a.x, z: a.z, r: a.r + 0.5 });   // (a hairpin cut out wide for the trucks)          // (a gravel road with traffic on it all the same: Kenepuru Road)
       if (Array.isArray(f.mix) && f.mix.every((m) => typeof m === 'string')) road.mix = f.mix.slice();
       if (Number.isFinite(f.giveFrac)) road.giveFrac = f.giveFrac;
       if (f.carsFrom && Number.isFinite(f.carsFrom.x) && Number.isFinite(f.carsFrom.z)) road.carsFrom = { x: f.carsFrom.x, z: f.carsFrom.z };
@@ -539,10 +542,15 @@ export class Props {
         for (let a = -5; a <= k.L + 13; a += 1) for (let u = -k.W / 2 - 4; u <= k.W / 2 + 4; u += 1) runUp.add(key(k.x + k.dx * a - k.dz * u, k.z + k.dz * a + k.dx * u));
       }
       // (and a pitch once the Sounds' layout has put the game on it: this._keepOff, rectangles along x and z)
-      this._keepOff = [];
-      this.trackOut = (x, z, pad = 0) => Math.max(Math.abs(x), Math.abs(z)) > INNER - pad || runUp.has(key(x, z))
-        || this._keepOff.some((r) => Math.abs(x - r.x) < r.hx + pad && Math.abs(z - r.z) < r.hz + pad)
-        || (pad > 0 && (runUp.has(key(x + pad, z)) || runUp.has(key(x - pad, z)) || runUp.has(key(x, z + pad)) || runUp.has(key(x, z - pad))));
+      // (the run-ups and the pitch only keep new things from being set down there: placeOut, read by _placeOk and the
+      // layout. A sheep or a rugby kid walks on them, and one the tyre hits is thrown across them: trackOut is the wall.)
+      const keepOff = this._keepOff = [];
+      this.trackOut = (x, z, pad = 0) => Math.max(Math.abs(x), Math.abs(z)) > INNER - pad;
+      this.placeOut = (x, z, pad = 0) => {
+        if (Math.max(Math.abs(x), Math.abs(z)) > INNER - pad || runUp.has(key(x, z))) return true;
+        for (let i = 0; i < keepOff.length; i++) { const r = keepOff[i]; if (Math.abs(x - r.x) < r.hx + pad && Math.abs(z - r.z) < r.hz + pad) return true; }
+        return pad > 0 && (runUp.has(key(x + pad, z)) || runUp.has(key(x - pad, z)) || runUp.has(key(x, z + pad)) || runUp.has(key(x, z - pad)));
+      };
     }
     if (this.kit === 'nz' || this.kit === 'sounds') {
       this._buildings(feats);
@@ -627,9 +635,10 @@ export class Props {
   }
 
   _buildings(feats) {
-    this.footprints = [];
-    // (Kenepuru's topdressing strip is the plane's: nothing set down on it, and 4 m past each edge)
-    for (const f of feats) if (f.type === 'farmStrip') for (let x = f.x0 - 10; x <= f.x1 + 10; x += 6) this.footprints.push({ x, z: f.z, r: f.hw + 4 });
+    this.footprints = []; this.footRects = [];
+    // (Kenepuru's topdressing strip is the plane's: nothing set down or wandering on it, and 4 m past each edge. One
+    // rectangle along x, looked at by every animal step: _inBuilding)
+    for (const f of feats) if (f.type === 'farmStrip') this.footRects.push({ x: (f.x0 + f.x1) / 2, z: f.z, hx: (f.x1 - f.x0) / 2 + 10, hz: f.hw + 4 });
     const ws = feats.find(f => typeIncludes(f, 'woolshed'));
     const fh = feats.find(f => typeIncludes(f, 'farmhouse', 'homestead'));
     const far = (x, z) => !this._inClear(x, z, 40) && this._nearFall(x, z, 500) > 45 && !this._inWater(x, z, 2) && this._roadClear(x, z) > 14;

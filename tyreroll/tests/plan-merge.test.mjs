@@ -13,7 +13,7 @@ test('a planning run keeps what another run wrote meanwhile, and drops spots tha
   writeFileSync(f, 'export const D = {"trig":[1],"kmHighway":[2],"oldSpot":[9]};\n');
   const url = pathToFileURL(f).href;
   // (meanwhile another run, for another place, wrote its spots)
-  writeFileSync(f, 'export const D = {"trig":[1],"kmHighway":[2],"npRidge":[3],"oldSpot":[9]};\n');
+  writeFileSync(f, 'export const D = {"trig":[1],"kmHighway":[2],"npAirstrip":[3],"oldSpot":[9]};\n');
   const out = await mergeFresh(url, 'D', { msSaddle: [4], kmHighway: [5] });
-  assert.deepEqual(out, { trig: [1], kmHighway: [5], npRidge: [3], msSaddle: [4] });
+  assert.deepEqual(out, { trig: [1], kmHighway: [5], npAirstrip: [3], msSaddle: [4] });
 });
