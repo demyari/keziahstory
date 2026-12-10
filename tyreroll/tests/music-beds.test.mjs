@@ -41,7 +41,7 @@ test('NZ: the cruise and overdrive beds start together on the pad and crossfade 
   assert.ok(near(d.gain[0].gain.target, BED_GAIN.roll), 'cruise up');
   assert.equal(d.gain[1].gain.target, 0, 'overdrive silent');
   assert.equal(d.trim.gain.value, 0.5, 'the pad: half volume');
-  assert.equal(music.lp.frequency.target, 550);
+  assert.equal(music.lp.frequency.target, 650);
   assert.ok(reaches(started[1], music.out));
   // the flick: cruise at full volume, 1.0x
   sig.scene = 'roll'; sig.speed = 10; step(1);
@@ -183,4 +183,29 @@ test('back and forth between places: the tune of the place the game is in now is
   music._need('rollNp'); music._need('rollJp'); music._need('rollNp');
   assert.deepEqual(music.queue.slice(0, 6).map((k) => k.split('/')[0]), Array(6).fill('rollNp'), music.queue.join(' '));
   music.queue.length = 0; music.busy = false;
+});
+
+test('Japan and Nepal: their recorded pair is fetched only when the game goes there, crossfades like NZ, and the band fills in if a file is missing', async () => {
+  const JP = { ...BEDS, rollJp: 'jc.mp3', rollJpOd: 'jo.mp3', rollNp: 'nc.mp3', rollNpOd: 'no.mp3' };
+  SECS['jc.mp3'] = 32; SECS['jo.mp3'] = 40; SECS['nc.mp3'] = 32; SECS['no.mp3'] = 40;
+  const { music, sig, step, ctx, asked } = await rig({ beds: JP, fail: ['no.mp3'] });
+  assert.ok(!asked.includes('jc.mp3') && !asked.includes('nc.mp3'), 'not fetched at the start');
+  sig.area = 'kumano'; step(0.3);
+  await new Promise((r) => setTimeout(r, 0)); step(0.3);
+  assert.ok(asked.includes('jc.mp3') && asked.includes('jo.mp3'), 'Kumano: its pair');
+  assert.ok(![1, 2].includes(music.state['rollJp/drums']), 'and the band does not make its own Kumano tune');
+  ctx.takeStarted(); step(0.5);
+  assert.equal(music.deck.song, 'rollJp'); assert.equal(music.deck.bed, true);
+  sig.scene = 'roll'; sig.speed = 30; step(2);
+  assert.equal(music.dir.mix, 1);
+  assert.ok(near(music.deck.gain[1].gain.target, BED_GAIN.rollJpOd), 'overdrive up');
+  assert.ok(near(music.deck.gain[0].gain.target, 0), 'cruise down');
+  // Ghandruk: its pair is fetched, Kumano's let go; its overdrive file is missing, so the cruise bed stays up
+  sig.scene = 'aim'; sig.speed = 0; sig.area = 'ghandruk'; step(6);
+  await new Promise((r) => setTimeout(r, 0)); step(0.5);
+  assert.ok(asked.includes('nc.mp3'));
+  assert.equal(music.bed.rollJp, undefined, 'Kumano\'s beds are let go');
+  assert.equal(music.deck.song, 'rollNp'); assert.equal(music.deck.bed, true);
+  sig.scene = 'roll'; sig.speed = 30; step(2);
+  assert.ok(near(music.deck.gain[0].gain.target, BED_GAIN.rollNp), 'no overdrive bed: the cruise bed stays up, never silence');
 });

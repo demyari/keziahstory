@@ -194,13 +194,13 @@ test('music: the menus drop the whistler; layers fade, they are not switched; th
   sig.scene = 'title'; step(0.1);
   assert.equal(g[2].target, 1);
   assert.equal(loops(ctx).length, 3, 'the same tune throughout: it was started once');
-  // the pad: the roll tune, drums and bass, at half volume through a 550 Hz low-pass
+  // the pad: the roll tune, drums and bass, at half volume through a 650 Hz low-pass
   sig.scene = 'aim'; step(0.5);
   assert.equal(music.deck.song, 'roll');
   assert.equal(loops(ctx).length, 6);
   assert.deepEqual(music.deck.gain.map((n) => n.gain.value), [1, 1, 0, 0, 0, 0]);
   assert.equal(music.deck.trim.gain.value, 0.5);
-  assert.equal(music.lp.frequency.target, 550);
+  assert.equal(music.lp.frequency.target, 650);
   assert.ok(reaches(music.deck.src[0], music.deck.trim) && reaches(music.deck.trim, music.hp));
 });
 

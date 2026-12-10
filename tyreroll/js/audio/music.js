@@ -40,12 +40,17 @@ const IN = 0.12, OUT = 0.5;     // seconds (time constants) for a layer to come 
  * band's tune plays as before. Each bed's gain brings it to the band's level (tools: ffmpeg's ebur128 gave the menu bed
  * -15.1 LUFS and the run bed -16.8, where the band's tunes come out at about -6.8 before MUSIC_BASE).
  */
-export const BED_GAIN = { menu: 2.6, roll: 3.2, rollOd: 3.2, finish: 2.2 };
+export const BED_GAIN = { menu: 2.6, roll: 3.2, rollOd: 3.2, rollJp: 3.2, rollJpOd: 3.2, rollNp: 3.2, rollNpOd: 3.2, finish: 2.2 };
+// 1.34: every country's chase is a cruise bed and an overdrive bed (ebur128: all six -14.9..-15.4 LUFS, so one gain).
+// Japan's and Nepal's pairs are fetched only when the game goes there, and let go when it leaves (a decoded 40 s
+// stereo bed is about 14 MB); the band's own synth tune plays only if a bed cannot be had.
+export const OD_BED = { roll: 'rollOd', rollJp: 'rollJpOd', rollNp: 'rollNpOd' };
+const LAZY_BEDS = new Set(['rollJp', 'rollJpOd', 'rollNp', 'rollNpOd']);
 // 1.33: NZ's roll tune is two beds, cruise (`roll`) and overdrive (`rollOd`), started together and crossfaded by the
 // director's mix; `finish` is the recorded stinger for a medal or a best. MIX_TC: seconds (time constant) of the
 // crossfade. TRIM_TC: of the tiptoe's half volume coming and going.
 const MIX_TC = 0.3, TRIM_TC = 0.15;
-const EXTRA_BEDS = { rollOd: 'roll', finish: '' };
+const EXTRA_BEDS = { rollOd: 'roll', rollJpOd: 'rollJp', rollNpOd: 'rollNp', finish: '' };
 
 /** Fetch and decode a bed on this context. */
 function loadBed(url, ctx) {
@@ -84,6 +89,7 @@ export class Music {
     this._loadBed = load;
     this.queue = [];
     this.needed = new Set();          // tunes asked for beyond JOBS (_need)
+    this.bedWant = new Set();         // lazy beds asked for (Japan's, Nepal's: _wantBeds)
     this.trimNow = 1; this.mixNow = 0;
     this.busy = false;
     this._sync = sync;
@@ -104,6 +110,7 @@ export class Music {
     if (this.vol <= 0 || !this.ctx) return;
     for (const song of Object.keys(this.bedUrl)) {
       if (this.bedState[song] || !(LAYERS[song] || song in EXTRA_BEDS)) continue;
+      if (LAZY_BEDS.has(song) && !this.bedWant.has(song)) continue;       // (fetched only when the game goes there)
       this.bedState[song] = 1;
       let p;
       try { p = this._loadBed(this.bedUrl[song], this.ctx); } catch (e) { p = Promise.reject(e); }
@@ -111,17 +118,20 @@ export class Music {
         if (!b || !(b.duration > 1)) throw new Error('empty');
         this.bed[song] = b; this.bedState[song] = 2;
         this._bedReady(song);
-      }).catch((e) => { this.bedState[song] = 3; this.stats.lastError = 'bed ' + song + ': ' + (e && e.message || e); });
+      }).catch((e) => {
+        this.bedState[song] = 3; this.stats.lastError = 'bed ' + song + ': ' + (e && e.message || e);
+        if (LAYERS[song] && !JOB_SONGS.has(song) && this.bedWant.has(song)) this._needSynth(song);   // (the band plays it instead)
+      });
     }
   }
 
   /** A bed is ready: the band need not make that tune, and if it is playing now the bed takes over (a crossfade). */
   _bedReady(song) {
     if (song === 'finish') { this.dir.recorded.finish = this.bed.finish.duration; return; }
-    if (song === 'rollOd') {
-      // the overdrive bed arrived while the cruise bed is playing: it joins it, in step, silent until the mix asks
+    if (song in EXTRA_BEDS) {
+      // an overdrive bed arrived while its cruise bed is playing: it joins it, in step, silent until the mix asks
       const d = this.deck;
-      if (d && d.bed && d.song === 'roll' && !d.src[1] && this.ctx) { try { this._bedLayer(d, 1, this.ctx.currentTime + 0.05, true); } catch (e) { this._err(e, 'bed'); } }
+      if (d && d.bed && d.song === EXTRA_BEDS[song] && !d.src[1] && this.ctx) { try { this._bedLayer(d, 1, this.ctx.currentTime + 0.05, true); } catch (e) { this._err(e, 'bed'); } }
       return;
     }
     this.queue = this.queue.filter((k) => { if (k.startsWith(song + '/')) { this.state[k] = 4; return false; } return true; });
@@ -185,6 +195,26 @@ export class Music {
   /** A tune not made at the start (a place's own chase tune): made now, first in the queue after the job in hand. */
   _need(song) {
     if (!LAYERS[song]) return;
+    if (this.bedUrl[song] && this.bedState[song] !== 3) {
+      // a country's recorded chase: fetch its pair (once), and let the other countries' pairs go
+      this._wantBeds(song);
+      return;
+    }
+    this._needSynth(song);
+  }
+  /** Fetch a lazy bed pair (cruise and overdrive) and let go of the others that are not playing. */
+  _wantBeds(song) {
+    if (this.bedWant.has(song)) return;
+    for (const k of [...this.bedWant]) {
+      const owner = EXTRA_BEDS[k] || k;
+      if (owner === song || (this.deck && this.deck.song === owner)) continue;
+      this.bedWant.delete(k);
+      if (this.bedState[k] !== 1) { delete this.bed[k]; this.bedState[k] = 0; }
+    }
+    this.bedWant.add(song); if (OD_BED[song]) this.bedWant.add(OD_BED[song]);
+    this._beds();
+  }
+  _needSynth(song) {
     this.needed.delete(song); this.needed.add(song);   // (the last one asked for goes first: _kick walks them in order)
     this._kick();
   }
@@ -263,7 +293,7 @@ export class Music {
       // NZ's roll: the cruise bed and, once it is decoded, the overdrive bed, crossfaded (deck.mix)
       deck.src = [null, null]; deck.gain = [null, null];
       this._bedLayer(deck, 0, when, false);
-      if (song === 'roll' && this.bed.rollOd) this._bedLayer(deck, 1, when, false);
+      if (OD_BED[song] && this.bed[OD_BED[song]]) this._bedLayer(deck, 1, when, false);
       return;
     }
     if (LAYERS[song] && !JOB_SONGS.has(song) && this.buf[song].filter(Boolean).length < LAYERS[song].length) this._need(song);
@@ -271,12 +301,12 @@ export class Music {
   }
   /** One bed of a deck: 0 the tune's own (cruise), 1 NZ's overdrive. late: it joins a bed already playing, in step. */
   _bedLayer(deck, i, when, late) {
-    const ctx = this.ctx, b = i === 0 ? this.bed[deck.song] : this.bed.rollOd;
+    const od = OD_BED[deck.song], ctx = this.ctx, b = i === 0 ? this.bed[deck.song] : od ? this.bed[od] : null;
     if (!b) return;
     const src = ctx.createBufferSource(), g = ctx.createGain();
     src.buffer = b; src.loop = true;
-    const hasOd = i === 1 || (deck.song === 'roll' && !!this.bed.rollOd);
-    const want = (i === 0 ? 1 - (hasOd ? this.dir.mix : 0) : this.dir.mix) * (BED_GAIN[i === 0 ? deck.song : 'rollOd'] || 1);
+    const hasOd = i === 1 || (!!od && !!this.bed[od]);
+    const want = (i === 0 ? 1 - (hasOd ? this.dir.mix : 0) : this.dir.mix) * (BED_GAIN[i === 0 ? deck.song : od] || 1);
     g.gain.value = 0; g.gain.setTargetAtTime(want, when, late ? MIX_TC : 0.25);
     src.connect(g); g.connect(deck.bus);
     const r = this.dir.clock.rate(when);
@@ -430,7 +460,7 @@ export class Music {
         try {
           // (with no overdrive bed there is nothing to cross into: the cruise bed stays up)
           if (d.gain[0]) d.gain[0].gain.setTargetAtTime((1 - (d.gain[1] ? dir.mix : 0)) * (BED_GAIN[d.song] || 1), now, MIX_TC);
-          if (d.gain[1]) d.gain[1].gain.setTargetAtTime(dir.mix * BED_GAIN.rollOd, now, MIX_TC);
+          if (d.gain[1]) d.gain[1].gain.setTargetAtTime(dir.mix * (BED_GAIN[OD_BED[d.song]] || 1), now, MIX_TC);
         } catch (e) { this._err(e, 'mix'); }
       }
     }

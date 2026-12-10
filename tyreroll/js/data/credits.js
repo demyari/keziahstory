@@ -6,6 +6,7 @@ export const CREDITS = [
   { name: 'Tyre Roll 3D models', what: 'the five shed wheels, the sheep, the farm ute, the woolshed, the torii and the road cones', by: 'supplied by the game’s owner', licence: 'The owner’s own', url: '' },
   { name: 'Tyre Roll sound pack', what: 'the menu and hillside music, and the spoken call-outs', by: 'generated with Nano Banana 3, directed by the game’s owner', licence: 'The owner’s own', url: '' },
   { name: 'Tyre Roll NZ chase music', what: 'the cruise and overdrive chase loops, and the run-finish stinger', by: 'supplied by the game’s owner', licence: 'The owner’s own', url: '' },
+  { name: 'Tyre Roll Japan and Nepal chase music', what: 'the cruise and overdrive chase loops for Kumano and Ghandruk', by: 'supplied by the game’s owner', licence: 'The owner’s own', url: '' },
 ];
 
 export const OWN_WORK = 'Everything else (the farm, the other tyres and animals, the sounds and the music) is made by the game’s own code. ' +

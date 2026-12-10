@@ -449,6 +449,10 @@
       "hillside_run": "assets/audio/music_hillside_run.mp3",
       "nz_cruise": "assets/audio/music_nz_cruise.mp3",
       "nz_overdrive": "assets/audio/music_nz_overdrive.mp3",
+      "japan_cruise": "assets/audio/music_japan_cruise.mp3",
+      "japan_overdrive": "assets/audio/music_japan_overdrive.mp3",
+      "nepal_cruise": "assets/audio/music_nepal_cruise.mp3",
+      "nepal_overdrive": "assets/audio/music_nepal_overdrive.mp3",
       "run_finish": "assets/audio/stinger_run_finish.mp3"
     },
     "kiwi_callouts": {

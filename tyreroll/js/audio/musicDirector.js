@@ -21,7 +21,7 @@ const MENU_LAYERS = { title: [1, 1, 1], menu: [1, 1, 0] };
 // The pad (1.33): the place's own roll tune, tiptoeing: drums and bass only, half volume, muffled (TIPTOE_HZ). On the
 // flick it opens straight out into the full band without starting again.
 const AIM_LAYERS = [1, 1, 0, 0, 0, 0];
-export const TIPTOE_HZ = 550, TIPTOE_TRIM = 0.5;
+export const TIPTOE_HZ = 650, TIPTOE_TRIM = 0.5, TIPTOE_RATE = 0.94;   // (1.34: muffled at 650 Hz, a sneaky 0.94x)
 
 const FAST = 28;          // m/s at which speed alone has done all it can for the excitement (about 100 km/h)
 const SLOW = 3;           // m/s below which speed adds nothing
@@ -31,6 +31,7 @@ const RISE = 4, FALL = 0.5;       // how fast the excitement follows its cause, 
 // the synth tunes: lead and mayhem in), and from there the tune speeds up with the tyre, 1.00x at 16 m/s to 1.18x at
 // 38 m/s and over. It drops out again below 13 m/s with the combo gone (two thresholds: no flapping).
 export const OD_ON = 16, OD_OFF = 13, OD_TOP = 38, OD_COMBO = 3, RATE_MAX = 1.18;
+const SNAP_SECS = 0.05;          // (the launch's snap back to 1.00x)
 export const AIR_AFTER = 0.35;    // seconds in the air before the music is muffled and its drums drop out
 export const AIR_HZ = 600;        // ... to this
 const SLIDE_AFTER = 1.0;  // ... before the slide whistle
@@ -164,6 +165,8 @@ export class Director {
       if (now < this.endUntil) this._cmd('hush', '', now);      // (the ending of the last run is still sounding)
       if (this.song !== want) this._start(want, now);
       this.holdUntil = -1e9; this.endUntil = -1e9;
+      // the launch: the tiptoe's 0.94x snaps to 1.00x at once
+      if (this.rate !== 1) { this.rate = 1; this.rateAt = now; this.clock.ramp(now, 1, SNAP_SECS); this._cmd('rate', '', now, 0, 1, SNAP_SECS); }
       // the flick: the tiptoe opens straight into the band, with a crash and a stab on the next beat
       const at = Math.max(this.startAt, now + 0.01);
       this._cmd('sting', 'go', at);
@@ -231,7 +234,7 @@ export class Director {
       this.hp = FULL_HZ; this.lp = sig.water ? WET_HZ : TIPTOE_HZ; this.trim = TIPTOE_TRIM;
       this.od = false; this.mix = 0; this.aired = false; this.airT = 0;
       this.level += (0 - this.level) * (1 - Math.exp(-FALL * dt));
-      if (this.rate !== 1 && now - this.rateAt >= 0.5) { this.rate = 1; this.rateAt = now; this.clock.ramp(now, 1, 1); this._cmd('rate', '', now, 0, 1, 1); }
+      if (this.rate !== TIPTOE_RATE && now - this.rateAt >= 0.5) { this.rate = TIPTOE_RATE; this.rateAt = now; this.clock.ramp(now, TIPTOE_RATE, 0.6); this._cmd('rate', '', now, 0, TIPTOE_RATE, 0.6); }
     } else {
       const L = this.song === 'menu' ? MENU_LAYERS[scene] || MENU_LAYERS.menu : null;
       for (let i = 0; i < MAX_LAYERS; i++) g[i] = L && i < L.length ? L[i] : 0;

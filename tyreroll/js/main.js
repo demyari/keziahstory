@@ -313,7 +313,10 @@ function musicBeds() {
   const m = (getManifest() || {}).audio || {}, mu = m.music || {};
   // (1.33: NZ's chase is the cruise and overdrive pair, crossfaded; the run-finish stinger for a medal or a best)
   return { menu: assetUrl(mu.garage_menu || 'assets/audio/music_garage_menu.mp3'), roll: assetUrl(mu.nz_cruise || 'assets/audio/music_nz_cruise.mp3'),
-    rollOd: assetUrl(mu.nz_overdrive || 'assets/audio/music_nz_overdrive.mp3'), finish: assetUrl(mu.run_finish || 'assets/audio/stinger_run_finish.mp3') };
+    rollOd: assetUrl(mu.nz_overdrive || 'assets/audio/music_nz_overdrive.mp3'), finish: assetUrl(mu.run_finish || 'assets/audio/stinger_run_finish.mp3'),
+    // (1.34: Japan's and Nepal's pairs, fetched only when the game goes there)
+    rollJp: assetUrl(mu.japan_cruise || 'assets/audio/music_japan_cruise.mp3'), rollJpOd: assetUrl(mu.japan_overdrive || 'assets/audio/music_japan_overdrive.mp3'),
+    rollNp: assetUrl(mu.nepal_cruise || 'assets/audio/music_nepal_cruise.mp3'), rollNpOd: assetUrl(mu.nepal_overdrive || 'assets/audio/music_nepal_overdrive.mp3') };
 }
 function voiceLines() {
   const k = ((getManifest() || {}).audio || {}).kiwi_callouts || {}, out = {};

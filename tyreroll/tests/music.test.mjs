@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SONGS, STINGERS, MUSIC_RATE, midiOf, hzOf, parseBars, parseHits, eventsOf, stepSamples, stepSecs, songSteps, songSecs, rootAt, shiftTo, pitchClass } from '../js/audio/songs.js';
-import { Director, RateClock, LAYERS, MAX_LAYERS, END_HOLD, TAPE_SECS, TIPTOE_HZ, TIPTOE_TRIM, DRY_HZ, AIR_HZ, AIR_AFTER, RATE_MAX, RECORD_RATE, RECORD_SECS, DUD_METRES } from '../js/audio/musicDirector.js';
+import { Director, RateClock, LAYERS, MAX_LAYERS, END_HOLD, TAPE_SECS, TIPTOE_HZ, TIPTOE_TRIM, TIPTOE_RATE, DRY_HZ, AIR_HZ, AIR_AFTER, RATE_MAX, RECORD_RATE, RECORD_SECS, DUD_METRES } from '../js/audio/musicDirector.js';
 
 const PCN = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 
@@ -143,15 +143,16 @@ test('before the roll: the waiting tune on the title and menus; on the pad the p
   assert.equal(layers(d), '111000');
   assert.deepEqual(run(d, t, 1, sig('menu')), [], 'the garage: the same tune goes on');
   assert.equal(layers(d), '110000', 'without the whistler');
-  // the pad: the roll tune of the place, drums and bass only, half volume, muffled at 550 Hz
+  // the pad: the roll tune of the place, drums and bass only, half volume, muffled at 650 Hz and a sneaky 0.94x
   const a = run(d, t, 1, sig('aim', { area: 'awhitu' }));
-  assert.deepEqual(a.map((x) => x.op + ' ' + x.name), ['stop fade', 'start roll']);
-  assert.equal(layers(d), '110000'); assert.equal(d.lp, TIPTOE_HZ); assert.equal(d.trim, TIPTOE_TRIM);
-  assert.equal(TIPTOE_HZ, 550); assert.equal(TIPTOE_TRIM, 0.5);
+  assert.deepEqual(a.map((x) => x.op + ' ' + x.name), ['stop fade', 'start roll', 'rate ']);
+  assert.equal(a[2].to, TIPTOE_RATE);
+  assert.equal(layers(d), '110000'); assert.equal(d.lp, TIPTOE_HZ); assert.equal(d.trim, TIPTOE_TRIM); assert.equal(d.rate, TIPTOE_RATE);
+  assert.equal(TIPTOE_HZ, 650); assert.equal(TIPTOE_TRIM, 0.5); assert.equal(TIPTOE_RATE, 0.94);
   assert.deepEqual(run(d, t, 1, sig('aim', { area: 'awhitu' })), [], 'and it goes on, started once');
   // another place: its own tune
   const k = run(d, t, 1, sig('aim', { area: 'kumano' }));
-  assert.deepEqual(k.map((x) => x.op + ' ' + x.name), ['stop fade', 'start rollJp']);
+  assert.deepEqual(k.map((x) => x.op + ' ' + x.name).filter((x) => x !== 'rate '), ['stop fade', 'start rollJp']);
   assert.equal(d.theme, 'jp');
   run(d, t, 1, sig('aim', { area: 'ghandruk' }));
   assert.equal(d.song, 'rollNp');
@@ -168,9 +169,11 @@ test('the throw: the tiptoe opens straight into the full band at 1.0x, on a cras
   const d = new Director(), t = { now: 0 };
   run(d, t, 2, sig('aim', { area: 'awhitu' }));
   const startAt = d.startAt;
+  assert.equal(d.rate, TIPTOE_RATE, 'tiptoeing at 0.94x');
   const c = run(d, t, 1 / 60, sig('roll', { speed: 12, area: 'awhitu' }));
-  assert.deepEqual(c.map((x) => x.op + ' ' + x.name), ['sting go']);
-  assert.ok(c[0].at - t.now > 0 && c[0].at - t.now < 0.1, 'within a tenth of a second of the throw (rule 15)');
+  assert.deepEqual(c.map((x) => x.op + ' ' + x.name), ['rate ', 'sting go'], 'snapped to 1.00x, then the crash');
+  assert.equal(c[0].to, 1); assert.ok(c[0].secs <= 0.06, 'a snap, not a glide');
+  assert.ok(c[1].at - t.now > 0 && c[1].at - t.now < 0.1, 'within a tenth of a second of the throw (rule 15)');
   assert.equal(d.startAt, startAt, 'the same tune carries on');
   assert.equal(layers(d), '111000', 'drums, bass and the rest of the kit from the first bar; the others have to be earned');
   assert.equal(d.lp, DRY_HZ); assert.equal(d.trim, 1); assert.equal(d.rate, 1);
@@ -300,8 +303,8 @@ test('two players: the results can come after the roll tune has gone; the ending
   d.finish('none', t.now);                         // my tyre has stopped; theirs is still going
   const a = []; d.drain((x) => a.push(x.op + ' ' + x.name));
   assert.deepEqual(a, ['stop tape']);
-  const c = run(d, t, 4, sig('aim'));              // waiting on the pad: the tiptoe
-  assert.deepEqual(c.map((x) => x.op + ' ' + x.name), ['start roll']);
+  const c = run(d, t, 4, sig('aim'));              // waiting on the pad: the tiptoe (at 0.94x)
+  assert.deepEqual(c.map((x) => x.op + ' ' + x.name), ['start roll', 'rate ']);
   assert.equal(layers(d), '110000');
   d.finish('fanfare', t.now);                      // both scores are in, and I won
   const e = []; d.drain((x) => e.push({ ...x }));
@@ -342,7 +345,7 @@ test('overdrive: from 16 m/s or a x3 combo the chase crosses over, and speeds up
   // and back on the pad, the tune goes back to its own speed
   run(d, t, 2, sig('roll', { speed: 60 }));
   run(d, t, 2, sig('aim'));
-  assert.equal(d.rate, 1);
+  assert.equal(d.rate, TIPTOE_RATE, 'and on the pad it tiptoes again, at 0.94x');
 });
 
 test('the end of a run: the tune winds down, the ending plays, and the waiting tune comes back only after it', () => {
