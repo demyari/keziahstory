@@ -39,14 +39,15 @@ export const SPOT_MEDALS = {
   wreckers: [1300, 2800, 13000],
   possumRun: [6300, 12000, 25000],
   bigAir: [4200, 7700, 14000],
-  // Kumano (Japan): `node tools/spot-scores.cjs 300 1 3 kmSenmaida,...` (with its paddock fences)
-  kmSenmaida: [3300, 7100, 15000],
-  kmShrine: [3800, 7400, 14000],
-  kmPagoda: [3700, 7000, 17000],
-  kmCedar: [4900, 8400, 23000],
-  kmPersimmon: [3400, 6400, 15000],
-  kmRoad: [2800, 5000, 10000],
-  kmHighway: [4400, 9200, 24000],             // (the Toll Road, new in 1.26)
+  // Fuji (Japan, 1.28): `node tools/spot-scores.cjs 300 1 3 fjTea,fjAsh,fjSnow,fjGully,kmHighway,fjLava,fjHairpins,fjPagoda`
+  fjTea: [1400, 3500, 15000],
+  fjAsh: [4200, 8700, 19000],
+  fjSnow: [3300, 7400, 18000],
+  fjGully: [3300, 8400, 24000],
+  kmHighway: [3900, 9000, 23000],             // (the Toll Road, new in 1.26; measured again with Fuji below the cliff)
+  fjLava: [2200, 8100, 19000],
+  fjHairpins: [3300, 6900, 14000],
+  fjPagoda: [1300, 2300, 6100],
   // Ghandruk (Nepal): `node tools/spot-scores.cjs 300 1 3 npRidge,...`
   npRidge: [3900, 9500, 22000],
   npVillage: [4700, 9500, 23000],
