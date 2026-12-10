@@ -85,6 +85,26 @@ test('every new Sounds kind is set down somewhere, the station\'s set pieces are
   assert.equal(have.get('haulerTower'), 1);
   assert.equal(have.get('fertiliserBin'), 1);
   assert.ok(have.get('farmFuelTank') >= 2, 'the woolshed\'s and the strip\'s diesel tanks');
+  // (only the strip has super heaps: the paddocks' speed things are baleage and loading ramps)
+  assert.ok((have.get('superHeap') || 0) <= 4, `${have.get('superHeap')} heaps of super about the farm`);
+});
+
+test('the kids\' rugby: the posts at the two ends of the field, 68 m apart, their crossbars across it', () => {
+  const posts = live.filter((o) => o.type === 'rugbyPosts');
+  assert.equal(posts.length, 2);
+  const [a, b] = posts, d = Math.hypot(b.x0 - a.x0, b.z0 - a.z0), ux = (b.x0 - a.x0) / d, uz = (b.z0 - a.z0) / d;
+  assert.ok(d > 60 && d < 76, `${d.toFixed(1)} m apart`);
+  // (the crossbar runs along the posts' own X: (cos yaw, -sin yaw); across the field it is square to the line between them)
+  for (const p of posts) assert.ok(Math.abs(Math.cos(p.yaw) * ux - Math.sin(p.yaw) * uz) < 0.1, 'a crossbar along the field');
+  const mid = { x: (a.x0 + b.x0) / 2, z: (a.z0 + b.z0) / 2 };
+  const kids = P.animals.list.filter((q) => q.look === 'rugbyKid' && Math.hypot(q.x - mid.x, q.z - mid.z) < 40);
+  assert.ok(kids.length >= 10, `${kids.length} kids on the field`);
+  // the pitch itself is clear: no campervan, tent, tree or anything else of the farm on it (the field runs along x)
+  const on = (x, z, r = 0) => Math.abs(x - mid.x) < 35 + r && Math.abs(z - mid.z) < 22 + r;
+  const junk = P.stuff.list.filter((o) => !o.out && !o.never && o.type !== 'rugbyPosts' && on(o.x0, o.z0)).map((o) => o.type);
+  assert.deepEqual(junk, [], 'stuff on the pitch');
+  const trees = P.trees.trees.filter((t) => !t.never && on(t.x, t.z, t.r || 0)).length;
+  assert.equal(trees, 0, 'trees on the pitch');
 });
 
 test('nothing set down behind the edge wall, where no tyre can reach', () => {

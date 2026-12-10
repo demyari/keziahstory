@@ -59,6 +59,20 @@ export const SOUNDS_STUFF = {
     award: aw('superHeap', 120, 'Off the super heap! Topdressed', 'Super heaps jumped'),
   },
 
+  stockRamp: {
+    // (a portable sheep loading ramp left in the paddock, a wooden race up to truck-deck height: up it and off the top)
+    name: 'Loading ramp', zone: { r: 2.2, h: 1.3, vy: 8, push: 4, cap: 44, fx: 'dust', n: 14, color: 0x8a6a45, again: true, cool: 1.2 }, snd: 'wood',
+    parts: [B(WOOD, 0, 0.65, 0, 1.0, 0.12, 4.6, -0.28, 0, 0), B(WOOD, 0.55, 1.15, 0, 0.08, 0.9, 4.6, -0.28, 0, 0), B(WOOD, -0.55, 1.15, 0, 0.08, 0.9, 4.6, -0.28, 0, 0),
+      B(DARK, 0, 0.62, -2.1, 1.1, 1.24, 0.12), B(STEEL, 0.6, 0.3, 1.9, 0.1, 0.6, 0.1), B(STEEL, -0.6, 0.3, 1.9, 0.1, 0.6, 0.1)],
+    award: aw('stockRamp', 130, 'Up the loading ramp and away!', 'Loading ramps jumped'),
+  },
+  ropeSwing: {
+    // (the rope swing off the pōhutukawa at the end of the beach, a plank seat on it: in its arc the tyre is flung out)
+    name: 'Rope swing', zone: { r: 2.0, h: 1.2, vy: 8, push: 6, cap: 46, fx: 'water', n: 14, color: 0xa8d0d0, again: true, cool: 1.4 }, snd: 'whoosh',
+    parts: [C(0x6a5a3a, 0, 3.0, 0, 0.18, 6.0), B(0x6a5a3a, 1.6, 5.8, 0, 3.4, 0.24, 0.24, 0, 0, -0.2), C(0xd8c8a0, 3.0, 3.6, 0, 0.03, 4.2), B(WOOD, 3.0, 1.45, 0, 0.5, 0.06, 0.2)],
+    award: aw('ropeSwing', 140, 'Off the rope swing! Bomb!', 'Rope swings taken'),
+  },
+
   // ---------------------------------------------------------------- things that blow up
   farmFuelTank: {
     // (the overhead diesel tank on its stand by the woolshed, a hose hanging off it for the ute and the tractor)
@@ -83,6 +97,13 @@ export const SOUNDS_STUFF = {
     name: 'Outboard tank', mass: 15, body: ['box', 0.3, 0.17, 0.2], boom: { J: 25, r: 6, vy: 9 }, snd: 'plastic',
     parts: [B(RED, 0, 0.17, 0, 0.6, 0.34, 0.4), C(BLACK, 0.2, 0.37, 0.1, 0.05, 0.06), B(BLACK, -0.1, 0.36, 0, 0.3, 0.04, 0.06)],
     award: aw('outboardTank', 240, 'Outboard tank KABOOM!', 'Outboard tanks blown up', true),
+  },
+  chipCaravan: {
+    // (the fish-and-chip caravan at the camping ground in summer, the fryer's gas bottles on the drawbar)
+    name: 'Fish and chip caravan', body: ['box', 1.1, 1.3, 2.4], boom: { J: 100, r: 12, vy: 14, n: 40, toast: '💥 The chip fryer went up. Fish and chips for everyone', bits: [WHITE, 0xf2c21a, 0x2a62c8, STEEL] }, snd: 'boom', giveFrac: 0.1,
+    parts: [B(WHITE, 0, 1.4, 0, 2.2, 2.0, 4.6), B(0x2a62c8, 0, 2.5, 0, 2.24, 0.25, 4.64), B(0xf2c21a, 1.11, 1.7, 0, 0.04, 0.5, 2.6), B(0x26323c, 1.12, 1.4, 0, 0.02, 0.5, 2.4),
+      B(0xf2c21a, 1.4, 2.3, 0, 0.6, 0.06, 2.8, 0, 0, -0.3), W(BLACK, 0, 0.35, 0.3, 0.35, 2.3), C(0xd8d8d0, 0, 0.55, -2.8, 0.18, 0.7), C(0xd8d8d0, 0.4, 0.55, -2.8, 0.18, 0.7)],
+    award: aw('chipCaravan', 1000, 'THE CHIP CARAVAN WENT UP!!', 'Chip caravans blown up', true),
   },
   campervan: {
     // (a rental campervan at the camping ground, the gas bottle on its back: hit hard enough, it goes up)
@@ -122,6 +143,33 @@ export const SOUNDS_STUFF = {
     name: 'Strip marker', mass: 9, body: ['cyl', 0.34, 0.22], snd: 'rubber', roll: true, pop: 6, mat: { restitution: 0.6 },
     parts: [T(WHITE, 0, 0.11, 0, 0.34, 0.22), D(WHITE, 0, 0.22, 0, 0.34), D(0x3a3a3a, 0, 0.225, 0, 0.19)],
     award: aw('stripTyre', 80, 'Knocked a strip marker flying!', 'Strip markers scattered'),
+  },
+  boatTrailer: {
+    // (a tinny on its trailer at the top of the boat ramp, the outboard tilted up)
+    name: 'Boat on its trailer', body: ['box', 0.9, 0.6, 2.4], smash: { J: 30, bits: [18, [0xb8c0c8, BLACK, STEEL], 0.3, 4] }, snd: 'tin', giveFrac: 0.3,
+    parts: [B(STEEL, 0, 0.4, 0, 0.12, 0.12, 4.6), B(STEEL, 0.6, 0.45, 0, 0.1, 0.1, 3.2), B(STEEL, -0.6, 0.45, 0, 0.1, 0.1, 3.2), W(BLACK, 0, 0.3, -0.2, 0.3, 1.6),
+      B(0xb8c0c8, 0, 0.85, -0.2, 1.6, 0.55, 3.8), ['cone', 0xb8c0c8, 0, 0.88, 1.95, 1.1, 0.8, 0.9, Math.PI / 2, Math.PI / 4, 0], B(0x2a2a2e, 0, 1.25, -2.1, 0.3, 0.7, 0.3, 0.6, 0, 0)],
+    award: aw('boatTrailer', 300, 'Trashed the tinny on its trailer!', 'Boats on trailers trashed', true),
+  },
+  furSeal: {
+    // (a kekeno, a New Zealand fur seal, asleep on the rocks of the point: it rolls off with a grunt, unhurt)
+    name: 'Fur seal', mass: 90, body: ['box', 0.35, 0.3, 0.8], snd: 'thump', roll: true, pop: 3, mu: 0.3,
+    parts: [S(0x4a3e32, 0, 0.3, 0, 0.42, 0.75, 2.0), S(0x5a4e40, 0, 0.42, 0.85, 0.2, 1, 1.2), B(0x3a3028, 0.3, 0.1, 0.4, 0.4, 0.05, 0.2, 0, 0.5, 0), B(0x3a3028, -0.3, 0.1, 0.4, 0.4, 0.05, 0.2, 0, -0.5, 0), B(0x3a3028, 0, 0.12, -0.9, 0.5, 0.05, 0.25)],
+    award: aw('furSeal', 160, 'Rolled a fur seal off its rock! It grunts', 'Fur seals woken'),
+  },
+  cellTower: {
+    // (the cell tower on the ridge, a lattice mast with its dishes and the cabinet at its foot)
+    name: 'Cell tower', body: ['box', 1.0, 9.0, 1.0], topple: { J: 160 }, snd: 'clang', giveFrac: 0.2,
+    parts: [...[[-0.7, -0.7], [-0.7, 0.7], [0.7, -0.7], [0.7, 0.7]].map(([x, z]) => B(STEEL, x * 0.7, 9, z * 0.7, 0.12, 18, 0.12)), ...[3, 7, 11, 15].map((y) => B(STEEL, 0, y, 0, 1.1, 0.08, 1.1)),
+      B(WHITE, 0.6, 16.5, 0, 0.2, 1.4, 0.4), B(WHITE, -0.6, 16.5, 0, 0.2, 1.4, 0.4), C(WHITE, 0, 14, 0.7, 0.35, 0.15, Math.PI / 2, 0, 0), B(0xb8bcc0, 1.8, 0.8, 0, 1.0, 1.6, 0.7), B(RED, 0, 18.1, 0, 0.2, 0.2, 0.2)],
+    award: aw('cellTower', 700, 'Took out the cell tower! No reception', 'Cell towers toppled', true),
+  },
+  grader: {
+    // (the council's grader on the gravel road's verge, parked up for the night between passes)
+    name: 'Grader', body: ['box', 1.2, 1.5, 4.0], smash: { J: 2000, bits: [30, [0xf2c21a, BLACK, STEEL], 0.4, 4] }, snd: 'clang', giveFrac: 0.15,
+    parts: [B(0xf2c21a, 0, 1.0, 1.6, 1.4, 0.5, 4.6), B(0xf2c21a, 0, 1.6, -2.4, 2.2, 1.4, 2.0), B(0x26323c, 0, 2.7, -2.2, 1.9, 0.9, 1.6), B(0xf2c21a, 0, 3.2, -2.2, 2.0, 0.1, 1.8),
+      B(STEEL, 0, 0.45, 0.2, 3.4, 0.5, 0.15, 0, 0.5, 0), W(BLACK, 0, 0.6, 3.4, 0.6, 2.4), W(BLACK, 0, 0.6, -1.8, 0.6, 2.4), W(BLACK, 0, 0.6, -3.1, 0.6, 2.4)],
+    award: aw('grader', 600, 'Bowled the council grader!', 'Graders bowled', true),
   },
   fertiliserBin: {
     // (the topdressing loader's bin on legs at the strip, full of super: a tyre into a leg and it all comes down)

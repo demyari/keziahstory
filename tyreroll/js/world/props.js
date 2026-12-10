@@ -538,7 +538,10 @@ export class Props {
       for (const k of feats) if (k.type === 'kicker') {
         for (let a = -5; a <= k.L + 13; a += 1) for (let u = -k.W / 2 - 4; u <= k.W / 2 + 4; u += 1) runUp.add(key(k.x + k.dx * a - k.dz * u, k.z + k.dz * a + k.dx * u));
       }
+      // (and a pitch once the Sounds' layout has put the game on it: this._keepOff, rectangles along x and z)
+      this._keepOff = [];
       this.trackOut = (x, z, pad = 0) => Math.max(Math.abs(x), Math.abs(z)) > INNER - pad || runUp.has(key(x, z))
+        || this._keepOff.some((r) => Math.abs(x - r.x) < r.hx + pad && Math.abs(z - r.z) < r.hz + pad)
         || (pad > 0 && (runUp.has(key(x + pad, z)) || runUp.has(key(x - pad, z)) || runUp.has(key(x, z + pad)) || runUp.has(key(x, z - pad))));
     }
     if (this.kit === 'nz' || this.kit === 'sounds') {

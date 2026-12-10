@@ -242,7 +242,28 @@ nothing that blows up. 1.31 fills every square with things that are really there
   a cell tower, the topdressing strip.
 - Fun letterboxes along the road (a microwave, a fridge, a milk can, a kiwi), cattle stops, road cones, a grader.
 
+### Built in 1.31
+- 172 earth kickers ('Water table' on the grass, 'Skid track bank' in the clear-fell), one to most 100 m squares,
+  their run-ups kept clear of everything; nothing set down behind the edge wall.
+- The skid site: the hauler tower, log stacks, the loader, burn piles, chainsaw fuel, foresters; stumps and skid tracks
+  all over the clear-fell.
+- Kenepuru Road two ways: log trucks, rental campervans, utes and cars in their own lanes, nothing parked in them.
+- The woolshed's gang, bales, press, fleeces, the overhead diesel tank, kennels and heading dogs.
+- The topdressing strip on the tops: mown, level across, white tyres down its edges, the loader's bin, super heaps and
+  avgas at the east end; the yellow Fletcher loads there, rolls down the strip, lifts off and flies down over the farm
+  and away down the Sound.
+- The Pelorus mail boat calling past the jetty's end and round the Sound; a water taxi among the west bay's moorings.
+- The kids' rugby on the flat, the camping ground, a rain tank, gas bottle and barbecue at every bach, kelp on the
+  sand, the DOC trap line and track signs on the ridge with trampers and mountain bikers, fun letterboxes.
+- A rope swing off a pōhutukawa over the beach (it flings the tyre), tinnies on trailers by the boat ramp, a
+  fish-and-chip caravan at the camp (it blows), fur seals on the rocks, a cell tower on the west peak (it topples),
+  a grader working Kenepuru Road behind its road cones, stock loading ramps in the paddocks (they launch the tyre).
+- The rugby pitch kept clear: posts at both ends, parents and chilly bins on the sideline, no camp or farm on it.
+- Every 100 m square of land: 8 things or more, one that speeds the tyre up, one that blows up (tests/kenepuru131).
+
 ### Still to try
+- Kids bombing off the jetty; the mussel barge working the lines; a hay barn and the sheep dip; a dog-tucker cage.
+- Cattle stops on the road.
 - A swing bridge over the east gully stream and a waterfall; glow-worms in the gully; a hut with a long-drop.
 - Wild pigs and a pig hunter's dogs; red deer on the clear-fell; goats on the bluffs; kererū and tūī in the bush.
 - A dog trial course on the bench; a hāngī at the bay; Guy Fawkes on the beach; a Christmas pōhutukawa in flower.
