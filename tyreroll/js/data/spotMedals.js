@@ -39,15 +39,24 @@ export const SPOT_MEDALS = {
   wreckers: [1300, 2800, 13000],
   possumRun: [6300, 12000, 25000],
   bigAir: [4200, 7700, 14000],
-  // Fuji (Japan, 1.28): `node tools/spot-scores.cjs 300 1 3 fjTea,fjAsh,fjSnow,fjGully,kmHighway,fjLava,fjHairpins,fjPagoda`
-  fjTea: [1400, 3500, 15000],
-  fjAsh: [4200, 8700, 19000],
-  fjSnow: [3300, 7400, 18000],
-  fjGully: [3300, 8400, 24000],
-  kmHighway: [3900, 9000, 23000],             // (the Toll Road, new in 1.26; measured again with Fuji below the cliff)
-  fjLava: [2200, 8100, 19000],
-  fjHairpins: [3300, 6900, 14000],
-  fjPagoda: [1300, 2300, 6100],
+  // Fuji (Japan, 1.29, measured again after every square was filled): `node tools/spot-scores.cjs 300 1 3 fjTea,fjAsh,fjSnow,fjGully,kmHighway,fjLava,fjHairpins,fjPagoda`
+  fjTea: [1600, 4900, 15000],
+  fjAsh: [4800, 10000, 23000],
+  fjSnow: [4500, 7900, 19000],
+  fjGully: [3300, 8300, 18000],
+  kmHighway: [4500, 9100, 22000],             // (the Toll Road, new in 1.26; measured again with Fuji below the cliff)
+  fjLava: [2200, 4200, 15000],
+  fjHairpins: [3400, 7300, 19000],
+  fjPagoda: [1300, 2500, 6700],
+  // Khumbu (Nepal, 1.30): not measured, a middling Fuji spot's medals for now
+  npRice: [3000, 7000, 18000],
+  npAirstrip: [3000, 7000, 18000],
+  npMonastery: [3000, 7000, 18000],
+  npMoraine: [3000, 7000, 18000],
+  npGlacier: [3000, 7000, 18000],
+  npLandslide: [3000, 7000, 18000],
+  npMuleTrail: [3000, 7000, 18000],
+  npSwingBridge: [3000, 7000, 18000],
   // Kenepuru (Marlborough Sounds): `node tools/spot-scores.cjs 300 1 3 msSaddle,...`
   msSaddle: [6000, 16000, 45000],
   msBush: [800, 1800, 14000],

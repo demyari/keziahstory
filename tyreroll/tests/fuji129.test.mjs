@@ -4,7 +4,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Terrain } from '../js/world/terrain.js';
 import { Props } from '../js/world/props.js';
-import { RampSet, areaRampDefs } from '../js/world/ramps.js';
+import * as RAMPS from '../js/world/ramps.js';
+const { RampSet, areaRampDefs } = RAMPS;
 import { RAIL, SITES } from '../js/world/terrain/kumano.js';
 
 let W = null;
@@ -31,7 +32,8 @@ test('Fuji railway: nothing but the masts and signals stands on the track, laid 
   // the masts stand at the edge of the bed, clear of a train (lanes 2.2 m either side, cars about 3.4 m wide)
   for (const o of S.list) if (o.type === 'railMast' && onTrack(o.x0, o.z0)) assert.ok(Math.abs(o.z0 - RAIL.z(o.x0)) > 3.9, `a mast in the train's way at ${o.x0}`);
   assert.equal(typeof P.trackOut, 'function');
-  assert.ok(!P._placeOk(200, RAIL.z(200), 1) && P._placeOk(-600, RAIL.z(-600) + 60, 1) !== undefined);
+  assert.ok(!P._placeOk(200, RAIL.z(200), 1), 'the track is not a place to set things down');
+  assert.ok(P.trackOut(200, RAIL.z(200), 0) && !P.trackOut(-600, RAIL.z(-600) + 60, 1), 'the track, and only the track, is kept clear');
 });
 
 test('Fuji kickers: off the roads, the track and the spots, lips a tyre can take, and ski jumps on the snow (review 1.29)', () => {
@@ -100,4 +102,41 @@ test('blasts: what is near is found by the grid, the same things in the same ord
   assert.ok(!S._near(o.x0, o.z0, 2).includes(o), 'not where it stood');
   S.reset();
   assert.ok(S._near(o.x0, o.z0, 1).includes(o), 'back home after reset');
+});
+
+// ---------- the second review of 1.29
+test('RampSet: a kept ramp, reused after a different number of launch ramps, scores as itself (review 2, 1.29)', () => {
+  const { t } = world();
+  const own = areaRampDefs(t, []);
+  const launch = { kind: 'kicker', x: 0, z: 400, dx: 0, dz: -1, L: 10, W: 6, lip: 0.4 };
+  const a = new RampSet(t, [launch, ...own]);
+  const b = new RampSet(t, [launch, { ...launch, x: 40 }, ...own]);
+  assert.equal(b.ramps[2], a.ramps[1], 'the same kept ramp');
+  // (the tyre's ground on a ramp names the ramp it is on: main.js scores rampSet.ramps[ground.rampIndex])
+  for (const r of b.ramps) assert.equal(r.ground.rampIndex, r.index, `ramp ${r.index} says it is ${r.ground.rampIndex}`);
+  for (let k = 0; k < b.count; k++) assert.equal(b.ramps[k].index, k);
+});
+
+test('RampSet: leaving a place lets its kept ramps go (review 2, 1.29)', () => {
+  const { t } = world();
+  const own = areaRampDefs(t, []);
+  assert.equal(typeof RAMPS.clearAreaRamps, 'function');
+  const a = new RampSet(t, own);
+  RAMPS.clearAreaRamps();
+  const b = new RampSet(t, own);
+  assert.notEqual(b.ramps[0], a.ramps[0], 'built again, not kept');
+  RAMPS.clearAreaRamps();
+});
+
+test('blasts: the grid is not thrown away by a reset, and finds what is added after it was built (review 2, 1.29)', () => {
+  const { P } = world();
+  const S = P.stuff;
+  S._near(0, 0, 5);
+  const grid = S._cells;
+  assert.ok(grid, 'built');
+  S.reset();
+  assert.equal(S._cells, grid, 'a reset moves nothing back from where it stood: the grid still holds (no rebuild at the first bang)');
+  const o = S.add('redDrum', -333, 444, 0, {});
+  if (o) assert.ok(S._near(-333, 444, 2).includes(o), 'something added later is found');
+  else assert.ok(S._cells === null || S._near(-333, 444, 2).every((q) => q.type !== 'redDrum'));
 });
