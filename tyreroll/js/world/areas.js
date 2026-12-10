@@ -41,11 +41,11 @@ export const AREAS = [
         0: 0x5d7a2c,   // pasture -> tea rows, village grass: deep green
         1: 0x3c4a2a,   // long grass -> the forest floor under the pines (dark: from afar it reads as the woods)
         2: 0x4e4234,   // mud -> paddy mud
-        3: 0x2e2a29,   // sand -> the ash and scoria of the mountain, and the lake's dark volcanic sand: red-black
-        4: 0x34302e,   // rock -> old lava: near black
+        3: 0x4a403b,   // sand -> the ash and scoria of the mountain, and the lake's dark volcanic sand: red-black
+        4: 0x4a4440,   // rock -> old lava: near black
         5: 0x46542a,   // scrub -> bamboo litter
         6: 0xeef0f2,   // shell -> snow
-        7: 0x4c4a44,   // mudflat -> stream bed
+        7: 0x6e6a60,   // mudflat -> stream bed
         8: 0x6a625a,   // gravel -> railway ballast, paths
         9: 0x3e4044,   // asphalt
         10: 0x6f8a86,  // paddy water: grey-green, sky in it
@@ -61,8 +61,8 @@ export const AREAS = [
         return { h: 220 + 380 * ridge * ridge + 120 * Math.pow(Math.abs(n2.noise(a * 24, 1.7)), 0.8) * ridge, snow: 0 };
       },
       hills: { near: 0x2d4a32, far: 0x4f6a5c, haze: 0xb8c8cc },
-      sky: { top: 0x4a86c0, horizon: 0xdbe4e2, fog: 0xc8d4d2, near: 320, far: 2500, sunDir: [0.72, 0.42, 0.55],
-        sun: 0xffdcae, sunI: 2.7, hemiSky: 0xd2e0ee, hemiGround: 0x6a5a3a, hemiI: 0.85 },
+      sky: { top: 0x4a86c0, horizon: 0xdbe4e2, fog: 0xc8d4d2, near: 320, far: 2500, sunDir: [0.62, 0.62, 0.48],
+        sun: 0xffdcae, sunI: 2.7, hemiSky: 0xd2e0ee, hemiGround: 0x6a5a3a, hemiI: 1.0 },
       tint: { high: [210, 320] },
       groundNames: { pasture: 'Tea field', longGrass: 'Forest floor', rock: 'Old lava', sand: 'Black sand', shell: 'Snow' },
     },

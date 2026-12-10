@@ -219,7 +219,7 @@ export function buildKumano(seed) {
   const GL = gully.length;
   stampPolyline(grid, gully, 70, (idx, d, t) => {
     const u = t / GL;
-    const depth = (30 * (1 - smoothstep(0.35, 0.6, u)) + 6) * smoothstep(0, 0.05, u) * (1 - smoothstep(0.92, 1, u)), W = 26 + 20 * smoothstep(0, 0.5, u) - 14 * smoothstep(0.55, 0.8, u);
+    const depth = (22 * (1 - smoothstep(0.35, 0.6, u)) + 6) * smoothstep(0, 0.05, u) * (1 - smoothstep(0.92, 1, u)), W = 36 + 20 * smoothstep(0, 0.5, u) - 14 * smoothstep(0.55, 0.8, u);
     const cut = depth * (1 - smoothstep(W * 0.3, W, d) ** 1.5);
     if (cut > 0.01) h[idx] -= cut;
     if (d < W * 0.45 && u > 0.12 && u < 0.6) flags[idx] |= F.ROCK;              // (rubble down the floor)
@@ -236,8 +236,8 @@ export function buildKumano(seed) {
   // the crater of the cinder cone: a camp on its floor
   features.push({ type: 'craterCamp', name: 'Crater camp', x: CINDER.x, z: CINDER.z, r: round1(CINDER.crater * 0.62) });
   // the knoll's top: a level pad for the pagoda
-  const pagodaY = flattenPad(h, grid, { x: KNOLL.x, z: KNOLL.z + 6 }, 10, 12);
-  features.push({ type: 'pagodaSite', name: 'Chureito Pagoda', x: KNOLL.x, z: KNOLL.z + 6, y: round1(pagodaY), yaw: 0.3 });
+  const pagodaY = flattenPad(h, grid, { x: KNOLL.x, z: KNOLL.z + 28 }, 10, 12);
+  features.push({ type: 'pagodaSite', name: 'Chureito Pagoda', x: KNOLL.x, z: KNOLL.z + 28, y: round1(pagodaY), yaw: 0.3 });
   // hills round the edge (the lake runs out to the bottom edge)
   edgeRim(A, { keep: (x, z) => smoothstep(-620, -520, z) });
   // ---------- 2. the railway: a level embankment across the bottom, steep sides ----------

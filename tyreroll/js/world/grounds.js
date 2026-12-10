@@ -46,7 +46,7 @@ export const GROUNDS = {
   // Volcanic ash and scoria on the flank of Fuji (1.28): packed cinders, loose on top. Fast (the tyre rides on it rather
   // than ploughing, as climbers run down the 'sand run'), a little loose (0.5), and dead underfoot: almost no bounce.
   // Added last so every older ground keeps its index.
-  ash: { id: 'ash', name: 'Volcanic ash', mu: 0.5, rollRes: 0.03, restitution: 0.1, stiffness: 2.5e5, damping: 9e3, sinkage: 0.02, drag: 0, isWater: false, color: 0x3a302c },
+  ash: { id: 'ash', name: 'Volcanic ash', mu: 0.5, rollRes: 0.03, restitution: 0.1, stiffness: 2.5e5, damping: 9e3, sinkage: 0.02, drag: 0, isWater: false, color: 0x5a4c44 },
 };
 
 // Display-only extras (do not affect physics): HUD label, a short player hint, the colour a tyre track leaves,
