@@ -2,7 +2,8 @@
 // farmhouse, ute, trig beacon, lighthouse, cattle stops and letterbox posts. (Trees and bushes live in flora.js.)
 import { WreckSystem } from './wrecks.js';
 import { THREE, GeoBuilder, materials, buildingMaterial, instanced, mat, clamp } from './util.js';
-import { drawModel, modelBox } from './modelGeo.js';
+import { drawModel, clippedParts } from './modelGeo.js';
+import { partsBox, fitPoint } from '../../render/modelKit.js';
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
 const _v = new THREE.Vector3(), _q2 = new THREE.Quaternion();
@@ -72,6 +73,29 @@ export function rockGeo() {
 // Frame helper: local coordinates relative to an origin with a THREE-style yaw (local +X = (cos, 0, -sin)).
 /** A colour darker by k (each channel times k). */
 export function shadeHex(c, k) { return (Math.round(((c >> 16) & 255) * k) << 16) | (Math.round(((c >> 8) & 255) * k) << 8) | Math.round((c & 255) * k); }
+
+// The woolshed model's loading ramp runs 2 m past its end wall (model +Z, 3.6 to 5.6): colliders are boxes, so a
+// sloped ramp could not be hit and would be a thing shown that is not there (rule 22b). It is left out (review 1.32).
+const WOOLSHED_KEEP = (x, y, z) => z < 3.8;   // (the walls, trim and eaves end by 3.79)
+
+/**
+ * The woolshed model in a w x d shed's place: one even scale, as big as fits the footprint (its +Z end turned to +X,
+ * along the shed), centred, feet on y = 0. { fit, box (what is drawn, fitted), half (the collider's half sizes: x, -, z),
+ * floor (the board's height) }, or null when the model is not loaded.
+ */
+export function woolshedFit(w, d) {
+  const parts = clippedParts('woolshed', WOOLSHED_KEEP);
+  if (!parts || !parts.length) return null;
+  const r = partsBox(parts);
+  // after the quarter turn the model's z runs along x, its x along z (x' = z, z' = -x: modelKit fitBox)
+  const s = Math.min(w / (r.max[2] - r.min[2]), d / (r.max[0] - r.min[0]));
+  const fit = { turn: 1, s: [s, s, s], t: [-s * (r.min[2] + r.max[2]) / 2, 0, s * (r.min[0] + r.max[0]) / 2] };
+  const a = fitPoint(fit, r.min[0], Math.max(0, r.min[1]), r.min[2]), b = fitPoint(fit, r.max[0], r.max[1], r.max[2]);
+  const box = { min: [Math.min(a[0], b[0]), a[1], Math.min(a[2], b[2])], max: [Math.max(a[0], b[0]), b[1], Math.max(a[2], b[2])] };
+  const half = [Math.max(box.max[0], -box.min[0]), box.max[1] / 2, Math.max(box.max[2], -box.min[2])];
+  const red = partsBox(parts, (p) => p.name === 'shed_red');
+  return { fit, box, half, floor: s * (Number.isFinite(red.min[1]) ? red.min[1] : 0) };
+}
 
 export class StaticBuilder {
   constructor(props) {
@@ -251,16 +275,15 @@ export class StaticBuilder {
     const F = this.frame(x, hi, z, yaw);
     const sub = hi - lo + 1.1; // piles: raised board, taller on the downhill side
     const fl = 1.1, eave = 4.3, ridge = 6.6, hx = w / 2, hz = d / 2;
-    // assets/models/woolshed.glb when it has loaded: its walls (the red iron) fitted onto this shed's walls, its feet on
-    // the highest ground under it, up to the top of the collider; its ramp end (+Z in the model) to the yards' side (+X).
-    // Piles below it to the lowest ground, so it never floats on a slope. The collider is the same as the built-in one's.
-    const walls = modelBox('woolshed', (p) => p.name === 'shed_red'), all = walls && modelBox('woolshed');
-    if (walls) {
-      const ref = { min: [walls.min[0], 0, walls.min[2]], max: [walls.max[0], all.max[1], walls.max[2]] };
-      if (hi - lo > 0.02) this.box(F, 0, (0.15 - (hi - lo + 0.3)) / 2, 0, w - 0.4, hi - lo + 0.45, d - 0.4, 0x4a3b2c);
-      drawModel(this.gb, 'woolshed', F.m, { min: [-hx, 0, -hz], max: [hx, ridge + 0.4, hz] }, { turn: 1, ref });
-      this.collider('woolshed', 'Corrugated-iron woolshed', F, 0, (ridge + 0.4 - sub + fl) / 2, 0, hx + 0.3, (ridge + 0.4 + sub - fl) / 2, hz + 0.3, IRON);
-      return { y: hi, floor: hi + fl };
+    // assets/models/woolshed.glb when it has loaded: woolshedFit (below) scales it evenly into this shed's footprint,
+    // its feet on the highest ground under it; piles below it to the lowest ground, so it never floats on a slope.
+    const M = woolshedFit(w, d);
+    if (M) {
+      if (hi - lo > 0.02) this.box(F, 0, (0.15 - (hi - lo + 0.3)) / 2, 0, M.box.max[0] - M.box.min[0] - 0.4, hi - lo + 0.45, M.box.max[2] - M.box.min[2] - 0.4, 0x4a3b2c);
+      drawModel(this.gb, 'woolshed', F.m, null, { keep: WOOLSHED_KEEP, fit: M.fit });
+      const bottom = -(hi - lo);
+      this.collider('woolshed', 'Corrugated-iron woolshed', F, 0, (M.box.max[1] + bottom) / 2, 0, M.half[0], (M.box.max[1] - bottom) / 2, M.half[2], IRON);
+      return { y: hi, floor: hi + M.floor };
     }
     const red1 = 0x9c3b2b, red2 = 0x8b3326, iron1 = 0x9aa0a4, iron2 = 0x868c90;
     // subfloor slats / piles

@@ -3,8 +3,9 @@
 export const CREDITS = [
   { name: 'three.js r187', what: '3D drawing', by: 'the three.js authors', licence: 'MIT licence', url: 'https://github.com/mrdoob/three.js', licenceFile: 'vendor/three.LICENSE' },
   { name: 'Tyre Roll art pack', what: 'the menu pictures, postcards, icons, medals, ground, tyre and sky pictures', by: 'generated with Nano Banana 3, directed by the game’s owner', licence: 'The owner’s own', url: '' },
+  { name: 'Tyre Roll 3D models', what: 'the five shed wheels, the sheep, the farm ute, the woolshed, the torii and the road cones', by: 'supplied by the game’s owner', licence: 'The owner’s own', url: '' },
   { name: 'Tyre Roll sound pack', what: 'the menu and hillside music, and the spoken call-outs', by: 'generated with Nano Banana 3, directed by the game’s owner', licence: 'The owner’s own', url: '' },
 ];
 
-export const OWN_WORK = 'Everything else (the farm, the tyres, the animals, the sounds and the music) is made by the game’s own code. ' +
+export const OWN_WORK = 'Everything else (the farm, the other tyres and animals, the sounds and the music) is made by the game’s own code. ' +
   'The music is original, written for this game.';

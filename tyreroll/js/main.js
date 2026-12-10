@@ -16,7 +16,7 @@ import { buildSky } from './render/sky.js';
 import { installGrade } from './render/light.js';
 import { installHeightFog } from './render/fog.js';
 import { installStylized, bounceFor } from './render/stylizedShader.js';
-import { preloadModels, modelsReady } from './render/models.js';
+import { preloadModels, modelsReady, modelIds } from './render/models.js';
 let modelsUsed = { loaded: [] };
 // ?models=0: every prop and wheel built in code (the glTF models are not loaded: render/models.js)
 const MODELS_ON = new URLSearchParams(location.search).get('models') !== '0';
@@ -420,7 +420,9 @@ function firstLook() {
 async function buildWorld(id, say) {
   const _say = say; say = (t) => { bootMarks.push([t, Math.round(performance.now())]); _say(t); };
   say('Shaping the hills\u2026');
-  if (MODELS_ON) preloadModels();          // (the glTF models load while the hill is made; waited for before the props)
+  // (the glTF models load while the hill is made; waited for before the props. If they come after the wait, the shed's
+  // wheel is built again; the world's props already built stay as they are until the next hill)
+  if (MODELS_ON) preloadModels().then(() => { if (state === 'shed') shedShow(false); });
   if (failNextBuild) { failNextBuild = false; throw new Error('test: the hill failed to build'); }
   await nextFrame();
   // the exact-detail patch carries the close-up ground, so the far land can be coarser (keeps the scene near 250k triangles)
@@ -1034,7 +1036,7 @@ function shedShow(sound = true) {
   const m = shedModel();
   shell.showShed(m);
   // the wheel on the axle: built again only when it is another wheel
-  const key = `${m.spec.name}|${m.spec.rimId}|${JSON.stringify(m.spec.visual && [m.spec.visual.tyreColor, m.spec.visual.sidewallColor, m.spec.visual.brand, m.spec.visual.rimPaint, m.spec.visual.treadArt])}|${m.spec.mass.toFixed(2)}|${JSON.stringify(m.spec.model)}`;
+  const key = `${m.spec.name}|${m.spec.rimId}|${JSON.stringify(m.spec.visual && [m.spec.visual.tyreColor, m.spec.visual.sidewallColor, m.spec.visual.brand, m.spec.visual.rimPaint, m.spec.visual.treadArt])}|${m.spec.mass.toFixed(2)}|${JSON.stringify(m.spec.model)}|${modelIds().length}`;   // (and again once late models arrive)
   if (key !== shedView.key) {
     shedView.key = key;
     const old = bench.mount(buildWheelMesh(m.spec), m.spec.outerRadius);

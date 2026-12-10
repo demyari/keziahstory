@@ -6,8 +6,9 @@
 //   modelGeometry(id, dst, opts, colourOf?, slotOf?) -> BufferGeometry | null
 //        fitted onto dst (modelKit.fitBox opts: turn, pivot, copy, lighter), vertex-coloured; with slotOf, one draw group per slot
 //   drawModel(gb, id, matrix, dst, opts) -> fit | null       into a GeoBuilder (the merged buildings), placed by matrix
+//   clippedParts(id, keep) -> parts | null                   the model without a piece (the woolshed's ramp)
 import { THREE } from './util.js';
-import { modelParts, partsBox, fitBox, bakeParts, lighterParts } from '../../render/modelKit.js';
+import { modelParts, partsBox, fitBox, bakeParts, lighterParts, clipParts } from '../../render/modelKit.js';
 
 export function geoBox(geo) {
   if (!geo.boundingBox) geo.computeBoundingBox();
@@ -53,10 +54,23 @@ export function modelGeometry(id, dst, opts = {}, colourOf = null, slotOf = null
   return g;
 }
 
+// (the clipped copies, once per loaded model and keep function)
+const CLIP = new WeakMap();
+/** A model's parts without the triangles keep(x, y, z) turns down a corner of (modelKit.clipParts), or null when it is not loaded. */
+export function clippedParts(id, keep) {
+  const full = modelParts(id);
+  if (!full) return null;
+  let m = CLIP.get(full);
+  if (!m) CLIP.set(full, m = new Map());
+  if (!m.has(keep)) m.set(keep, clipParts(full, keep));
+  return m.get(keep);
+}
+
+/** opts.keep: leave out the triangles it turns down (clippedParts); opts.fit: a fit worked out already (dst unused). */
 export function drawModel(gb, id, matrix, dst, opts = {}, colourOf = null) {
-  const parts = modelParts(id);
+  const parts = opts.keep ? clippedParts(id, opts.keep) : modelParts(id);
   if (!parts) return null;
-  const fit = fitBox(opts.ref || partsBox(parts), dst, opts);
+  const fit = opts.fit || fitBox(opts.ref || partsBox(parts), dst, opts);
   const b = bakeParts(parts, fit, colourOf);
   gb.addColoured(b.pos, b.col, matrix);
   return fit;

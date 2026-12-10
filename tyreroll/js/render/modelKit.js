@@ -105,6 +105,28 @@ export function fitBox(ref, dst, { turn = 0, pivot = true, copy = {} } = {}) {
   return { turn, s, t };
 }
 
+/** The parts without the triangles keep(x, y, z) turns down any corner of: a piece a collider cannot follow. */
+export function clipParts(parts, keep) {
+  const out = [];
+  for (const p of parts) {
+    const idx = [];
+    for (let i = 0; i < p.idx.length; i += 3) {
+      const a = p.idx[i] * 3, b = p.idx[i + 1] * 3, c = p.idx[i + 2] * 3, P = p.pos;
+      if (keep(P[a], P[a + 1], P[a + 2]) && keep(P[b], P[b + 1], P[b + 2]) && keep(P[c], P[c + 1], P[c + 2])) idx.push(p.idx[i], p.idx[i + 1], p.idx[i + 2]);
+    }
+    if (!idx.length) continue;
+    // only the corners still used (partsBox reads every corner of a part)
+    const map = new Map(), pos = [], nrm = [];
+    for (let i = 0; i < idx.length; i++) {
+      const v = idx[i];
+      if (!map.has(v)) { map.set(v, map.size); for (let k = 0; k < 3; k++) { pos.push(p.pos[v * 3 + k]); nrm.push(p.nrm[v * 3 + k]); } }
+      idx[i] = map.get(v);
+    }
+    out.push({ ...p, pos: Float32Array.from(pos), nrm: Float32Array.from(nrm), idx: Uint32Array.from(idx) });
+  }
+  return out;
+}
+
 /** Where a fit puts a point of the model. */
 export function fitPoint(fit, x, y, z) {
   const [u, w] = turnXZ(x, z, fit.turn);
@@ -162,12 +184,28 @@ export function wheelScale(meta, width, radius) {
 }
 
 /**
+ * The rubber's own measure in the model file (axle +X): outerRadius = the lug tops, sectionWidth = across the rubber.
+ * The manifest's outerRadius_m sits 1.5-1.8 % under the lug tops of three of the five files (review 1.32), so the
+ * user's rule is applied with these, and the wheel drawn is exactly the collider.
+ */
+export function wheelMeasure(parts) {
+  let outerRadius = 0, half = 0;
+  for (const p of parts) {
+    if (!isRubber(p)) continue;
+    const a = p.pos;
+    for (let i = 0; i < a.length; i += 3) { outerRadius = Math.max(outerRadius, Math.hypot(a[i + 1], a[i + 2])); half = Math.max(half, Math.abs(a[i])); }
+  }
+  return { outerRadius, sectionWidth: 2 * half };
+}
+
+/**
  * A wheel model scaled to a tyre (width, radius: the physics spec's) and turned so its axle is the game's (+Y, as
  * TyreBody and wheelMesh.js have it). Two lists: the rubber, with aDef for the squash shader (wheel/deform.js), and
  * the rim. colours: { tread, wall, rim } linear [r,g,b] or null, a look's colours on the model's own parts.
  */
 export function bakeWheel(parts, meta, width, radius, colours = {}) {
-  const [sx, sy, sz] = wheelScale(meta, width, radius);
+  // (meta: the manifest's entry, kept for its id; the scale comes from the rubber itself: wheelMeasure)
+  const [sx, sy, sz] = wheelScale(wheelMeasure(parts), width, radius);
   // the rim's own paint is its biggest part that is not rubber (the steel, the alloy, the painted steelie)
   let rimPart = null, rimR = -1;
   for (const p of parts) {

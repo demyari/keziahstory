@@ -18,9 +18,11 @@ import { hexLinear } from '../../render/modelKit.js';
 // paint and glass shine and its lamps glow like the built-in close model's. null when not loaded.
 export const UTE_BOX = Object.freeze({ min: [-2.6, 0, -0.95], max: [2.6, 1.7, 0.95] });
 const UTE_SLOT = { ute_teal: 1, glass_dark: 2, headlight_warm: 3, taillight_red: 3 };
+// the traffic's middle distance (45-260 m, several on the road at once): a lighter copy (review 1.32)
+export const UTE_MID_TRIS = 900;
 export function modelUte(paint, near) {
   const lin = hexLinear(paint);
-  return modelGeometry('farm_ute', UTE_BOX, { turn: 1 }, (p) => (p.name === 'ute_teal' ? lin : null), near ? (p) => UTE_SLOT[p.name] ?? 0 : null);
+  return modelGeometry('farm_ute', UTE_BOX, { turn: 1, lighter: near ? 0 : UTE_MID_TRIS }, (p) => (p.name === 'ute_teal' ? lin : null), near ? (p) => UTE_SLOT[p.name] ?? 0 : null);
 }
 
 const DARK = 0x1c1c1e, CHROME = 0xb8bcc0, HEAD = 0xfff6dc, TAIL = 0xd81c14, PLATE = 0xf2f2ea, TRIM = 0x2a2a2e;

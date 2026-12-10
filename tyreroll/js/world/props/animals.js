@@ -898,6 +898,7 @@ export class AnimalSystem {
     }
     this.alight = 0; this.stockFires = 0; this.swoopN = 0;
     for (const m of this.meshes || []) m.instanceMatrix.needsUpdate = true;
+    this._lod();   // (_write put the near sheep back in the lighter mesh too; a paused frame would draw them twice)
   }
 }
 

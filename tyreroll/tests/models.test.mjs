@@ -8,7 +8,7 @@ import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { readGlb } from './lib/glb.mjs';
 import {
   cleanModelManifest, setModelParts, modelParts, clearModels, partsBox, fitBox, fitPoint, wheelScale, bakeWheel,
-  lighterParts, isRubber,
+  lighterParts, isRubber, wheelMeasure,
 } from '../js/render/modelKit.js';
 import { preloadModels, modelManifest } from '../js/render/models.js';
 import { buildWheelSpec, GARAGE_WHEEL_MODELS, wheelModelFor } from '../js/data/tyres.js';
@@ -95,12 +95,12 @@ test('every wheel model, scaled to its shed tyre, matches the physics radius and
       if (!spec || !(spec.outerRadius > 0)) continue;
       const meta = MAN.wheels[e.model];
       const B = bakeWheel(modelParts(e.model), meta, spec.width, spec.outerRadius);
-      // the manifest's own radius, scaled, is exactly the collider's
-      close(meta.outerRadius * wheelScale(meta, spec.width, spec.outerRadius)[1], spec.outerRadius, 1e-9, `${shedId} ${size} radius`);
-      close(meta.sectionWidth * wheelScale(meta, spec.width, spec.outerRadius)[0], spec.width, 1e-9, `${shedId} ${size} width`);
-      // what is drawn: lug tops at most 2.5 % proud of the collider, the rubber as wide as the tyre (±8 %)
-      assert.ok(B.outer >= spec.outerRadius * 0.99 && B.outer <= spec.outerRadius * 1.025, `${shedId}: outer ${B.outer} vs ${spec.outerRadius}`);
-      close(B.halfWidth * 2, spec.width, spec.width * 0.08, `${shedId} rubber width`);
+      // the user's rule with the rubber's own measure (the manifest's radius sits 1.5-1.8 % under the lug tops):
+      // what is drawn is exactly the collider, lug tops on its radius and the rubber as wide as the tyre (review 1.32)
+      const own = wheelMeasure(modelParts(e.model));
+      close(own.outerRadius * wheelScale(own, spec.width, spec.outerRadius)[1], spec.outerRadius, 1e-9, `${shedId} ${size} radius`);
+      close(B.outer, spec.outerRadius, spec.outerRadius * 1e-5, `${shedId} ${size} lug tops on the collider`);
+      close(B.halfWidth * 2, spec.width, spec.width * 1e-5, `${shedId} ${size} rubber width`);
       // axle on +Y: the rubber is round in X-Z, thin in Y
       let maxY = 0, maxX = 0;
       for (let i = 0; i < B.rubber.pos.length; i += 3) { maxY = Math.max(maxY, Math.abs(B.rubber.pos[i + 1])); maxX = Math.max(maxX, Math.abs(B.rubber.pos[i])); }
@@ -167,27 +167,35 @@ test('a lighter copy keeps the shape and the colours, with the triangles asked f
 // ---- the world, with and without the models ----
 const { Terrain } = await import('../js/world/terrain.js');
 const { Props } = await import('../js/world/props.js');
-const { UTE_BOX, modelUte } = await import('../js/world/props/carModels.js');
+const { UTE_BOX, UTE_MID_TRIS = 0, modelUte } = await import('../js/world/props/carModels.js');
 const { stuffMesh, stuffGeo, STUFF_MODELS } = await import('../js/world/props/stuff.js');
 const { STUFF } = await import('../js/world/props/stuffData.js');
 const { MESHES, SHEEP_FAR_TRIS, SHEEP_NEAR_MAX, modelSheep } = await import('../js/world/props/animals.js');
 const sheepGeoBuiltIn = () => { const keep = modelParts('sheep'); clearModels(); const g = MESHES.sheep(); loadAll(); void keep; return g; };
 const { geoBox } = await import('../js/world/props/modelGeo.js');
+const WOOL = await import('../js/world/props/scenery.js');
 
 const triCount = (g) => (g.index ? g.index.count : g.attributes.position.count) / 3;
 const meshTris = (P, re) => { let n = 0; P.mesh.traverse((o) => { if (o.isMesh && re.test(o.name) && o.geometry.attributes.position) n += triCount(o.geometry) * (o.isInstancedMesh ? o.count : 1); }); return n; };
 const colliderKey = (c) => JSON.stringify([c.type, c.kind, c.name, +(c.x ?? c.cx ?? 0).toFixed(4), +(c.z ?? c.cz ?? 0).toFixed(4), c.hx, c.hy, c.hz, c.r, c.y0, c.y1, c.cy]);
 
 for (const area of ['awhitu', 'kumano']) {
-  test(`${area}: the models change what is drawn, not one collider`, () => {
+  test(`${area}: the models change what is drawn, not one collider (but the woolshed's, smaller, round its model)`, () => {
     clearModels();
     const A = new Props(new Terrain(undefined, { area }));
     loadAll();
     const B = new Props(new Terrain(undefined, { area }));
     clearModels();
-    const a = A.colliders.map(colliderKey), b = B.colliders.map(colliderKey);
+    const ws = (c) => c.kind === 'woolshed';
+    const a = A.colliders.filter((c) => !ws(c)).map(colliderKey), b = B.colliders.filter((c) => !ws(c)).map(colliderKey);
     assert.equal(b.length, a.length);
     assert.ok(a.every((k, i) => k === b[i]), 'the same colliders, in the same places');
+    const wa = A.colliders.filter(ws), wb = B.colliders.filter(ws);
+    assert.equal(wb.length, wa.length);
+    for (let i = 0; i < wa.length; i++) {
+      close(wb[i].cx, wa[i].cx, 1e-6, 'woolshed in its place'); close(wb[i].cz, wa[i].cz, 1e-6, 'woolshed in its place');
+      assert.ok(wb[i].hx <= wa[i].hx && wb[i].hz <= wa[i].hz, 'inside the built-in woolshed\'s footprint');
+    }
     assert.notEqual(meshTris(B, /^farmBuildings$/), meshTris(A, /^farmBuildings$/), 'the buildings are drawn from the models');
     if (area === 'awhitu') {
       // the herd: a lighter copy for all, the whole model for the few near the eye (none yet: no eye)
@@ -199,6 +207,22 @@ for (const area of ['awhitu', 'kumano']) {
     }
   });
 }
+
+test('the woolshed: one even scale inside its old footprint, no ramp past the walls, a collider round all of it', () => {
+  clearModels(); loadAll();
+  const { woolshedFit } = WOOL;
+  for (const [w, d] of [[24, 14], [30, 12], [18, 18]]) {
+    const f = woolshedFit(w, d);
+    close(f.fit.s[0], f.fit.s[1], 1e-9, 'even'); close(f.fit.s[2], f.fit.s[1], 1e-9, 'even');
+    const b = f.box;   // what is drawn, fitted
+    close(b.max[0], 3.79 * f.fit.s[0], 0.01, 'it ends at its end wall\'s eaves: no ramp past them');
+    close(b.min[0], -b.max[0], 1e-6, 'centred');
+    assert.ok(b.max[0] <= w / 2 + 1e-6 && -b.min[0] <= w / 2 + 1e-6 && b.max[2] <= d / 2 + 1e-6 && -b.min[2] <= d / 2 + 1e-6, `${w}x${d}: inside the footprint ${JSON.stringify(b)}`);
+    for (const k of [0, 2]) assert.ok(f.half[k] >= Math.max(b.max[k], -b.min[k]) - 1e-6, 'the collider covers it');
+    assert.ok(f.half[1] * 2 >= b.max[1] - 1e-6, 'and its height');
+  }
+  clearModels();
+});
 
 test('the sheep near the eye are drawn with the whole model, the rest with the lighter one, and they swap back', () => {
   clearModels(); loadAll();
@@ -214,6 +238,9 @@ test('the sheep near the eye are drawn with the whole model, the rest with the l
   const m = new (sheep.mesh.instanceMatrix.array.constructor)(16);
   const at = (mesh, i) => Array.from(mesh.instanceMatrix.array.slice(i * 16, i * 16 + 16));
   assert.deepEqual(at(sheep.mesh, sheep.inst).slice(0, 3), [0, 0, 0], 'and gone from the lighter one');
+  // a restart or nightfall with no frame after it (paused, frozen): the near sheep is still drawn once, not twice
+  P.animals.reset();
+  assert.deepEqual(at(sheep.mesh, sheep.inst).slice(0, 3), [0, 0, 0], 'after reset: not back in the lighter one as well');
   eye.x += 5000; P.animals._lod();
   assert.equal(near.count, 0);
   assert.notDeepEqual(at(sheep.mesh, sheep.inst).slice(0, 3), [0, 0, 0], 'far again: back in the lighter one');
@@ -238,11 +265,22 @@ test('the instanced props fit the built-in boxes: sheep, road cone, traffic ute 
   close(fb.max[1], sb.max[1], 0.08, 'the far copy is as tall');
   const near = modelUte(0xf2f2ee, true), mid = modelUte(0xf2f2ee, false);
   const ub = geoBox(mid);
-  for (let k = 0; k < 3; k++) { close(ub.min[k], UTE_BOX.min[k], 1e-4, 'ute min'); close(ub.max[k], UTE_BOX.max[k], 1e-4, 'ute max'); }
+  for (let k = 0; k < 3; k++) { close(ub.min[k], UTE_BOX.min[k], 0.08, 'ute min'); close(ub.max[k], UTE_BOX.max[k], 0.08, 'ute max'); }
+  const nb = geoBox(near);
+  for (let k = 0; k < 3; k++) { close(nb.min[k], UTE_BOX.min[k], 1e-4, 'near ute min'); close(nb.max[k], UTE_BOX.max[k], 1e-4, 'near ute max'); }
+  assert.ok(mid.userData.model.tris <= UTE_MID_TRIS && near.userData.model.tris > UTE_MID_TRIS * 2, `the middle distance is the lighter copy: ${mid.userData.model.tris}`);
   assert.deepEqual(near.groups.map((g) => g.materialIndex), [0, 1, 2, 3], 'details, paint, glass, lamps');
   // the front is +X: the headlights (lamps group) sit at the +X end
   const lamps = near.groups[3], P = near.attributes.position.array;
   let front = 0; for (let i = lamps.start; i < lamps.start + lamps.count; i++) if (P[i * 3] > 0) front++;
   assert.ok(front > 0 && front < lamps.count, 'headlights forward, tail lights behind');
   clearModels();
+});
+
+test('the other phone is told which shed tyre was thrown, so it draws the same model wheel (review 1.32)', async () => {
+  const { cleanSel } = await import('../js/net/session.js');
+  assert.equal(cleanSel({ tyreId: 'tractorRear', sizeIndex: 0, rimId: 'tractorSteel', shedId: 'tractorLug' }).shedId, 'tractorLug');
+  assert.equal(cleanSel({ tyreId: 'car', sizeIndex: 0, shedId: 'nonsense' }).shedId, undefined, 'only a shed tyre that exists');
+  assert.equal(cleanSel({ tyreId: 'car', sizeIndex: 0, shedId: { x: 1 } }).shedId, undefined);
+  assert.equal(cleanSel({ tyreId: 'car', sizeIndex: 0, shedId: 'x'.repeat(5000) }).shedId, undefined);
 });
