@@ -254,7 +254,7 @@ All DOM/CSS: mobile-first, portrait and landscape, safe-area insets, big touch t
   - The adaptive icon is in `mipmap-anydpi-v26`.
   - Nothing flashes before the game draws: window, WebView and page all start in the loading picture's colour.
 - **Play Games** (`game/gameServices.js`, `GameServices.kt`): optional.
-  - Built in only with `-PplayGames=true`, and used only once `game_services_project_id` is set.
+  - Built in only with `-PplayGames=true -Pandroid.useAndroidX=true`, and used only once `game_services_project_id` is set.
   - It does a silent sign-in, sends each spot's leaderboard score, unlocks medal achievements, and keeps the cloud
     save of the progress code.
   - Release signing reads the gitignored `keystore.properties`.

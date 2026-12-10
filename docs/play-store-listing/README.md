@@ -66,7 +66,7 @@ To switch it on:
    - Achievement keys are `medal_<bronze|silver|gold>` and `medal_<tier>_<site id>`.
    - A key with no string is skipped.
 
-3. Build with the SDK in: `./gradlew -PplayGames=true :tyreroll-android:bundleRelease`.
+3. Build with the SDK in: `./gradlew -PplayGames=true -Pandroid.useAndroidX=true :tyreroll-android:bundleRelease`.
 
 What it then does:
 

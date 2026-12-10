@@ -184,7 +184,8 @@ const PHONE_SIZES = [[915, 412], [780, 360], [960, 432], [1280, 720], [640, 360]
       await page.evaluate(() => window.__tyre.flick.setMode('manual'));
       await settle(page, 600); await shot(page, dir, '2-aim-manual'); await checkTargets(page, 'aim manual');
       await page.evaluate(() => window.__tyre.flick.setMode('swipe'));
-      await page.evaluate(() => window.__tyre.pause());
+      // (a pause is only allowed mid-run: throw, step a second without drawing, then pause)
+      await page.evaluate(() => { const t = window.__tyre; t.hold(true); t.launch({ power: 0.6, aimYaw: 0, loft: 0.1, tilt: 0, yawOffset: 0, spin: 0.3 }); t.fastForward(1); t.pause(); });
       await settle(page, 600); await shot(page, dir, '3-pause'); await checkTargets(page, 'pause');
       await page.locator('.tr-pause-btn', { hasText: 'Settings' }).click();
       await settle(page, 600); await shot(page, dir, '4-settings'); await checkTargets(page, 'settings');

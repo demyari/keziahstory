@@ -3,7 +3,7 @@
     <string name="app_name">Tyre Roll</string>
     <!-- Google Play Games Services (optional). Empty: the game never touches Play Games. To switch it on, put the
          project id from the Play Console here (Play Games Services, Configuration) and build with
-         -PplayGames=true (see build.gradle.kts and docs/play-store-listing/README.md). -->
+         -PplayGames=true -Pandroid.useAndroidX=true (see build.gradle.kts and docs/play-store-listing/README.md). -->
     <string name="game_services_project_id" translatable="false"></string>
     <!-- The colour behind everything until the game has drawn: the loading picture's own average colour, so that
          nothing flashes white (or blue) between the launcher and the game. -->

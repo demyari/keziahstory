@@ -5,9 +5,13 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-// Google Play Games Services is optional: ./gradlew -PplayGames=true ... builds it in (it still does nothing until
+// Google Play Games Services is optional: ./gradlew -PplayGames=true -Pandroid.useAndroidX=true ... builds it in (it still does nothing until
 // R.string.game_services_project_id is filled in). Without it the APK has no Play services code at all.
 val playGames = (findProperty("playGames") as String?)?.toBoolean() == true
+// (the Play Games SDK needs AndroidX, which gradle.properties keeps off for the ordinary builds)
+if (playGames && findProperty("android.useAndroidX")?.toString() != "true") {
+    throw GradleException("Play Games needs AndroidX: build with -PplayGames=true -Pandroid.useAndroidX=true")
+}
 
 // A Play Store release is signed with the upload key named in keystore.properties (never committed: see
 // .gitignore and docs/play-store-listing/README.md):

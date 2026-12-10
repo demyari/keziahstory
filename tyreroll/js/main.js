@@ -55,7 +55,8 @@ import { patchLog } from './render/shaderPatch.js';
 import { loadSettings, setSetting, settingFromText, FIELDS, SETTING_ROWS, textZoom } from './game/settings.js';
 import { SettingsPanel } from './ui/settings.js';
 import { Haptics, nativeHaptics } from './game/haptics.js';
-import { TimeFx, impactFeel } from './game/timeFx.js';
+import { GameServices } from './game/gameServices.js';
+import { TimeFx, impactFeel, impactBuzz } from './game/timeFx.js';
 import { SpeedLines, speedLineTarget } from './ui/speedLines.js';
 import { comboView } from './game/combo.js';
 import { LINE_BESTS_KEY } from './game/highlights.js';
@@ -74,11 +75,13 @@ import { VERSION, BUILD } from './version.js';
 import { RunEnd, END_SAY } from './game/runEnd.js';
 import { CREDITS, OWN_WORK } from './data/credits.js';
 import { Music } from './audio/music.js';
+import { Voice } from './audio/voice.js';
+import { calloutForEvent, sheepNear } from './audio/callouts.js';
 import { BakedShadow, receiveHillShadows } from './render/bakedShadow.js';
 import { BAKE_CAST, LIVE_CAST } from './render/shadowSets.js';
 import { ContactShade } from './render/contactShade.js';
 import { musicScene as sceneFor, musicBump } from './audio/musicScene.js';
-import { configureAssets, loadManifest } from './render/assets.js';
+import { configureAssets, loadManifest, getManifest, assetUrl } from './render/assets.js';
 import { OVERLAY_ART, MEDAL_ART } from './ui/art.js';
 
 const bootText = document.getElementById('bootText');
@@ -299,10 +302,23 @@ const comboOut = {};             // (the combo ring's view, written into each fr
 let speedLines = null;           // streaks at the screen's edges when my tyre is really going (ui/speedLines.js)
 const SFX_FULL = 0.9;           // the sound effects' volume at "Full" (the sound engine's own default)
 /** Put one setting in force everywhere it acts (from storage at start, or when it changes). */
+/** The recorded music beds and the announcer's lines, as the asset manifest lists them (its own paths if it is missing). */
+function musicBeds() {
+  const m = (getManifest() || {}).audio || {}, mu = m.music || {};
+  return { menu: assetUrl(mu.garage_menu || 'assets/audio/music_garage_menu.mp3'), roll: assetUrl(mu.hillside_run || 'assets/audio/music_hillside_run.mp3') };
+}
+function voiceLines() {
+  const k = ((getManifest() || {}).audio || {}).kiwi_callouts || {}, out = {};
+  for (const id of ['callout_sent_it', 'callout_choice_roll', 'callout_through_the_fence', 'callout_massive_air', 'callout_munted_letterbox', 'callout_watch_the_sheep', 'callout_gold_medal', 'callout_absolute_ripper']) {
+    out[id] = assetUrl((k[id] && k[id].path) || `assets/audio/${id}.mp3`);
+  }
+  return out;
+}
 function applySetting(name) {
   const v = settings[name];
   if (name === 'shake') rig.shakeScale = v;
   else if (name === 'music') music.setVolume(v);
+  else if (name === 'voice') voice.setOn(v > 0);
   else if (name === 'effects') sfx.setVolume(SFX_FULL * v);
   else if (name === 'ambience') sfx.setAmbience(v);
   else if (name === 'flashes') mayhem.flashSetting = v;
@@ -334,6 +350,9 @@ function changeSetting(name, value) {
 function setShake(v) { return changeSetting('shake', v); }
 // ---------- music ----------
 let music = null;
+let games = null;                 // Google Play Games (game/gameServices.js): does nothing unless the app has it
+let voice = null;                 // the announcer's callouts (audio/voice.js), under the "Voice callouts" setting
+let sheepLook = 0;                // (a sheep near the tyre is looked for four times a second)
 const musicSig = { scene: 'off', speed: 0, air: false, fire: false, water: false };   // what the music is told every frame
 function setMusic(v) { return changeSetting('music', v); }
 const musicFacts = { state: 'boot', turns: false, watch: null, away: false, theirsThrown: false };   // (one object, filled in again each time)
@@ -571,8 +590,13 @@ async function boot() {
   for (const k of Object.keys(FIELDS)) if (params.has(k)) { const v = settingFromText(k, params.get(k)); if (v !== undefined) settings[k] = v; }
   rig.shakeScale = settings.shake;
   sfx = new Sfx();
-  music = new Music(sfx, { volume: settings.music });
+  music = new Music(sfx, { volume: settings.music, beds: musicBeds() });
+  voice = new Voice(sfx, { on: settings.voice > 0, lines: voiceLines(), music });
   haptics = new Haptics({ backend: nativeHaptics(window) });
+  // Google Play Games, where the Android app has it set up (a no-op everywhere else): js/game/gameServices.js
+  games = new GameServices(window, safeStore, { restored: () => { try { location.reload(); } catch (_) {} } });
+  window.tyreGamesEvent = (type, data) => games.onEvent(type, data);
+  games.start();
   setupUi();
   // fire, explosions, blood: everything the hill does back (the score for it goes through the same ticker)
   aimPath = new PathPredictor(scene, terrain);
@@ -865,9 +889,9 @@ function setupUi() {
   // (Android: tell the app whether the game wants the sound at all, and on a tap ask for it again if another app took it)
   const nativeAudio = () => { try { if (window.TyreAudio) window.TyreAudio.want(!sfx.muted); } catch (_) {} };
   nativeAudio();
-  for (const ev of ['pointerdown', 'pointerup', 'touchend', 'keydown']) window.addEventListener(ev, () => { sfx.unlock(); if (!audioFocus && ev !== 'pointerup') nativeAudio(); }, { passive: true });
+  for (const ev of ['pointerdown', 'pointerup', 'touchend', 'keydown']) window.addEventListener(ev, () => { sfx.unlock(); if (voice) voice.load(); if (!audioFocus && ev !== 'pointerup') nativeAudio(); }, { passive: true });
   // (Android: another app can take the sound while the game is still on screen, a call say; MainActivity tells us)
-  const seen = () => { const shown = document.visibilityState !== 'hidden', v = shown && audioFocus; sfx.setVisible(v); music.setVisible(v); if (!v) pauser.request('background'); };
+  const seen = () => { const shown = document.visibilityState !== 'hidden', v = shown && audioFocus; sfx.setVisible(v); music.setVisible(v); if (!v) { voice.stop(); pauser.request('background'); } };
   window.tyreAudioFocus = (has) => { audioFocus = has !== false; if (!audioFocus) sfx.silence(); sfx.setHeld(!audioFocus); seen(); };
   document.addEventListener('visibilitychange', seen);
   window.addEventListener('pageshow', seen);
@@ -1009,7 +1033,7 @@ function setupUi() {
     if (pauser.request('back')) return true;          // (Back during my own run: pause, not skip)
     return hud.handleBack() || menu.handleBack();
   };
-  window.tyrePause = () => { pauser.request('background'); sfx.silence(); sfx.setVisible(false); music.setVisible(false); };
+  window.tyrePause = () => { pauser.request('background'); sfx.silence(); sfx.setVisible(false); music.setVisible(false); if (voice) voice.stop(); };
   menu.show('title');
   state = 'title';
 }
@@ -1443,6 +1467,8 @@ function release(params) {
   hud.setCamera(rig.mode);
   sfx.whoosh(params.power);
   haptics.play('throw', params.power);
+  voice.load(); voice.newThrow(); sheepLook = 0;
+  voice.launched(params.power);           // a hard throw: "Sent it!"
   rig.launchKick(0.4 + 0.6 * (params.power || 0));        // the view widens for a moment as the tyre goes
   timeFx.reset(); bigAirSlow = false; if (speedLines) speedLines.reset();
   rig.hilltopEye = spotterEye(site.heading + (params.aimYaw || 0));
@@ -1642,6 +1668,8 @@ function propEvent(type, data) {
   musicFor(type, data);
   if (mine) {
     mpOutcome(type, data);
+    const co = calloutForEvent(type, data);
+    if (co && state === 'run') voice.say(co);       // through the fence, the letterbox, a sheep
     if (!scoring) return;
     award(scoring.onPropEvent(type, data));
   }
@@ -1649,7 +1677,7 @@ function propEvent(type, data) {
     // a hard hit is felt in the hand, and for a moment the game nearly stops (the biggest hits the longest). Before
     // the mayhem code, which keeps most events to itself.
     const feel = impactFeel(type, data);
-    if (feel) { if (feel.stop) timeFx.hitStop(feel.stop); haptics.play(type === 'stuff' && data.what === 'clang' ? 'clang' : 'hit', feel.buzz); }
+    if (feel) { if (feel.stop) timeFx.hitStop(feel.stop); haptics.play(type === 'stuff' && data.what === 'clang' ? 'clang' : 'hit', impactBuzz(feel, data)); }
   }
   // wood that breaks throws splinters (the painted ones, in the timber's colour), whoever broke it
   if ((type === 'postSnap' || type === 'gateBurst' || type === 'treeFelled') && Number.isFinite(data.x) && Number.isFinite(data.z)) {
@@ -1848,8 +1876,13 @@ function finishRun() {
     // (said 1.7 s on, wherever the player is by then: leaving the card early does not lose it)
     setTimeout(() => { hud.toast(say, 3000); sfx.ui('record'); }, 1700);
   }
+  // (Play Games, if the app has it: the spot's leaderboard, the medal, and the progress into the cloud save)
+  games.runDone({ siteId: selection.siteId, total: result.total, medal: res && res.medal, counts: !rampsTakeMedals(selection && selection.ramps, site, runRampLevel) });
+  games.saved();
   const cheer = cheersFor(res, dayRec);
   if (cheer) { sfx.cheer(); haptics.play('best', 1); } else sfx.ding();
+  // the announcer, once the cheer has gone up: a gold medal, else a high score
+  if (cheer || (res && res.medal === 'gold')) { const gold = !!(res && res.medal === 'gold'); setTimeout(() => { if (state === 'result') voice.result(gold, cheer); }, 650); }
   music.finish(cheer ? 'fanfare' : result.total > 0 ? 'button' : 'sad');
 }
 
@@ -2527,6 +2560,10 @@ function frame(now) {
     if (!body.submerged) lookTrail(myLook, body.position, body.velocity, st.speed, spec.outerRadius, dt, 'mine');
     // very big air: a moment of slow motion at the top
     if (!bigAirSlow && st.airborne && st.heightAboveGround > 14 && body.velocity.y < 0) { bigAirSlow = true; timeFx.slowMo(0.45, 800); }
+    if (!pauser.paused) {
+      if (st.airborne) voice.air(st.heightAboveGround, st.airTime);
+      if ((sheepLook -= dt) <= 0) { sheepLook = 0.25; if (props.animals && sheepNear(props.animals.list, body.position.x, body.position.z, st.speed)) voice.say('sheep'); }
+    }
     rig.follow(dt, body, spec.outerRadius, realDt);
     if (mayhem.warped) { mayhem.warped = false; mpFlag |= FL.JUMP; rig.snap(body, spec.outerRadius); tracks.breakLine(); wasOnGround = false; }   // out of a cave: the camera jumps too
     runEnds(dt);
@@ -2713,6 +2750,7 @@ function snapshot() {
     perf: { fps: +perf.fps.toFixed(1), worstMs: +perf.worstMs.toFixed(1), frameMs: +perf.frameMs.toFixed(2), updateMs: +perf.updateMs.toFixed(2), renderMs: +perf.renderMs.toFixed(2), gfxAuto: !gfxPinned() },
     audio: sfx ? sfx.report() : null,
     music: music ? music.report() : null,
+    voice: voice ? voice.report() : null,
     mp: mp ? {
       active: mpOn(), mode: mpMode, turns: mpTurns, watch, ghostHas: ghost.has, wrongVersion: mp.stats ? mp.stats.wrongVersion : 0, stale: mp.stats ? mp.stats.stale || 0 : 0, props: propSync, playout: ghost.po.report(), events: ghost.events.stats, eventsWaiting: ghost.events.length, gate: { holding: gate.holding, waiting: gate.q.length, ...gate.stats }, link: mp.t && mp.t.report ? mp.t.report() : null,
       ghostPos: r3(ghost.position),
@@ -2792,7 +2830,7 @@ function demoResult({ records = 2, feat = FEAT_TABLE[0] && FEAT_TABLE[0].id, pb 
     for (const [k, v] of keep) { try { if (v === null) localStorage.removeItem(k); else safeStore.setItem(k, v); } catch (_) {} }
   }
 }
-window.__tyre = { aimAt(x, z) { if (state !== 'aim') return null; if (flick.aimMode !== 'spot') flick.setAimMode('spot', true, false); setSpot({ x, y: terrain.heightAt(x, z), z }); return spotFinish(); }, get spot() { return spot ? { ...spot, answer: spotAnswer, solving: !!spotJob, marker: spotMarker.state, pending: !!spotPending, swipePower: spotSwipe } : null; }, pickSpot, setAimMode(m) { flick.setAimMode(m, false, false); }, get spotLaunchWaiting() { return !!spotLaunch; }, loadArea, buildings() { return props.wrecks ? props.wrecks.list.map((w) => ({ id: w.id, name: w.name, x: w.x, y: w.y, z: w.z, r: w.r, top: w.top, J: w.J, down: w.down })) : []; }, wreck(id, dx = 0, dz = 1) { return props.wrecks ? props.wrecks.force(id, dx, dz) : null; }, failNextBuild() { failNextBuild = true; }, get area() { return areaId; }, get worldBusy() { return worldBusy; }, hill() { return { colliders: props.colliders.length, puppet: props.puppet, broken: brokenOn(props) }; }, get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, get myLook() { return myLook; }, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, setRamps, swivelRamp, setRampLevel, get rampLevel() { return stands[0] ? stands[0].level : rampChoice; }, get rampChoice() { return rampChoice; }, get stands() { return stands; }, edgeWall() { const W = props.edgeWall; return W ? { ...EDGE_WALL, pieces: W.pieces.length, broken: W.pieces.filter((c) => c.broken).length, gates: W.gates, triangles: W.triangles } : null; }, get rampSet() { return rampSet; }, get runEnd() { return runEnd; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get settings() { return settings; }, setShake, setMusic, changeSetting, get settingsPanel() { return settingsPanel; }, get haptics() { return haptics; }, get timeFx() { return timeFx; }, get speedLines() { return speedLines; }, get throws() { return throwCount(); }, overrideThrows, get music() { return music; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get cutouts() { return cutouts && cutouts.userData.cutouts.map((c) => ({ id: c.id, count: c.count, shown: c.shown() })); }, cutoutAt(id, i) { return cutouts ? cutouts.userData.at(id, i) : null; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, startDaily, get daily() { return daily; }, launch, finishRun, pause: () => pauser.request('test'), resume: () => pauser.resume(), get paused() { return pauser.paused; }, get pauseSheet() { return pauseSheet; }, get about() { return about; }, playOut, bestBit: () => startBestBit(), stopBestBit, get bestBitInfo() { return { on: bestBit.on, t: bestBit.t, moment: bestBit.m, taped: tape.n, calm: !!bestBit.calm }; }, snapshot, demoResult, shareThrow, get shareCanvas() { return shareCanvas; }, hold(on = true) { holdSim = !!on; }, get veil() { return veilEl ? veilEl.className : ''; }, get ambience() { return { sea: seaK, wait: sheepCalls.wait, on: !pauser.paused }; }, snapAmbience, get perf() { return perf; }, get particles() { return particles; }, get sfx() { return sfx; }, get wheel() { return wheel; }, get diag() { return diag; }, get baked() { return baked; }, get contact() { return contact; }, get flashLights() { return flashLights; }, setNight, get night() { return night; } };
+window.__tyre = { aimAt(x, z) { if (state !== 'aim') return null; if (flick.aimMode !== 'spot') flick.setAimMode('spot', true, false); setSpot({ x, y: terrain.heightAt(x, z), z }); return spotFinish(); }, get spot() { return spot ? { ...spot, answer: spotAnswer, solving: !!spotJob, marker: spotMarker.state, pending: !!spotPending, swipePower: spotSwipe } : null; }, pickSpot, setAimMode(m) { flick.setAimMode(m, false, false); }, get spotLaunchWaiting() { return !!spotLaunch; }, loadArea, buildings() { return props.wrecks ? props.wrecks.list.map((w) => ({ id: w.id, name: w.name, x: w.x, y: w.y, z: w.z, r: w.r, top: w.top, J: w.J, down: w.down })) : []; }, wreck(id, dx = 0, dz = 1) { return props.wrecks ? props.wrecks.force(id, dx, dz) : null; }, failNextBuild() { failNextBuild = true; }, get area() { return areaId; }, get worldBusy() { return worldBusy; }, hill() { return { colliders: props.colliders.length, puppet: props.puppet, broken: brokenOn(props) }; }, get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, get myLook() { return myLook; }, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, setRamps, swivelRamp, setRampLevel, get rampLevel() { return stands[0] ? stands[0].level : rampChoice; }, get rampChoice() { return rampChoice; }, get stands() { return stands; }, edgeWall() { const W = props.edgeWall; return W ? { ...EDGE_WALL, pieces: W.pieces.length, broken: W.pieces.filter((c) => c.broken).length, gates: W.gates, triangles: W.triangles } : null; }, get rampSet() { return rampSet; }, get runEnd() { return runEnd; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get settings() { return settings; }, setShake, setMusic, changeSetting, get settingsPanel() { return settingsPanel; }, get haptics() { return haptics; }, get timeFx() { return timeFx; }, get speedLines() { return speedLines; }, get throws() { return throwCount(); }, overrideThrows, get music() { return music; }, get voice() { return voice; }, get games() { return games; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get cutouts() { return cutouts && cutouts.userData.cutouts.map((c) => ({ id: c.id, count: c.count, shown: c.shown() })); }, cutoutAt(id, i) { return cutouts ? cutouts.userData.at(id, i) : null; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, startDaily, get daily() { return daily; }, launch, finishRun, pause: () => pauser.request('test'), resume: () => pauser.resume(), get paused() { return pauser.paused; }, get pauseSheet() { return pauseSheet; }, get about() { return about; }, playOut, bestBit: () => startBestBit(), stopBestBit, get bestBitInfo() { return { on: bestBit.on, t: bestBit.t, moment: bestBit.m, taped: tape.n, calm: !!bestBit.calm }; }, snapshot, demoResult, shareThrow, get shareCanvas() { return shareCanvas; }, hold(on = true) { holdSim = !!on; }, get veil() { return veilEl ? veilEl.className : ''; }, get ambience() { return { sea: seaK, wait: sheepCalls.wait, on: !pauser.paused }; }, snapAmbience, get perf() { return perf; }, get particles() { return particles; }, get sfx() { return sfx; }, get wheel() { return wheel; }, get diag() { return diag; }, get baked() { return baked; }, get contact() { return contact; }, get flashLights() { return flashLights; }, setNight, get night() { return night; } };
 
 boot().catch(err => {
   console.error(err);
