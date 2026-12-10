@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { UI_ART, AREA_ART, TAB_ART, GRIP_ART, MEDAL_ART } from '../js/ui/art.js';
+import { UI_ART, AREA_ART, TAB_ART, GRIP_ART, MEDAL_ART, RARITY_ART, BADGE_ART, COACH_ART, OVERLAY_ART, rarityFor } from '../js/ui/art.js';
 import { MEDALS } from '../js/data/spotMedals.js';
 import { PRESETS } from '../js/ui/flick.js';
 import { AREAS } from '../js/world/areas.js';
@@ -15,7 +15,7 @@ const rel = (href) => 'assets/' + href.split('/assets/')[1];
 
 test('every UI picture exists and is one the manifest lists', () => {
   const listed = new Set(JSON.stringify(manifest.ui).match(/assets\/ui\/[a-z_]+\.webp/g));
-  for (const set of [UI_ART, AREA_ART, TAB_ART, GRIP_ART, MEDAL_ART]) {
+  for (const set of [UI_ART, AREA_ART, TAB_ART, GRIP_ART, MEDAL_ART, RARITY_ART, BADGE_ART, COACH_ART, OVERLAY_ART]) {
     for (const [k, href] of Object.entries(set)) {
       assert.ok(existsSync(fileURLToPath(href)), `${k}: ${href} is missing`);
       assert.ok(listed.has(rel(href)), `${k}: ${rel(href)} is not in manifest.json`);
@@ -37,4 +37,12 @@ test('the 9-slice insets in game.css are the manifest\'s', () => {
     assert.deepEqual(m[1].trim().split(/\s+/).map(Number), [n.top, n.right, n.bottom, n.left], name);
     assert.match(css, new RegExp(`url\\("\\.\\./assets/ui/${name}\\.webp"\\)`), `${name} is used`);
   }
+});
+
+test('every feat tier has a rarity stamp; only the rarest legendary feats are mythic', async () => {
+  const { TIERS } = await import('../js/game/highlights.js');
+  for (const t of TIERS) assert.ok(RARITY_ART[rarityFor(t.id, 1)], t.id);
+  assert.equal(rarityFor('legendary', 0.05), 'mythic');
+  assert.equal(rarityFor('legendary', 0.2), 'legendary');
+  assert.equal(rarityFor('veryrare', 0.5), 'epic');
 });

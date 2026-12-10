@@ -16,7 +16,8 @@
 
 import { RING_SEGMENTS, litSegments } from '../game/combo.js';
 import { AirHold, ComboHold } from './hudHold.js';
-import { el, ensureUiRoot, storeGet, storeSet, scrollBox, medalCoin } from './dom.js';
+import { el, ensureUiRoot, storeGet, storeSet, scrollBox, medalCoin, artIcon } from './dom.js';
+import { RARITY_ART, rarityFor } from './art.js';
 import { spotMedals, bestAtSpot, medalWon, billOnCard } from '../data/spotMedals.js';
 import { shareData } from './sharePic.js';
 import { lineRecords, mergeBests, rareFeats, revealPlan, RevealPacer, LINE_BESTS_KEY, topMoments } from '../game/highlights.js';
@@ -134,7 +135,10 @@ export class Hud {
     this.replayEl = el('div.tr-replay', { hidden: true, role: 'status' },
       el('div.tr-replay-tag', {}, el('span.tr-replay-dot', { 'aria-hidden': 'true' }), 'Replay'), this.replayLabel,
       el('button.tr-btn.tr-btn-primary.tr-replay-back', { type: 'button', onclick: () => this._bestBitDone() }, 'Back to score'));
-    this.root.append(this.hudEl, this.toastEl, this.resultEl, this.replayEl);
+    // the hilltop camera's binocular zoom: the eyepiece over the picture, under every read-out
+    this.binoEl = el('div.tr-binocular', { 'aria-hidden': 'true' });
+    this._bino = false;
+    this.root.append(this.binoEl, this.hudEl, this.toastEl, this.resultEl, this.replayEl);
     this.setCamera(this.cameras[this.camIndex].id);
   }
 
@@ -294,6 +298,15 @@ export class Hud {
     this.camBtn.setAttribute('aria-label', `Camera: ${cam.label}. Tap to change.`);
   }
 
+  /** The binocular view on or off (the eyepiece fades; the camera button shows the binoculars while it is on). */
+  setBinocular(on) {
+    on = !!on;
+    if (on === this._bino) return;
+    this._bino = on;
+    this.binoEl.classList.toggle('is-on', on);
+    this.camBtn.classList.toggle('is-binocular', on);
+  }
+
   /** Watching the other player's tyre (two players, taking turns): the same read-outs, no Skip. */
   setWatching(on) { this.hudEl.classList.toggle('is-watching', !!on); }
 
@@ -392,6 +405,7 @@ export class Hud {
     this.resShare.disabled = false;
     this.resShare.textContent = 'Share picture';
     this.resFeats.replaceChildren(...feats.map((f) => el(`div.tr-feat.is-${f.tier.id}`, { role: 'status' },
+      artIcon(RARITY_ART[rarityFor(f.tier.id, f.pct)], '.tr-rarity'),
       el('div.tr-feat-tier', { text: `${f.tier.name} ${f.combo ? 'combo' : 'feat'}` }),
       el('div.tr-feat-name', {}, el('span.tr-sr', { text: f.name }), ...[...f.name].map((ch, j) => el('span.tr-feat-ch', { 'aria-hidden': 'true', text: ch === ' ' ? '\u00a0' : ch, style: scatter(j) }))),
       el('div.tr-feat-desc', { text: f.desc }))));

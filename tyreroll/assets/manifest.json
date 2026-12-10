@@ -58,6 +58,122 @@
           1024
         ]
       }
+    },
+    "ironsand": {
+      "albedo": "assets/textures/ironsand_albedo.webp",
+      "normal": "assets/textures/ironsand_normal.webp",
+      "size": [
+        1024,
+        1024
+      ],
+      "wrapS": "RepeatWrapping",
+      "wrapT": "RepeatWrapping"
+    },
+    "gravel_track": {
+      "albedo": "assets/textures/gravel_track_albedo.webp",
+      "normal": "assets/textures/gravel_track_normal.webp",
+      "size": [
+        1024,
+        1024
+      ],
+      "wrapS": "RepeatWrapping",
+      "wrapT": "RepeatWrapping"
+    },
+    "kumano_cobble": {
+      "albedo": "assets/textures/kumano_cobble_albedo.webp",
+      "normal": "assets/textures/kumano_cobble_normal.webp",
+      "size": [
+        1024,
+        1024
+      ],
+      "wrapS": "RepeatWrapping",
+      "wrapT": "RepeatWrapping"
+    },
+    "ghandruk_slate": {
+      "albedo": "assets/textures/ghandruk_slate_albedo.webp",
+      "normal": "assets/textures/ghandruk_slate_normal.webp",
+      "size": [
+        1024,
+        1024
+      ],
+      "wrapS": "RepeatWrapping",
+      "wrapT": "RepeatWrapping"
+    },
+    "tyre_tractor": {
+      "albedo": "assets/textures/tyre_tractor_albedo.webp",
+      "normal": "assets/textures/tyre_tractor_normal.webp",
+      "size": [
+        512,
+        1024
+      ],
+      "wrapS": "ClampToEdgeWrapping",
+      "wrapT": "RepeatWrapping"
+    },
+    "tyre_slick": {
+      "albedo": "assets/textures/tyre_slick_albedo.webp",
+      "normal": "assets/textures/tyre_slick_normal.webp",
+      "size": [
+        512,
+        1024
+      ],
+      "wrapS": "ClampToEdgeWrapping",
+      "wrapT": "RepeatWrapping"
+    },
+    "tyre_whitewall": {
+      "albedo": "assets/textures/tyre_whitewall_albedo.webp",
+      "normal": "assets/textures/tyre_whitewall_normal.webp",
+      "size": [
+        512,
+        1024
+      ],
+      "wrapS": "ClampToEdgeWrapping",
+      "wrapT": "RepeatWrapping"
+    },
+    "tyre_ute_radial": {
+      "albedo": "assets/textures/tyre_ute_radial_albedo.webp",
+      "normal": "assets/textures/tyre_ute_radial_normal.webp",
+      "size": [
+        512,
+        1024
+      ],
+      "wrapS": "ClampToEdgeWrapping",
+      "wrapT": "RepeatWrapping"
+    },
+    "tyre_sidewall": {
+      "albedo": "assets/textures/tyre_sidewall_albedo.webp",
+      "normal": "assets/textures/tyre_sidewall_normal.webp",
+      "size": [
+        1024,
+        1024
+      ],
+      "wrapS": "ClampToEdgeWrapping",
+      "wrapT": "ClampToEdgeWrapping"
+    },
+    "sky_coastal": {
+      "albedo": "assets/textures/sky_coastal.webp",
+      "size": [
+        2048,
+        512
+      ],
+      "wrapS": "RepeatWrapping",
+      "wrapT": "ClampToEdgeWrapping",
+      "areas": [
+        "awhitu",
+        "kenepuru"
+      ]
+    },
+    "sky_alpine": {
+      "albedo": "assets/textures/sky_alpine.webp",
+      "size": [
+        2048,
+        512
+      ],
+      "wrapS": "RepeatWrapping",
+      "wrapT": "ClampToEdgeWrapping",
+      "areas": [
+        "kumano",
+        "ghandruk"
+      ]
     }
   },
   "sprites": {
@@ -92,6 +208,126 @@
         512
       ],
       "pivot": "bottom-center"
+    },
+    "flora_pohutukawa": {
+      "path": "assets/textures/flora_pohutukawa.webp",
+      "size": [
+        384,
+        384
+      ],
+      "pivot": "center"
+    },
+    "flora_cabbage_tree": {
+      "path": "assets/textures/flora_cabbage_tree.webp",
+      "size": [
+        384,
+        384
+      ],
+      "pivot": "bottom-center"
+    },
+    "flora_punga_fern": {
+      "path": "assets/textures/flora_punga_fern.webp",
+      "size": [
+        384,
+        384
+      ],
+      "pivot": "bottom-center"
+    },
+    "prop_torii": {
+      "path": "assets/textures/prop_torii.webp",
+      "size": [
+        384,
+        384
+      ],
+      "pivot": "bottom-center"
+    },
+    "prop_stone_lantern": {
+      "path": "assets/textures/prop_stone_lantern.webp",
+      "size": [
+        384,
+        384
+      ],
+      "pivot": "bottom-center"
+    },
+    "prop_prayer_flags": {
+      "path": "assets/textures/prop_prayer_flags.webp",
+      "size": [
+        384,
+        384
+      ],
+      "pivot": "bottom-center"
+    },
+    "prop_road_cone": {
+      "path": "assets/textures/prop_road_cone.webp",
+      "size": [
+        384,
+        384
+      ],
+      "pivot": "bottom-center"
+    },
+    "prop_letterbox": {
+      "path": "assets/textures/prop_letterbox.webp",
+      "size": [
+        384,
+        384
+      ],
+      "pivot": "bottom-center"
+    },
+    "fx_campfire": {
+      "path": "assets/textures/fx_campfire.webp",
+      "size": [
+        384,
+        384
+      ],
+      "pivot": "bottom-center"
+    },
+    "decal_tyre_skid": {
+      "path": "assets/textures/decal_tyre_skid.webp",
+      "size": [
+        512,
+        256
+      ],
+      "pivot": "center"
+    },
+    "decal_spot_bullseye": {
+      "path": "assets/textures/decal_spot_bullseye.webp",
+      "size": [
+        384,
+        384
+      ],
+      "pivot": "center"
+    },
+    "decal_predict_chevron": {
+      "path": "assets/textures/decal_predict_chevron.webp",
+      "size": [
+        256,
+        256
+      ],
+      "pivot": "center"
+    },
+    "fx_wood_splinters": {
+      "path": "assets/textures/fx_wood_splinters.webp",
+      "size": [
+        384,
+        384
+      ],
+      "pivot": "center"
+    },
+    "fx_dirt_clods": {
+      "path": "assets/textures/fx_dirt_clods.webp",
+      "size": [
+        384,
+        384
+      ],
+      "pivot": "center"
+    },
+    "fx_impact_burst": {
+      "path": "assets/textures/fx_impact_burst.webp",
+      "size": [
+        384,
+        384
+      ],
+      "pivot": "center"
     }
   },
   "ui": {
@@ -182,6 +418,76 @@
         "bronze": "assets/ui/medal_bronze.webp",
         "silver": "assets/ui/medal_silver.webp",
         "gold": "assets/ui/medal_gold.webp"
+      }
+    },
+    "feat_rarity_stamps": {
+      "common": "assets/ui/rarity_common.webp",
+      "rare": "assets/ui/rarity_rare.webp",
+      "epic": "assets/ui/rarity_epic.webp",
+      "legendary": "assets/ui/rarity_legendary.webp",
+      "mythic": "assets/ui/rarity_mythic.webp"
+    },
+    "badges_and_currency": {
+      "currency_lugnut": "assets/ui/currency_lugnut.webp",
+      "daily_challenge": "assets/ui/badge_daily.webp",
+      "vs_multiplayer": "assets/ui/badge_vs_multiplayer.webp",
+      "binoculars": "assets/ui/icon_binoculars.webp"
+    },
+    "onboarding_coaches": {
+      "flick": "assets/ui/coach_flick.webp",
+      "sky_aim": "assets/ui/coach_sky_aim.webp",
+      "spot_target": "assets/ui/coach_spot_target.webp"
+    },
+    "overlays": {
+      "binocular_hud": "assets/ui/binocular_hud_overlay.webp",
+      "share_polaroid_frame": "assets/ui/share_polaroid_frame.webp"
+    }
+  },
+  "audio": {
+    "music": {
+      "garage_menu": "assets/audio/music_garage_menu.mp3",
+      "hillside_run": "assets/audio/music_hillside_run.mp3"
+    },
+    "kiwi_callouts": {
+      "callout_sent_it": {
+        "path": "assets/audio/callout_sent_it.mp3",
+        "phrase": "Sent it!",
+        "duration_ms": 684
+      },
+      "callout_choice_roll": {
+        "path": "assets/audio/callout_choice_roll.mp3",
+        "phrase": "Choice roll, mate!",
+        "duration_ms": 1194
+      },
+      "callout_through_the_fence": {
+        "path": "assets/audio/callout_through_the_fence.mp3",
+        "phrase": "Straight through the fence!",
+        "duration_ms": 1355
+      },
+      "callout_massive_air": {
+        "path": "assets/audio/callout_massive_air.mp3",
+        "phrase": "Massive air!",
+        "duration_ms": 993
+      },
+      "callout_munted_letterbox": {
+        "path": "assets/audio/callout_munted_letterbox.mp3",
+        "phrase": "Munted the letterbox!",
+        "duration_ms": 1124
+      },
+      "callout_watch_the_sheep": {
+        "path": "assets/audio/callout_watch_the_sheep.mp3",
+        "phrase": "Watch the sheep!",
+        "duration_ms": 752
+      },
+      "callout_gold_medal": {
+        "path": "assets/audio/callout_gold_medal.mp3",
+        "phrase": "Gold medal roll!",
+        "duration_ms": 1183
+      },
+      "callout_absolute_ripper": {
+        "path": "assets/audio/callout_absolute_ripper.mp3",
+        "phrase": "Absolute ripper!",
+        "duration_ms": 1129
       }
     }
   }

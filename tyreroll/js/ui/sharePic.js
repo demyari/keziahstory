@@ -1,17 +1,21 @@
-// Tyre Roll: Awhitu — "share a picture" from the result card: the hill as the throw ended, the score, where and with
-// which tyre, the run's best moments and any personal best or medal, on one 16:9 picture.
+// Tyre Roll: Awhitu — "share a picture" from the result card: a Polaroid (assets/ui/share_polaroid_frame.webp). The
+// hill as the throw ended fills the photo, with the headline and the run's best moments on it; the white strip under
+// it carries the spot, the score and the distance, and the medal won there as a stamp.
 //
 //   shareData(result, ctx, top, records, extra) -> what goes on the picture (short, clean text; at most three moments)
 //   shareCaption(data)                          -> the message that goes with it
 //   shareRoute(win)                             -> 'native' (the app's share sheet), 'web' (Web Share), 'download', or null
-//   drawSharePicture(g, data, bg, font)         -> draws on a SHARE_W x SHARE_H 2D canvas; bg: the scene's canvas or null
+//   drawSharePicture(g, data, bg, font, art)    -> draws on a SHARE_W x SHARE_H 2D canvas; bg: the scene's canvas or null;
+//                                                  art: { frame, medal } loaded images (either may be missing)
 //   sharePicture(canvas, data, win)             -> Promise of the route used ('native' | 'web' | 'download' | 'none')
 //
 // On the phone the game runs in a WebView, which has no Web Share: the app's TyreShare bridge
 // (tyreroll-android ShareBridge.kt) takes the picture as base64 JPEG and opens Android's share sheet. Nothing here goes
 // over the network; the player picks where it goes.
 
-export const SHARE_W = 1200, SHARE_H = 675;
+export const SHARE_W = 1080, SHARE_H = 1080;
+/** The photo window of the Polaroid frame (its transparent middle), and the strip under it, in SHARE_W x SHARE_H px. */
+export const PHOTO = { x: 60, y: 60, w: 961, h: 825 }, STRIP = { x: 60, y: 885, w: 961, h: 135 };
 export const MAX_TEXT = 40;
 const MEDAL_IDS = new Set(['bronze', 'silver', 'gold']);
 
@@ -34,6 +38,7 @@ export function shareData(result, ctx, top, records, extra) {
   const medal = m && MEDAL_IDS.has(m.id) ? { id: m.id, letter: clean(m.letter, 1), name: clean(m.name, 12) } : null;
   return {
     total: Math.max(0, num(r.total)),
+    distance: Math.max(0, num(r.stats && r.stats.distance)),
     headline: clean(r.headline),
     where: [c.daily && c.daily.label ? clean('Daily ' + c.daily.label) : '', clean(c.siteName), clean(c.tyreName)].filter(Boolean).join(' · '),
     daily: c.daily && c.daily.label ? clean(c.daily.label) : '',
@@ -82,65 +87,77 @@ function pill(g, x, y, w, h, fill) {
   g.fillStyle = fill; g.fill();
 }
 
-export function drawSharePicture(g, d, bg, font = 'system-ui, sans-serif') {
-  const W = SHARE_W, H = SHARE_H;
-  g.save();
-  // the hill as the throw ended (cover-fit), or the game's sky if there is no picture of it
-  if (bg && bg.width > 0 && bg.height > 0) {
-    const k = Math.max(W / bg.width, H / bg.height), bw = bg.width * k, bh = bg.height * k;
-    g.drawImage(bg, (W - bw) / 2, (H - bh) / 2, bw, bh);
-  } else {
-    const sky = g.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, '#8ec5e8'); sky.addColorStop(0.62, '#cfe6f2'); sky.addColorStop(0.63, '#6f9a45'); sky.addColorStop(1, '#4e7a2f');
-    g.fillStyle = sky; g.fillRect(0, 0, W, H);
-  }
-  // a dark wash under the words so they read over any hill (rule 20: contrast over the scene)
-  const wash = g.createLinearGradient(0, 0, W, 0); wash.addColorStop(0, 'rgba(10,14,10,0.86)'); wash.addColorStop(0.55, 'rgba(10,14,10,0.62)'); wash.addColorStop(1, 'rgba(10,14,10,0.30)');
-  g.fillStyle = wash; g.fillRect(0, 0, W, H);
+function roundRect(g, x, y, w, h, r) {
+  g.beginPath();
+  if (g.roundRect) g.roundRect(x, y, w, h, r); else g.rect(x, y, w, h);
+}
 
-  const L = 64;
-  g.textBaseline = 'alphabetic'; g.textAlign = 'left';
-  g.fillStyle = ACCENT; g.font = `900 28px ${font}`;
-  g.fillText('TYRE ROLL: AWHITU', L, 78);
-  if (d.headline) { g.fillStyle = '#ffffff'; fit(g, d.headline, 520, 44, 900, font); g.fillText(d.headline, L, 150); }
-  // the score
-  const score = String(d.total);
-  fit(g, score, 560, 168, 900, font);
-  g.lineWidth = 10; g.strokeStyle = 'rgba(0,0,0,0.35)'; g.strokeText(score, L, 320);
-  g.fillStyle = ACCENT; g.fillText(score, L, 320);
-  g.fillStyle = 'rgba(255,255,255,0.85)'; g.font = `800 30px ${font}`;
-  g.fillText('POINTS', L + 6, 362);
-  if (d.where) { g.fillStyle = '#ffffff'; fit(g, d.where, 560, 32, 800, font); g.fillText(d.where, L, 420); }
-  // the stamp: personal best, and a medal won here (a letter on the coin as well as its colour: never colour alone)
-  if (d.stamp || d.medal) {
-    const words = [d.stamp, d.medal ? `${d.medal.name} medal` : ''].filter(Boolean).join('  ·  ');
-    g.font = `900 30px ${font}`;
-    const coin = d.medal ? 52 : 0, w = Math.min(600, g.measureText(words).width + 56 + coin), y = 462;
-    const grad = g.createLinearGradient(L, y, L + w, y); grad.addColorStop(0, ACCENT); grad.addColorStop(1, ACCENT_2);
-    pill(g, L, y, w, 60, grad);
-    if (d.medal) {
-      g.beginPath(); g.arc(L + 34, y + 30, 20, 0, Math.PI * 2); g.fillStyle = MEDAL_FILL[d.medal.id] || ACCENT; g.fill();
-      g.lineWidth = 3; g.strokeStyle = INK; g.stroke();
-      g.fillStyle = INK; g.font = `900 22px ${font}`; g.textAlign = 'center'; g.fillText(d.medal.letter, L + 34, y + 38); g.textAlign = 'left';
-    }
-    g.fillStyle = INK; fit(g, words, w - 56 - coin, 30, 900, font); g.fillText(words, L + 28 + coin, y + 41);
+export function drawSharePicture(g, d, bg, font = 'system-ui, sans-serif', art = {}) {
+  const W = SHARE_W, H = SHARE_H, P = PHOTO, S = STRIP;
+  g.save();
+  // the card itself (cream), then the photo: the hill as the throw ended, cover-fit into the window
+  g.fillStyle = '#f4ecd8'; g.fillRect(0, 0, W, H);
+  g.save();
+  g.beginPath(); g.rect(P.x, P.y, P.w, P.h); g.clip();
+  if (bg && bg.width > 0 && bg.height > 0) {
+    const k = Math.max(P.w / bg.width, P.h / bg.height), bw = bg.width * k, bh = bg.height * k;
+    g.drawImage(bg, P.x + (P.w - bw) / 2, P.y + (P.h - bh) / 2, bw, bh);
+  } else {
+    const sky = g.createLinearGradient(0, P.y, 0, P.y + P.h); sky.addColorStop(0, '#8ec5e8'); sky.addColorStop(0.62, '#cfe6f2'); sky.addColorStop(0.63, '#6f9a45'); sky.addColorStop(1, '#4e7a2f');
+    g.fillStyle = sky; g.fillRect(P.x, P.y, P.w, P.h);
   }
-  // the best moments, down the right
-  const R = W - 64, X = 700;
-  if (d.moments.length) {
-    g.fillStyle = 'rgba(255,255,255,0.75)'; g.font = `900 22px ${font}`;
-    g.fillText('BEST MOMENTS', X, 214);
-    d.moments.forEach((m, i) => {
-      const y = 236 + i * 96;
-      g.fillStyle = m.record ? 'rgba(255,194,26,0.24)' : 'rgba(255,255,255,0.10)';
-      g.beginPath(); if (g.roundRect) g.roundRect(X - 16, y, R - X + 16, 82, 14); else g.rect(X - 16, y, R - X + 16, 82); g.fill();
-      const pts = `${m.points >= 0 ? '+' : ''}${m.points}`;
-      g.font = `900 34px ${font}`; const pw = g.measureText(pts).width;
-      g.textAlign = 'right'; g.fillStyle = '#ffffff'; g.fillText(pts, R - 16, y + 52); g.textAlign = 'left';
-      const lw = R - 16 - pw - 24 - X;
-      g.fillStyle = m.record ? ACCENT : '#ffffff'; fit(g, m.label, lw, 30, 900, font); g.fillText(m.label, X, y + 38);
-      const sub = [m.record ? '★ RECORD' : '', m.value].filter(Boolean).join('  ');
-      if (sub) { g.fillStyle = m.record ? ACCENT : 'rgba(255,255,255,0.78)'; fit(g, sub, lw, 22, 800, font); g.fillText(sub, X, y + 68); }
-    });
+  // a soft dark wash at the top of the photo so the words on it read over any sky (rule 20)
+  const wash = g.createLinearGradient(0, P.y, 0, P.y + 340); wash.addColorStop(0, 'rgba(10,14,10,0.72)'); wash.addColorStop(1, 'rgba(10,14,10,0)');
+  g.fillStyle = wash; g.fillRect(P.x, P.y, P.w, 340);
+  g.textBaseline = 'alphabetic'; g.textAlign = 'left';
+  const L = P.x + 36;
+  g.fillStyle = ACCENT; g.font = `900 26px ${font}`;
+  g.fillText('TYRE ROLL: AWHITU', L, P.y + 56);
+  if (d.headline) { g.fillStyle = '#ffffff'; fit(g, d.headline, 520, 46, 900, font); g.fillText(d.headline, L, P.y + 112); }
+  if (d.stamp) {
+    g.font = `900 26px ${font}`;
+    const w = Math.min(460, g.measureText(d.stamp).width + 44);
+    const grad = g.createLinearGradient(L, 0, L + w, 0); grad.addColorStop(0, ACCENT); grad.addColorStop(1, ACCENT_2);
+    pill(g, L, P.y + 136, w, 48, grad);
+    g.fillStyle = INK; fit(g, d.stamp, w - 44, 26, 900, font); g.fillText(d.stamp, L + 22, P.y + 169);
+  }
+  // the best moments, as tags down the right of the photo
+  const R = P.x + P.w - 28;
+  d.moments.forEach((m, i) => {
+    const pts = `${m.points >= 0 ? '+' : ''}${m.points}`;
+    g.font = `900 26px ${font}`;
+    const label = m.label, lw = Math.min(300, g.measureText(label).width), pw = g.measureText(pts).width;
+    const w = lw + pw + 48, y = P.y + 30 + i * 64;
+    g.fillStyle = m.record ? 'rgba(255,194,26,0.92)' : 'rgba(20,16,12,0.78)';
+    roundRect(g, R - w, y, w, 50, 12); g.fill();
+    g.fillStyle = m.record ? INK : '#ffffff';
+    fit(g, label, lw, 26, 900, font); g.fillText(label, R - w + 16, y + 34);
+    g.font = `900 26px ${font}`; g.textAlign = 'right'; g.fillText(pts, R - 16, y + 34); g.textAlign = 'left';
+  });
+  g.restore();
+  // the frame over the photo's edge
+  if (art.frame && art.frame.width > 0) g.drawImage(art.frame, 0, 0, W, H);
+  else { g.lineWidth = 12; g.strokeStyle = '#23272a'; g.strokeRect(P.x, P.y, P.w, P.h); }
+  // the strip: spot (and tyre) on the left, the score and the distance, the medal stamp on the right
+  const stampW = d.medal ? 150 : 0;
+  const midX = S.x + 24, top = S.y + 18;
+  g.fillStyle = '#23272a';
+  const score = `${d.total.toLocaleString('en-NZ')} pts`;
+  fit(g, score, S.w - 48 - stampW - 330, 64, 900, font);
+  g.fillText(score, midX, top + 62);
+  const scoreW = g.measureText(score).width;
+  if (d.distance > 0) { g.fillStyle = '#9a4300'; g.font = `900 34px ${font}`; g.fillText(`${d.distance} m`, midX + scoreW + 22, top + 60); }
+  const place = [d.daily ? `Daily ${d.daily}` : '', d.site, d.tyre].filter(Boolean).join(' · ');
+  if (place) { g.fillStyle = 'rgba(35,39,42,0.82)'; fit(g, place, S.w - 48 - stampW, 30, 800, font); g.fillText(place, midX, top + 104); }
+  if (d.medal) {
+    const cx = S.x + S.w - 90, cy = S.y + S.h / 2 - 4;
+    g.save(); g.translate(cx, cy); g.rotate(-0.12);
+    if (art.medal && art.medal.width > 0) g.drawImage(art.medal, -62, -62, 124, 124);
+    else { g.beginPath(); g.arc(0, 0, 46, 0, Math.PI * 2); g.fillStyle = MEDAL_FILL[d.medal.id] || ACCENT; g.fill(); }
+    // its letter as well as its picture (never colour alone)
+    g.beginPath(); g.arc(40, 38, 20, 0, Math.PI * 2); g.fillStyle = '#23272a'; g.fill();
+    g.fillStyle = '#ffffff'; g.font = `900 24px ${font}`; g.textAlign = 'center'; g.fillText(d.medal.letter, 40, 47);
+    g.restore();
   }
   g.restore();
 }

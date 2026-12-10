@@ -2,7 +2,8 @@
 // the two in step). licenceFile: the full licence text, shipped with the game.
 export const CREDITS = [
   { name: 'three.js r187', what: '3D drawing', by: 'the three.js authors', licence: 'MIT licence', url: 'https://github.com/mrdoob/three.js', licenceFile: 'vendor/three.LICENSE' },
-  { name: 'Tyre Roll art pack', what: 'the menu pictures, postcards, icons and medals', by: 'supplied by the game’s owner', licence: 'Licence to be recorded', url: '' },
+  { name: 'Tyre Roll art pack', what: 'the menu pictures, postcards, icons, medals, ground, tyre and sky pictures', by: 'supplied by the game’s owner', licence: 'Licence to be recorded', url: '' },
+  { name: 'Tyre Roll sound pack', what: 'the menu and hillside music, and the spoken call-outs', by: 'supplied by the game’s owner', licence: 'Licence to be recorded', url: '' },
 ];
 
 export const OWN_WORK = 'Everything else (the farm, the tyres, the animals, the sounds and the music) is made by the game’s own code. ' +

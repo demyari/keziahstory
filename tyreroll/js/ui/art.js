@@ -31,3 +31,27 @@ export const GRIP_ART = Object.freeze({
 
 /** Spot medal pictures, by spotMedals.js MEDALS id. */
 export const MEDAL_ART = Object.freeze({ bronze: url('medal_bronze'), silver: url('medal_silver'), gold: url('medal_gold') });
+
+/** Rarity stamps, by name: feats (game/highlights.js tiers) are mapped onto them by rarityArtFor. */
+export const RARITY_ART = Object.freeze({
+  common: url('rarity_common'), rare: url('rarity_rare'), epic: url('rarity_epic'), legendary: url('rarity_legendary'), mythic: url('rarity_mythic'),
+});
+/** The stamp for a feat: rare -> rare, very rare -> epic, legendary -> legendary, and the very rarest (a twentieth
+ *  of one per cent of throws or fewer) -> mythic. */
+export function rarityFor(tierId, pct) {
+  if (tierId === 'legendary') return Number.isFinite(pct) && pct <= 0.05 ? 'mythic' : 'legendary';
+  if (tierId === 'veryrare') return 'epic';
+  if (tierId === 'rare') return 'rare';
+  return 'common';
+}
+
+/** Money, the daily challenge, two players, the binocular view. */
+export const BADGE_ART = Object.freeze({
+  lugnut: url('currency_lugnut'), daily: url('badge_daily'), versus: url('badge_vs_multiplayer'), binoculars: url('icon_binoculars'),
+});
+
+/** The first throws' three picture cards. */
+export const COACH_ART = Object.freeze({ flick: url('coach_flick'), skyAim: url('coach_sky_aim'), spotTarget: url('coach_spot_target') });
+
+/** Full-screen overlays and the share picture's frame. */
+export const OVERLAY_ART = Object.freeze({ binocular: url('binocular_hud_overlay'), polaroid: url('share_polaroid_frame') });

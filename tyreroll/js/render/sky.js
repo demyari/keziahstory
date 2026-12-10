@@ -7,6 +7,7 @@
 import * as THREE from '../../vendor/three.module.min.js';
 import { skyProbe, SUN_DIR } from './light.js';
 import { heightFog, fogSun, fogSunColour, fogForTerrain } from './fog.js';
+import { loadTexture, fallbackTexture } from './assets.js';
 
 export function buildSky(scene, opts = {}) {
   const top = new THREE.Color(opts.top ?? 0x3f86c9);
@@ -16,11 +17,21 @@ export function buildSky(scene, opts = {}) {
   const skyGeo = new THREE.SphereGeometry(5000, 24, 12);
   const skyMat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { top: { value: top }, horizon: { value: horizon }, sunDir: { value: sunDir }, night: { value: 0 } },
+    uniforms: { top: { value: top }, horizon: { value: horizon }, sunDir: { value: sunDir }, night: { value: 0 },
+      // the area's painted 360-degree sky (render/biomes.js), faded in once it has loaded; x turn, y horizon, z top
+      pic: { value: fallbackTexture('albedo') }, picK: { value: 0 }, picMap: { value: new THREE.Vector3(0, 0.1, 1) } },
     vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); gl_Position.z = gl_Position.w; }`,
     fragmentShader: `uniform vec3 top; uniform vec3 horizon; uniform vec3 sunDir; uniform float night; varying vec3 vDir;
+      uniform sampler2D pic; uniform float picK; uniform vec3 picMap;
       void main(){ vec3 d = normalize(vDir); float h = clamp(d.y, -0.1, 1.0); vec3 c = mix(horizon, top, pow(max(h,0.0), 0.55));
         float s = max(dot(d, sunDir), 0.0);
+        float pk = picK * (1.0 - night);
+        if (pk > 0.0) {
+          vec2 uv = vec2(fract(atan(d.z, d.x) * 0.15915494 + 0.5 + picMap.x),
+                         clamp(picMap.y + asin(clamp(d.y, -1.0, 1.0)) / picMap.z * (1.0 - picMap.y), 0.002, 0.998));
+          c = mix(c, texture2D(pic, uv).rgb, pk);
+          s *= 1.0 - 0.6 * pk;          // (the picture has its own sun: only a soft glow from the game's)
+        }
         // by day the sun and its glow; by night the same spot is the moon, and there are stars
         c += mix(vec3(1.0,0.92,0.75) * (pow(s, 900.0) * 1.2 + pow(s, 12.0) * 0.18), vec3(0.85,0.9,1.0) * (smoothstep(0.9992, 0.9995, s) * 0.9 + pow(s, 60.0) * 0.05), night);
         if (night > 0.0) { vec3 g = floor(d * 190.0); float r = fract(sin(dot(g, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
@@ -85,6 +96,13 @@ export function buildSky(scene, opts = {}) {
   }
   scene.add(clouds);
   let cloudLift = 0;          // (an area's look.sky.cloudLift: higher hills want the clouds higher)
+  // the painted sky: one picture per area kind, loaded once and kept (render/biomes.js)
+  let picToken = 0, picOn = false;
+  const fogPlain = new THREE.Color(0xffffff), tint = new THREE.Color();
+  function picTurn(b) {
+    const az = Math.atan2(sunDir.z, sunDir.x) / (2 * Math.PI) + 0.5;
+    return b.skyU - az;
+  }          // (an area's look.sky.cloudLift: higher hills want the clouds higher)
 
   const day = { top: top.clone(), horizon: horizon.clone(), sun: sun.color.clone(), sunI: sun.intensity, hemiSky: hemi.color.clone(), hemiGround: hemi.groundColor.clone(), hemiI: hemi.intensity,
     fog: scene.fog.color.clone(), near: scene.fog.near, far: scene.fog.far };
@@ -92,6 +110,7 @@ export function buildSky(scene, opts = {}) {
     hemiGround: day.hemiGround.getHex(), hemiI: day.hemiI, fog: day.fog.getHex(), near: day.near, far: day.far, sunDir: sunDir.toArray() };
   refreshProbe();
   refreshFog(false);
+  fogPlain.copy(day.fog);
   return {
     sun, hemi, probe, sky, clouds, sunDir, night: false,
     /** Night: a dark sky with a moon and stars, a little moonlight, and the dark closing in at a few hundred metres. */
@@ -110,7 +129,7 @@ export function buildSky(scene, opts = {}) {
         hemi.color.copy(day.hemiSky); hemi.groundColor.copy(day.hemiGround); hemi.intensity = day.hemiI;
         scene.fog.color.copy(day.fog); scene.fog.near = day.near; scene.fog.far = day.far;
       }
-      clouds.visible = !on;
+      clouds.visible = !on && !picOn;
       refreshProbe();
       refreshFog(on);
     },
@@ -124,8 +143,31 @@ export function buildSky(scene, opts = {}) {
       cloudLift = Number.isFinite(o.cloudLift) ? o.cloudLift : 0;
       sunDir.set(...(o.sunDir ?? base.sunDir)).normalize();
       sun.position.copy(sunDir).multiplyScalar(300);
+      fogPlain.copy(day.fog);
       this.setNight(this.night);
     },
+    /** The area's painted sky (a biome from render/biomes.js; null = the plain gradient). Resolves when it is on the
+     *  dome (refresh the reflection map then). A later call wins over a slower earlier one. */
+    setPicture(b) {
+      const token = ++picToken;
+      skyMat.uniforms.picK.value = 0; picOn = false; clouds.visible = !this.night;
+      day.fog.copy(fogPlain); if (!this.night) scene.fog.color.copy(day.fog);
+      if (!b || !b.sky) return Promise.resolve(false);
+      return loadTexture(b.sky, 'albedo').then((tex) => {
+        if (token !== picToken || !tex || (tex.userData && tex.userData.fallback)) return false;
+        // (no mip levels: the strip is only ever magnified, and mips would draw a seam where the strip wraps round)
+        if (tex.generateMipmaps || tex.minFilter !== THREE.LinearFilter) { tex.generateMipmaps = false; tex.minFilter = THREE.LinearFilter; tex.needsUpdate = true; }
+        skyMat.uniforms.pic.value = tex;
+        skyMat.uniforms.picMap.value.set(picTurn(b), b.skyV0, b.skyTop);
+        skyMat.uniforms.picK.value = 1;
+        picOn = true; clouds.visible = false;
+        // the haze leans a little towards the picture's warm horizon, so the far hills sit in the same air
+        day.fog.copy(fogPlain).lerp(tint.set(b.horizon), 0.3);
+        this.setNight(this.night);
+        return true;
+      });
+    },
+    get picture() { return picOn; },
     /** The height fog's reference height and falloff, from the hill's own heights (after a hill is built). */
     setFogGround(terrain) {
       const o = fogForTerrain(terrain._h, Number.isFinite(terrain.waterLevel) ? terrain.waterLevel : 0);

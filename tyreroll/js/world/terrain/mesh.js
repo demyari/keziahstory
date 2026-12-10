@@ -35,7 +35,7 @@ export function buildTerrainMesh(terrain, opts = {}) {
   let tm = now();
   const mark = (k) => { const t = now(); timings[k] = Math.round((t - tm) * 10) / 10; tm = t; };
   const look = terrain.look || null;
-  const mats = createGroundMaterials(look && look.palette);
+  const mats = createGroundMaterials(look && look.palette, terrain.area && terrain.area.id);
   mark('materials');
   const { mesh: land, triangles, levels, coarse } = buildLandMesh(terrain, n2, opts.triangleBudget ?? TERRAIN_TRI_BUDGET, mark, mats.land);
   group.add(land);

@@ -7,7 +7,8 @@
 //   lobby.showWait(text, { leave = true })     // a small card: "Waiting for the host to pick a spot…"
 //   lobby.status(text | null, where?)          // a small pill during a two-player game
 //   lobby.hide(); lobby.handleBack() -> bool
-import { el, ensureUiRoot, storeGet, storeSet } from './dom.js';
+import { el, ensureUiRoot, storeGet, storeSet, artIcon } from './dom.js';
+import { BADGE_ART } from './art.js';
 
 const LAST_IP_KEY = 'tyreroll.mp.lastIp';
 
@@ -41,6 +42,7 @@ export class Lobby {
   show(screen = 'choose') {
     if (screen !== 'choose') return;
     this._set('choose',
+      artIcon(BADGE_ART.versus, '.tr-lobby-badge'),
       el('h2.tr-lobby-title', { text: 'Two players' }),
       el('p.tr-lobby-text', { text: 'Over the internet. One hosts, one joins.' }),
       this._btn('Host a game', () => this.onHost(), true),

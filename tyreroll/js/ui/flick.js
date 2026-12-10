@@ -24,7 +24,7 @@
 // and fling upward = throw. Release speed over the last ~120 ms -> power, release direction -> small aim nudge.
 
 import { el, storeGet, storeSet, clamp, artIcon } from './dom.js';
-import { GRIP_ART } from './art.js';
+import { GRIP_ART, COACH_ART } from './art.js';
 import { VSlider, OrientationPad, loftGlyph, spinGlyph, powerGlyph } from './controls.js';
 import { LEARN_THROWS, aimStage, unlocksNow } from '../game/learning.js';
 import { RAMP_LEVELS, RAMP_NORMAL } from '../world/ramps.js';
@@ -189,6 +189,12 @@ export class FlickInput {
       el('div.tr-throw-padcol', {}, this.pad.el, this.sendBtn));
     this.presetRow = el('div.tr-throw-presets.tr-chips.tr-ctl', { role: 'radiogroup', 'aria-label': 'How you hold it' });
 
+    // the first throws: three picture cards (aim the path, or pick a spot, then flick up); the next step is lit
+    const coach = (key, step, text) => el(`div.tr-coach-card.is-${key}`, {},
+      el('img', { src: COACH_ART[key], alt: '', draggable: 'false' }), el('span.tr-coach-step', { text: step }), el('span.tr-coach-text', { text }));
+    this.coach = el('div.tr-coach', { 'aria-hidden': 'true' },
+      coach('skyAim', 'Step 1', 'Drag sideways to aim'), coach('spotTarget', 'Or', 'Touch the hill: pick a spot'), coach('flick', 'Then', 'Flick up to throw'));
+    this.top.append(this.coach);
     this.layer = el('div.tr-flick.tr-throw', {}, svg, this.top, this.powerLabel, this.modeBtn, this.left, this.right, this.presetRow);
     this.host.appendChild(this.layer);
 
@@ -235,6 +241,9 @@ export class FlickInput {
     this.layer.classList.toggle('is-learning', this.learning);
     if (this.learning && this.mode === 'manual') this.setMode('swipe', true, false);
     this.hint.classList.toggle('is-faded', learnt);
+    this.coach.hidden = !this.learning;
+    this.coach.classList.remove('is-faded');
+    this._coachStep(this.aimMode === 'spot' ? 'spotTarget' : 'skyAim');
     const fresh = this._unlockDue && !this.learning;
     this._unlockDue = false;
     this.layer.classList.toggle('is-new', fresh);
@@ -395,6 +404,7 @@ export class FlickInput {
     this.powerSlider.el.hidden = this.mode !== 'manual';                  // (1.24: the power is the player's, spot or not)
     const a = this.hint.querySelector('.tr-flick-hint-a');
     if (a) a.textContent = spot ? 'Touch the hill: pick a spot to hit' : 'Drag sideways: aim the yellow path';
+    if (this.coach) this._coachStep(spot ? 'spotTarget' : 'skyAim');
     this._draw();
     if (!silent && this.onAimMode) try { this.onAimMode(this.aimMode); } catch (e) { console.error(e); }
   }
@@ -497,6 +507,11 @@ export class FlickInput {
     try { this.onTarget(clamp(fx, 0, 1), clamp(fy, 0, 1), done); } catch (e) { console.error(e); }
   }
 
+  /** Lights the coach card for what to do next (only shown in the first throws). */
+  _coachStep(key) {
+    for (const c of this.coach.children) c.classList.toggle('is-now', c.classList.contains(`is-${key}`));
+  }
+
   _renderHint() {
     const b = this.hint.querySelector('.tr-flick-hint-b');
     if (b) b.textContent = this.mode === 'manual' ? 'Set power, tap Send it!' : 'Flick up: throw';
@@ -574,6 +589,7 @@ export class FlickInput {
     try { this.layer.setPointerCapture(e.pointerId); } catch (_) {}
     this.layer.classList.toggle('is-flicking', kind === 'throw');
     this.layer.classList.toggle('is-aiming', kind === 'aim');
+    if (kind === 'aim') this._coachStep('flick');
     if (kind === 'throw') { this._livePower = 0; this._setHeld(p, t); }
     else if (this.aimMode === 'spot') this._spot(p.x / p.r.width, p.y / p.r.height, false);
     if (e.cancelable) e.preventDefault();
@@ -686,6 +702,7 @@ export class FlickInput {
     this.throws = countThrow();
     if (unlocksNow(this.throws)) this._unlockDue = true;     // (shown when the aim screen next opens)
     this.hint.classList.add('is-faded');
+    this.coach.classList.add('is-faded');
     this.layer.classList.add('is-launched');
     this.powerLabel.textContent = `${Math.round(this.params.power * 100)}%`;
     this._draw();

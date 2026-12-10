@@ -14,6 +14,8 @@ import { patching } from '../../render/shaderPatch.js';
 import { receiveBaked } from '../../render/bakedShadow.js';
 import { mulberry32, clamp } from './noise.js';
 import { PALETTE, linRGB } from './surface.js';
+import { loadTexture, fallbackTexture, averageColour } from '../../render/assets.js';
+import { biomeFor } from '../../render/biomes.js';
 
 const TEX = 256;
 
@@ -160,6 +162,11 @@ uniform vec3 uSunDir;
 uniform vec4 uFocusRect;
 uniform vec4 uAnchorRect;
 uniform vec4 uFineRect;
+uniform sampler2D uSpG;
+uniform sampler2D uSpA;
+uniform sampler2D uSpR;
+uniform vec3 uSpMean[3];
+uniform vec4 uSpK;
 varying vec4 vW0;
 varying vec4 vW1;
 varying vec4 vRoad;
@@ -178,6 +185,13 @@ float tGrad(float d) {
   float dx = dFdx(d), dy = dFdy(d);
   vec2 g = vec2(dx * py.y - dy * px.y, px.x * dy - py.x * dx) / det;
   return length(g);
+}
+// the area's photographed ground (render/biomes.js), as detail only: the picture over its own average colour, read
+// near (about 2 m a repeat) and far (about 11 m, turned) so the repeat does not show; 1.0 where it is not loaded
+vec3 tSplat(sampler2D t, vec3 mean, float k, vec2 p, float sn, float sf) {
+  vec2 q = vec2(p.x * 0.6 - p.y * 0.8, p.x * 0.8 + p.y * 0.6);
+  vec3 c = mix(texture2D(t, p * sn).rgb, texture2D(t, q * sf + 0.37).rgb, 0.4);
+  return mix(vec3(1.0), clamp(c / mean, 0.25, 2.5), k);
 }
 float tInRect(vec2 p, vec4 r) { r += vec4(0.3, 0.3, -0.3, -0.3); return step(r.x, p.x) * step(p.x, r.z) * step(r.y, p.y) * step(p.y, r.w); }
 `;
@@ -203,22 +217,26 @@ float blades = mix(tA.r, tA2.r, 0.3);
 float speck = tA.b;
 float midBlot = tA2.g;
 float macroBlot = tB2.g;
+// --- the area's photographed detail ---
+vec3 spG = tSplat(uSpG, uSpMean[0], uSpK.x, wp, 0.5, 0.093);
+vec3 spA = tSplat(uSpA, uSpMean[1], 1.0, wp, 0.33, 0.071);
+vec3 spR = tSplat(uSpR, uSpMean[2], uSpK.w, wp, 0.4, 0.083);
 // --- layers ---
-vec3 cP = uCol[0] * (0.74 + 0.5 * blades);
+vec3 cP = uCol[0] * (0.74 + 0.5 * blades) * spG;
 float dung = smoothstep(0.6, 0.7, macroBlot * 0.6 + midBlot * 0.4 + 0.08 * (tA.g - 0.5));
 cP = mix(cP, uCol[12] * (0.75 + 0.5 * blades), dung * 0.8);
 float camp = smoothstep(0.74, 0.8, tB2.a * 0.7 + tB2.g * 0.3 + 0.06 * (tA.g - 0.5));
 cP = mix(cP, uCol[13] * (0.75 + 0.4 * speck + 0.2 * tB.a), camp * 0.7);
 float streak = tA.a;
-vec3 cL = uCol[1] * (0.66 + 0.25 * streak + 0.35 * blades * tA2.r + 0.12 * midBlot);
+vec3 cL = uCol[1] * (0.66 + 0.25 * streak + 0.35 * blades * tA2.r + 0.12 * midBlot) * spG;
 cL += uCol[1] * 0.35 * smoothstep(0.6, 0.95, streak * tA2.r * 1.4);
 vec3 cM = uCol[2] * (0.72 + 0.4 * tB.a);
 cM *= 1.0 - 0.45 * smoothstep(0.35, 0.6, speck);
-vec3 cS = uCol[3] * (0.75 + 0.45 * tB.b * tB.b + 0.3 * speck);
+vec3 cS = uCol[3] * (0.75 + 0.45 * tB.b * tB.b + 0.3 * speck) * mix(vec3(1.0), spA, uSpK.y);
 float strata = 0.5 + 0.5 * sin(vWPos.y * 5.0 + tB.a * 4.0);
 float crk = tB.r * smoothstep(0.45, 0.8, tA2.g);
-vec3 cR = uCol[4] * (0.7 + 0.26 * strata + 0.16 * tA2.g + 0.12 * speck) * (1.0 - 0.3 * crk);
-vec3 cG = uCol[5] * (0.6 + 0.7 * blades);
+vec3 cR = uCol[4] * (0.7 + 0.26 * strata + 0.16 * tA2.g + 0.12 * speck) * (1.0 - 0.3 * crk) * mix(vec3(1.0), spA, uSpK.z);
+vec3 cG = uCol[5] * (0.6 + 0.7 * blades) * spG;
 cG = mix(cG, vec3(0.62, 0.48, 0.03), smoothstep(0.55, 0.75, speck) * smoothstep(0.45, 0.6, midBlot) * 0.85);
 vec3 cSh = uCol[6] * (0.8 + 0.25 * speck + 0.1 * tB.a);
 float chan = 1.0 - smoothstep(0.03, 0.09, abs(tB2.b - 0.5) * (0.6 + tB.a));
@@ -242,7 +260,7 @@ rough *= 1.0 - waterF;
 // --- gravel track: two wheel ruts, grassy crown, loose stones ---
 float gd = tGrad(vRoad.x) > 2.5 ? 99.0 : abs(vRoad.x);
 if (gd < 3.6) {
-  vec3 cGr = uCol[8] * (0.66 + 0.5 * speck + 0.15 * tB.a);
+  vec3 cGr = uCol[8] * (0.66 + 0.5 * speck + 0.15 * tB.a) * spR;
   float rut = 1.0 - smoothstep(0.2, 0.42, abs(gd - 1.2 + 0.08 * (tA2.g - 0.5)));
   cGr = mix(cGr, uCol[8] * (0.62 + 0.15 * tB.a), rut * 0.85);
   float crown = 1.0 - smoothstep(0.12, 0.38, gd + 0.2 * (tA.g - 0.5));
@@ -262,7 +280,7 @@ if (sd < 5.0) {
   float eRag = 3.48 + 0.25 * (tA2.g - 0.5) + 0.08 * (speck - 0.3);
   float seal = 1.0 - smoothstep(eRag - 0.02, eRag + 0.02, sd);
   float shoulder = 1.0 - smoothstep(4.0, 4.35, sd + 0.35 * (tA2.g - 0.5));
-  alb = mix(alb, uCol[8] * (0.7 + 0.45 * speck), shoulder * (1.0 - seal));
+  alb = mix(alb, uCol[8] * (0.7 + 0.45 * speck) * spR, shoulder * (1.0 - seal));
   alb = mix(alb, cSe, seal);
   wet = max(wet, seal * 0.15);
   rough = mix(rough, 0.05, max(seal, shoulder * 0.6));
@@ -302,8 +320,23 @@ const FRAG_SHEEN = /* glsl */ `
 }
 `;
 
+/** The area's photographed grounds, into the shared uniforms as each arrives (each stays off until it has). */
+const SPLAT_K = 0.85;
+function loadSplat(u, b) {
+  const one = (id, slot, i, on) => loadTexture(id, 'albedo').then((tex) => {
+    const mean = averageColour(tex);
+    if (!mean) return;                 // (no picture: no DOM, or it failed; the ground stays as it was)
+    u[slot].value = tex;
+    u.uSpMean.value[i].set(mean[0], mean[1], mean[2]);
+    on(SPLAT_K);
+  }).catch((e) => console.error(e));
+  one(b.grass, 'uSpG', 0, (k) => { u.uSpK.value.x = k; });
+  one(b.alt, 'uSpA', 1, (k) => { u.uSpK.value.y = k * b.altOn[0]; u.uSpK.value.z = k * b.altOn[1]; });
+  one(b.gravel, 'uSpR', 2, (k) => { u.uSpK.value.w = k; });
+}
+
 /** Shared textures + uniforms, and the two materials. */
-export function createGroundMaterials(palette = null) {
+export function createGroundMaterials(palette = null, areaId = 'awhitu') {
   // (an area can recolour any slot: world/areas.js look.palette)
   const cols = PALETTE.map((c, k) => (palette && Number.isFinite(palette[k]) ? palette[k] : c));
   const uniforms = {
@@ -315,7 +348,11 @@ export function createGroundMaterials(palette = null) {
     uFocusRect: { value: new THREE.Vector4(1e9, 1e9, -1e9, -1e9) },
     uAnchorRect: { value: new THREE.Vector4(1e9, 1e9, -1e9, -1e9) },
     uFineRect: { value: new THREE.Vector4(1e9, 1e9, -1e9, -1e9) },
+    uSpG: { value: fallbackTexture('albedo') }, uSpA: { value: fallbackTexture('albedo') }, uSpR: { value: fallbackTexture('albedo') },
+    uSpMean: { value: [new THREE.Vector3(1, 1, 1), new THREE.Vector3(1, 1, 1), new THREE.Vector3(1, 1, 1)] },
+    uSpK: { value: new THREE.Vector4(0, 0, 0, 0) },
   };
+  loadSplat(uniforms, biomeFor(areaId));
   const make = (kind) => {
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
     mat.defines = { [kind === 'land' ? 'TERRAIN_LAND' : 'TERRAIN_PATCH']: '' };

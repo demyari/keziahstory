@@ -4,6 +4,12 @@ import * as THREE from '../../vendor/three.module.min.js';
 import { Spring } from './punch.js';
 
 export const CAMERA_MODES = ['hilltop', 'chase', 'drone'];
+/** Whether the hilltop camera is zoomed in like binoculars: on below 55% of the normal field of view, off again above
+ *  70% (the gap keeps it from flickering at the edge). Plain numbers in, so it is tested without three.js. */
+export function binocularView(wasOn, mode, fov, baseFov) {
+  if (mode !== 'hilltop' || !(fov > 0) || !(baseFov > 0)) return false;
+  return fov < baseFov * (wasOn ? 0.7 : 0.55);
+}
 
 /**
  * Where the hilltop view watches a throw from: just behind the launch ramp (rampBack m behind the spot), 2.4 m up; or,

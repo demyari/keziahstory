@@ -17,9 +17,10 @@ import { installGrade } from './render/light.js';
 import { installHeightFog } from './render/fog.js';
 import { installFlashLights, FlashLights } from './render/flashLights.js';
 import { SkyEnv } from './render/envMap.js';
+import { biomeFor } from './render/biomes.js';
 import { carMaterials, nearCarGeo } from './world/props/carModels.js';
 import { Particles } from './render/particles.js';
-import { CameraRig, CAMERA_LABELS, spotterPoint } from './render/cameraRig.js';
+import { CameraRig, CAMERA_LABELS, spotterPoint, binocularView } from './render/cameraRig.js';
 import { Menu } from './ui/menu.js';
 import { Hud } from './ui/hud.js';
 import { drawSharePicture, sharePicture, SHARE_W, SHARE_H } from './ui/sharePic.js';
@@ -75,6 +76,8 @@ import { BakedShadow, receiveHillShadows } from './render/bakedShadow.js';
 import { BAKE_CAST, LIVE_CAST } from './render/shadowSets.js';
 import { ContactShade } from './render/contactShade.js';
 import { musicScene as sceneFor, musicBump } from './audio/musicScene.js';
+import { configureAssets, loadManifest } from './render/assets.js';
+import { OVERLAY_ART, MEDAL_ART } from './ui/art.js';
 
 const bootText = document.getElementById('bootText');
 const params = new URLSearchParams(location.search);
@@ -86,6 +89,8 @@ const nextFrame = () => new Promise(r => requestAnimationFrame(() => setTimeout(
 // ---------- renderer ----------
 const canvas = document.getElementById('game');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: window.devicePixelRatio < 2, powerPreference: 'high-performance' });
+configureAssets(renderer);                    // texture anisotropy: min(4, this GPU's max)
+loadManifest();                               // assets/manifest.json, read once, early
 const lowSpec = params.has('lowres');
 const noDraw = params.has('nodraw');          // tests only: everything runs but the picture is not drawn (headless drawing is slow)
 const maxDpr = lowSpec ? 1 : 1.75;
@@ -371,6 +376,8 @@ async function buildWorld(id, say) {
   areaId = terrain.area.id;
   sky.setLook(terrain.look && terrain.look.sky);
   skyEnv.refresh();
+  // (the area's painted sky arrives a moment later: the reflections are made again once it is on the dome)
+  sky.setPicture(biomeFor(areaId)).then((on) => { if (on) skyEnv.refresh(); }).catch((e) => console.error(e));
   scene.add(terrain.mesh);
   terrain.mesh.traverse(o => { if (o.isMesh) o.receiveShadow = true; });
   terrain.setSunDirection(sky.sunDir);
@@ -1994,13 +2001,24 @@ function mpToSetup(screen) {
  * same task so the drawing buffer is still there), with the score and the best moments on it. See ui/sharePic.js.
  */
 let shareCanvas = null;
+const shareImgs = new Map();
+function artImage(src) {
+  if (!shareImgs.has(src)) shareImgs.set(src, new Promise((res) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = src; }));
+  return shareImgs.get(src);
+}
+/** The Polaroid frame and the medal picture, loaded once (a missing one is drawn plainly instead). */
+async function shareArt(data) {
+  const [frame, medal] = await Promise.all([artImage(OVERLAY_ART.polaroid), data.medal ? artImage(MEDAL_ART[data.medal.id]) : null]);
+  return { frame, medal };
+}
 async function shareThrow(data) {
   if (!shareCanvas) { shareCanvas = document.createElement('canvas'); shareCanvas.width = SHARE_W; shareCanvas.height = SHARE_H; }
   const g = shareCanvas.getContext('2d');
+  const art = await shareArt(data);      // (first: the scene below is drawn and read in one task, with no wait between)
   let bg = null;
   try { renderer.render(scene, camera); bg = renderer.domElement; } catch (e) { console.error(e); }
   const font = getComputedStyle(document.getElementById('ui') || document.body).fontFamily || 'system-ui, sans-serif';      // (the game's own font, as on the card)
-  drawSharePicture(g, data, bg, font);
+  drawSharePicture(g, data, bg, font, art);
   return sharePicture(shareCanvas, data, window);      // (the card's button says how it went)
 }
 
@@ -2545,6 +2563,7 @@ function frame(now) {
     focus.copy(s.position);
   }
   hud.setCombo(state === 'run' && scoring && !puppetOn ? comboView(scoring.comboCount, scoring.time - scoring.lastHitTime, COMBO_WINDOW, comboOut) : null, realDt);
+  hud.setBinocular(binocularView(hud._bino, state === 'run' && !lookCam ? rig.mode : '', rig.fov, rig.baseFov));
   if (speedLines) speedLines.update(state === 'run' && body ? speedLineTarget(body.stats.speed, rig.mode, settings.motion) : 0, realDt);
 
   if (lookCam) {
@@ -2750,7 +2769,7 @@ function demoResult({ records = 2, feat = FEAT_TABLE[0] && FEAT_TABLE[0].id, pb 
     for (const [k, v] of keep) { try { if (v === null) localStorage.removeItem(k); else safeStore.setItem(k, v); } catch (_) {} }
   }
 }
-window.__tyre = { aimAt(x, z) { if (state !== 'aim') return null; if (flick.aimMode !== 'spot') flick.setAimMode('spot', true, false); setSpot({ x, y: terrain.heightAt(x, z), z }); return spotFinish(); }, get spot() { return spot ? { ...spot, answer: spotAnswer, solving: !!spotJob, marker: spotMarker.state, pending: !!spotPending, swipePower: spotSwipe } : null; }, pickSpot, setAimMode(m) { flick.setAimMode(m, false, false); }, get spotLaunchWaiting() { return !!spotLaunch; }, loadArea, buildings() { return props.wrecks ? props.wrecks.list.map((w) => ({ id: w.id, name: w.name, x: w.x, y: w.y, z: w.z, r: w.r, top: w.top, J: w.J, down: w.down })) : []; }, wreck(id, dx = 0, dz = 1) { return props.wrecks ? props.wrecks.force(id, dx, dz) : null; }, failNextBuild() { failNextBuild = true; }, get area() { return areaId; }, get worldBusy() { return worldBusy; }, hill() { return { colliders: props.colliders.length, puppet: props.puppet, broken: brokenOn(props) }; }, get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, get myLook() { return myLook; }, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, setRamps, swivelRamp, setRampLevel, get rampLevel() { return stands[0] ? stands[0].level : rampChoice; }, get rampChoice() { return rampChoice; }, get stands() { return stands; }, edgeWall() { const W = props.edgeWall; return W ? { ...EDGE_WALL, pieces: W.pieces.length, broken: W.pieces.filter((c) => c.broken).length, gates: W.gates, triangles: W.triangles } : null; }, get rampSet() { return rampSet; }, get runEnd() { return runEnd; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get settings() { return settings; }, setShake, setMusic, changeSetting, get settingsPanel() { return settingsPanel; }, get haptics() { return haptics; }, get timeFx() { return timeFx; }, get speedLines() { return speedLines; }, get throws() { return throwCount(); }, overrideThrows, get music() { return music; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, startDaily, get daily() { return daily; }, launch, finishRun, pause: () => pauser.request('test'), resume: () => pauser.resume(), get paused() { return pauser.paused; }, get pauseSheet() { return pauseSheet; }, get about() { return about; }, playOut, bestBit: () => startBestBit(), stopBestBit, get bestBitInfo() { return { on: bestBit.on, t: bestBit.t, moment: bestBit.m, taped: tape.n, calm: !!bestBit.calm }; }, snapshot, demoResult, shareThrow, hold(on = true) { holdSim = !!on; }, get veil() { return veilEl ? veilEl.className : ''; }, get ambience() { return { sea: seaK, wait: sheepCalls.wait, on: !pauser.paused }; }, snapAmbience, get perf() { return perf; }, get particles() { return particles; }, get sfx() { return sfx; }, get wheel() { return wheel; }, get diag() { return diag; }, get baked() { return baked; }, get contact() { return contact; }, get flashLights() { return flashLights; }, setNight, get night() { return night; } };
+window.__tyre = { aimAt(x, z) { if (state !== 'aim') return null; if (flick.aimMode !== 'spot') flick.setAimMode('spot', true, false); setSpot({ x, y: terrain.heightAt(x, z), z }); return spotFinish(); }, get spot() { return spot ? { ...spot, answer: spotAnswer, solving: !!spotJob, marker: spotMarker.state, pending: !!spotPending, swipePower: spotSwipe } : null; }, pickSpot, setAimMode(m) { flick.setAimMode(m, false, false); }, get spotLaunchWaiting() { return !!spotLaunch; }, loadArea, buildings() { return props.wrecks ? props.wrecks.list.map((w) => ({ id: w.id, name: w.name, x: w.x, y: w.y, z: w.z, r: w.r, top: w.top, J: w.J, down: w.down })) : []; }, wreck(id, dx = 0, dz = 1) { return props.wrecks ? props.wrecks.force(id, dx, dz) : null; }, failNextBuild() { failNextBuild = true; }, get area() { return areaId; }, get worldBusy() { return worldBusy; }, hill() { return { colliders: props.colliders.length, puppet: props.puppet, broken: brokenOn(props) }; }, get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, get myLook() { return myLook; }, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppet; }, setRamps, swivelRamp, setRampLevel, get rampLevel() { return stands[0] ? stands[0].level : rampChoice; }, get rampChoice() { return rampChoice; }, get stands() { return stands; }, edgeWall() { const W = props.edgeWall; return W ? { ...EDGE_WALL, pieces: W.pieces.length, broken: W.pieces.filter((c) => c.broken).length, gates: W.gates, triangles: W.triangles } : null; }, get rampSet() { return rampSet; }, get runEnd() { return runEnd; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get menu() { return menu; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get settings() { return settings; }, setShake, setMusic, changeSetting, get settingsPanel() { return settingsPanel; }, get haptics() { return haptics; }, get timeFx() { return timeFx; }, get speedLines() { return speedLines; }, get throws() { return throwCount(); }, overrideThrows, get music() { return music; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get tracks() { return tracks; }, get flick() { return flick; }, get limits() { return limits; }, startAim, startDaily, get daily() { return daily; }, launch, finishRun, pause: () => pauser.request('test'), resume: () => pauser.resume(), get paused() { return pauser.paused; }, get pauseSheet() { return pauseSheet; }, get about() { return about; }, playOut, bestBit: () => startBestBit(), stopBestBit, get bestBitInfo() { return { on: bestBit.on, t: bestBit.t, moment: bestBit.m, taped: tape.n, calm: !!bestBit.calm }; }, snapshot, demoResult, shareThrow, get shareCanvas() { return shareCanvas; }, hold(on = true) { holdSim = !!on; }, get veil() { return veilEl ? veilEl.className : ''; }, get ambience() { return { sea: seaK, wait: sheepCalls.wait, on: !pauser.paused }; }, snapAmbience, get perf() { return perf; }, get particles() { return particles; }, get sfx() { return sfx; }, get wheel() { return wheel; }, get diag() { return diag; }, get baked() { return baked; }, get contact() { return contact; }, get flashLights() { return flashLights; }, setNight, get night() { return night; } };
 
 boot().catch(err => {
   console.error(err);

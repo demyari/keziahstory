@@ -14,7 +14,7 @@
 //                             goes straight to the hill); otherwise Play opens the garage
 
 import { el, ensureUiRoot, storeGet, storeSet, clamp, tyreIcon, scrollBox, medalCoin, artIcon } from './dom.js';
-import { TAB_ART, AREA_ART } from './art.js';
+import { TAB_ART, AREA_ART, BADGE_ART } from './art.js';
 import { MEDALS, spotMedals, medalTier, nextMedal } from '../data/spotMedals.js';
 import { SLOTS, TIERS, itemsFor, cosmeticById } from '../data/cosmetics.js';
 
@@ -356,8 +356,8 @@ export class Menu {
         el('h1.tr-title', {}, el('span.tr-title-a', { text: 'Tyre Roll' }), el('span.tr-title-b', { text: 'Awhitu' })),
         el('button.tr-btn.tr-btn-primary.tr-btn-xl', { type: 'button', onclick: () => this._play() }, 'Play'),
         this.dailyBtn = this.onDaily ? el('button.tr-btn.tr-btn-ghost.tr-btn-daily', { type: 'button', hidden: true, onclick: () => { try { this.onDaily(); } catch (e) { console.error(e); } } },
-          this.dailyName = el('span.tr-daily-name', { text: 'Daily challenge' }), this.dailySub = el('span.tr-daily-sub', { text: '' })) : null,
-        this.onMultiplayer ? el('button.tr-btn.tr-btn-ghost.tr-btn-2p', { type: 'button', onclick: () => { try { this.onMultiplayer(); } catch (e) { console.error(e); } } }, 'Two players') : null,
+          artIcon(BADGE_ART.daily, '.tr-badge'), this.dailyName = el('span.tr-daily-name', { text: 'Daily challenge' }), this.dailySub = el('span.tr-daily-sub', { text: '' })) : null,
+        this.onMultiplayer ? el('button.tr-btn.tr-btn-ghost.tr-btn-2p', { type: 'button', onclick: () => { try { this.onMultiplayer(); } catch (e) { console.error(e); } } }, artIcon(BADGE_ART.versus, '.tr-badge'), 'Two players') : null,
         el('div.tr-title-row', {}, this.soundBtn, this.musicBtn, this.shakeBtn,
           this.onGoals ? (this.goalsBtn = el('button.tr-btn.tr-btn-ghost.tr-btn-sm.tr-goals-btn', { type: 'button', onclick: () => { try { this.onGoals(); } catch (e) { console.error(e); } } }, 'Goals')) : null,
           this.onSettings ? el('button.tr-btn.tr-btn-ghost.tr-btn-sm.tr-settings-btn', { type: 'button', onclick: () => { try { this.onSettings(); } catch (e) { console.error(e); } } }, 'Settings') : null,
@@ -416,7 +416,7 @@ export class Menu {
     this.tabBtns = {}; this.tabVals = {}; this.pages = {};
     const tabBar = el('div.tr-tabs', { role: 'tablist', 'aria-label': 'Garage', 'data-n': String(this.tabs.length), style: `--n: ${this.tabs.length}` }, ...this.tabs.map(([id, label]) => {
       this.tabVals[id] = el('span.tr-tab-v');
-      const ico = TAB_ART[id] ? artIcon(TAB_ART[id], '.tr-tab-ico') : el('span.tr-tab-ico.tr-coin', { 'aria-hidden': 'true' });
+      const ico = artIcon(TAB_ART[id] || BADGE_ART.lugnut, TAB_ART[id] ? '.tr-tab-ico' : '.tr-tab-ico.tr-currency');
       return (this.tabBtns[id] = el('button.tr-tab', { type: 'button', role: 'tab', onclick: () => this._setTab(id) },
         ico, el('span.tr-tab-txt', {}, el('span.tr-tab-k', { text: label }), this.tabVals[id])));
     }));
