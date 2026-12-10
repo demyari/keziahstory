@@ -4,12 +4,15 @@
 //
 //   const shell = new Shell({ root, art, on: { ...callbacks } })
 //   shell.setView(state, flags)            which controls show (hudFor), with their slide in/out
-//   shell.setWallet({ rank, coins, affordable })   the top-left pill and the Shed dot
+//   shell.setWallet({ rank, coins, affordable })   the top-left pill (a tap opens the Rank Road) and the Shed dot
+//   shell.setNext({ header, done, missions })       the next-unlock card under it (1.33)
+//   shell.openRoad(rankRoad) / closeRoad(reason)    the Shed Rank Road, ranks 1..12 (✕, backdrop, Escape, Back)
 //   shell.setStance(id)                    Roll / Lob / Frisbee
 //   shell.toast(text, ms) / hideToast()
 //   shell.runReset() / runUpdate(distance) / pop(label, points, opts)
 //   shell.showEnd(model) / setEndButtons(list, note) / hideEnd()
 //   shell.openGear(mode) / closeGear()     mode: 'home' | 'pause'
+//   shell.exitSettings(reason) / forceCloseSettings()   the ways out: ✕, backdrop, Escape, Back (ui/settingsModal.js)
 //   shell.showShed(model)                  the bottom card at the workbench
 //   shell.setOverlook(model) / placePins(list)
 //   shell.setRampButton(pos | null, model) / setFinger(pos | null)
@@ -78,8 +81,13 @@ export class Shell {
     // ---- the five HUD slots ----
     this.rankBadge = el('span.sh-rank-badge', { text: 'Rank 1' });
     this.coinNum = el('b.sh-coin-num', { text: '0' });
-    this.rankPill = el('div.sh-pill.sh-rank', { role: 'status', 'aria-live': 'off' }, this.rankBadge,
-      el('span.sh-coin', {}, el('img.sh-coin-img', { src: art.lugnut || '', alt: '', draggable: 'false' }), this.coinNum));
+    this.rankPill = press('sh-pill.sh-rank', [this.rankBadge,
+      el('span.sh-coin', {}, el('img.sh-coin-img', { src: art.lugnut || '', alt: '', draggable: 'false' }), this.coinNum)], call('onRankRoad'), { aria: 'Rank 1: open the Rank Road' });
+    // the next-unlock card under it (1.33): what the next rank brings, the goals done, the three missions with counters
+    this.nextHead = el('b.sh-next-head', { text: 'RANK 1' });
+    this.nextBar = el('span.sh-next-bar', { 'aria-hidden': 'true' }, el('i'), el('i'), el('i'));
+    this.nextList = el('ul.sh-next-list');
+    this.nextCard = press('sh-next', [this.nextHead, this.nextBar, this.nextList], call('onRankRoad'), { aria: 'Next unlock and missions: open the Rank Road' });
     this.gearBtn = press('sh-round.sh-gear', [svg(GEAR_SVG)], call('onGear'), { aria: 'Settings and missions' });
     this.shedDot = el('span.sh-dot', { hidden: true, 'aria-hidden': 'true' });
     this.shedBtn = press('sh-pill.sh-btnpill.sh-shed', [el('img.sh-pill-img', { src: art.tyre || '', alt: '', draggable: 'false' }), el('span', { text: 'Shed' }), this.shedDot], call('onShed'), { aria: 'Shed: tyres and rims' });
@@ -111,13 +119,22 @@ export class Shell {
     this.aboutBox = el('div.sh-aboutbox', { hidden: true });
     this.aboutBtn = press('sh-btn.sh-btn-quiet.sh-fold', 'About, credits & your progress', () => { this.aboutBox.hidden = !this.aboutBox.hidden; this.aboutBtn.setAttribute('aria-expanded', String(!this.aboutBox.hidden)); call('onSound')(); }, { 'aria-expanded': 'false' });
     this.gearCard = el('section.sh-card.sh-gearcard', { role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Settings', hidden: true },
-      el('div.sh-card-head', {}, this.gearTitle, press('sh-round.sh-close', '✕', call('onGearClose'), { aria: 'Close' })),
+      el('div.sh-card-head', {}, this.gearTitle, press('sh-round.sh-close', '✕', () => this.exitSettings('x'), { aria: 'Close' })),
       el('div.sh-card-body', {},
         this.gearRun,
         el('h3.sh-h', { text: 'Active missions' }), this.missionList,
         el('h3.sh-h', { text: 'Quick settings' }), this.quick,
         this.moreBtn, this.moreRows, this.aboutBtn, this.aboutBox));
-    this.gearScrim = el('div.sh-scrim', { hidden: true, onclick: call('onGearClose') });
+    // (the backdrop: a tap anywhere outside the card closes it)
+    this.gearScrim = el('div.sh-scrim', { hidden: true, onclick: (e) => { if (e.target === this.gearScrim) this.exitSettings('backdrop'); } });
+    this.gearScrim.style.pointerEvents = 'none';
+    // Escape closes the card before the game sees the key (capture: nothing under the card can keep it open)
+    this._onKey = (e) => {
+      if (e.key !== 'Escape' || !(this.gearMode || this.roadOpen)) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      if (this.gearMode) this.exitSettings('escape'); else this.closeRoad('escape');
+    };
+    if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('keydown', this._onKey, true);
 
     // ---- the shed card (bottom, at most 28% of the screen) ----
     this.shedCats = el('div.sh-seg.sh-shed-cats', { role: 'tablist', 'aria-label': 'What to change' });
@@ -169,8 +186,17 @@ export class Shell {
       el('div.sh-end-top', {}, el('div.sh-end-dist', {}, this.endDist, el('span', { text: ' m' })), this.endMedal, el('div.sh-end-side', {}, this.endHead, this.endScore, this.endCoins)),
       this.endMissions, this.endNote, this.endButtons);
 
-    this.root.append(this.wordmark, this.finger, this.rankPill, this.gearBtn, this.dist, this.pops, this.bottom, this.rampBtn, this.rampsToggle,
-      this.overBar, this.overHint, this.pinLayer, this.shedCard, this.endCard, this.toastEl, this.bannerEl, this.gearScrim, this.gearCard);
+    // ---- the Rank Road (1.33): ranks 1..12 and what each one gives ----
+    this.roadList = el('ol.sh-road');
+    this.roadCard = el('section.sh-card.sh-gearcard.sh-roadcard', { role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Shed Rank Road', hidden: true },
+      el('div.sh-card-head', {}, el('h2.sh-card-title', { text: 'Shed Rank Road' }), press('sh-round.sh-close', '✕', () => this.closeRoad('x'), { aria: 'Close' })),
+      el('div.sh-card-body', {}, el('p.sh-road-sub', { text: 'Finish 3 goals to go up a rank. Each rank gives its tyre free.' }), this.roadList));
+    this.roadScrim = el('div.sh-scrim', { hidden: true, onclick: (e) => { if (e.target === this.roadScrim) this.closeRoad('backdrop'); } });
+    this.roadScrim.style.pointerEvents = 'none';
+    this.roadOpen = false;
+
+    this.root.append(this.wordmark, this.finger, this.rankPill, this.nextCard, this.gearBtn, this.dist, this.pops, this.bottom, this.rampBtn, this.rampsToggle,
+      this.overBar, this.overHint, this.pinLayer, this.shedCard, this.endCard, this.toastEl, this.bannerEl, this.roadScrim, this.roadCard, this.gearScrim, this.gearCard);
     this.setView(SHELL.READY_HILLTOP, {});
   }
 
@@ -180,6 +206,10 @@ export class Shell {
     const h = this.h = hudFor(state, flags);
     const show = (node, on) => { node.classList.toggle('is-off', !on); node.inert = !on; node.setAttribute('aria-hidden', String(!on)); };
     show(this.rankPill, h.rank);
+    show(this.nextCard, !!h.nextCard);
+    this.nextCard.classList.toggle('is-solo', !!h.nextCard && !h.rank);
+    if (this.root.classList) this.root.classList.toggle('has-next', !!h.nextCard);
+    if (!h.nextCard && !h.shedCard && !h.overBar && this.roadOpen) this.closeRoad('state');
     show(this.gearBtn, h.gear);
     this.shedBtn.hidden = !h.shed; this.stance.hidden = !h.stance; this.mapBtn.hidden = !h.map;
     show(this.bottom, h.shed || h.stance || h.map);
@@ -201,9 +231,47 @@ export class Shell {
   setWallet({ rank = 1, coins = 0, affordable = false, max = 20 } = {}) {
     this.rankBadge.textContent = rank >= max ? `Rank ${rank} ★` : `Rank ${rank}`;
     this.coinNum.textContent = fmt(coins);
-    this.rankPill.setAttribute('aria-label', `Shed rank ${rank}, ${fmt(coins)} lug nuts`);
+    this.rankPill.setAttribute('aria-label', `Shed rank ${rank}, ${fmt(coins)} lug nuts: open the Rank Road`);
     this.shedDot.hidden = !affordable;
     this.shedBtn.classList.toggle('is-afford', !!affordable);
+  }
+
+  /** model: { header, done, of, missions: [{ text, progress, done }] } (progression.js nextHeader, missionCard) */
+  setNext(m) {
+    if (!m) return;
+    this.nextHead.textContent = m.header;
+    [...this.nextBar.children].forEach((b, i) => b.classList.toggle('is-on', i < (m.done || 0)));
+    this.nextList.replaceChildren(...(m.missions || []).map((x) => el('li', { class: x.done ? 'is-done' : '' },
+      el('span', { 'aria-hidden': 'true', text: x.done ? '✓' : '•' }), el('span', { text: `${x.text}${x.progress && !x.done ? ` (${x.progress})` : ''}` }),
+      el('span.tr-sr', { text: x.done ? ' (done)' : '' }))));
+  }
+
+  // ------------------------------------------------------------------ the Rank Road
+  /** model: rankRoad(p) — [{ rank, tyre: { name }, features: [{ icon, name }], state: done|now|next|later, goals }] */
+  openRoad(model) {
+    const ICON = { tyre: '◎', shed: '⌂', stance: '↻', ramp: '◢', spot: '✚', map: '⚑', mate: '⇄', psi: '◉', gold: '★' };
+    const item = (icon, name) => el('li.sh-road-item', {}, el('span.sh-road-ico', { 'aria-hidden': 'true', text: ICON[icon] || '•' }), el('span', { text: name }));
+    this.roadList.replaceChildren(...(model || []).map((s) => el('li.sh-road-stop', { class: `is-${s.state}` },
+      el('span.sh-road-mark', { 'aria-hidden': 'true', text: s.state === 'done' ? '✓' : String(s.rank) }),
+      el('div.sh-road-body', {},
+        el('b.sh-road-rank', { text: s.state === 'now' ? `Rank ${s.rank} · YOU ARE HERE` : `Rank ${s.rank}` + (s.state === 'done' ? ' · unlocked' : s.goals ? ` · ${s.goals} more goal${s.goals === 1 ? '' : 's'}` : '') }),
+        el('ul.sh-road-items', {}, ...(s.tyre ? [item('tyre', `${s.tyre.name}${s.rank > 1 ? ' (free)' : ''}`)] : []), ...s.features.map((f) => item(f.icon, f.name)))))));
+    this.roadOpen = true;
+    this.roadCard.hidden = false; this.roadScrim.hidden = false;
+    this.roadCard.inert = false; this.roadScrim.style.pointerEvents = 'auto';
+    this.roadCard.classList.remove('is-in'); void this.roadCard.offsetWidth; this.roadCard.classList.add('is-in');
+    const now = this.roadList.querySelector('.is-now');
+    setTimeout(() => { try { if (now && now.scrollIntoView) now.scrollIntoView({ block: 'center' }); this.roadCard.querySelector('.sh-close').focus({ preventScroll: true }); } catch (_) {} }, 60);
+  }
+  /** Close the Rank Road (reason 'x', 'backdrop', 'escape', 'back', 'state'). Returns whether it was open. */
+  closeRoad(reason = 'code') {
+    const was = this.roadOpen;
+    this.roadOpen = false;
+    this.roadCard.hidden = true; this.roadScrim.hidden = true;
+    this.roadCard.classList.remove('is-in');
+    this.roadScrim.style.pointerEvents = 'none';
+    if (was) { try { const f = this.on.onRoadClose; if (f) f(reason); } catch (e) { console.error(e); } }
+    return was;
   }
 
   setStance(id) {
@@ -312,9 +380,10 @@ export class Shell {
     this.gearMode = mode;
     this.gearTitle.textContent = mode === 'pause' ? 'Paused' : 'Settings';
     this.gearRun.hidden = mode !== 'pause';
-    this.refreshGear(model);
-    if (model.about && !this.aboutBox.contains(model.about)) this.aboutBox.replaceChildren(model.about);
+    try { this.refreshGear(model); } catch (e) { console.error('[Settings]', e); }
+    if (model && model.about && !this.aboutBox.contains(model.about)) this.aboutBox.replaceChildren(model.about);
     this.gearCard.hidden = false; this.gearScrim.hidden = false;
+    this.gearCard.inert = false; this.gearScrim.style.pointerEvents = 'auto';
     this.gearCard.classList.remove('is-in'); void this.gearCard.offsetWidth; this.gearCard.classList.add('is-in');
     setTimeout(() => { try { this.gearCard.querySelector('.sh-close').focus({ preventScroll: true }); } catch (_) {} }, 60);
   }
@@ -328,10 +397,28 @@ export class Shell {
     this.quick.replaceChildren(...rows(model.quick || []));
     this.moreRows.replaceChildren(...rows(model.more || []));
   }
-  closeGear() {
-    if (!this.gearMode) return false;
+  closeGear() { return this.forceCloseSettings(); }
+  /**
+   * Close the card, unconditionally: no mode, no classes, hidden, and a backdrop that no longer takes touches (so the
+   * canvas under it has them back). Returns whether it was open. Nothing here can throw before the card is gone.
+   */
+  forceCloseSettings() {
+    const was = !!this.gearMode;
     this.gearMode = null;
     this.gearCard.hidden = true; this.gearScrim.hidden = true;
+    this.gearCard.classList.remove('is-in'); this.gearScrim.classList.remove('is-in');
+    this.gearScrim.style.pointerEvents = 'none';
+    return was;
+  }
+  /**
+   * One of the four ways out (reason: 'x', 'backdrop', 'escape', 'back'). The game is told (it resumes a paused run and
+   * gives the touches back: main.js), and whatever it does or fails to do, the card is closed afterwards.
+   */
+  exitSettings(reason) {
+    const mode = this.gearMode;
+    if (!mode) return false;
+    try { const f = this.on.onSettingsExit; if (f) f(mode, reason); } catch (e) { console.error('[Settings]', e); }
+    if (this.gearMode) this.forceCloseSettings();
     return true;
   }
 
@@ -351,8 +438,9 @@ export class Shell {
       el('b.sh-stat-v', { text: String(s.value) }))));
     const c = m.cta || { label: 'EQUIP', kind: 'equip' };
     this.shedCta.textContent = c.label;
-    this.shedCta.disabled = c.kind === 'locked' || c.kind === 'poor';
-    this.shedCta.className = `sh-btn sh-shed-cta ${c.kind === 'buy' ? 'sh-btn-buy' : c.kind === 'locked' || c.kind === 'poor' ? 'sh-btn-quiet' : 'sh-btn-go'}`;
+    // (a locked one is still a button: it opens the Rank Road, so the player sees how to get there)
+    this.shedCta.disabled = c.kind === 'poor' || c.kind === 'award';
+    this.shedCta.className = `sh-btn sh-shed-cta ${c.kind === 'buy' ? 'sh-btn-buy' : c.kind === 'locked' ? 'sh-btn-quiet is-locked' : c.kind === 'poor' || c.kind === 'award' ? 'sh-btn-quiet' : 'sh-btn-go'}`;
     const tune = m.tune || {};
     this.shedTuneBtn.hidden = !tune.show;
     if (!tune.show) { this.tuneBox.hidden = true; this.shedCard.classList.remove('is-tuning'); }
@@ -416,7 +504,8 @@ export class Shell {
 
   /** Android's Back: close what is open, innermost first. Returns true when it did something. */
   handleBack() {
-    if (this.gearMode) { this._call(this.gearMode === 'pause' ? 'onResume' : 'onGearClose')(); return true; }
+    if (this.gearMode) return this.exitSettings('back');
+    if (this.roadOpen) return this.closeRoad('back');
     return false;
   }
 }

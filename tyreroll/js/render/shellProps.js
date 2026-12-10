@@ -1,5 +1,5 @@
 // The shell's own things in the 3D world (Clean-Slate M1):
-//   Workbench   a corner of a Kiwi woolshed beside the launch pad: timber floor, corrugated iron walls, a gabled
+//   Workbench   a corner of a Kiwi woolshed in its own studio in the sky (STUDIO): timber floor, corrugated iron walls, a gabled
 //               eave, a bench with a vice and tins, and a timber-and-steel axle stand the wheel is mounted on.
 //   SpotPins    a chunky signpost at every launch spot, seen from the ridge overlook; sized to stay readable from
 //               high up, coloured by the best medal won there.
@@ -12,11 +12,37 @@ const M = {
   timber: mat(0x9a6b3f), timberDark: mat(0x6e4a2a), floor: mat(0xb08658),
   iron: mat(0xa9b1b6, { side: THREE.DoubleSide }), rust: mat(0x8c5a3c, { side: THREE.DoubleSide }),
   steel: mat(0x59616a), red: mat(0xb8382c), green: mat(0x3c7a3a), yellow: mat(0xe8a317), cream: mat(0xf2e6c8),
+  grass: mat(0x6f9a46), gravel: mat(0x9c8f7a),
   bulb: new THREE.MeshBasicMaterial({ color: 0xffe2a0 }),
 };
 M.bulb.userData.shared = true;
 
 const _v = new THREE.Vector3(), _q = new THREE.Quaternion(), _up = new THREE.Vector3(0, 1, 0);
+
+/**
+ * Where the Shed is: a studio of its own high in the sky (playtest 2026-12-10: built beside the pad, on the Toll Road the
+ * camera swung into the road cutting and filled the screen with a wall). Far above every hill (the highest, Ghandruk's,
+ * is well under it: tests/shedStudio.test.mjs) and among the clouds.
+ */
+export const STUDIO = Object.freeze({ x: 0, y: 600, z: 0 });
+const STUDIO_NEAR = 0.08;       // the camera's near plane in the studio (the wheel can come close to it)
+
+/**
+ * Hide everything in the scene that is showing, but what `keep` holds and the lights (the world below the studio:
+ * terrain, props, the tyre on the pad, the ghost...). Returns what it hid, for studioShow.
+ */
+export function studioHide(scene, keep = []) {
+  const hidden = [];
+  for (const o of scene.children) {
+    if (!o.visible || keep.includes(o) || o.isLight || (o.parent === scene && o === keep)) continue;
+    if (scene.children.some((l) => l.isLight && l.target === o)) continue;      // (a light's target)
+    o.visible = false;
+    hidden.push(o);
+  }
+  return hidden;
+}
+/** Show again what studioHide hid. */
+export function studioShow(hidden) { for (const o of hidden) o.visible = true; hidden.length = 0; }
 
 function put(g, geo, m, x, y, z, rx = 0, ry = 0, rz = 0) {
   const o = new THREE.Mesh(geo, m);
@@ -32,6 +58,12 @@ export class Workbench {
     g.name = 'workbench';
     // floor boards (local: the shed corner opens toward +Z, the bench stands along the back wall at z = -1.1)
     for (let i = 0; i < 7; i++) put(g, roundedBox(0.42, 0.08, 3.4, 0.02), i % 2 ? M.floor : M.timber, -1.3 + i * 0.43, 0.04, -0.2);
+    // the studio's paddock: a round of grass and a gravel apron the shed corner stands on, so the ground under the
+    // camera is never the empty sky (one draw each)
+    const pad = put(g, new THREE.CircleGeometry(34, 40).rotateX(-Math.PI / 2), M.grass, 0, -0.03, 0);
+    pad.castShadow = false;
+    const apron = put(g, new THREE.CircleGeometry(4.2, 28).rotateX(-Math.PI / 2), M.gravel, 0.2, -0.015, 0.6);
+    apron.castShadow = false;
     // back wall: corrugated iron on timber rails; a rusty sheet for character
     put(g, corrugated(3.1, 2.4, 16, 0.03), M.iron, 0, 1.3, -1.86);
     put(g, corrugated(1.2, 1.0, 6, 0.03), M.rust, 0.9, 0.62, -1.83);
@@ -76,6 +108,15 @@ export class Workbench {
     this.mesh.rotation.set(0, yaw, 0);
     this.mesh.updateMatrixWorld(true);
   }
+
+  /** Stand it in its studio (STUDIO), square to the world: the same picture wherever the player opened it from. */
+  placeStudio() {
+    this.mesh.position.set(STUDIO.x, STUDIO.y, STUDIO.z);
+    this.mesh.rotation.set(0, 0, 0);
+    this.mesh.updateMatrixWorld(true);
+  }
+  /** The camera's near plane in the studio. */
+  get near() { return STUDIO_NEAR; }
 
   /** Mount a wheel mesh (from buildWheelMesh) on the axle; R its radius. The old one is handed back to be freed. */
   mount(wheel, R) {

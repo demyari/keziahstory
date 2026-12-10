@@ -71,8 +71,8 @@ test('under a sheet of its own (the 1v1 lobby) the shell shows nothing to tap (r
 
 test('the gear card opened without a mode still closes (capture 1.31: it stayed up through the run)', async () => {
   const { Shell } = await import('../js/ui/shell.js');
-  const node = () => ({ hidden: true, textContent: '', classList: { add() {}, remove() {} }, offsetWidth: 0, querySelector: () => null, contains: () => true, replaceChildren() {} });
-  const s = { gearTitle: node(), gearRun: node(), aboutBox: node(), gearCard: node(), gearScrim: node(), refreshGear() {} };
+  const node = () => ({ hidden: true, inert: false, style: {}, textContent: '', classList: { add() {}, remove() {} }, offsetWidth: 0, querySelector: () => null, contains: () => true, replaceChildren() {} });
+  const s = { gearTitle: node(), gearRun: node(), aboutBox: node(), gearCard: node(), gearScrim: node(), refreshGear() {}, forceCloseSettings: Shell.prototype.forceCloseSettings };
   Shell.prototype.openGear.call(s, undefined, {});
   assert.equal(s.gearCard.hidden, false);
   assert.equal(Shell.prototype.closeGear.call(s), true);

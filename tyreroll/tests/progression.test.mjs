@@ -185,26 +185,85 @@ test('shed stat bars are 1..10 and tell the tyres apart', () => {
   assert.equal(shedTyre('nope').id, 'roadRadial');
 });
 
-// (review 1.31: an update must not turn a player who has been rolling for weeks into a first-timer)
-test('a player from before missions keeps going: their throws count as runs, the places they had stay open', async () => {
-  const { loadProgress, ftue, unlocked, recordRun, PROG_KEY } = await import('../js/game/progression.js');
+// (1.33, the Rank 10 bug: 1.31 worked a rank out of old throw counts, and a phone that had played a lot opened on
+// Rank 10 with everything already open. The career now lives under its own key and always starts at Rank 1.)
+test('a career starts at Rank 1 under tyreroll_career_v3, whatever the phone did before', async () => {
+  const { loadProgress, ftue, unlocked, recordRun, PROG_KEY, OLD_PROG_KEYS } = await import('../js/game/progression.js');
   const store = (o = {}) => ({ m: new Map(Object.entries(o)), getItem(k) { return this.m.has(k) ? this.m.get(k) : null; }, setItem(k, v) { this.m.set(k, String(v)); } });
-  const old = loadProgress(store(), { throws: 60 });
-  assert.equal(old.runs, 60);
-  assert.equal(ftue(old), false, 'no first-time screen');
-  assert.equal(old.starter, true, 'the starter coins are not paid twice');
-  for (const a of ['area:kenepuru', 'area:kumano', 'area:ghandruk', 'shed']) assert.ok(unlocked(old, a), `${a} stays open`);
-  assert.equal(recordRun(old, { distance: 50, score: 10 }).starter, 0);
-  const few = loadProgress(store(), { throws: 3 });
-  assert.ok(few.rank >= 2 && unlocked(few, 'shed') && !ftue(few), 'a few throws: past the first run, the Shed open');
-  assert.ok(unlocked(few, 'area:ghandruk'), 'and every place they could already go to');
-  assert.ok(!unlocked(few, 'legendary'), 'but not the rewards of a rank they have not reached');
-  assert.equal(cleanProgress(JSON.parse(JSON.stringify(few))).oldAreas, true, 'kept when saved and loaded');
-  const fresh = loadProgress(store(), { throws: 0 });
-  assert.equal(fresh.runs, 0); assert.equal(fresh.rank, 1);
-  // once there is saved progress, the old count no longer matters
+  assert.equal(PROG_KEY, 'tyreroll_career_v3');
+  for (const throws of [0, 3, 60, 5000]) {
+    const old = loadProgress(store({ 'tyreroll.progress.v1': JSON.stringify({ rank: 10, runs: 99 }) }), { throws });
+    assert.equal(old.rank, 1, `${throws} old throws and an old Rank 10 save: still Rank 1`);
+    assert.equal(old.doneNow.length, 0, '0/3 goals');
+    assert.equal(old.equipped, 'roadRadial');
+    assert.equal(old.oldAreas, false);
+    for (const a of ['area:kenepuru', 'area:kumano', 'area:ghandruk', 'shed', 'legendary']) assert.ok(!unlocked(old, a), `${a} is not open at Rank 1`);
+    assert.equal(old.runs, throws, 'old throws only spare the first-time screen');
+    assert.equal(ftue(old), throws === 0);
+    if (throws) assert.equal(recordRun(old, { distance: 5 }).starter, 0, 'the starter coins are not paid twice');
+  }
+  assert.ok(OLD_PROG_KEYS.includes('tyreroll.progress.v1'));
+  assert.ok(OLD_PROG_KEYS.every((k) => PROGRESS_KEYS.includes(k)), 'a reset erases the old save too');
+  // once there is a career saved, it is what is read
   const saved = loadProgress(store({ [PROG_KEY]: JSON.stringify({ rank: 3, runs: 7, starter: true }) }), { throws: 500 });
   assert.equal(saved.rank, 3); assert.equal(saved.runs, 7);
+});
+
+test('rank-up gives the rank its signature tyre free; signature tyres are never sold; reset goes back to Rank 1', async () => {
+  const { signatureTyre, resetCareer, isSignature, nextUnlock, nextHeader } = await import('../js/game/progression.js');
+  const sigs = [];
+  for (let r = 2; r <= 12; r++) { const t = signatureTyre(r); assert.ok(t, `rank ${r} has a tyre`); sigs.push(t.id); }
+  assert.equal(new Set(sigs).size, 11, 'a different tyre every rank');
+  assert.equal(signatureTyre(2).name, 'Tractor Tyre');
+  let p = start();
+  assert.equal(nextHeader(p), 'RANK 1 → NEXT: Tractor Tyre (0/3 Goals)');
+  assert.equal(nextUnlock(p).rank, 2);
+  const tractor = { ...signatureTyre(2), kind: 'tyre' };
+  assert.equal(ownsItem(p, tractor), false);
+  assert.equal(buyItem(p, tractor, 9999), null, 'not for sale');
+  assert.ok(isSignature(tractor));
+  const r = recordRun(p, bigRun);
+  assert.deepEqual(r.rankUp.award, { id: 'tractorLug', name: 'Tractor Tyre' });
+  assert.ok(r.p.owned.includes('tyre:tractorLug'));
+  assert.ok(ownsItem(r.p, tractor));
+  assert.equal(r.p.equipped, 'roadRadial', 'the award does not swap the tyre on the player');
+  const z = resetCareer({ ...r.p, rank: 9, runs: 40 });
+  assert.equal(z.rank, 1); assert.equal(z.runs, 40); assert.equal(z.starter, true);
+  assert.deepEqual(z.owned, ['tyre:roadRadial']); assert.equal(z.equipped, 'roadRadial'); assert.equal(z.active.length, 3);
+  assert.equal(z.doneNow.length, 0);
+});
+
+test('lock labels count the goals left; the Rank Road shows ranks 1-12 with what each brings', async () => {
+  const { lockLabel, goalsToRank, rankRoad } = await import('../js/game/progression.js');
+  const p = start();
+  assert.equal(lockLabel(p, 3), 'UNLOCKS AT RANK 3 (6 more goals)');
+  const q = { ...p, doneNow: p.active.slice(0, 2) };
+  assert.equal(goalsToRank(q, 2), 1);
+  assert.equal(lockLabel(q, 2), 'UNLOCKS AT RANK 2 (1 more goal)');
+  assert.equal(lockLabel({ ...p, rank: 2, doneNow: p.active.slice(0, 1) }, 3), 'UNLOCKS AT RANK 3 (2 more goals)', 'the spec\'s own example');
+  assert.equal(goalsToRank({ ...p, rank: 5 }, 3), 0);
+  const road = rankRoad({ ...p, rank: 3 });
+  assert.deepEqual(road.map((s) => s.rank), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+  assert.deepEqual(road.map((s) => s.state).slice(0, 5), ['done', 'done', 'now', 'next', 'later']);
+  const names = road.flatMap((s) => s.features.map((f) => f.name)).join(' | ');
+  for (const w of ['Shed', 'Stances', 'ramps', 'Kenepuru', 'Pro PSI Tuning', 'Kumano', 'Ghandruk']) assert.ok(names.includes(w), `${w} is on the road`);
+  assert.ok(road.every((s) => s.tyre && s.tyre.name), 'every stop has its tyre');
+});
+
+test('one-throw missions show a live counter of the best so far', async () => {
+  const { activeMissions } = await import('../js/game/progression.js');
+  let p = start();
+  const roll = () => activeMissions(p).find((m) => m.id === 'roll100');
+  assert.equal(roll().text, 'Roll 100 m in one throw');
+  assert.equal(roll().progress, '0/100 m');
+  p = recordRun(p, { distance: 63.7 }).p;
+  assert.equal(roll().progress, '63/100 m');
+  p = recordRun(p, { distance: 20 }).p;
+  assert.equal(roll().progress, '63/100 m', 'the best stays');
+  assert.equal(activeMissions(p).find((m) => m.id === 'score500').progress, '0/500');
+  const back = cleanProgress(JSON.parse(JSON.stringify(p)));
+  assert.equal(back.best.roll100, 63.7, 'kept when saved');
+  assert.equal(cleanProgress({ ...p, best: { roll100: 'x', score500: -4 } }).best.roll100, undefined);
 });
 
 test('?rank, ?runs and ?sandbox are for checks: they change this session only, never what is saved', async () => {

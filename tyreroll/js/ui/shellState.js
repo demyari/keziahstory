@@ -52,9 +52,12 @@ export function hudFor(state, f = {}) {
     pins: state === SHELL.RIDGE_OVERLOOK,
     endCard: state === SHELL.RUN_END_ORBIT,
     rampButton: ready && !ftue && !!f.rampButton,
+    // (1.33: the next-unlock card under the rank pill: always up on the pad, first run included; not a HUD slot, gone
+    // the moment the tyre is away)
+    nextCard: ready && !f.watching,
   };
   // (a sheet of its own over the pad, the 1v1 lobby: nothing of the shell under it can be tapped, review 1.31)
-  if (f.modal) for (const k of ['rank', 'gear', 'shed', 'stance', 'map', 'wordmark', 'finger', 'rampButton']) out[k] = false;
+  if (f.modal) for (const k of ['rank', 'gear', 'shed', 'stance', 'map', 'wordmark', 'finger', 'rampButton', 'nextCard']) out[k] = false;
   return out;
 }
 

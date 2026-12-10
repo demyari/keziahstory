@@ -177,6 +177,14 @@ export class CameraRig {
     this._shake(realDt);
   }
 
+  /** Cut the shell view straight to eye, looking at look (the Shed's studio: no spring across 600 m of sky). */
+  shellSnap(eye, look) {
+    this.posSmooth.copy(eye); this.lookSmooth.copy(look);
+    this._sv.fill(0);
+    this._wasMode = 'shell';
+    this._pose();
+  }
+
   /** Jump the shell spring to where the camera is now (so a spring starts from the picture on screen). */
   shellFromHere() {
     this.posSmooth.copy(this.camera.position);

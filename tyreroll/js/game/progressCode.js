@@ -14,7 +14,8 @@
 // strings, and no more than MAX_CODE characters in all.
 
 export const PROGRESS_KEYS = ['tyreroll.best.v1', 'tyreroll.wallet.v1', 'tyreroll.lineBests', 'tyreroll.selection.v1',
-  'tyreroll.throws', 'tyreroll.thrownOnce', 'tyreroll.learn', 'tyreroll.throw.v1', 'tyreroll.daily.v1', 'tyreroll.goals.v1', 'tyreroll.progress.v1'];
+  'tyreroll.throws', 'tyreroll.thrownOnce', 'tyreroll.learn', 'tyreroll.throw.v1', 'tyreroll.daily.v1', 'tyreroll.goals.v1', 'tyreroll.progress.v1',
+  'tyreroll_career_v3'];
 export const SETTING_KEYS = ['tyreroll.settings', 'tyreroll.muted', 'tyreroll.flickMode', 'tyreroll.aim', 'tyreroll.mp.turns', 'tyreroll.rampLevel', 'tyreroll.slingshot'];
 // (the graphics level belongs to this phone's hardware: a fast phone's level would crash a slow one)
 export const LOCAL_KEYS = ['tyreroll.mp.lastIp', 'tyreroll.diag.live', 'tyreroll.gfx', 'tyreroll.gfxChosen'];
