@@ -47,3 +47,8 @@ export function finishHow(r) {
   if (!(r.total > 0) || !(r.distance >= DUD_RUN_METRES) || r.wallStop) return 'dud';
   return 'button';
 }
+
+/** What a "dead wall smash" can stop against: walls and buildings, not the things a tyre knocks over (1.33). */
+export const WALL_KINDS = new Set(['edgeWall', 'boundary', 'building', 'lighthouse', 'pagoda', 'stupa', 'tunnel', 'bridge', 'rock']);
+export const WALL_HIT_SPEED = 8;   // m/s: slower is a bump, not a smash
+export function isWallHit(kind, speed) { return WALL_KINDS.has(kind) && speed >= WALL_HIT_SPEED; }

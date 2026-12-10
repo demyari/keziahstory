@@ -129,3 +129,43 @@ test('how a run ends: a medal or a best is the fanfare; under 40 m, nothing scor
   assert.equal(finishHow({ total: 900, distance: 40 }), 'button');
   assert.equal(finishHow(null), 'button');
 });
+
+test('a dud in overdrive still ends at 0.55x (not 0.55 of the sped-up rate)', async () => {
+  const { music, sig, step } = await rig();
+  sig.scene = 'roll'; sig.speed = 40; step(4);
+  const deck = music.deck;
+  assert.ok(music.dir.clock.rate(music.ctx.currentTime) > 1.1, 'sped up first');
+  music.finish('dud');
+  for (const x of deck.src) assert.ok(near(x.playbackRate.evs.at(-1).v, RECORD_RATE), `ends at ${x.playbackRate.evs.at(-1).v}`);
+});
+
+test('the finish stinger lets go of its gain when it has played (one node a medal would leak)', async () => {
+  const { music, sig, step, ctx } = await rig();
+  sig.scene = 'roll'; sig.speed = 10; step(2);
+  ctx.takeStarted();
+  music.finish('fanfare'); step(0.2);
+  const src = bedSrc(ctx).find((x) => !x.loop);
+  const g = src.out && src.out[0];
+  assert.ok(g, 'it went through its own gain');
+  src.onended && src.onended({ target: src });
+  assert.equal((g.out || []).length, 0, 'the gain is disconnected too');
+});
+
+test('a dead stop counts as a dud only against a wall or a building, not a trough, a fence or a sheep', async () => {
+  const scene = await import('../js/audio/musicScene.js');
+  assert.equal(typeof scene.isWallHit, 'function');
+  for (const k of ['edgeWall', 'boundary', 'building', 'lighthouse', 'pagoda', 'stupa', 'tunnel', 'bridge', 'rock']) assert.ok(scene.isWallHit(k, 9), k);
+  for (const k of ['trough', 'post', 'gate', 'tree', 'bale', 'person', 'traffic', undefined, '']) assert.ok(!scene.isWallHit(k, 20), String(k));
+  assert.ok(!scene.isWallHit('building', 5), 'a soft bump is not a smash');
+  assert.ok(!scene.isWallHit('building', NaN));
+});
+
+test('going to Kumano puts its tune at the front of the queue, ahead of pieces not yet made', async () => {
+  const { music } = await rig();
+  music.busy = true;                                   // (a job in hand: nothing else starts until it is done)
+  music.queue.push('menu/later1', 'roll/later2');
+  music._need('rollJp');
+  assert.deepEqual(music.queue.slice(0, 6).map((k) => k.split('/')[0]), Array(6).fill('rollJp'), music.queue.join(' '));
+  assert.deepEqual(music.queue.slice(6), ['menu/later1', 'roll/later2']);
+  music.queue.length = 0; music.busy = false;
+});

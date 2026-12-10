@@ -40,8 +40,10 @@ export function inputModeFor(returnState, { aimReady = true } = {}) {
 }
 
 export class SettingsModal {
-  constructor({ show = () => {}, hide = () => {}, input = {}, resume = () => {}, log } = {}) {
+  constructor({ show = () => {}, hide = () => {}, input = {}, resume = () => {}, now = null, sound = null, log } = {}) {
     this.show = show; this.hide = hide; this.input = input; this.resume = resume;
+    this.now = now;           // () -> the return state the game is in now (it can change under the card: a run ends)
+    this.sound = sound;       // () -> the closing sound (rule 15: every way out is heard)
     this.log = log || ((...a) => console.error(...a));
     this.mode = null;
     this.returnState = null;
@@ -56,7 +58,12 @@ export class SettingsModal {
     if (!this.isOpen) this.returnState = RETURN_STATES.includes(returnState) ? returnState : 'READY_HILLTOP';
     else if (mode === 'pause' && this.mode !== 'pause') this.returnState = 'PAUSED_ROLL';
     this.mode = mode;
-    guard('show', () => this.show(mode), undefined, this.log);
+    const FAILED = {};
+    if (guard('show', () => { this.show(mode); return true; }, FAILED, this.log) === FAILED) {
+      // (the card could not be built: nothing is on screen, so nothing could close it; give the input straight back)
+      this.forceClose('show-failed');
+      return;
+    }
     guard('input off', () => this.input.off && this.input.off(), undefined, this.log);
   }
 
@@ -73,8 +80,11 @@ export class SettingsModal {
     // (marked closed first: anything called from here that closes the card again finds it closed)
     this.mode = null; this.returnState = null;
     guard('hide', () => this.hide(reason), undefined, this.log);
+    if (reason !== 'show-failed' && this.sound) guard('sound', () => this.sound(), undefined, this.log);
     if (was === 'pause' || back === 'PAUSED_ROLL') guard('resume', () => this.resume(), undefined, this.log);
-    guard('input', () => this.input.restore && this.input.restore(back), undefined, this.log);
+    const live = this.now ? guard('now', () => this.now(), null, this.log) : null;
+    const into = RETURN_STATES.includes(live) ? live : back;
+    guard('input', () => this.input.restore && this.input.restore(into), undefined, this.log);
     return back;
   }
 }

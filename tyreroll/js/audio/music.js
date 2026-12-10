@@ -91,7 +91,7 @@ export class Music {
     this.stats = { ready: 0, failed: 0, bytes: 0, renderMs: 0, setupMs: 0, joined: 0, missed: 0, errors: 0, lastError: '', peak: 0 };
     this._t0 = 0;
     this._do = (c) => this._cmd(c);
-    this._ended = (e) => { if (e.target === this.endSrc) this.endSrc = null; try { e.target.disconnect(); } catch (err) { /* (already gone) */ } };
+    this._ended = (e) => { const t = e.target; if (t === this.endSrc) this.endSrc = null; try { t.disconnect(); if (t.ownGain) t.ownGain.disconnect(); } catch (err) { /* (already gone) */ } };
     this._attach();
     this._kick();
     this._beds();
@@ -170,9 +170,17 @@ export class Music {
     for (const song of this.needed) this._queueSong(song);
     if (!this.busy && this.queue.length) { this.busy = true; this._t0 = this._now(); this._next(); }
   }
+  /** Queue a place's tune ahead of everything not yet started (the job in hand finishes first). */
   _queueSong(song) {
     if (this.bedState[song] === 2) return;
-    for (const name of LAYERS[song]) { const key = song + '/' + name; if (!this.state[key]) { this.state[key] = 1; this.queue.push(key); } }
+    const mine = [];
+    for (const name of LAYERS[song]) {
+      const key = song + '/' + name;
+      if (!this.state[key]) { this.state[key] = 1; mine.push(key); continue; }
+      const at = this.state[key] === 1 ? this.queue.indexOf(key) : -1;   // (not in the queue: made, or being made now)
+      if (at >= 0) { this.queue.splice(at, 1); mine.push(key); }
+    }
+    this.queue.unshift(...mine);
   }
   /** A tune not made at the start (a place's own chase tune): made now, first in the queue after the job in hand. */
   _need(song) {
@@ -315,7 +323,7 @@ export class Music {
       // a dud: the record slows to RECORD_RATE in RECORD_SECS, and then it is gone
       end = at + RECORD_SECS + 0.7;
       const r0 = this.dir.clock.rate(at);
-      for (const s of deck.src) if (s) { s.playbackRate.cancelScheduledValues(at); s.playbackRate.setValueAtTime(r0, at); s.playbackRate.linearRampToValueAtTime(RECORD_RATE * r0, at + RECORD_SECS); }
+      for (const s of deck.src) if (s) { s.playbackRate.cancelScheduledValues(at); s.playbackRate.setValueAtTime(r0, at); s.playbackRate.linearRampToValueAtTime(RECORD_RATE, at + RECORD_SECS); }   // (to 0.55x as written, from 1.18x too)
       g.setTargetAtTime(0, at + RECORD_SECS, 0.12);
     } else if (how === 'cut') { end = at + 0.08; g.setTargetAtTime(0, at, 0.012); } else { end = at + 0.8; g.setTargetAtTime(0, at, 0.15); }
     for (const s of deck.src) if (s) s.stop(end);
@@ -333,7 +341,7 @@ export class Music {
       src.buffer = fb; g.gain.value = BED_GAIN.finish;
       const eg = this.endBus.gain;
       eg.cancelScheduledValues(when); eg.setValueAtTime(1, when);
-      src.connect(g); g.connect(this.endBus);
+      src.connect(g); g.connect(this.endBus); src.ownGain = g;
       this.endSrc = src;
       src.onended = this._ended;
       src.start(when);

@@ -156,3 +156,34 @@ test('the ✕ is a 48 px button above the card\'s scrolling body', async () => {
   assert.match(rule[1], /pointer-events:\s*auto/);
   assert.match(rule[1], /min-width:\s*48px/); assert.match(rule[1], /min-height:\s*48px/);
 });
+
+test('a card that cannot be built is never left half open: the input comes back and Settings is closed', () => {
+  const calls = [];
+  const m = new SettingsModal({
+    show: () => { throw new Error('gearModel broke'); },
+    hide: (why) => calls.push('hide:' + why),
+    input: { off: () => calls.push('off'), restore: (rs) => calls.push('restore:' + rs) },
+    log: () => {},
+  });
+  m.open('home', 'READY_HILLTOP');
+  assert.equal(m.isOpen, false, 'not left open with nothing on screen');
+  assert.equal(calls[calls.length - 1], 'restore:READY_HILLTOP', 'the touch layer is back');
+  assert.ok(calls.includes('hide:show-failed'));
+});
+
+test('closing gives the input of the state the game is in now (a run that ended under the card), and every way out is heard', () => {
+  let now = 'PAUSED_ROLL';
+  for (const ex of SETTINGS_EXITS) {
+    const calls = [];
+    const m = new SettingsModal({ now: () => now, sound: () => calls.push('pop'), input: { restore: (rs) => calls.push('restore:' + rs) }, log: () => {} });
+    now = 'PAUSED_ROLL';
+    m.open('home', 'PAUSED_ROLL');               // (a two-player run: the card opens over it, it cannot pause)
+    now = 'RUN_END_ORBIT';                        // the run ended while the card was open
+    m.exit(ex);
+    assert.deepEqual(calls, ['pop', 'restore:RUN_END_ORBIT'], ex);
+  }
+  const quiet = [];
+  const m = new SettingsModal({ sound: () => quiet.push('pop'), show: () => { throw new Error('x'); }, log: () => {} });
+  m.open('home', 'READY_HILLTOP');
+  assert.deepEqual(quiet, [], 'a card that never showed makes no closing sound');
+});

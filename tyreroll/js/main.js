@@ -85,7 +85,7 @@ import { calloutForEvent, sheepNear } from './audio/callouts.js';
 import { BakedShadow, receiveHillShadows } from './render/bakedShadow.js';
 import { BAKE_CAST, LIVE_CAST } from './render/shadowSets.js';
 import { ContactShade } from './render/contactShade.js';
-import { musicScene as sceneFor, musicBump, finishHow } from './audio/musicScene.js';
+import { musicScene as sceneFor, musicBump, finishHow, isWallHit } from './audio/musicScene.js';
 import { disposeTree } from './render/dispose.js';
 import { configureAssets, loadManifest, getManifest, assetUrl } from './render/assets.js';
 import { MEDAL_ART, BADGE_ART, TAB_ART } from './ui/art.js';
@@ -989,7 +989,7 @@ function gearModel() {
   // (1.33: the career pair, side by side and up front)
   const armed = careerArmed > performance.now();
   quick.push({ key: 'careerReset', label: armed ? 'Tap again to confirm reset' : 'Reset Career to Rank 1', options: [[armed ? 'Yes, reset' : 'Reset', 1]], value: armed ? 1 : -1,
-    note: armed ? 'Rank, missions and tyres go back to the start. Lug nuts and looks stay.' : `You are Rank ${prog.rank}.` });
+    note: armed ? 'Rank, missions, and the tyres and rims you bought, go back to the start. Lug nuts and looks stay.' : `You are Rank ${prog.rank}.` });
   quick.push({ key: 'sandbox', label: 'Sandbox: Unlock Everything', options: [['Off', 0], ['On', 1]], value: prog.sandbox ? 1 : 0, note: 'Everything open, for messing about. Missions still count.' });
   return { missions: missionCard(prog), quick, more, about: aboutSec ? aboutSec.el : null };
 }
@@ -1000,6 +1000,8 @@ const settingsModal = new SettingsModal({
   hide: () => { if (shell) shell.forceCloseSettings(); if (aboutSec) aboutSec.disarm(); },
   input: { off: () => { if (touch) touch.setMode('off'); }, restore: (rs) => { if (touch) touch.setMode(inputModeFor(rs, { aimReady: state === 'aim' && !mpThrow && !spotLaunch })); } },
   resume: () => { if (pauser.paused) pauser.resume(); },
+  now: () => returnStateOf({ state }),
+  sound: () => { sfx.ui('pop'); haptics.play('ui', 0.2); },
 });
 function openGear(mode) {
   if (!shell) return;
@@ -1009,8 +1011,8 @@ function openGear(mode) {
 function closeGear(reason = 'code') {
   if (!shell) return false;
   const was = settingsModal.isOpen || !!shell.gearMode;
-  if (settingsModal.isOpen) settingsModal.forceClose(reason); else shell.forceCloseSettings();
-  if (was) guard('sound', () => sfx.ui('pop'));
+  if (settingsModal.isOpen) settingsModal.forceClose(reason);          // (the modal makes the closing sound)
+  else { shell.forceCloseSettings(); if (was) guard('sound', () => sfx.ui('pop')); }
   return was;
 }
 function onGearSetting(k, v) {
@@ -1039,6 +1041,7 @@ function resetCareerTap() {
   saveProg();
   refreshWallet(); shellKey = -1; syncShell();
   if (state === 'aim' && !mpOn()) goReady(false);
+  if (state === 'shed') { shedView.items = shedItems(shedView.cat); shedView.i = Math.min(shedView.i, shedView.items.length - 1); shedShow(false); }   // (not the old career's labels)
   shell.toast('Career reset: Rank 1 · Ute Radial', 2000);
   sfx.ui('record'); haptics.play('ui', 0.6);
 }
@@ -2005,7 +2008,7 @@ function onBodyEvent(type, data) {
     lookPuff(myLook, body.position.x, terrain.heightAt(body.position.x, body.position.z), body.position.z, body.velocity.x, body.velocity.z, h);
   } else if (type === 'impact') {
     rig.addShake(Math.min(0.8, (data.speed || 1) * 0.06));
-    if ((data.speed || 0) >= 8 && scoring) wallHitAt = scoring.time;
+    if (scoring && isWallHit(data.kind, data.speed || 0)) wallHitAt = scoring.time;
     if (data.kind === 'edgeWall' && (data.speed || 0) > 1.5) {
       // the wall round the edge of the map: a heavy thud (heard by the other phone as a hard landing), once a note
       const i = Math.min(1, 0.35 + (data.speed || 0) / 14);
