@@ -55,3 +55,54 @@ test('texture settings: colour spaces, repeat, mipmaps, anisotropy capped to the
   configureAssets(null);
   assert.equal(textureAnisotropy(), 1);
 });
+
+// Review fixes. setImageLoader stands in for the browser's image decode so Node can drive the real load path.
+import { setImageLoader } from '../js/render/assets.js';
+
+const later = (ms, v, fail) => new Promise((res, rej) => setTimeout(() => (fail ? rej(v) : res(v)), ms));
+
+test('fix: a slow earlier loadInto does not overwrite a later one in the same slot', async () => {
+  const A = new THREE.Texture(), B = new THREE.Texture();
+  setImageLoader((url) => (url.endsWith('slowA.webp') ? later(30, A) : later(1, B)));
+  try {
+    const m = new THREE.MeshStandardMaterial();
+    const pa = loadInto(m, 'map', { kind: 'albedo', url: 'textures/slowA.webp' });
+    const pb = loadInto(m, 'map', { kind: 'albedo', url: 'textures/fastB.webp' });
+    await Promise.all([pa, pb]);
+    assert.equal(m.map, B);
+  } finally { setImageLoader(null); }
+});
+
+test('fix: configureAssets after a load raises anisotropy on textures already loaded', async () => {
+  configureAssets(null);
+  const T = new THREE.Texture();
+  setImageLoader(() => Promise.resolve(T));
+  try {
+    const tex = await loadTexture({ kind: 'albedo', url: 'textures/early.webp' });
+    assert.equal(tex.anisotropy, 1);
+    configureAssets({ capabilities: { getMaxAnisotropy: () => 16 } });
+    assert.equal(tex.anisotropy, 16);
+  } finally { setImageLoader(null); configureAssets(null); }
+});
+
+test('fix: a null or non-number fallback colour gives grey, not black', () => {
+  assert.deepEqual([...fallbackTexture('albedo', null).image.data], [128, 128, 128, 255]);
+  assert.deepEqual([...fallbackTexture('albedo', 'red').image.data], [128, 128, 128, 255]);
+});
+
+test('fix: a failure while finishing a loaded texture still resolves to the stand-in', async () => {
+  setImageLoader(() => Promise.resolve(null)); // applyTextureSettings throws on null
+  try {
+    const tex = await loadTexture({ kind: 'normal', url: 'textures/bad_n.webp' });
+    assert.equal(tex.userData.fallback, true);
+  } finally { setImageLoader(null); }
+});
+
+test('fix: a loader that rejects or throws resolves to the stand-in', async () => {
+  setImageLoader(() => { throw new Error('boom'); });
+  try {
+    assert.equal((await loadTexture({ kind: 'albedo', url: 'textures/t1.webp' })).userData.fallback, true);
+    setImageLoader(() => Promise.reject(new Error('404')));
+    assert.equal((await loadTexture({ kind: 'albedo', url: 'textures/t2.webp' })).userData.fallback, true);
+  } finally { setImageLoader(null); }
+});

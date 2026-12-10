@@ -254,6 +254,13 @@ class MainActivity : Activity() {
             "webmanifest" -> "application/manifest+json"
             "png" -> "image/png"
             "svg" -> "image/svg+xml"
+            "webp" -> "image/webp"
+            "jpg", "jpeg" -> "image/jpeg"
+            "woff2" -> "font/woff2"
+            "woff" -> "font/woff"
+            "ttf" -> "font/ttf"
+            "otf" -> "font/otf"
+            "ktx2" -> "image/ktx2"
             else -> "application/octet-stream"
         }
     }
