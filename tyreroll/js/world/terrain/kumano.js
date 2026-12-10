@@ -282,7 +282,7 @@ export function buildKumano(seed) {
   const trail = resampleSpline(trailCtrl, 4);
   stampPolyline(grid, trail, 2.2, (idx) => { flags[idx] |= F.GRAVEL; });
   A.roads.gravel.push(trail);
-  features.push({ type: 'road', name: 'Yoshida trail', surface: 'gravel', points: polyToPoints(trail, 2), width: 4 });
+  features.push({ type: 'road', name: 'Yoshida trail', surface: 'gravel', points: polyToPoints(trail, 2), width: 4, cars: 0 });               // (a footpath: no farmer drives it)
   const huts = [];
   for (let k = 1; k < trailCtrl.length - 1; k += 1) {
     if (k % 2 === 0) continue;

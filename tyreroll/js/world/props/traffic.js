@@ -50,7 +50,7 @@ export const VEHICLE = {
   yacht: { hx: 4.4, hy: 1.0, hz: 1.4, y: 0.5, speed: 3.6, name: 'Yacht', boom: 9, boat: true,
     award: { key: 'yachtBoom', pts: 1500, hit: 'SANK A YACHT!!', line: 'Boats sunk', group: 'farm', destructive: true, cost: 250000 } },
   // (1.28, Fuji: three cars of shinkansen on the embankment. Unstoppable: a tyre that meets it is flung, the train runs on)
-  train: { hx: 37.5, hy: 1.8, hz: 1.7, y: 1.9, speed: 36, name: 'Bullet train', boom: 0, rail: true, unstoppable: true,
+  train: { hx: 37.5, hy: 1.9, hz: 1.7, y: 1.8, speed: 36, name: 'Bullet train', boom: 0, rail: true, unstoppable: true,
     award: { key: 'trainHit', pts: 1500, hit: 'HIT BY THE BULLET TRAIN!!', line: 'Bullet train hits', group: 'farm' } },
 };
 const DRIVER_FLY = { key: 'driverFly', pts: 500, hit: 'The driver went flying! They are fine', line: 'Drivers sent flying', group: 'farm' };
@@ -373,7 +373,7 @@ export class TrafficSystem {
         this._swerves(r, lane);
         this._noMeet(r);
         for (let k = 0; k < (road.cars ?? 4); k++) add(k % 4 === 2 ? 'ute' : 'car', r, { lane, paint: CAR_PAINT[(k * 3 + 1) % CAR_PAINT.length], speed: VEHICLE.car.speed, driver: 'car', dOff: k % 4 === 2 ? UTE_SEAT : CAR_SEAT, giveFrac: road.giveFrac });
-      } else {
+      } else if (road.cars !== 0) {
         // the farm track has gates across it: the farmer works the two longest stretches between them
         const parts = this._between(r, pts).sort((a, b) => b.len - a.len);
         if (parts[0]) { this.routes.push(parts[0]); add('quad', parts[0], { lane: 0, paint: 0xc8281e, driver: 'quad', dOff: [-0.15, 0.62, 0] }); }
@@ -487,6 +487,8 @@ export class TrafficSystem {
       const v = this.list[k], r = v.route;
       const C = r.loop ? r.len : r.len * 2 + 2 * v.speed * TURN;
       v.s0 = rng.next() * C;
+      // (the second train on the line runs half a round behind the first: always the other way, never inside it)
+      if (r.railY !== undefined && k > 0 && this.list[k - 1].route === r) { v.s0 = (this.list[k - 1].s0 + C / 2) % C; continue; }
       if (r.loop || !r.noMeet) continue;
       for (let tries = 0; tries < 400 && !this._clear(v, k); tries++) v.s0 = rng.next() * C;
     }
@@ -531,6 +533,7 @@ export class TrafficSystem {
       if (v.state === 'drive') {
         this._place(v, this.t);
         if (v.cool > 0) v.cool -= dt;
+        if (v.collider.ghost && v.cool <= 0) v.collider.ghost = false;
         if (v.hit) {
           if (v.hitSpeed >= TRAFFIC_HARD && !P.puppet && !v.S.unstoppable) this._wreck(v, v.hnx, v.hnz);
           else if (v.cool <= 0) this._honk(v, tyre);
@@ -606,20 +609,30 @@ export class TrafficSystem {
 
   /** A gentle bump: a blast on the horn, and the tyre is shoved out of the way. */
   _honk(v, tyre) {
-    v.cool = HONK_COOL; v.honks++;
-    const P = this.props;
+    const P = this.props, train = !!v.S.unstoppable;
+    // (the train: not again until all of it has gone by, so one hit pays once)
+    v.cool = train ? (2 * v.S.hx + 20) / Math.max(1, v.speed) : HONK_COOL; v.honks++;
+    if (train) v.collider.ghost = true;
     // (the normal points from the tyre into the vehicle: the tyre goes the other way, carried along with the traffic)
     let nx = -v.hnx, nz = -v.hnz;
     if (!(Math.hypot(nx, nz) > 0.3) && tyre && Number.isFinite(tyre.x)) { nx = tyre.x - v.x; nz = tyre.z - v.z; }
     const l = Math.hypot(nx, nz) || 1;
     nx /= l; nz /= l;
     const tvx = tyre && Number.isFinite(tyre.vx) ? tyre.vx : 0, tvz = tyre && Number.isFinite(tyre.vz) ? tyre.vz : 0;
-    const train = !!v.S.unstoppable, want = train ? 22 : 6 + v.speed * 0.35;
-    // what the tyre needs added to be going away from the vehicle at `want`, plus some of the vehicle's own way
-    const along = tvx * nx + tvz * nz;
-    const push = Math.max(0, want - along);
+    let kx, kz;
+    if (train) {
+      // the train takes the tyre with it and throws it off the side it is on: what it needs added to be going the train's
+      // way at the train's speed (so the nose does not catch it again and pin it) and 22 m/s out from the line
+      let side = tyre && Number.isFinite(tyre.x) ? (tyre.x - v.x) * -v.dz + (tyre.z - v.z) * v.dx : 0;
+      side = side > 0 ? 1 : side < 0 ? -1 : v.lane > 0 ? -1 : 1;           // (dead centre: out the way its lane is from the line)
+      kx = v.vx + side * -v.dz * 22 - tvx; kz = v.vz + side * v.dx * 22 - tvz;
+    } else {
+      // what the tyre needs added to be going away from the vehicle at `want`, plus some of the vehicle's own way
+      const want = 6 + v.speed * 0.35, along = tvx * nx + tvz * nz, push = Math.max(0, want - along);
+      kx = nx * push + v.vx * 0.3; kz = nz * push + v.vz * 0.3;
+    }
     P._event('traffic', { what: 'honk', collider: v.collider, kind: 'traffic', id: 'honk' + v.collider.id + '_' + v.honks, name: v.S.name,
-      x: v.x, y: v.y + 1, z: v.z, kx: nx * push + v.vx * 0.3, ky: train ? 9 : 3.2, kz: nz * push + v.vz * 0.3, boat: !!v.S.boat, train: train || undefined,
+      x: v.x, y: v.y + 1, z: v.z, kx, ky: train ? 12 : 3.2, kz, boat: !!v.S.boat, train: train || undefined,
       // (the train scores however it happened, the tyre into it or it into the tyre)
       award: v.honks > 2 ? undefined : train ? v.S.award : v.tyreIn >= MOVING_IN ? HONK : undefined });
   }
@@ -777,7 +790,7 @@ export class TrafficSystem {
     const M = materials();
     this.t = 0; this._err = 0;
     for (const v of this.list) {
-      v.state = 'drive'; v.wt = 0; v.ns = false; v.cool = 0; v.honks = 0; v.hit = false; v.hitSpeed = 0;
+      v.state = 'drive'; v.wt = 0; v.ns = false; v.cool = 0; v.honks = 0;  v.collider.ghost = false; v.hit = false; v.hitSpeed = 0;
       v.collider.broken = false;
       v.mesh.material = M.lambert; v.mesh.visible = true; v.mesh.rotation.set(0, 0, 0);
       if (v.geos) { if (v.crushed) { v.crushed.dispose(); v.crushed = null; } v.lod = 1; v.mesh.geometry = v.geos[1]; }

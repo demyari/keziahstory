@@ -1399,7 +1399,9 @@ export class TyreBody {
     const hit = this._hit, m = this.m, now = this.simTime;
     for (let i = 0; i < this._nCol; i++) {
       const c = this._colliders[i];
-      if (!c || c.broken) continue;
+      // (ghost: the bullet train once it has hit the tyre, for the rest of its pass: its box would otherwise hold the
+      // tyre still inside it, as if the train stood still. The hit's own throw does the rest)
+      if (!c || c.broken || c.ghost) continue;
       let rec = null;
       for (let j = 0; j < NREC; j++) if (this._recs[j].col === c) { rec = this._recs[j]; break; }
       if (rec && rec.active && now - rec.last > 0.05) this._endContact(rec);

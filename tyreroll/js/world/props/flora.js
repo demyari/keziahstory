@@ -35,7 +35,6 @@ export const TREE_SPECIES = {
   flax: { name: 'Flax (harakeke)', bush: true, h: [1.5, 2.4], leaf: 0x5a7a34, flam: 8, w: 1.25 },
   toetoe: { name: 'Toetoe', bush: true, h: [1.8, 2.8], leaf: 0xe6dcb4, flam: 5, w: 1.0 },
   hebe: { name: 'Hebe', bush: true, h: [0.9, 1.5], leaf: 0x9a6ac8, flam: 7, w: 1.5 },
-  tea: { name: 'Tea bush', bush: true, h: [0.8, 1.1], leaf: 0x2f5e26, flam: 6, w: 1.7 },        // (Fuji, 1.28: clipped in rows round the hills)
   // the other places (world/areas.js). (Added after the rest: a species' place in this list seeds its shape.)
   sugi: { name: 'Sugi cedar', trunkR: 0.34, h: [20, 30], trunkFrac: 0.92, color: 0x6a4030, fell: 22000, f: 0.5, bend: 0.08, leaf: 0x24402a, w: 0.55 },
   bamboo: { name: 'Bamboo', trunkR: 0.07, h: [9, 14], trunkFrac: 0.8, color: 0x8aa04a, fell: 900, f: 1.6, bend: 0.45, leaf: 0x7a9a3a, flam: 5, w: 0.6 },
@@ -47,6 +46,8 @@ export const TREE_SPECIES = {
   alder: { name: 'Nepal alder', trunkR: 0.22, h: [10, 15], trunkFrac: 0.5, color: 0x8a8478, fell: 9000, f: 0.8, bend: 0.12, leaf: 0x4e7034, w: 0.9 },
   beech: { name: 'Red beech', trunkR: 0.36, h: [14, 20], trunkFrac: 0.5, color: 0x3e3430, fell: 24000, f: 0.55, bend: 0.08, leaf: 0x2e4a26, w: 1.1, possum: 0.1 },
   kanuka: { name: 'Kānuka', trunkR: 0.12, h: [6, 10], trunkFrac: 0.6, color: 0x6a5a48, fell: 2200, f: 1.3, bend: 0.25, leaf: 0x56663e, w: 0.9, flam: 7 },
+  // (Fuji, 1.28: clipped in rows round the hills. Last, so that no other species' shape changes)
+  tea: { name: 'Tea bush', bush: true, h: [0.8, 1.1], leaf: 0x2f5e26, flam: 6, w: 1.7 },
 };
 
 const WOODY = { mu: 0.6, restitution: 0.2, stiffness: 8.0e5, damping: 6.0e3 };

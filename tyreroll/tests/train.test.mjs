@@ -74,12 +74,86 @@ test('nothing stops the bullet train: the tyre is flung, the train never breaks,
   props.onEvent = null;
 });
 
-test('watching (two-player), the train still flings nothing by itself: the thrower\'s phone says', () => {
+test('a train that has hit the tyre is passed through for the rest of its pass only, then solid again (and on a new round)', () => {
+  // (review of 1.28: the old check here, that onGive says no while watching, could not fail: it says no whatever)
   fresh();
-  props.puppet = true;
+  const v = trains[1];
+  for (let i = 0; i < 2000 && (v.away || Math.abs(v.x) > 500); i++) props.update(0.1);
+  props.tyre = { x: v.x, y: v.y + 0.5, z: v.z, r: 0.35, vx: 0, vz: 0, speed: 0 };
+  touch(v, 5, v.dz, -v.dx);
+  props.update(0.02);
+  assert.equal(v.collider.ghost, true, 'passed through once it has hit');
+  const pass = (2 * v.collider.hx) / v.speed;
+  props.update(Math.min(0.05, pass / 4));
+  assert.equal(v.collider.ghost, true, 'still, while it goes by');
+  for (let t = 0; t < pass + 1.5; t += 0.05) props.update(0.05);
+  assert.equal(v.collider.ghost, false, 'solid again once it has gone by');
+  touch(v, 5, v.dz, -v.dx); props.update(0.02);
+  assert.equal(v.collider.ghost, true);
+  fresh();
+  assert.equal(v.collider.ghost, false, 'a new round starts it solid');
+});
+
+// review (1.28): a tyre lying still in the train's lane was pinned under the train's box for the whole pass and paid
+// twice. Run the real tyre physics: the train must throw it clear, once, and pay once.
+import { TyreBody } from '../js/physics/tyreBody.js';
+import { buildWheelSpec } from '../js/data/tyres.js';
+
+test('a tyre lying in the lane is thrown clear by the train, once, and paid once', () => {
+  fresh();
+  const v = trains[0];
+  let t0 = 0;
+  for (; t0 < 600; t0 += 0.05) { T._place(v, t0); if (!v.away && v.vx > 0 && v.x > -400 && v.x < -380) break; }
+  assert.ok(t0 < 600, 'found the train going east');
+  T.t = t0;
+  for (const w of T.list) T._place(w, t0);
+  props._rebuildDynamic();
+  // in its lane (left of the way it goes: -z), 120 m ahead
+  const x = v.x + 120, z = RAIL.z(x) - 2.2;
+  const b = new TyreBody(buildWheelSpec('car', 'carAlloy', 1));
+  b.applyThrow({ power: 0.2, aimYaw: 0, loft: 0, tilt: 0, yawOffset: 0, spin: 0, position: { x, y: terrain.heightAt(x, z), z }, heading: 0, terrain });
+  b.kick(-b.velocity.x, 0, -b.velocity.z);
+  const ts = { x, y: 0, z, r: 0.4, vx: 0, vz: 0, speed: 0 };
+  props.tyre = ts;
+  const hits = [];
+  props.onEvent = (type, d) => { if (type === 'traffic' && d.what === 'honk') { hits.push(d); b.kick(d.kx, d.ky, d.kz); } };
+  const dt = 1 / 60;
+  let maxOff = 0, maxUp = 0, maxSpeed = 0;
   try {
-    const v = trains[1];
-    assert.equal(v.collider.onGive(v.collider, 1, 0, 30), false);
-    assert.equal(v.state, 'drive');
-  } finally { fresh(); }
+    for (let i = 0; i < 8 / dt; i++) {
+      b.step(dt, terrain, props);
+      ts.x = b.position.x; ts.y = b.position.y; ts.z = b.position.z; ts.vx = b.velocity.x; ts.vz = b.velocity.z; ts.speed = Math.hypot(ts.vx, ts.vz);
+      props.update(dt);
+      if (hits.length) {
+        maxOff = Math.max(maxOff, Math.abs(b.position.z - RAIL.z(b.position.x)));
+        maxUp = Math.max(maxUp, b.position.y - RAIL.y);
+        maxSpeed = Math.max(maxSpeed, Math.hypot(b.velocity.x, b.velocity.z));
+      }
+    }
+  } finally { props.onEvent = null; props.tyre = null; }
+  assert.ok(hits.length >= 1, 'the train hit it');
+  assert.equal(hits.filter((d) => d.award).length, 1, `paid ${hits.filter((d) => d.award).length} times`);
+  assert.ok(maxSpeed > 25, `thrown, not pinned: fastest ${maxSpeed.toFixed(1)} m/s after the hit`);
+  assert.ok(maxUp > 2, `thrown up: ${maxUp.toFixed(2)} m over the rail`);
+  assert.ok(maxOff > RAIL.hw + 2, `thrown off the track: ${maxOff.toFixed(1)} m from the line`);
+});
+
+// review (1.28): both trains share the line and speed; with a free start each, 3% of rounds drew them through each other
+test('the two trains never run inside each other, and pass going opposite ways, whatever the round seed', () => {
+  fresh();
+  const [a, b] = trains;
+  let opposite = 0, rounds = 0;
+  for (let s = 1; s <= 400; s++) {
+    T.setSeed(s * 7919);
+    let sawOpp = false;
+    for (let t = 0; t < 150; t += 0.5) {
+      T._place(a, t); T._place(b, t);
+      if (a.away || b.away) continue;
+      if (Math.sign(a.vx) === Math.sign(b.vx)) assert.ok(Math.hypot(a.x - b.x, a.z - b.z) > 2 * a.collider.hx + 20, `seed ${s * 7919}: the trains run inside each other at t ${t}`);
+      else sawOpp = true;
+    }
+    rounds++; if (sawOpp) opposite++;
+  }
+  assert.ok(opposite / rounds > 0.9, `both in sight going opposite ways in only ${opposite} of ${rounds} rounds`);
+  fresh();
 });
