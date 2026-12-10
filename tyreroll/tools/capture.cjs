@@ -232,6 +232,21 @@ const PHONE_SIZES = [[915, 412], [780, 360], [960, 432], [1280, 720], [640, 360]
         await page.close();
       }
     },
+    // The whole map from the air (CLAUDE.md rule 22c): nine pictures, one over each part of a 3 x 3 grid, looking down the
+    // hill at 45 degrees from 260 m up, then one of everything from high above the top. --site picks the area.
+    async aerial() {
+      const dir = outDir('aerial'), page = await open(opt.size, `go=aim&site=${opt.site}&tyre=${opt.tyre}&seed=${opt.seed}`);
+      await page.evaluate(() => { const u = document.getElementById('ui'); if (u) u.style.visibility = 'hidden'; });
+      await settle(page, 2500);
+      for (const cz of [600, 0, -600]) for (const cx of [-650, 0, 650]) {
+        await page.evaluate(([x, z]) => { const T = window.__tyre.terrain, g = T.heightAt(x, z); window.__tyre.look(x, g + 260, z + 260, x, g, z); }, [cx, cz]);
+        await settle(page, 1500); await shot(page, dir, `x${cx}_z${cz}`, `over (${cx}, ${cz})`);
+      }
+      await page.evaluate(() => { const T = window.__tyre.terrain; window.__tyre.look(0, T.heightAt(0, 900) + 900, 1500, 0, 0, -200); });
+      await settle(page, 1500); await shot(page, dir, 'all', 'the whole map from above the top');
+      await page.evaluate(() => window.__tyre.look());
+      await page.close();
+    },
     // the WebGL context lost and given back (Android does this to an app in the background): what was drawn into
     // textures on the GPU (the baked shadows, the sky's reflections) must come back, and the hill must not go dark
     async restore() {
