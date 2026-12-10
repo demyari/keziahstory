@@ -32,3 +32,18 @@ export function musicBump(type, data) {
   if (type === 'ignite' || type === 'animalFire') return 'fire';
   return '';
 }
+
+/**
+ * How a run ends, in music (1.33). r: { medal, cheer (a best), total, distance, wallStop (it stopped dead against a
+ * wall or a building a moment after hitting it hard) }.
+ *   'fanfare'  a medal or a best: the recorded run-finish stinger
+ *   'dud'      under 40 m, nothing scored, or a dead wall smash: the record slows and fades
+ *   'button'   anything else: "shave and a haircut"
+ */
+export const DUD_RUN_METRES = 40;
+export function finishHow(r) {
+  if (!r) return 'button';
+  if (r.medal || r.cheer) return 'fanfare';
+  if (!(r.total > 0) || !(r.distance >= DUD_RUN_METRES) || r.wallStop) return 'dud';
+  return 'button';
+}

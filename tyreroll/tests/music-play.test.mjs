@@ -153,14 +153,16 @@ const shots = (ctx) => ctx.takeStarted().filter((s) => mine(s) && !s.loop);
 test('music: everything is rendered once, in the order it is needed, at 24 kHz and to the sample', async () => {
   const { music } = await rig();
   const r = music.report();
-  assert.equal(r.ready, 16); assert.equal(r.of, 16); assert.equal(r.failed, 0); assert.equal(r.busy, false);
+  assert.equal(r.ready, 17); assert.equal(r.of, 17); assert.equal(r.failed, 0); assert.equal(r.busy, false);
   assert.equal(music.buf.menu.length, 3); assert.equal(music.buf.roll.length, 6);
   for (const b of music.buf.roll) { assert.equal(b.length, 307200); assert.equal(b.sampleRate, 24000); }
   for (const b of music.buf.menu) assert.equal(b.length, 460800);
-  assert.deepEqual(Object.keys(music.buf.sting), ['go', 'hit', 'button', 'baa', 'slide', 'fanfare', 'sad']);
+  assert.deepEqual(Object.keys(music.buf.sting), ['go', 'hit', 'button', 'baa', 'slide', 'fanfare', 'sad', 'crash']);
   // 6 x 1.23 MB + 3 x 1.84 MB + the stingers
   assert.ok(r.mb > 12 && r.mb < 16, `${r.mb} MB`);
-  assert.equal(MusicOAC.n, 16, 'nothing rendered twice');
+  assert.equal(MusicOAC.n, 17, 'nothing rendered twice');
+  // (the Japanese and Nepali tunes are not made until the game goes there)
+  assert.deepEqual(music.buf.rollJp, []); assert.deepEqual(music.buf.rollNp, []);
 });
 
 test('music: the title screen starts the waiting tune: three layers, together, looping, through the master', async () => {
@@ -178,7 +180,7 @@ test('music: the title screen starts the waiting tune: three layers, together, l
   assert.ok(near(music.out.gain.value, MUSIC_BASE));
 });
 
-test('music: the menus drop the whistler, aiming leaves only the rhythm; layers fade, they are not switched', async () => {
+test('music: the menus drop the whistler; layers fade, they are not switched; the pad tiptoes on the roll tune (1.33)', async () => {
   const { music, sig, step, ctx } = await rig();
   step(0.1);
   const g = music.deck.gain.map((n) => n.gain);
@@ -189,57 +191,79 @@ test('music: the menus drop the whistler, aiming leaves only the rhythm; layers 
   const before = g[2].events;
   step(1);
   assert.equal(g[2].events, before, 'asked once, not every frame');
-  sig.scene = 'aim'; step(0.1);
-  assert.equal(g[1].target, 0);
   sig.scene = 'title'; step(0.1);
-  assert.equal(g[1].target, 1); assert.equal(g[2].target, 1);
+  assert.equal(g[2].target, 1);
   assert.equal(loops(ctx).length, 3, 'the same tune throughout: it was started once');
+  // the pad: the roll tune, drums and bass, at half volume through a 550 Hz low-pass
+  sig.scene = 'aim'; step(0.5);
+  assert.equal(music.deck.song, 'roll');
+  assert.equal(loops(ctx).length, 6);
+  assert.deepEqual(music.deck.gain.map((n) => n.gain.value), [1, 1, 0, 0, 0, 0]);
+  assert.equal(music.deck.trim.gain.value, 0.5);
+  assert.equal(music.lp.frequency.target, 550);
+  assert.ok(reaches(music.deck.src[0], music.deck.trim) && reaches(music.deck.trim, music.hp));
 });
 
-test('music: a throw cuts the waiting tune and starts the roll tune with a crash; layers come in with speed', async () => {
+test('music: the flick opens the tiptoe into the band with a crash, without starting again; from a menu the roll tune starts', async () => {
   const { music, sig, step, ctx } = await rig();
   sig.scene = 'aim'; step(0.5);
-  const old = music.deck;
+  const deck = music.deck;
   ctx.takeStarted();
   sig.scene = 'roll'; sig.speed = 8; step(1 / 60);
   const all = ctx.takeStarted().filter(mine);
-  const L = all.filter((s) => s.loop), one = all.filter((s) => !s.loop);
+  assert.equal(all.filter((s) => s.loop).length, 0, 'the same tune goes on');
+  assert.equal(music.deck, deck);
+  const one = all.filter((s) => !s.loop);
+  assert.equal(one.length, 1); assert.equal(one[0].buffer, music.buf.sting.go);
+  assert.ok(one[0].startedAt - ctx.currentTime < 0.1, 'within a tenth of a second (rule 15)');
+  assert.equal(deck.trim.gain.target, 1, 'full volume');
+  assert.equal(music.lp.frequency.target, 20000, 'and open');
+  assert.deepEqual(deck.gain.slice(0, 3).map((n) => n.gain.target ?? n.gain.value), [1, 1, 1], 'drums, bass and the rest of the kit');
+  // fast: overdrive brings the lead and the mayhem layer
+  sig.speed = 30; step(3);
+  assert.equal(deck.gain[4].gain.target, 1);
+  assert.equal(deck.gain[5].gain.target, 1);
+  assert.equal(music.report().layers, '111111');
+  assert.equal(music.report().od, true);
+  // from a menu: cut, and the roll tune starts on its crash
+  const m = await rig();
+  m.sig.scene = 'menu'; m.step(0.5);
+  const old = m.music.deck;
+  m.ctx.takeStarted();
+  m.sig.scene = 'roll'; m.sig.speed = 8; m.step(1 / 60);
+  const s2 = m.ctx.takeStarted().filter(mine), L = s2.filter((s) => s.loop);
   assert.equal(L.length, 6, 'all six layers start, loud or not, so that they stay in step');
   assert.ok(L.every((x) => x.startedAt === L[0].startedAt));
-  assert.equal(one.length, 1); assert.equal(one[0].buffer, music.buf.sting.go);
-  assert.equal(one[0].startedAt, L[0].startedAt, 'the crash lands on the first beat');
-  assert.ok(old.src.every((s) => s.stoppedAt > 0 && s.stoppedAt - ctx.currentTime < 0.2), 'the waiting tune is cut short');
-  assert.equal(old.bus.gain.target, 0);
-  assert.deepEqual(music.deck.gain.map((n) => n.gain.value), [1, 1, 1, 0, 0, 0], 'drums, bass and the rest of the kit to begin with');
-  // fast: the lead and then the mayhem layer are faded in
-  sig.speed = 30; step(3);
-  assert.equal(music.deck.gain[4].gain.target, 1);
-  assert.equal(music.deck.gain[5].gain.target, 1);
-  assert.equal(music.report().layers, '111111');
-  // the old tune's bus is unplugged once it is silent
-  assert.equal(old.bus.out.length, 0);
-  assert.equal(music.dying.length, 0);
+  assert.equal(s2.filter((s) => !s.loop)[0].startedAt, L[0].startedAt, 'the crash lands on the first beat');
+  assert.ok(old.src.every((s) => s.stoppedAt > 0 && s.stoppedAt - m.ctx.currentTime < 0.2), 'the waiting tune is cut short');
+  m.step(2);
+  assert.equal(old.bus.out.length, 0, 'unplugged once silent');
+  assert.equal(m.music.dying.length, 0);
 });
 
-test('music: speed changes are ramps on every layer alike; in the air the bottom is filtered out, under water the top', async () => {
+test('music: speed changes are ramps on every layer alike, up to 1.18x; big air sweeps the low-pass to 600 Hz, the landing slams it open', async () => {
   const { music, sig, step } = await rig();
   sig.scene = 'roll'; sig.speed = 30; step(3);
   const rates = music.deck.src.map((s) => s.playbackRate);
   assert.ok(rates.every((p) => p.evs.length >= 2 && p.evs.at(-1).kind === 'lin'));
   assert.ok(rates.every((p) => p.evs.at(-1).v === rates[0].evs.at(-1).v && p.evs.at(-1).t === rates[0].evs.at(-1).t), 'the same for all');
-  assert.equal(rates[0].evs.at(-1).v, 1.05);
-  assert.equal(music.hp.frequency.evs.length, 0);
+  assert.equal(rates[0].evs.at(-1).v, 1.11, '30 m/s: 1 + 0.18 x 14/22');
+  assert.equal(music.hp.frequency.evs.length, 0, 'the high-pass is left alone');
   sig.air = true; step(0.5);
-  assert.equal(music.hp.frequency.target, 900);
-  const n = music.hp.frequency.events;
+  assert.equal(music.lp.frequency.target, 600);
+  assert.equal(music.deck.gain[0].gain.target, 0, 'the drums duck out');
+  const n = music.lp.frequency.events;
   step(0.3);
-  assert.equal(music.hp.frequency.events, n, 'asked once');
-  sig.air = false; step(0.1);
-  assert.equal(music.hp.frequency.target, 20);
+  assert.equal(music.lp.frequency.events, n, 'asked once');
+  sig.air = false; step(1 / 60);
+  const last = music.lp.frequency.evs.at(-1);
+  assert.equal(last.kind, 'set', 'slammed, not glided'); assert.equal(last.v, 20000);
+  assert.equal(music.deck.gain[0].gain.target, 1);
+  assert.ok(shots(music.ctx).some((x) => x.buffer === music.buf.sting.crash), 'with the crash');
   sig.water = true; step(0.1);
   assert.equal(music.lp.frequency.target, 500);
   sig.water = false; step(0.1);
-  assert.equal(music.lp.frequency.target, 12000);
+  assert.equal(music.lp.frequency.target, 20000);
 });
 
 test('music: an explosion plays an orchestra hit in the chord of the moment and dips the tune under it', async () => {
@@ -350,7 +374,7 @@ test('music: a layer that was not rendered in time joins where the others have g
 test('music: a layer that cannot be rendered is left out; the rest plays', async () => {
   const { music, step, ctx } = await rig({ plan: (n) => (n === 1 || n === 8 ? 'reject' : 'ok') });   // menu/chords and the hit
   const r = music.report();
-  assert.equal(r.failed, 2); assert.equal(r.ready, 14);
+  assert.equal(r.failed, 2); assert.equal(r.ready, 15);
   assert.match(r.lastError, /render sting\/hit/);
   ctx.takeStarted();
   step(0.1);
@@ -375,7 +399,7 @@ test('music: Android closes the audio and the engine makes a new one: the music 
   assert.equal(s.length, 3, 'the tune is started again on the new context');
   assert.ok(s.every((x) => reaches(x, sfx.master) && reaches(x, ctx.destination)));
   assert.ok(s.every((x) => x.startedAt >= 0 && x.startedAt < 0.2), 'on the new clock, which starts again at nothing');
-  assert.equal(MusicOAC.n, 16, 'what was rendered is kept: nothing is rendered again');
+  assert.equal(MusicOAC.n, 17, 'what was rendered is kept: nothing is rendered again');
   assert.equal(music.report().errors, 0);
 });
 
@@ -417,13 +441,13 @@ test('music setting: off means nothing is rendered and nothing plays; turning it
   assert.equal(music.out.gain.value, 0);
   music.setVolume(0.5);
   await music.whenReady();
-  assert.equal(MusicOAC.n, 16);
+  assert.equal(MusicOAC.n, 17);
   step(0.1);
   assert.equal(loops(ctx).length, 3);
   assert.equal(music.out.gain.target, 0.5 * MUSIC_BASE);
   music.setVolume(1);
   assert.equal(music.out.gain.target, MUSIC_BASE);
-  assert.equal(MusicOAC.n, 16);
+  assert.equal(MusicOAC.n, 17);
 });
 
 test('music setting: turning it off fades the tune out and stops it; back on starts it afresh', async () => {

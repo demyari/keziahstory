@@ -446,7 +446,10 @@
   "audio": {
     "music": {
       "garage_menu": "assets/audio/music_garage_menu.mp3",
-      "hillside_run": "assets/audio/music_hillside_run.mp3"
+      "hillside_run": "assets/audio/music_hillside_run.mp3",
+      "nz_cruise": "assets/audio/music_nz_cruise.mp3",
+      "nz_overdrive": "assets/audio/music_nz_overdrive.mp3",
+      "run_finish": "assets/audio/stinger_run_finish.mp3"
     },
     "kiwi_callouts": {
       "callout_sent_it": {

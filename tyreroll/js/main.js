@@ -42,7 +42,7 @@ import { AboutSection } from './ui/aboutSection.js';
 import { throwsFromText, LEARN_THROWS } from './game/learning.js';
 import { rampsTakeMedals, cheersFor } from './data/spotMedals.js';
 import { ensureUiRoot, bindPressFeedback } from './ui/dom.js';
-import { Scoring } from './game/scoring.js';
+import { Scoring, COMBO_WINDOW } from './game/scoring.js';
 import { Wallet, creditsFor } from './game/wallet.js';
 import { applyLook, lookItems, trailOf, trailColour, puffColours, cosmeticById, COSMETICS, SLOTS, TIERS } from './data/cosmetics.js';
 import { Sfx } from './audio/sfx.js';
@@ -85,7 +85,7 @@ import { calloutForEvent, sheepNear } from './audio/callouts.js';
 import { BakedShadow, receiveHillShadows } from './render/bakedShadow.js';
 import { BAKE_CAST, LIVE_CAST } from './render/shadowSets.js';
 import { ContactShade } from './render/contactShade.js';
-import { musicScene as sceneFor, musicBump } from './audio/musicScene.js';
+import { musicScene as sceneFor, musicBump, finishHow } from './audio/musicScene.js';
 import { disposeTree } from './render/dispose.js';
 import { configureAssets, loadManifest, getManifest, assetUrl } from './render/assets.js';
 import { MEDAL_ART, BADGE_ART, TAB_ART } from './ui/art.js';
@@ -311,7 +311,9 @@ const SFX_FULL = 0.9;           // the sound effects' volume at "Full" (the soun
 /** The recorded music beds and the announcer's lines, as the asset manifest lists them (its own paths if it is missing). */
 function musicBeds() {
   const m = (getManifest() || {}).audio || {}, mu = m.music || {};
-  return { menu: assetUrl(mu.garage_menu || 'assets/audio/music_garage_menu.mp3'), roll: assetUrl(mu.hillside_run || 'assets/audio/music_hillside_run.mp3') };
+  // (1.33: NZ's chase is the cruise and overdrive pair, crossfaded; the run-finish stinger for a medal or a best)
+  return { menu: assetUrl(mu.garage_menu || 'assets/audio/music_garage_menu.mp3'), roll: assetUrl(mu.nz_cruise || 'assets/audio/music_nz_cruise.mp3'),
+    rollOd: assetUrl(mu.nz_overdrive || 'assets/audio/music_nz_overdrive.mp3'), finish: assetUrl(mu.run_finish || 'assets/audio/stinger_run_finish.mp3') };
 }
 function voiceLines() {
   const k = ((getManifest() || {}).audio || {}).kiwi_callouts || {}, out = {};
@@ -359,7 +361,8 @@ let music = null;
 let games = null;                 // Google Play Games (game/gameServices.js): does nothing unless the app has it
 let voice = null;                 // the announcer's callouts (audio/voice.js), under the "Voice callouts" setting
 let sheepLook = 0;                // (a sheep near the tyre is looked for four times a second)
-const musicSig = { scene: 'off', speed: 0, air: false, fire: false, water: false };   // what the music is told every frame
+const musicSig = { scene: 'off', speed: 0, air: false, fire: false, water: false, combo: 0, area: 'awhitu' };   // what the music is told every frame
+let wallHitAt = -1e9;             // (the run clock at the last hard hit on a wall or a building: a dead stop after it is a dud)
 function setMusic(v) { return changeSetting('music', v); }
 const musicFacts = { state: 'boot', turns: false, watch: null, away: false, theirsThrown: false };   // (one object, filled in again each time)
 /** Which music the moment calls for: the rules are in audio/musicScene.js, this gathers the facts. */
@@ -1875,6 +1878,7 @@ function release(params) {
   // hand over from where the finger had it to where the physics starts, without a visible pop
   releaseOff.copy(wheel.position).sub(body.position);
   scoring = new Scoring({ tyreSpec: spec, site, onAward: null });
+  wallHitAt = -1e9;
   tape.clear(); bestBit.m = null;
   scoring.start();
   if (scoring.setThrow) scoring.setThrow(params, info);
@@ -2001,6 +2005,7 @@ function onBodyEvent(type, data) {
     lookPuff(myLook, body.position.x, terrain.heightAt(body.position.x, body.position.z), body.position.z, body.velocity.x, body.velocity.z, h);
   } else if (type === 'impact') {
     rig.addShake(Math.min(0.8, (data.speed || 1) * 0.06));
+    if ((data.speed || 0) >= 8 && scoring) wallHitAt = scoring.time;
     if (data.kind === 'edgeWall' && (data.speed || 0) > 1.5) {
       // the wall round the edge of the map: a heavy thud (heard by the other phone as a hard landing), once a note
       const i = Math.min(1, 0.35 + (data.speed || 0) / 14);
@@ -2299,7 +2304,9 @@ function finishRun() {
   if (cheer) { sfx.cheer(); haptics.play('best', 1); } else sfx.ding();
   // the announcer, once the cheer has gone up: a gold medal, else a high score
   if (cheer || (res && res.medal && res.medal.id === 'gold')) { const gold = !!(res && res.medal && res.medal.id === 'gold'); setTimeout(() => { if (state === 'result') voice.result(gold, cheer); }, 650); }
-  music.finish(cheer ? 'fanfare' : result.total > 0 ? 'button' : 'sad');
+  // (1.33: a medal or a best gets the run-finish stinger; a dud, the record slowing to a stop)
+  const wallStop = !!scoring && wallHitAt >= 0 && wallHitAt <= scoring.time && scoring.time - wallHitAt < 2;
+  music.finish(finishHow({ medal: !!(res && res.medal), cheer, total: result.total, distance: body ? body.stats.distance : 0, wallStop }));
 }
 
 // ---------- two-player glue ----------
@@ -2903,6 +2910,8 @@ function frame(now) {
     // (the tyre's numbers are last frame's: one frame late is nothing to a tune)
     const sc = musicScene(), own = state === 'run';
     musicSig.scene = sc;
+    musicSig.area = areaId || 'awhitu';
+    musicSig.combo = scoring && sc === 'roll' && own && scoring.time - scoring.lastHitTime <= COMBO_WINDOW ? scoring.comboCount : 0;
     if (sc === 'roll' && own) {
       musicSig.speed = tyreState.speed; musicSig.fire = tyreState.onFire;
       musicSig.air = !!(body && body.stats.airborne);

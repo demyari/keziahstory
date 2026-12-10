@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SONGS, STINGERS, MUSIC_RATE, midiOf, hzOf, parseBars, parseHits, eventsOf, stepSamples, stepSecs, songSteps, songSecs, rootAt, shiftTo, pitchClass } from '../js/audio/songs.js';
-import { Director, RateClock, LAYERS, MAX_LAYERS, END_HOLD, TAPE_SECS } from '../js/audio/musicDirector.js';
+import { Director, RateClock, LAYERS, MAX_LAYERS, END_HOLD, TAPE_SECS, TIPTOE_HZ, TIPTOE_TRIM, DRY_HZ, AIR_HZ, AIR_AFTER, RATE_MAX, RECORD_RATE, RECORD_SECS, DUD_METRES } from '../js/audio/musicDirector.js';
 
 const PCN = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 
@@ -133,7 +133,7 @@ function run(d, t, secs, s, fps = 60, cmds = []) {
 }
 const layers = (d) => Array.from(d.gains).join('');
 
-test('before the roll: the waiting tune starts once, with the whistler on the title screen only and just the tuba while aiming', () => {
+test('before the roll: the waiting tune on the title and menus; on the pad the place\'s chase tune tiptoes (1.33)', () => {
   const d = new Director(), t = { now: 5 };
   assert.deepEqual(run(d, t, 0.5, sig('off')), [], 'nothing while the game is loading');
   assert.equal(d.song, ''); assert.equal(layers(d), '000000');
@@ -143,25 +143,43 @@ test('before the roll: the waiting tune starts once, with the whistler on the ti
   assert.equal(layers(d), '111000');
   assert.deepEqual(run(d, t, 1, sig('menu')), [], 'the garage: the same tune goes on');
   assert.equal(layers(d), '110000', 'without the whistler');
-  assert.deepEqual(run(d, t, 1, sig('aim')), []);
-  assert.equal(layers(d), '100000', 'aiming: the tuba and the horse');
-  assert.deepEqual(run(d, t, 1, sig('title')), []);
-  assert.equal(layers(d), '111000');
-  assert.equal(d.stats.starts, 1);
+  // the pad: the roll tune of the place, drums and bass only, half volume, muffled at 550 Hz
+  const a = run(d, t, 1, sig('aim', { area: 'awhitu' }));
+  assert.deepEqual(a.map((x) => x.op + ' ' + x.name), ['stop fade', 'start roll']);
+  assert.equal(layers(d), '110000'); assert.equal(d.lp, TIPTOE_HZ); assert.equal(d.trim, TIPTOE_TRIM);
+  assert.equal(TIPTOE_HZ, 550); assert.equal(TIPTOE_TRIM, 0.5);
+  assert.deepEqual(run(d, t, 1, sig('aim', { area: 'awhitu' })), [], 'and it goes on, started once');
+  // another place: its own tune
+  const k = run(d, t, 1, sig('aim', { area: 'kumano' }));
+  assert.deepEqual(k.map((x) => x.op + ' ' + x.name), ['stop fade', 'start rollJp']);
+  assert.equal(d.theme, 'jp');
+  run(d, t, 1, sig('aim', { area: 'ghandruk' }));
+  assert.equal(d.song, 'rollNp');
+  run(d, t, 1, sig('aim', { area: 'kenepuru' }));
+  assert.equal(d.song, 'roll', 'Kenepuru is NZ too');
+  run(d, t, 1, sig('title'));
+  assert.equal(layers(d), '111000'); assert.equal(d.lp, DRY_HZ); assert.equal(d.trim, 1);
   const off = run(d, t, 0.1, sig('off'));
   assert.deepEqual(off.map((x) => x.op + ' ' + x.name), ['stop fade']);
   assert.equal(d.song, '');
 });
 
-test('the throw: the waiting tune is cut, the roll tune starts on a crash, and the band is in at once', () => {
+test('the throw: the tiptoe opens straight into the full band at 1.0x, on a crash, without starting again', () => {
   const d = new Director(), t = { now: 0 };
-  run(d, t, 2, sig('aim'));
-  const c = run(d, t, 1 / 60, sig('roll', { speed: 12 }));
-  assert.deepEqual(c.map((x) => x.op + ' ' + x.name), ['stop cut', 'start roll', 'sting go']);
-  assert.equal(c[1].at, c[2].at, 'the crash is on the first beat');
-  assert.ok(c[1].at - t.now > 0 && c[1].at - t.now < 0.1, 'within a tenth of a second of the throw (rule 15)');
+  run(d, t, 2, sig('aim', { area: 'awhitu' }));
+  const startAt = d.startAt;
+  const c = run(d, t, 1 / 60, sig('roll', { speed: 12, area: 'awhitu' }));
+  assert.deepEqual(c.map((x) => x.op + ' ' + x.name), ['sting go']);
+  assert.ok(c[0].at - t.now > 0 && c[0].at - t.now < 0.1, 'within a tenth of a second of the throw (rule 15)');
+  assert.equal(d.startAt, startAt, 'the same tune carries on');
   assert.equal(layers(d), '111000', 'drums, bass and the rest of the kit from the first bar; the others have to be earned');
-  assert.equal(d.song, 'roll');
+  assert.equal(d.lp, DRY_HZ); assert.equal(d.trim, 1); assert.equal(d.rate, 1);
+  // from the menu (no tiptoe playing), the menu tune is cut and the roll tune starts on the crash
+  const m = new Director(), tm = { now: 0 };
+  run(m, tm, 2, sig('menu'));
+  const cm = run(m, tm, 1 / 60, sig('roll', { speed: 12, area: 'kumano' }));
+  assert.deepEqual(cm.map((x) => x.op + ' ' + x.name), ['stop cut', 'start rollJp', 'sting go']);
+  assert.equal(cm[1].at, cm[2].at, 'the crash is on the first beat');
 });
 
 test('rolling: slow is drums and bass, fast brings the tune, and only things happening bring the cowbell and the sheep', () => {
@@ -172,8 +190,10 @@ test('rolling: slow is drums and bass, fast brings the tune, and only things hap
   run(d, t, 4, sig('roll', { speed: 14 }));
   assert.equal(layers(d), '111000', '50 km/h');
   run(d, t, 4, sig('roll', { speed: 30 }));
-  assert.equal(layers(d), '111110', 'flat out: everyone but the flock');
+  assert.equal(layers(d), '111111', 'flat out is overdrive (1.33): the panic layer comes in with the lead');
   assert.ok(d.level > 0.7 && d.level < 0.8);
+  run(d, t, 4, sig('roll', { speed: 10 }));
+  assert.ok(!d.od && d.gains[5] === 0, 'out of overdrive: the panic layer goes again');
   for (let i = 0; i < 3; i++) { d.bump('small', t.now); d.drain(() => {}); run(d, t, 0.3, sig('roll', { speed: 30 })); }
   assert.equal(layers(d), '111111', 'three things hit in a second');
   run(d, t, 40, sig('roll', { speed: 1 }));
@@ -201,32 +221,35 @@ test('the same run sounds the same at 30 frames a second and at 144 (rule 9)', (
   assert.equal(layers(a), layers(b));
 });
 
-test('in the air the bottom falls out of the music; a long flight gets one slide whistle and lands on an orchestra hit', () => {
+test('big air: after 0.35 s the music is swept down to 600 Hz and the drums drop out; the landing slams it open with a crash', () => {
   const d = new Director(), t = { now: 0 };
   run(d, t, 3, sig('roll', { speed: 20 }));
-  assert.equal(d.hp, 20);
+  assert.equal(d.lp, DRY_HZ); assert.equal(d.hp, 20);
   let c = run(d, t, 0.25, sig('roll', { speed: 20, air: true }));
-  assert.equal(d.hp, 20, 'a hop: nothing');
-  c = run(d, t, 0.1, sig('roll', { speed: 20, air: true }));
-  assert.equal(d.hp, 900, 'a third of a second up: thin');
+  assert.equal(d.lp, DRY_HZ, 'a hop: nothing');
+  c = run(d, t, 0.12, sig('roll', { speed: 20, air: true }));
+  assert.equal(d.lp, AIR_HZ, 'past 0.35 s up: muffled'); assert.equal(AIR_HZ, 600); assert.equal(AIR_AFTER, 0.35);
+  assert.equal(d.gains[0], 0, 'the drums are out'); assert.equal(d.gains[2], 0, 'and the kit');
+  assert.equal(d.gains[1], 1, 'the bass stays');
   c = run(d, t, 2, sig('roll', { speed: 20, air: true }));
   assert.deepEqual(c.filter((x) => x.op === 'sting').map((x) => x.name), ['slide'], 'one whistle, however long the flight');
   const heat = d.heat;
-  c = run(d, t, 0.1, sig('roll', { speed: 20 }));
-  assert.equal(d.hp, 20, 'down: the bottom is back at once');
-  assert.deepEqual(c.filter((x) => x.op === 'sting').map((x) => x.name), ['hit']);
+  c = run(d, t, 1 / 60, sig('roll', { speed: 20 }));
+  assert.equal(d.lp, DRY_HZ, 'down: open at once');
+  assert.deepEqual(c.map((x) => x.op + ' ' + x.name), ['slam ', 'sting crash'], 'the slam and the crash, in the same frame');
+  assert.ok(c[1].at - t.now >= 0 && c[1].at - t.now < 0.05, 'at once, not on the next beat');
+  assert.equal(d.gains[0], 1, 'drums back');
   assert.ok(d.heat > heat, 'and a landing like that is exciting');
   // a short hop lands on nothing
   run(d, t, 3, sig('roll', { speed: 20 }));
-  run(d, t, 0.5, sig('roll', { speed: 20, air: true }));
+  run(d, t, 0.3, sig('roll', { speed: 20, air: true }));
   c = run(d, t, 0.5, sig('roll', { speed: 20 }));
-  assert.deepEqual(c.filter((x) => x.op === 'sting'), []);
+  assert.deepEqual(c.filter((x) => x.op === 'sting' || x.op === 'slam'), []);
   // in the water it is all muffled
-  assert.equal(d.lp, 12000);
   run(d, t, 0.1, sig('roll', { speed: 2, water: true }));
   assert.equal(d.lp, 500);
   run(d, t, 0.1, sig('menu'));
-  assert.equal(d.lp, 12000); assert.equal(d.hp, 20);
+  assert.equal(d.lp, DRY_HZ); assert.equal(d.hp, 20);
 });
 
 test('a stinger lands on the next half beat of the tune and on the chord of that moment, even while the tune is speeding up', () => {
@@ -277,9 +300,9 @@ test('two players: the results can come after the roll tune has gone; the ending
   d.finish('none', t.now);                         // my tyre has stopped; theirs is still going
   const a = []; d.drain((x) => a.push(x.op + ' ' + x.name));
   assert.deepEqual(a, ['stop tape']);
-  const c = run(d, t, 4, sig('aim'));              // waiting: the rhythm of the waiting tune
-  assert.deepEqual(c.map((x) => x.op + ' ' + x.name), ['start menu']);
-  assert.equal(layers(d), '100000');
+  const c = run(d, t, 4, sig('aim'));              // waiting on the pad: the tiptoe
+  assert.deepEqual(c.map((x) => x.op + ' ' + x.name), ['start roll']);
+  assert.equal(layers(d), '110000');
   d.finish('fanfare', t.now);                      // both scores are in, and I won
   const e = []; d.drain((x) => e.push({ ...x }));
   assert.deepEqual(e.map((x) => x.op + ' ' + x.name), ['stop fade', 'sting fanfare']);
@@ -290,20 +313,35 @@ test('two players: the results can come after the roll tune has gone; the ending
   assert.deepEqual(run(d, t, 1.5, sig('menu')).map((x) => x.op + ' ' + x.name), ['start menu']);
 });
 
-test('the tune speeds up a little with the tyre: in steps, not more than twice a second, and never past 7%', () => {
+test('overdrive: from 16 m/s or a x3 combo the chase crosses over, and speeds up with the tyre, 1.00x to 1.18x, in steps', () => {
   const d = new Director(), t = { now: 0 };
   run(d, t, 1, sig('roll', { speed: 2 }));
-  assert.equal(d.rate, 1);
-  const c = run(d, t, 6, (now) => sig('roll', { speed: Math.min(40, 2 + (now - 1) * 12) }));
+  assert.equal(d.rate, 1); assert.equal(d.od, false); assert.equal(d.mix, 0);
+  run(d, t, 1, sig('roll', { speed: 15.9 }));
+  assert.equal(d.od, false, 'below 16 m/s: cruise'); assert.equal(d.rate, 1, 'cruise is 1.0x');
+  const c = run(d, t, 6, (now) => sig('roll', { speed: Math.min(45, 16 + (now - 2) * 6) }));
+  assert.equal(d.od, true); assert.equal(d.mix, 1, 'crossed into the overdrive');
   const r = c.filter((x) => x.op === 'rate');
-  assert.ok(r.length >= 3 && r.length <= 6, `${r.length} changes`);
+  assert.ok(r.length >= 3 && r.length <= 12, `${r.length} changes`);
   for (let i = 1; i < r.length; i++) assert.ok(r[i].at - r[i - 1].at >= 0.5 - 1e-9);
-  for (const x of r) { assert.equal(x.secs, 1); assert.equal(Math.round(x.to * 100), x.to * 100 > 0 ? Math.round(x.to * 100) : 0); assert.ok(x.to >= 1 && x.to <= 1.05); }
-  assert.equal(d.rate, 1.05);
-  run(d, t, 2, sig('roll', { speed: 40, fire: true }));
-  assert.equal(d.rate, 1.07, 'on fire: a touch more');
-  assert.ok(Math.abs(d.clock.rate(t.now) - 1.07) < 1e-9, 'and the clock knows');
-  run(d, t, 3, sig('roll', { speed: 0 }));
+  for (const x of r) { assert.equal(x.secs, 1); assert.ok(Math.abs(x.to * 100 - Math.round(x.to * 100)) < 1e-9); assert.ok(x.to >= 1 && x.to <= RATE_MAX); }
+  run(d, t, 2, sig('roll', { speed: 60 }));
+  assert.equal(d.rate, 1.18, '38 m/s and over: 1.18x, and no more'); assert.equal(RATE_MAX, 1.18);
+  assert.ok(Math.abs(d.clock.rate(t.now) - 1.18) < 1e-9, 'and the clock knows');
+  run(d, t, 2, sig('roll', { speed: 27 }));
+  assert.equal(d.rate, 1.09, 'half way: about half way');
+  run(d, t, 2, sig('roll', { speed: 14 }));
+  assert.equal(d.od, true, 'it stays in overdrive down to 13 m/s (no flapping)');
+  run(d, t, 2, sig('roll', { speed: 12 }));
+  assert.equal(d.od, false); assert.equal(d.mix, 0); assert.equal(d.rate, 1);
+  // a combo of 3 is overdrive at any speed, at 1.0x
+  run(d, t, 1, sig('roll', { speed: 5, combo: 3 }));
+  assert.equal(d.od, true); assert.equal(d.rate, 1); assert.equal(d.gains[5], 1);
+  run(d, t, 1, sig('roll', { speed: 5, combo: 1 }));
+  assert.equal(d.od, false);
+  // and back on the pad, the tune goes back to its own speed
+  run(d, t, 2, sig('roll', { speed: 60 }));
+  run(d, t, 2, sig('aim'));
   assert.equal(d.rate, 1);
 });
 
@@ -313,7 +351,7 @@ test('the end of a run: the tune winds down, the ending plays, and the waiting t
     run(d, t, 5, sig('roll', { speed: 10 }));
     d.finish(how, t.now);
     const c = []; d.drain((x) => c.push({ ...x }));
-    assert.deepEqual(c.map((x) => x.op + ' ' + x.name), ['stop tape', 'sting ' + how]);
+    assert.deepEqual(c.map((x) => x.op + ' ' + x.name), ['stop tape', 'sting ' + how], 'no recorded finish yet: the band\'s own');
     assert.ok(Math.abs(c[1].at - (t.now + TAPE_SECS * 0.6)) < 1e-9, 'the ending comes in as the tune runs down');
     assert.equal(c[1].shift, 0);
     assert.equal(d.song, ''); assert.equal(layers(d), '000000');
@@ -338,6 +376,27 @@ test('the end of a run: the tune winds down, the ending plays, and the waiting t
   e.finish('none', te.now);
   const ce = []; e.drain((x) => ce.push(x.op + ' ' + x.name));
   assert.deepEqual(ce, ['stop tape']);
+});
+
+test('a medal or a best plays the recorded run-finish stinger once it is there; a dud record-slows to 0.55x in 0.45 s and fades', () => {
+  const d = new Director(), t = { now: 0 };
+  d.recorded.finish = 4.83;
+  run(d, t, 5, sig('roll', { speed: 10 }));
+  d.finish('fanfare', t.now);
+  const c = []; d.drain((x) => c.push({ ...x }));
+  assert.deepEqual(c.map((x) => x.op + ' ' + x.name), ['stop fade', 'sting finish']);
+  assert.ok(c[1].at - t.now > 0 && c[1].at - t.now < 0.2, 'straight away');
+  assert.deepEqual(run(d, t, 4.9, sig('aim')), [], 'nothing over the whole stinger');
+  assert.deepEqual(run(d, t, 0.5, sig('aim')).map((x) => x.op + ' ' + x.name), ['start roll'], 'then the tiptoe');
+  // a dud: no ending, the record slows and fades
+  const u = new Director(), tu = { now: 0 };
+  run(u, tu, 3, sig('roll', { speed: 10 }));
+  u.finish('dud', tu.now);
+  const cu = []; u.drain((x) => cu.push(x.op + ' ' + x.name));
+  assert.deepEqual(cu, ['stop record']);
+  assert.equal(RECORD_RATE, 0.55); assert.equal(RECORD_SECS, 0.45); assert.equal(DUD_METRES, 40);
+  assert.deepEqual(run(u, tu, END_HOLD.dud - 0.05, sig('aim')), []);
+  assert.deepEqual(run(u, tu, 0.2, sig('aim')).map((x) => x.op + ' ' + x.name), ['start roll']);
 });
 
 test('leaving a roll without finishing it fades the tune and goes back to the waiting one', () => {

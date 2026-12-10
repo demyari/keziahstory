@@ -112,6 +112,43 @@ const DRUMS = {
   },
   blockhi(S, t, v) { osc(S, 'sine', 1150, t, t + 0.08).connect(hitEnv(S, t, 0.5 * v, 0.06)); },
   blocklo(S, t, v) { osc(S, 'sine', 820, t, t + 0.08).connect(hitEnv(S, t, 0.5 * v, 0.06)); },
+  // ---- 1.33: the Japanese and Nepali chase bands ----
+  // taiko: a big barrel drum, a low boom that drops in pitch with a slap of skin on top
+  taiko(S, t, v) {
+    const o = osc(S, 'sine', 105, t, t + 0.55);
+    o.frequency.exponentialRampToValueAtTime(58, t + 0.18);
+    o.connect(hitEnv(S, t, 1.0 * v, 0.5));
+    const n = noise(S, t, t + 0.06), f = filt(S, 'lowpass', 900); n.connect(f); f.connect(hitEnv(S, t, 0.45 * v, 0.05));
+  },
+  // a smaller taiko, higher and drier (the fills)
+  taikohi(S, t, v) {
+    const o = osc(S, 'sine', 230, t, t + 0.22);
+    o.frequency.exponentialRampToValueAtTime(150, t + 0.1);
+    o.connect(hitEnv(S, t, 0.75 * v, 0.2));
+    const n = noise(S, t, t + 0.03), f = filt(S, 'bandpass', 1400, 1); n.connect(f); f.connect(hitEnv(S, t, 0.3 * v, 0.02));
+  },
+  // hyoshigi: two hardwood clappers, a hard high clack
+  hyoshigi(S, t, v) {
+    osc(S, 'sine', 2350, t, t + 0.05).connect(hitEnv(S, t, 0.55 * v, 0.035));
+    osc(S, 'sine', 3720, t, t + 0.04).connect(hitEnv(S, t, 0.25 * v, 0.02));
+    const n = noise(S, t, t + 0.02), f = filt(S, 'bandpass', 4200, 2); n.connect(f); f.connect(hitEnv(S, t, 0.3 * v, 0.012));
+  },
+  // madal: the Nepali barrel drum. The big head goes "dhum" with a bend up; the small head "ta"
+  madallo(S, t, v) {
+    const o = osc(S, 'sine', 92, t, t + 0.3);
+    o.frequency.exponentialRampToValueAtTime(128, t + 0.12);
+    o.connect(hitEnv(S, t, 0.9 * v, 0.27));
+  },
+  madalhi(S, t, v) {
+    const o = osc(S, 'triangle', 420, t, t + 0.12);
+    o.frequency.exponentialRampToValueAtTime(330, t + 0.06);
+    o.connect(hitEnv(S, t, 0.55 * v, 0.1));
+    const n = noise(S, t, t + 0.02), f = filt(S, 'bandpass', 2600, 1.5); n.connect(f); f.connect(hitEnv(S, t, 0.25 * v, 0.015));
+  },
+  // a yak bell: a heavy clank with bell overtones that are not in tune with each other
+  yakbell(S, t, v) {
+    for (const [f, a, d] of [[540, 0.5, 0.7], [1310, 0.3, 0.45], [2170, 0.18, 0.3], [2990, 0.1, 0.2]]) osc(S, 'sine', f, t, t + d + 0.02).connect(hitEnv(S, t, a * v, d));
+  },
 };
 
 // ---- the players: (S, t, dur, notes (midi), vel) ----
@@ -236,6 +273,50 @@ const INSTS = {
     lp.frequency.linearRampToValueAtTime(1500, t + 0.09);
     lp.frequency.linearRampToValueAtTime(520, t + d);
     o.connect(lp); lp.connect(holdEnv(S, t, d, 0.6 * v, 0.04, 0.1));
+  },
+  // ---- 1.33 ----
+  // shamisen: a hard plectrum on a skin-covered body: bright twang, a buzz (sawari), dying fast
+  shamisen(S, t, dur, notes, v) {
+    const f0 = hzOf(notes[0]), d = Math.min(0.5, dur * 1.2), end = t + d + 0.04;
+    const lp = filt(S, 'lowpass', 5200, 3);
+    lp.frequency.setValueAtTime(6000, t);
+    lp.frequency.exponentialRampToValueAtTime(Math.max(700, f0 * 2.5), t + 0.12);
+    const o = osc(S, 'sawtooth', f0 * 1.015, t, end);
+    o.frequency.exponentialRampToValueAtTime(f0, t + 0.02);
+    const o2 = osc(S, 'square', f0 * 2, t, end), a2 = S.ctx.createGain();
+    a2.gain.value = 0.18; o2.connect(a2); a2.connect(lp);
+    o.connect(lp); lp.connect(hitEnv(S, t, 0.7 * v, d));
+    const n = noise(S, t, t + 0.015), f = filt(S, 'highpass', 3000); n.connect(f); f.connect(hitEnv(S, t, 0.3 * v, 0.012));
+  },
+  // koto: a plucked zither, round and ringing
+  koto(S, t, dur, notes, v) {
+    for (const m of notes) {
+      const f0 = hzOf(m), d = Math.max(0.35, Math.min(1.1, dur * 2)), end = t + d + 0.03;
+      osc(S, 'triangle', f0, t, end).connect(hitEnv(S, t, 0.55 * v / notes.length, d));
+      osc(S, 'sine', f0 * 2, t, end).connect(hitEnv(S, t, 0.18 * v / notes.length, d * 0.5));
+    }
+  },
+  // synth-brass stab: detuned saws with a filter that opens and snaps shut (the 1990s arcade "BWAP")
+  stab(S, t, dur, notes, v) {
+    const d = Math.min(dur * 0.8, 0.3), end = t + d + 0.08;
+    const lp = filt(S, 'lowpass', 900, 2.5);
+    lp.frequency.setValueAtTime(700, t);
+    lp.frequency.linearRampToValueAtTime(4200, t + 0.02);
+    lp.frequency.exponentialRampToValueAtTime(800, t + d);
+    for (const m of notes) for (const c of [-9, 9]) { const o = osc(S, 'sawtooth', hzOf(m), t, end); o.detune.value = c; o.connect(lp); }
+    lp.connect(holdEnv(S, t, d, 0.45 * v / Math.sqrt(notes.length), 0.006, 0.06));
+  },
+  // bansuri: the bamboo flute: a soft tone with plenty of breath, sliding up to each note
+  bansuri(S, t, dur, notes, v) {
+    const f0 = hzOf(notes[0]), d = dur * 0.92, end = t + d + 0.08, g = holdEnv(S, t, d, 0.5 * v, 0.035, 0.06);
+    const o = osc(S, 'sine', f0 * 0.94, t, end);
+    o.frequency.exponentialRampToValueAtTime(f0, t + 0.05);
+    if (d >= 0.25) vibrato(S, o, t, end, 5.2, 22, 0.12);
+    o.connect(g);
+    const o3 = osc(S, 'triangle', f0, t, end), a3 = S.ctx.createGain();
+    a3.gain.value = 0.25; o3.connect(a3); a3.connect(g);
+    const nz = noise(S, t, end), bp = filt(S, 'bandpass', f0 * 2, 3), ng = S.ctx.createGain();
+    ng.gain.value = 0.22; nz.connect(bp); bp.connect(ng); ng.connect(g);
   },
   // a jaw harp
   boing(S, t, dur, notes, v) {

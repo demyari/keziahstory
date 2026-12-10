@@ -26,15 +26,15 @@ test('a stinger over the tune is told the speed the tune has when it sounds, so 
   const d = new Director(), t = { now: 0 };
   const first = run(d, t, 6, sig('roll', { speed: 40, fire: true }));
   assert.equal(first.find((x) => x.name === 'go').to, 1, 'the crash on the first beat: the tune has not sped up yet');
-  assert.equal(d.rate, 1.07);
+  assert.equal(d.rate, 1.18, 'flat out in overdrive (1.33)');
   d.bump('big', t.now);
   let c = []; d.drain((x) => c.push({ ...x }));
   assert.equal(c[0].name, 'hit');
-  assert.ok(near(c[0].to, 1.07), `the hit is told ${c[0].to}`);
+  assert.ok(near(c[0].to, 1.18), `the hit is told ${c[0].to}`);
   run(d, t, 1.5, sig('roll', { speed: 40, fire: true }));
   d.bump('animal', t.now);
   c = []; d.drain((x) => c.push({ ...x }));
-  assert.equal(c[0].name, 'baa'); assert.ok(near(c[0].to, 1.07));
+  assert.equal(c[0].name, 'baa'); assert.ok(near(c[0].to, 1.18));
   // in the middle of a change of speed: the speed at the moment the stinger sounds, not the one being headed for
   run(d, t, 4, sig('roll', { speed: 0 }));
   assert.equal(d.rate, 1);
@@ -43,7 +43,7 @@ test('a stinger over the tune is told the speed the tune has when it sounds, so 
   d.bump('big', t.now);
   c = []; d.drain((x) => c.push({ ...x }));
   assert.equal(c[0].name, 'hit');
-  assert.ok(c[0].to > 1.005 && c[0].to < 1.045, `mid-way: ${c[0].to}`);
+  assert.ok(c[0].to > 1.005 && c[0].to < 1.09, `mid-way: ${c[0].to}`);
   assert.ok(near(c[0].to, d.clock.rate(c[0].at)));
   // an ending is played as written
   d.finish('fanfare', t.now);
@@ -51,13 +51,13 @@ test('a stinger over the tune is told the speed the tune has when it sounds, so 
   assert.equal(c[1].name, 'fanfare'); assert.equal(c[1].to, 1); assert.equal(c[1].shift, 0);
 });
 
-test('a flight long enough for the slide whistle always lands on the orchestra hit, however soon after the whistle', () => {
+test('a flight long enough for the slide whistle always lands on the crash, however soon after the whistle', () => {
   for (const secs of [1.02, 1.1, 1.2, 1.39, 1.6, 2.5]) {
     const d = new Director(), t = { now: 0 };
     run(d, t, 3, sig('roll', { speed: 20 }));
     const c = run(d, t, secs, sig('roll', { speed: 20, air: true }));
     run(d, t, 0.1, sig('roll', { speed: 20 }), 60, c);
-    assert.deepEqual(stings(c), ['slide', 'hit'], `${secs} s in the air`);
+    assert.deepEqual(stings(c), ['slide', 'crash'], `${secs} s in the air`);
   }
 });
 
@@ -67,11 +67,11 @@ test('a landing is important: it is heard half a second after the sheep, where a
     run(d, t, 3, sig('roll', { speed: 20 }));
     run(d, t, 0.45, sig('roll', { speed: 20, air: true }), 60, c);
     d.bump('animal', t.now); d.drain((x) => c.push({ ...x }));
-    run(d, t, 0.5, sig('roll', { speed: 20, air: true }), 60, c);          // 0.95 s up: no whistle, but a landing worth a hit
+    run(d, t, 0.5, sig('roll', { speed: 20, air: true }), 60, c);          // 0.95 s up: no whistle, but a landing worth a crash
     then(d, t, c);
     return stings(c);
   };
-  assert.deepEqual(flight((d, t, c) => run(d, t, 0.1, sig('roll', { speed: 20 }), 60, c)), ['baa', 'hit']);
+  assert.deepEqual(flight((d, t, c) => run(d, t, 0.1, sig('roll', { speed: 20 }), 60, c)), ['baa', 'crash']);
   assert.deepEqual(flight((d, t, c) => { d.bump('animal', t.now); d.drain((x) => c.push({ ...x })); }), ['baa'], 'a second sheep waits');
 });
 
@@ -98,8 +98,9 @@ test('a throw while an ending is still playing hushes the ending; with no ending
 });
 
 test('the tune does not keep changing speed while the tyre sits at a speed between two of its steps', () => {
-  // (15.5 m/s is exactly between 1.02 and 1.03 times)
-  for (const mid of [15.5, 11.2, 20.9]) {
+  // (in overdrive, 1.00x at 16 m/s to 1.18x at 38: 20.28 m/s is exactly between 1.03 and 1.04 times, 26.39 between
+  // 1.08 and 1.09, 33.72 between 1.14 and 1.15)
+  for (const mid of [20.2778, 26.3889, 33.7222]) {
     const d = new Director(), t = { now: 0 };
     run(d, t, 4, sig('roll', { speed: mid }));
     const c = run(d, t, 15, (now) => sig('roll', { speed: mid + 0.15 * Math.sin(now * 2.3) }));
@@ -108,11 +109,11 @@ test('the tune does not keep changing speed while the tyre sits at a speed betwe
   }
   // ... and it still follows a real change, all the way
   const d = new Director(), t = { now: 0 };
-  run(d, t, 4, sig('roll', { speed: 15.5 }));
+  run(d, t, 4, sig('roll', { speed: 20.2778 }));
   run(d, t, 3, sig('roll', { speed: 40 }));
+  assert.equal(d.rate, 1.18);
+  run(d, t, 3, sig('roll', { speed: 21.5 }));
   assert.equal(d.rate, 1.05);
-  run(d, t, 3, sig('roll', { speed: 17 }));
-  assert.equal(d.rate, 1.03);
   run(d, t, 3, sig('roll', { speed: 1 }));
   assert.equal(d.rate, 1);
 });
@@ -229,17 +230,17 @@ async function renderOnly(music, jobs) {
 test('music: a stinger over the tune is played at the tune\'s speed and on the tune\'s half beat', async () => {
   const { music, sig, step, ctx } = await rig();
   sig.scene = 'roll'; sig.speed = 40; sig.fire = true; step(6.5);
-  assert.equal(music.report().rate, 1.07);
+  assert.equal(music.report().rate, 1.18);
   ctx.takeStarted();
   music.bump('big');
   const s = shots(ctx);
   assert.equal(s.length, 1); assert.equal(s[0].buffer, music.buf.sting.hit);
   const clock = music.dir.clock, at = s[0].startedAt;
-  // the same hit by itself would be 117 cents flat against a tune playing 7% fast
+  // the same hit by itself would be 287 cents flat against a tune playing 18% fast
   const ratio = s[0].playbackRate.value / clock.rate(at);
   const semis = 12 * Math.log2(ratio);
   assert.ok(near(semis, Math.round(semis), 1e-6), `the hit is ${(semis - Math.round(semis)) * 100} cents off the tune`);
-  assert.ok(near(clock.rate(at), 1.07));
+  assert.ok(near(clock.rate(at), 1.18));
   const p = clock.pos(at);
   assert.ok(near(p / 0.2, Math.round(p / 0.2), 1e-6), `it starts ${p} s into the tune: on a half beat`);
   assert.ok(at > ctx.currentTime, 'and not simply now');
@@ -255,15 +256,15 @@ test('music: a change of speed starts from the speed the tune has at that moment
   for (const p of rates) {
     assert.deepEqual(p.evs.map((e) => e.kind), ['set', 'lin']);
     assert.equal(p.evs[0].v, 1); assert.ok(near(p.evs[0].t, t0));
-    assert.equal(p.evs[1].v, 1.05); assert.ok(near(p.evs[1].t, t0 + 1));
+    assert.equal(p.evs[1].v, 1.18); assert.ok(near(p.evs[1].t, t0 + 1));
   }
-  // half a second on, back down: from the 1.025 it had got to
+  // half a second on, back down: from the 1.09 it had got to
   step(0.5 - 1 / 60); sig.speed = 2; step(2 / 60);
   for (const p of rates) {
     const a = p.evs.at(-2), b = p.evs.at(-1);
     assert.equal(a.kind, 'set'); assert.equal(b.kind, 'lin');
-    assert.ok(a.v > 1.02 && a.v < 1.03, `from ${a.v}`);
-    assert.ok(near(a.v, 1 + 0.05 * (a.t - t0), 1e-9), 'the speed it had reached');
+    assert.ok(a.v > 1.08 && a.v < 1.10, `from ${a.v}`);
+    assert.ok(near(a.v, 1 + 0.18 * (a.t - t0), 1e-9), 'the speed it had reached');
     assert.equal(b.v, 1); assert.ok(near(b.t, a.t + 1));
     assert.ok(p.evs.every((e) => e === a || e === b || e.t < a.t), 'the rest of the first change is called off');
   }
@@ -397,15 +398,15 @@ test('music: what happens while the audio stands still is not saved up to be pla
   assert.equal(music.deck, deck);
   assert.ok(deck.src.every((x) => x.stoppedAt === undefined));
   assert.equal(deck.bus.gain.evs.length, 0);
-  // it comes back: the roll tune (which is what was left playing) fades, and the tune of the moment starts. No ending,
-  // no orchestra hit: their moment has gone.
+  // it comes back: the moment now is the pad, whose tune is the one left playing (1.33): it goes on, tiptoeing. No
+  // ending, no orchestra hit: their moment has gone.
   ctx.state = 'running';
   step(0.5);
   const all = ctx.takeStarted().filter(mine);
-  assert.equal(all.filter((x) => !x.loop).length, 0);
-  assert.equal(all.filter((x) => x.loop).length, 3);
-  assert.ok(deck.src.every((x) => x.stoppedAt > 0));
-  assert.equal(music.report().tune, 'menu'); assert.equal(music.report().layers, '100');
+  assert.equal(all.length, 0, 'nothing started');
+  assert.ok(deck.src.every((x) => x.stoppedAt === undefined), 'nothing stopped');
+  assert.equal(music.deck, deck);
+  assert.equal(music.report().tune, 'roll'); assert.equal(music.report().layers, '110000'); assert.equal(music.report().trim, 0.5);
   assert.equal(music.report().errors, 0);
 });
 
@@ -446,8 +447,8 @@ test('music setting: turned off while the tunes are still being made, the making
   assert.equal(ctx.takeStarted().filter(mine).length, 0);
   music.setVolume(1);
   await music.whenReady();
-  assert.equal(MusicOAC.n, 16, 'each made once');
-  assert.equal(music.report().ready, 16); assert.equal(music.report().failed, 0);
+  assert.equal(MusicOAC.n, 17, 'each made once');
+  assert.equal(music.report().ready, 17); assert.equal(music.report().failed, 0);
   step(0.2);
   assert.equal(loops(ctx).length, 3);
   assert.equal(music.report().layers, '110');
