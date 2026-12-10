@@ -4,16 +4,15 @@
 //   node tools/capture.cjs <scenario> [more scenarios] [options]
 //
 // Scenarios
-//   screens    title, garage (top and bottom), spot picker, aim, two moments of a run, result
+//   screens    the 3D shell: ready, shed, ridge overlook, gear card, rolling, run end, roll again (with its time)
 //   share      the share picture (polaroid) after a run
 //   coach      a new player's first aim (coach cards)
-//   panels     each garage bench (rim, air, lead, shop), the manual throw, pause, Settings, Goals, the two-player lobby
+//   panels     the shed's tyre/rim/look categories, pause, the two-player lobby, a brand-new player's first look
 //   run        a fixed throw from a fixed spot with a fixed seed: shots and state at set times
-//   sizes      title, garage, aim and run HUD at each phone size (clipped and overlapping UI shows up here)
+//   sizes      ready, shed, overlook, rolling and run end at each phone size (clipped and overlapping UI shows up here)
 //   closeups   one close picture of each kind of model on the hill
 //   looks      the same views in each area (aim, wide, nearest building, chase at 4 s), HUD hidden; --sites a,b
 //   chat       the two-player chat panel, open, at two phone sizes
-//   diag       the diagnostics panel, its test-sound button, and the one-line readout during a run
 //   restore    the WebGL context lost and given back: the baked shadows and reflections must come back
 //   look=x,y,z,tx,ty,tz   one picture from a camera at x,y,z looking at tx,ty,tz
 //
@@ -122,23 +121,26 @@ const PHONE_SIZES = [[915, 412], [780, 360], [960, 432], [1280, 720], [640, 360]
 
   const scenario = {
     async screens() {
-      // a returning player (?throws=10): a brand-new player's Play skips the garage and goes straight to the hill
-      const dir = outDir('screens'), page = await open(opt.size, 'throws=10');
-      await settle(page, 1500); await shot(page, dir, '1-title'); await checkTargets(page, 'title');
-      await page.getByText('Play', { exact: true }).click();
-      await settle(page, 1200); await shot(page, dir, '2-garage'); await checkTargets(page, 'garage');
-      await page.evaluate(() => { for (const e of document.querySelectorAll('#ui *')) if (e.scrollHeight > e.clientHeight + 20 && getComputedStyle(e).overflowY !== 'visible') e.scrollTop = e.scrollHeight; });
-      await settle(page, 500); await shot(page, dir, '2b-garage-bottom');
-      await page.getByText('Pick a launch spot').click();
-      await settle(page); await shot(page, dir, '3-spots'); await checkTargets(page, 'spots');
-      await page.locator('.tr-menu button:visible', { hasText: /roll/i }).last().click();
-      await settle(page, 2500); await shot(page, dir, '4-aim'); await checkTargets(page, 'aim');
+      // the 3D shell (Clean-Slate M1): a returning player at Rank 6 (?rank, ?runs: shown, not stored). Each view
+      // is opened by its own hook, not by clicking through
+      const dir = outDir('screens'), page = await open(opt.size, `rank=6&runs=3&site=${opt.site}&tyre=${opt.tyre}&seed=${opt.seed}`);
+      await settle(page, 2000); await shot(page, dir, '1-ready'); await checkTargets(page, 'ready');
+      await page.evaluate(() => window.__tyre.openShed());
+      await settle(page, 1200); await shot(page, dir, '2-shed'); await checkTargets(page, 'shed');
+      await page.evaluate(() => { window.__tyre.closeShed(); window.__tyre.openOverlook(); });
+      await settle(page, 1500); await shot(page, dir, '3-overlook'); await checkTargets(page, 'overlook');
+      await page.evaluate(() => { window.__tyre.closeOverlook(); window.__tyre.openGear(); });
+      await settle(page, 800); await shot(page, dir, '4-gear'); await checkTargets(page, 'gear card');
+      await page.evaluate(() => window.__tyre.closeGear());
+      await settle(page, 800);
       await page.evaluate(() => window.__tyre.launch({ power: 0.8, aimYaw: 0, loft: 0.1, tilt: 0, yawOffset: 0, spin: 0.3 }));
-      await page.evaluate(() => window.__tyre.fastForward(3)); await settle(page, 600); await shot(page, dir, '5-run-3s'); await checkTargets(page, 'run');
-      await page.evaluate(() => window.__tyre.fastForward(4)); await settle(page, 600); await shot(page, dir, '5b-run-7s');
+      await page.evaluate(() => window.__tyre.fastForward(3)); await settle(page, 600); await shot(page, dir, '5-rolling-3s'); await checkTargets(page, 'rolling');
       await page.evaluate(() => window.__tyre.fastForward(200));
       await page.waitForFunction(() => window.__tyre.state === 'result', null, { timeout: 120000 });
-      await settle(page, 1500); await shot(page, dir, '6-result'); await checkTargets(page, 'result');
+      await settle(page, 1500); await shot(page, dir, '6-run-end'); await checkTargets(page, 'run end');
+      const t0 = await page.evaluate(() => { window.__tyre.rollAgain(); return window.__tyre.perf.againMs; });
+      await settle(page, 600); await shot(page, dir, '7-roll-again');
+      console.log(`  roll again: back on the pad in ${t0} ms (the spec: under 250)`);
       await page.close();
     },
     // the share picture (the polaroid) after an ordinary run: written as 1-share.png from the game's own canvas
@@ -150,7 +152,7 @@ const PHONE_SIZES = [[915, 412], [780, 360], [960, 432], [1280, 720], [640, 360]
       await page.waitForFunction(() => window.__tyre.state === 'result', null, { timeout: 120000 });
       await settle(page, 1200);
       await page.evaluate(() => { navigator.share = undefined; navigator.canShare = undefined; });
-      await page.locator('.tr-result button', { hasText: 'Share picture' }).click();
+      await page.locator('#ui button[aria-label="Share a postcard"]').click();
       await page.waitForFunction(() => !!window.__tyre.shareCanvas, null, { timeout: 20000 });
       await settle(page, 800);
       const url = await page.evaluate(() => window.__tyre.shareCanvas.toDataURL('image/png'));
@@ -167,55 +169,29 @@ const PHONE_SIZES = [[915, 412], [780, 360], [960, 432], [1280, 720], [640, 360]
       await settle(page, 400); await shot(page, dir, '2-first-aim-spot');
       await page.close();
     },
-    // the screens 'screens' does not reach: each garage bench, the manual throw (power, pad, Send it!), pause,
-    // Settings, Goals and the two-player lobby
+    // the views 'screens' does not reach: the shed's three categories, the gear card from the run (pause), the
+    // two-player lobby, and a brand-new player's first look (Rank 1: nothing but the tyre)
     async panels() {
-      const dir = outDir('panels'); let page = await open(opt.size, 'throws=10');
-      await settle(page, 1200);
-      await page.evaluate(() => window.__tyre.menu.show('garage'));
-      await settle(page, 1200);
-      for (const tab of ['rim', 'air', 'lead', 'shop']) {
-        await page.evaluate((t) => window.__tyre.menu.showTab(t), tab);
-        await settle(page, 500); await shot(page, dir, `1-garage-${tab}`); await checkTargets(page, `garage ${tab}`);
+      const dir = outDir('panels'); let page = await open(opt.size, `rank=6&runs=3&site=${opt.site}&tyre=${opt.tyre}&seed=${opt.seed}`);
+      await settle(page, 2000);
+      await page.evaluate(() => window.__tyre.openShed());
+      for (const cat of ['tyre', 'rim', 'look']) {
+        await page.evaluate((c) => window.__tyre.shedCategory(c), cat);
+        await settle(page, 600); await shot(page, dir, `1-shed-${cat}`); await checkTargets(page, `shed ${cat}`);
       }
-      await page.close();
-      page = await open(opt.size, `throws=10&go=aim&site=${opt.site}&tyre=${opt.tyre}&seed=${opt.seed}`);
-      await settle(page, 2500);
-      await page.evaluate(() => window.__tyre.flick.setMode('manual'));
-      await settle(page, 600); await shot(page, dir, '2-aim-manual'); await checkTargets(page, 'aim manual');
-      await page.evaluate(() => window.__tyre.flick.setMode('swipe'));
+      await page.evaluate(() => window.__tyre.closeShed());
+      await settle(page, 800);
       // (a pause is only allowed mid-run: throw, step a second without drawing, then pause)
       await page.evaluate(() => { const t = window.__tyre; t.hold(true); t.launch({ power: 0.6, aimYaw: 0, loft: 0.1, tilt: 0, yawOffset: 0, spin: 0.3 }); t.fastForward(1); t.pause(); });
-      await settle(page, 600); await shot(page, dir, '3-pause'); await checkTargets(page, 'pause');
-      await page.locator('.tr-pause-btn', { hasText: 'Settings' }).click();
-      await settle(page, 600); await shot(page, dir, '4-settings'); await checkTargets(page, 'settings');
+      await settle(page, 600); await shot(page, dir, '2-pause'); await checkTargets(page, 'pause');
       await page.close();
-      page = await open(opt.size, 'throws=10');
-      await settle(page, 1200);
-      await page.locator('.tr-goals-btn').click();
-      await settle(page, 600); await shot(page, dir, '5-goals'); await checkTargets(page, 'goals');
+      page = await open(opt.size, `rank=6&runs=3&site=${opt.site}&tyre=${opt.tyre}&seed=${opt.seed}`);
+      await settle(page, 2000);
+      await page.evaluate(() => { window.__tyre.openOverlook(); window.__tyre.shell.on.onMate(); });
+      await settle(page, 600); await shot(page, dir, '3-lobby'); await checkTargets(page, 'lobby');
       await page.close();
-      page = await open(opt.size, 'throws=10');
-      await settle(page, 1200);
-      await page.getByText('Two players', { exact: true }).click();
-      await settle(page, 600); await shot(page, dir, '6-lobby'); await checkTargets(page, 'lobby');
-      await page.close();
-    },
-    async diag() {
-      const dir = outDir('diag');
-      let page = await open(opt.size, 'diag');
-      await settle(page, 2500); await shot(page, dir, '1-diag-title', 'the panel, opened by ?diag'); await checkTargets(page, 'diagnostics');
-      await page.getByText('Test sound', { exact: true }).click();
-      await settle(page, 1200);
-      const a = await page.evaluate(() => window.__tyre.snapshot().audio);
-      console.log(`  test sound: engine ${a.state}, played ${a.played}, lost ${a.dropped}, errors ${a.errors}`);
-      if (!(a.played >= 2)) report.errors.push(`test sound: only ${a.played} sounds played`);
-      await page.close();
-      page = await open(opt.size, `diag=live&go=run&site=${opt.site}&tyre=${opt.tyre}&seed=${opt.seed}`);
-      await settle(page, 4000); await shot(page, dir, '2-diag-live-run', 'the one-line readout during a run');
-      await page.close();
-      page = await open('640x360', 'diag');
-      await settle(page, 2500); await shot(page, dir, '3-diag-small', 'the panel on the smallest phone'); await checkTargets(page, 'diagnostics 640x360');
+      page = await open(opt.size, 'rank=1&runs=0');
+      await settle(page, 2500); await shot(page, dir, '4-first-look'); await checkTargets(page, 'first look');
       await page.close();
     },
     async chat() {
@@ -249,18 +225,19 @@ const PHONE_SIZES = [[915, 412], [780, 360], [960, 432], [1280, 720], [640, 360]
       const dir = outDir('sizes');
       for (const [w, h] of PHONE_SIZES) {
         const tag = `${w}x${h}`;
-        let page = await open(tag);
-        await settle(page, 1200); await shot(page, dir, `${tag}-title`); await checkTargets(page, `title ${tag}`);
-        await page.getByText('Play', { exact: true }).click();
-        await settle(page, 1000); await shot(page, dir, `${tag}-garage`); await checkTargets(page, `garage ${tag}`);
-        await page.close();
-        page = await open(tag, `go=aim&site=${opt.site}&tyre=${opt.tyre}&seed=${opt.seed}`);
-        await settle(page, 2000); await shot(page, dir, `${tag}-aim`); await checkTargets(page, `aim ${tag}`);
+        const page = await open(tag, `rank=6&runs=3&site=${opt.site}&tyre=${opt.tyre}&seed=${opt.seed}`);
+        await settle(page, 2000); await shot(page, dir, `${tag}-ready`); await checkTargets(page, `ready ${tag}`);
+        await page.evaluate(() => window.__tyre.openShed());
+        await settle(page, 1000); await shot(page, dir, `${tag}-shed`); await checkTargets(page, `shed ${tag}`);
+        await page.evaluate(() => { window.__tyre.closeShed(); window.__tyre.openOverlook(); });
+        await settle(page, 1200); await shot(page, dir, `${tag}-overlook`); await checkTargets(page, `overlook ${tag}`);
+        await page.evaluate(() => window.__tyre.closeOverlook());
+        await settle(page, 800);
         await page.evaluate(() => { window.__tyre.launch({ power: 0.8, aimYaw: 0, loft: 0.1, tilt: 0, yawOffset: 0, spin: 0.3 }); window.__tyre.fastForward(3); });
-        await settle(page, 600); await shot(page, dir, `${tag}-run`); await checkTargets(page, `run ${tag}`);
+        await settle(page, 600); await shot(page, dir, `${tag}-rolling`); await checkTargets(page, `rolling ${tag}`);
         await page.evaluate(() => window.__tyre.fastForward(200));
         await page.waitForFunction(() => window.__tyre.state === 'result', null, { timeout: 120000 }).catch(() => {});
-        await settle(page, 1200); await shot(page, dir, `${tag}-result`); await checkTargets(page, `result ${tag}`);
+        await settle(page, 1200); await shot(page, dir, `${tag}-end`); await checkTargets(page, `end ${tag}`);
         await page.close();
       }
     },

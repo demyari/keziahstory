@@ -62,8 +62,10 @@ const DARK = 0x1c1c1e, GLASS = 0x26323c, CHROME = 0xb8bcc0, HEAD = 0xf4f0d8, TAI
 /** A side profile [[x, y], ...] (in the XY plane, anticlockwise) extruded `w` across, centred on z. */
 function prism(g, profile, w, color, z = 0) {
   const sh = new THREE.Shape(profile.map(([x, y]) => new THREE.Vector2(x, y)));
-  const e = new THREE.ExtrudeGeometry(sh, { depth: w, bevelEnabled: false, curveSegments: 1 });
-  g.add(e, mat(0, 0, z - w / 2), color);
+  // (Clean-Slate M3: bevelled edges, so a car or ute reads as pressed metal, not a box)
+  const bv = Math.min(0.06, w * 0.04);
+  const e = new THREE.ExtrudeGeometry(sh, { depth: w - 2 * bv, bevelEnabled: true, bevelThickness: bv, bevelSize: bv * 0.8, bevelSegments: 2, curveSegments: 1 });
+  g.add(e, mat(0, 0, z - w / 2 + bv), color);
   e.dispose();
 }
 /** A thin pane lying along the line (x0, y0) -> (x1, y1) of a profile, standing `off` proud of it on the outside. */

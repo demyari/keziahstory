@@ -301,7 +301,12 @@ export const STUFF = {
   // ------------------------------------------------------------------ the wreckers
   carWreck: {
     name: 'Car wreck', mass: 750, mu: 0.9, fly: 7, body: ['box', 0.9, 0.62, 2.1], snd: 'crunch', kind: 'wreck', tints: [0x9a4a3a, 0x5a7a9a, 0xb8b8a8, 0x6a8a5a, 0x8a6a2a],
-    parts: [B(WHITE, 0, 0.55, 0, 1.75, 0.55, 4.2), B(WHITE, 0, 1.05, 0.25, 1.6, 0.5, 2.0), B(0x2a3a44, 0, 1.05, -0.77, 1.5, 0.4, 0.05), W(BLACK, 0, 0.3, 1.3, 0.3, 1.85), W(BLACK, 0, 0.3, -1.3, 0.3, 1.85)],
+    // (Clean-Slate M3: a bevelled body and glasshouse, not boxes; dark empty windows, one door hanging open, a
+    // slight list, rust on the bonnet)
+    parts: [['carBody', WHITE, 0, 0.55, 0, 1.75, 0.62, 4.2, 0, 0, 0.03], ['carCabin', WHITE, 0, 1.1, -0.15, 1.56, 0.5, 2.2, 0, 0, 0.03],
+      ['carCabin', 0x1c2228, 0, 1.1, -0.15, 1.5, 0.42, 2.1, 0, 0, 0.03], B(0x7a4a2a, 0, 0.87, 1.4, 1.2, 0.02, 0.9, 0.05, 0, 0.03),
+      B(WHITE, 0.95, 0.62, -0.1, 0.05, 0.5, 0.95, 0, 0.5, 0), B(BLACK, 0, 0.33, 2.08, 1.8, 0.16, 0.12), B(BLACK, 0, 0.33, -2.08, 1.8, 0.16, 0.12),
+      W(BLACK, 0, 0.3, 1.3, 0.3, 1.85), W(BLACK, 0, 0.3, -1.3, 0.3, 1.85)],
     award: aw('carWreck', 120, 'Shunted a wreck', 'Wrecks shunted'),
   },
   oldTyre: {

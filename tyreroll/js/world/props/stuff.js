@@ -52,7 +52,23 @@ const SHAPES = {
   disc: () => new THREE.CircleGeometry(0.5, 8).rotateX(-Math.PI / 2),
   // a cylinder lying on its side along z (wheels, drums on their side)
   wheel: () => new THREE.CylinderGeometry(0.5, 0.5, 1, 8, 1, false).rotateX(Math.PI / 2),
+  // (Clean-Slate M3) bevelled extrusions for cars, one unit box like 'box' (x across, y up, z along the length):
+  // the lower body with a sloped nose and tail, and the glasshouse on top of it
+  carBody: () => bevelled([[-0.5, -0.5], [0.5, -0.5], [0.5, 0.05], [0.42, 0.5], [-0.44, 0.5], [-0.5, 0.1]]),
+  carCabin: () => bevelled([[-0.5, -0.5], [0.5, -0.5], [0.24, 0.5], [-0.36, 0.5]]),
 };
+/** A side profile (x along the length, y up, both -0.5..0.5) extruded across with rounded edges, fitted to a unit box. */
+function bevelled(pts) {
+  const e = new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y))),
+    { depth: 0.84, bevelEnabled: true, bevelThickness: 0.08, bevelSize: 0.06, bevelSegments: 2, curveSegments: 1 });
+  e.translate(0, 0, -0.42);
+  e.rotateY(-Math.PI / 2);                          // (the profile's length onto z, its depth across x)
+  e.computeBoundingBox();
+  const b = e.boundingBox;
+  e.translate(-(b.min.x + b.max.x) / 2, -(b.min.y + b.max.y) / 2, -(b.min.z + b.max.z) / 2);
+  e.scale(1 / (b.max.x - b.min.x), 1 / (b.max.y - b.min.y), 1 / (b.max.z - b.min.z));
+  return e;
+}
 
 /** Build a type's mesh from its parts list: [shape, colour, x, y, z, sx, sy, sz, rx, ry, rz] (feet on y = 0). */
 export function stuffGeo(T) {
