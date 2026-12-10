@@ -44,10 +44,10 @@ export const SPOT_MEDALS = {
   fjAsh: [4800, 10000, 23000],
   fjSnow: [4500, 7900, 19000],
   fjGully: [3300, 8300, 18000],
-  kmHighway: [3900, 9000, 23000],             // (the Toll Road, new in 1.26; measured again with Fuji below the cliff)
+  kmHighway: [4500, 9100, 22000],             // (the Toll Road, new in 1.26; measured again with Fuji below the cliff)
   fjLava: [2200, 4200, 15000],
   fjHairpins: [3400, 7300, 19000],
-  fjPagoda: [1300, 2300, 6100],
+  fjPagoda: [1300, 2500, 6700],
   // Ghandruk (Nepal): `node tools/spot-scores.cjs 300 1 3 npRidge,...`
   npRidge: [3900, 9500, 22000],
   npVillage: [4700, 9500, 23000],
