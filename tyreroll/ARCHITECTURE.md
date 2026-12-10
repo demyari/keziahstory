@@ -505,3 +505,40 @@ new Tracks(terrain)  .mesh  .addPoint(x, z, width, ground, strength 0..1)  .clea
    // a ribbon draped on the ground along where the tyre has rolled/landed: flattened grass, mud ruts, sand grooves
 ```
 Budget for pass 2 additions: grass + tracks ≤ 60k triangles and ≤ 4 draw calls; detail patch ≤ 20k triangles, ≤ 2 draw calls.
+
+## Settings, the Shed studio, the career and the chase music (1.33)
+
+- **Settings can never trap** (`ui/settingsModal.js`, `tests/settingsModal.test.mjs`):
+  - Every setting runs inside `guard`, which logs `[Settings]` and carries on.
+  - The state to go back to is the real game state (`RETURN_STATES`), never "SETTINGS".
+  - Four ways out (✕, backdrop, Escape, Android Back) all end in `forceClose`. It hides the card, makes one closing
+    sound, resumes a paused run, and hands the touch layer the mode for the state the game is in *now*.
+  - If the card cannot be built at all, the modal closes itself.
+- **Shed sky studio** (`world/shellProps.js` `STUDIO`):
+  - The Shed's workbench and camera move to (0, 600, 0) with `camera.near` 0.08, above every map.
+  - The world's props are hidden while it is open, so no hill or wall can come between the camera and the tyre.
+  - `leaveStudio` puts everything back. The `career` capture checks it from Toll Road.
+- **Career v3** (`game/progression.js`):
+  - Saved under `tyreroll_career_v3`; a career starts at Rank 1, whatever older saves say. Old throws only skip
+    the first-time screen.
+  - Each rank's signature tyre is given on the rank-up and never sold.
+  - The rest of the career code:
+
+    | Function | What it does |
+    |---|---|
+    | `resetCareer` | Settings' reset back to Rank 1 |
+    | `nextHeader`, `missionCard` | the ready-screen card and its live counters |
+    | `rankRoad` | Ranks 1–12 |
+    | `lockLabel` | "UNLOCKS AT RANK N (k more goals)" |
+- **Chase music** (`audio/musicDirector.js`, `audio/music.js`, `audio/songs.js`, `audio/musicScene.js`):
+  - On the pad: the roll tune plays low-passed at 550 Hz and half volume (the tiptoe).
+  - Rolling:
+    - The NZ cruise bed plays below 16 m/s.
+    - The overdrive bed crossfades in at 16 m/s, or at a combo of 3, and the rate rises 1.00 → 1.18 by 38 m/s.
+    - Big air (over 0.35 s) muffles to 600 Hz and drops the drums. The landing slams back to 20 kHz with a crash.
+  - Endings:
+    - A medal or a best plays `stinger_run_finish.mp3`.
+    - A dud (under 40 m, nothing scored, or a dead stop against a wall or building) slows the record to 0.55× in
+      0.45 s, then fades.
+  - Kumano and Ghandruk have their own synthesised chase tunes ("Kumano Dash", "Ghandruk Gallop"). They are made
+    only when the game goes there, ahead of anything else waiting.
