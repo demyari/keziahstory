@@ -188,3 +188,28 @@ test('full-power throws from Awhitu trig: tractor, earthmover and dump truck rol
     assert.ok(d[id] > 228 && d[id] >= light, `${id} rolled ${d[id].toFixed(0)} m (bike ${d.roadBike.toFixed(0)}, ute ${d.roadRadial.toFixed(0)})`);
   }
 });
+
+// review of Phase 1: a post's breaking blow is counted over the tyre's contact, on the tyre's own clock, not per frame
+test('a post snaps after the same push at any frame length (counted on the tyre\'s clock)', () => {
+  const post = props.colliders.find((c) => c.kind === 'post' && c._post && !c._post.strainer);
+  const p = post._post;
+  /** A steady 2 kN push 1 m up the post (2 kN·m, under the breaking moment) for `ms` ms; fences updated every `frame` s. */
+  const push = (ms, frame) => {
+    props.reset();
+    const body = { simTime: 0 };
+    let at = -1;
+    for (let i = 0; i < ms; i++) {
+      post.onContact({ force: 2000, impulse: 2, point: { x: post.x - 0.1, y: p.y + 1, z: post.z }, normal: { x: 1, y: 0, z: 0 }, relSpeed: 0.5, dt: 0.001, penetration: 0.01, tyreMass: 100, body });
+      body.simTime += 0.001;
+      if (at < 0 && post.broken) at = i;
+      if ((i + 1) % Math.round(frame * 1000) === 0) props.update(frame);
+    }
+    props.reset();
+    return at;
+  };
+  for (const frame of [1 / 60, 0.05, 0.2]) {
+    assert.equal(push(110, frame), -1, `220 N·m·s leaves it standing (${frame.toFixed(3)} s frames)`);
+    const at = push(200, frame);
+    assert.ok(at >= 125 && at <= 135, `400 N·m·s snaps it at ~130 ms whatever the frame (${frame.toFixed(3)} s frames): ${at} ms`);
+  }
+});

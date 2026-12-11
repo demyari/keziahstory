@@ -56,5 +56,9 @@ Changed: `world/props/fences.js` (no early return, `WIRE.MAX_PASS_J` 400 N·s, p
 Tests: `tests/heavy-momentum.test.mjs` (all 7 fail on 1.36). Edited: `props.test.mjs` (the 160 kg truck tyre
 no longer has to lose 40 % at a fence), `progression.test.mjs` (`cleanPicks` now has `sizes`).
 
+Review fixes: a post's breaking blow is summed over one tyre's contact on the tyre's own clock (it was per frame,
+so a 50 ms frame snapped posts a 16 ms frame did not; test added, fails before); stuff `breakJ` follows `_give`'s
+order (smash, then topple). Left as asked: the 0.035 turf cap also applies to small wheels (road bike included).
+
 Not checked in Phase 1: the game in a browser (no screenshot was taken), and feel or frame rate on the phone.
 Heavier Shed tyres may look bigger in the Shed and on the pad; check that in Phase 3.

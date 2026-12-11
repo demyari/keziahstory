@@ -237,6 +237,7 @@ export class FenceSystem {
       p.Ms = strainer ? 26000 : 7000;
       p.lx = 0; p.lz = 0; p.wx = 0; p.wz = 0; p.px = 0; p.pz = 0; p.Hx = 0; p.Hz = 0;
       p.peakM = 0; p.pkx = 0; p.pkz = 0; p.snapped = false; p.active = false; p.dirty = true;
+      p.hitBody = null; p.hitT = 0; p.hitHx = 0; p.hitHz = 0;     // (the blow over one tyre's contact: _postContact)
       p.collider = props.addCollider({
         type: 'cylinder', x: p.x, z: p.z, y0: p.y - 0.2, y1: p.y + p.H, r: p.r,
         material: { ...WOOD }, stiffness: WOOD.stiffness, damping: WOOD.damping,
@@ -545,10 +546,18 @@ export class FenceSystem {
     p.Hx += fx * M * dt; p.Hz += fz * M * dt;
     if (M > p.peakM) { p.peakM = M; p.pkx = fx; p.pkz = fz; }
     this._activatePost(p);
+    // the blow so far, over this tyre's contact, on its own clock (review of Phase 1: p.Hx/Hz are per frame, so a
+    // long frame would snap a post a short one leaves standing). A contact ends PASS_GAP after the last touch.
+    const body = info.body, now = body && Number.isFinite(body.simTime) ? body.simTime : NaN;
+    if (now === now) {
+      if (body !== p.hitBody || !(now >= p.hitT && now - p.hitT <= WIRE.PASS_GAP)) { p.hitBody = body; p.hitHx = 0; p.hitHz = 0; }
+      p.hitT = now; p.hitHx += fx * M * dt; p.hitHz += fz * M * dt;
+    }
+    const H = now === now ? Math.hypot(p.hitHx, p.hitHz) : Math.hypot(p.Hx, p.Hz);
     // snaps in this substep once it has had its breaking blow (Release Phase 1): waiting for update() at the end of
     // the frame left a post as a fixed bollard for ~16 substeps, and a heavy tyre paid >1,600 N·s on one post.
     // (Not on the watching phone: the thrower's phone says what broke.)
-    if (!this.props.puppet && (Math.hypot(p.Hx, p.Hz) >= (p.strainer ? POST_SNAP_H.strainer : POST_SNAP_H.line) || M >= p.Ms * 1.15)) {
+    if (!this.props.puppet && (H >= (p.strainer ? POST_SNAP_H.strainer : POST_SNAP_H.line) || M >= p.Ms * 1.15)) {
       this._snapPost(p, fx, fz);
     }
   }
@@ -1027,6 +1036,7 @@ export class FenceSystem {
     }
     for (const p of this.posts) {
       p.lx = p.lz = p.wx = p.wz = p.px = p.pz = p.Hx = p.Hz = 0;
+      p.hitBody = null; p.hitT = 0; p.hitHx = 0; p.hitHz = 0;
       p.peakM = 0; p.snapped = false; p.collider.broken = false;
     }
     for (const g of this.gates) { g.ang = 0; g.w = 0; g.H = 0; g.latched = true; g.active = false; this._placeGate(g); }
