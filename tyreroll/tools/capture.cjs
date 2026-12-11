@@ -322,7 +322,10 @@ const PHONE_SIZES = [[915, 412], [780, 360], [960, 432], [1280, 720], [640, 360]
     async cards() {
       const dir = outDir('cards');
       const sizes = (opt.sizes || '360x640,390x844,412x915,360x560,640x360,780x360,915x412,1280x720').split(',');
-      const clipped = (page, sel) => page.evaluate((sel) => {
+      // (a card that slides in is measured where it comes to rest: wait for its animations, which can start late on a busy page)
+      const settled = (page, sel) => page.waitForFunction((sel) => { const c = document.querySelector(sel); return !c || c.getAnimations({ subtree: true }).every((x) => x.playState !== 'running' && x.playState !== 'pending'); }, sel, { timeout: 5000 }).catch(() => {});
+      const clipped = async (page, sel) => { await settled(page, sel); return clippedNow(page, sel); };
+      const clippedNow = (page, sel) => page.evaluate((sel) => {
         const card = document.querySelector(sel);
         if (!card || card.hidden || !card.offsetParent) return { missing: true };
         const out = [];
