@@ -36,3 +36,34 @@ test('every feat tier has a rarity stamp; only the rarest legendary feats are my
   assert.equal(rarityFor('legendary', 0.2), 'legendary');
   assert.equal(rarityFor('veryrare', 0.5), 'epic');
 });
+
+test('Release Phase 3: the 9-slice insets in game.css are the manifest\'s, and the Workshop board, PLAY and Back to Hill use them', () => {
+  const ins = (k, fill = false) => { const n = manifest.ui.chrome[k].nine_slice_px; return `${n.top} ${n.right} ${n.bottom} ${n.left}${fill ? ' fill' : ''}`; };
+  const v = (name) => { const m = new RegExp(`--${name}:\\s*([^;]+);`).exec(css); return m ? m[1].trim() : null; };
+  assert.equal(v('sh-slice-panel'), ins('panel_frame'));
+  assert.equal(v('sh-slice-primary'), ins('btn_primary', true));
+  assert.equal(v('sh-slice-secondary'), ins('btn_secondary', true));
+  assert.deepEqual([ins('panel_frame'), ins('btn_primary', true), ins('btn_secondary', true)], ['98 121 98 121', '62 81 70 81 fill', '60 122 64 122 fill']);
+  const rule = (sel) => { const i = css.indexOf(`\n${sel} {`); assert.ok(i >= 0, `${sel} is styled`); return css.slice(i, css.indexOf('}', i)); };
+  for (const sel of ['.sh-board', '.sh-gw-panel']) {
+    const r = rule(sel);
+    assert.match(r, /panel_frame\.webp/, `${sel}: the timber frame`); assert.match(r, /border-image-slice: var\(--sh-slice-panel\)/);
+  }
+  for (const sel of ['.sh-menu-play', '.sh-buy-btn, .sh-shed-back']) {
+    const r = rule(sel);
+    assert.match(r, /btn_primary\.webp/, `${sel}: the enamel plate`); assert.match(r, /border-image-slice: var\(--sh-slice-primary\)/);
+  }
+  // (Rule 21: nothing in the new Workshop styles animates anything but transform and opacity)
+  const phase3 = css.slice(css.indexOf('Release Phase 3: the Workshop'));
+  for (const m of phase3.matchAll(/transition:\s*([^;]+);/g)) for (const part of m[1].replace(/\([^)]*\)/g, '').split(',')) assert.match(part.trim(), /^(transform|opacity|none)\b/, `transition: ${m[1]}`);
+  for (const m of phase3.matchAll(/@keyframes\s+([\w-]+)\s*\{([^@]*?)\}\s*\}/g)) assert.doesNotMatch(m[2].replace(/transform|opacity/g, ''), /[a-z-]+\s*:/, `@keyframes ${m[1]}`);
+});
+
+test('Release Phase 3: every control in the Workshop styles is at least 48 px, the primary ones 56 or more', () => {
+  const minH = (sel) => { const i = css.indexOf(`\n${sel} {`); assert.ok(i >= 0, sel); const m = /min-height:\s*(\d+)px/.exec(css.slice(i, css.indexOf('}', i))); return m ? +m[1] : 0; };
+  for (const sel of ['.sh-chip', '.sh-menu-settings', '.sh-gw-tab', '.sh-menu-card', '.sh-swatchcard', '.sh-gw-card']) assert.ok(minH(sel) >= 48, `${sel}: ${minH(sel)}`);
+  for (const sel of ['.sh-menu-play', '.sh-shed-back', '.sh-buy-btn']) assert.ok(minH(sel) >= 56, `${sel}: ${minH(sel)}`);
+  assert.ok(minH('.sh-menu-play') >= 64, 'PLAY is a primary button');
+  // and no media query takes them under that
+  for (const m of css.matchAll(/(\.sh-(?:chip|menu-card|menu-settings|gw-tab|gw-card|swatchcard|menu-play|shed-back|buy-btn))\s*\{[^}]*min-height:\s*(\d+)px/g)) assert.ok(+m[2] >= 48, `${m[1]} ${m[2]}`);
+});

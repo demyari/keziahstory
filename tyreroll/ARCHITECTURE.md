@@ -607,3 +607,28 @@ Budget for pass 2 additions: grass + tracks ≤ 60k triangles and ≤ 4 draw cal
   running down into them (placement class `footing`). Both record themselves in `props.placements` for the placement check.
 - **No WebGL** (hardware acceleration turned off): the recovery card says "3D hardware acceleration / WebGL is turned
   off in this browser" and how to turn it on, never the raw error (`boot/watchdog.js` `verdict`, reason `nowebgl`).
+
+## The Workshop: Home button, Title Board and the five-bench Tyre Shed (Release Phase 3)
+
+- **Home** (`shell.menuBtn`, `.sh-menubtn`): a house (`HOME_SVG`) and the word Home, beside the gear on the pad and on
+  a result card; never in two-player or while rolling (`hudFor(...).menu`). It calls `onMenu` as before.
+- **The Main Menu** is the Workshop Title Board (`.sh-board`, `panel_frame.webp` 9-slice): the TYRE ROLL wordmark, the
+  tilted hazard-stripe Awhitu plate and PLAY (`btn_primary.webp`) with the tyre and spot on it
+  (`shell.setMenuSummary`, from `menuSummary()` in `main.js`); cards for TYRE SHED (Lug-Nuts and the amber dot, from
+  `setWallet`), MAPS & SPOTS (the place's postcard), DAILY CHALLENGE (`setMenuDaily`), 1v1 MULTIPLAYER, and a riveted
+  iron SETTINGS plate. Two columns on a phone on its side, one board upright. The `data-menu` hooks are unchanged.
+- **The Tyre Shed** is `ui/shedPanel.js` (a view: `render(model)`, every tap to `onShedPick(kind, value)`) drawing
+  `game/shedBench.js` `shedModel(ctx)`; `main.js` `shedPick` hands each tap to `shedApply(ctx, kind, value)`, saves,
+  sounds and draws again. Benches: Tyre (kind chips, `tyreIcon` cards of `SHED_TYRES`, a chip per size of its family,
+  `picks.sizes`), Rim ("No rim" for air-filled tyres and `rimsFor`), Air (a role=slider of our own, `picks.psi`
+  0.33..1.6, snapping to 1 within 0.04), Lead (`picks.weightKind`, `picks.weightAmount` 0.05 / 0.2 / 0.5), Shop (the nine
+  `SLOTS`, swatch cards, a try-on in `shedView.trying` shown on the Shed wheel only, and Buy). Old saves' `pressure` and
+  `balance` dial stops are read once through `PRESSURE_PSI` and `BALANCE` (`selection.js cleanPicks`). Tap a card,
+  chip or rim and it is on: there is no Equip button. The 7-bar spec sheet is `telemetry(spec)`.
+- **Scripted checks**: `__tyre.openShed(tab)`, `shedCategory(tab)` ('tyre' | 'rim' | 'air' | 'lead' | 'weights' |
+  'shop' | 'look'), `shedPick(kind, value)`, `shedView`, `shedCycle(d)`; `?go=garage&bench=air`, `?go=shop`.
+- **The woolshed** (`render/shellProps.js Workbench`): a pitched iron roof on rafters (it throws no shadow), a left
+  gable wall with a sunlit window, a timber-framed right half-wall, a shadow board of spanners over the bench, two spare
+  tyres, a red compressor with its hose. `view(eye, look, aspect, fov)` sizes the distance so the wheel fills the
+  preview window: the left half on its side, the top 42 % upright (a giant wheel on a tall screen is held at
+  6 R + 1.4 m and may reach the spec sheet). `tests/shedStudio.test.mjs` projects the wheel and casts rays to it.

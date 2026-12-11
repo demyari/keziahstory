@@ -11,18 +11,22 @@
 //   shell.showEnd(model) / setEndButtons(list, note) / hideEnd()
 //   shell.openGear(mode) / closeGear()     mode: 'home' | 'pause'
 //   shell.exitSettings(reason) / forceCloseSettings()   the ways out: ✕, backdrop, Escape, Back (ui/settingsModal.js)
-//   shell.showShed(model)                  the bottom card at the workbench
+//   shell.showShed(model)                  the Tyre Shed's workshop (ui/shedPanel.js; model: game/shedBench.js shedModel)
 //   shell.setOverlook(model) / placePins(list)
 //   shell.setRampButton(pos | null, model) / setFinger(pos | null)
 //   shell.banner(text, sub)                a 1.5 s banner
 //   shell.handleBack() -> bool
 //   (1.35) the Main Menu over the live hill: setView(state, { menu: true }); buttons call onMenuPlay, onMenuShed,
-//   onMenuMaps, onMenuDaily, onMenu1v1, onMenuSettings; the HUD's Menu button calls onMenu
+//   onMenuMaps, onMenuDaily, onMenu1v1, onMenuSettings; the HUD's Home button (house icon) calls onMenu
+//   (Release Phase 3) the Main Menu is the Workshop Title Board: setMenuSummary({ tyre, spot, area, areaId }) fills
+//   PLAY's line and the Maps card; setWallet fills the Tyre Shed card's Lug-Nuts and amber dot
 // Every control is at least 48 x 48 CSS px, touch-action: manipulation, inside the safe-area insets. No tables, no
 // range inputs. Only transform and opacity animate.
 
-import { el } from './dom.js';
+import { el, artIcon } from './dom.js';
 import { SHELL, hudFor } from './shellState.js';
+import { TAB_ART, BADGE_ART, AREA_ART } from './art.js';
+import { ShedPanel } from './shedPanel.js';
 
 const NUM = new Intl.NumberFormat('en-NZ');
 const fmt = (n) => NUM.format(Math.round(n || 0));
@@ -32,40 +36,12 @@ const PAUSE_SVG = '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="
 const MAP_SVG = '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7zm0 9.6a2.6 2.6 0 1 1 0-5.2 2.6 2.6 0 0 1 0 5.2z"/></svg>';
 const SHARE_SVG = '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M18 16a3 3 0 0 0-2.4 1.2L8.9 13.5a3 3 0 0 0 0-3l6.7-3.7A3 3 0 1 0 15 5a3 3 0 0 0 .1.8L8.4 9.5a3 3 0 1 0 0 5l6.7 3.7A3 3 0 1 0 18 16z"/></svg>';
 const REPLAY_SVG = '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M12 5V2L7 6l5 4V7a5 5 0 1 1-5 5H5a7 7 0 1 0 7-7z"/></svg>';
-const WRENCH_SVG = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M21 6.5a5 5 0 0 1-6.6 4.7l-8 8a2 2 0 0 1-2.8-2.8l8-8A5 5 0 0 1 17.5 3l-3 3 .5 3 3 .5z"/></svg>';
-const MENU_SVG = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="4" y="5" width="16" height="2.6" rx="1.3" fill="currentColor"/><rect x="4" y="10.7" width="16" height="2.6" rx="1.3" fill="currentColor"/><rect x="4" y="16.4" width="16" height="2.6" rx="1.3" fill="currentColor"/></svg>';
+/** The Home button's house: a roof and a door (Release Phase 3: "Menu" and its three bars read as a list, not home). */
+export const HOME_SVG = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M12 2.6 1.8 11.4a1.1 1.1 0 0 0 1.44 1.66L4.5 12v8.2c0 .72.58 1.3 1.3 1.3h4.1v-6.1h4.2v6.1h4.1c.72 0 1.3-.58 1.3-1.3V12l1.26 1.06a1.1 1.1 0 0 0 1.44-1.66z"/></svg>';
 const FINGER_SVG = '<svg viewBox="0 0 120 170" width="120" height="170" aria-hidden="true"><path class="sh-finger-arc" d="M60 150 C 60 110, 62 70, 60 20" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-dasharray="2 12"/><path d="M52 26 L60 10 L68 26" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><g class="sh-finger-hand"><path d="M54 120 v-34 a6 6 0 0 1 12 0 v22 l14 3 a9 9 0 0 1 7 10 l-3 20 a14 14 0 0 1-14 12 h-10 a14 14 0 0 1-11-6 l-12-17 a6 6 0 0 1 9-8 z" fill="#FFF8EA" stroke="#2A2118" stroke-width="3.5" stroke-linejoin="round"/></g></svg>';
 
 const press = (cls, label, onClick, attrs = {}) => el(`button.${cls}`, { type: 'button', 'aria-label': attrs.aria || null, ...attrs, aria: undefined, onclick: (e) => { e.stopPropagation(); onClick(e); } }, ...[].concat(label).filter((x) => x != null));
 const svg = (s) => { const span = document.createElement('span'); span.className = 'sh-ico'; span.innerHTML = s; return span; };
-
-/** A rotary dial (Pro Tune): role=slider, stops = names; drag sideways, tap a side, or arrow keys. No <input>. */
-function dial({ label, stops, value = 0, onChange }) {
-  const knob = el('span.sh-dial-knob', {}, el('span.sh-dial-tick'));
-  const name = el('span.sh-dial-name');
-  const ring = el('span.sh-dial-ring', {}, ...stops.map((_, i) => el('span.sh-dial-stop', { style: `transform: rotate(${-120 + (240 * i) / Math.max(1, stops.length - 1)}deg) translateY(-31px)` })), knob);
-  const box = el('div.sh-dial', { role: 'slider', tabindex: '0', 'aria-label': label, 'aria-valuemin': '0', 'aria-valuemax': String(stops.length - 1) },
-    el('span.sh-dial-label', { text: label }), ring, name,
-    el('span.sh-dial-ends', {}, el('span', { text: stops[0] }), el('span', { text: stops[stops.length - 1] })));
-  let v = value;
-  const show = () => {
-    knob.style.transform = `rotate(${-120 + (240 * v) / Math.max(1, stops.length - 1)}deg)`;
-    name.textContent = stops[v];
-    box.setAttribute('aria-valuenow', String(v)); box.setAttribute('aria-valuetext', stops[v]);
-  };
-  const set = (n) => { n = Math.max(0, Math.min(stops.length - 1, n)); if (n === v) return; v = n; show(); onChange(v); };
-  let x0 = null, v0 = 0, moved = false;
-  box.addEventListener('pointerdown', (e) => { x0 = e.clientX; v0 = v; moved = false; try { box.setPointerCapture(e.pointerId); } catch (_) {} });
-  box.addEventListener('pointermove', (e) => { if (x0 == null) return; const d = Math.round((e.clientX - x0) / 28); if (d) moved = true; set(v0 + d); });
-  box.addEventListener('pointerup', (e) => {
-    if (x0 != null && !moved) { const r = box.getBoundingClientRect(); set(v + (e.clientX < r.left + r.width / 2 ? -1 : 1)); }
-    x0 = null;
-  });
-  box.addEventListener('pointercancel', () => { x0 = null; });
-  box.addEventListener('keydown', (e) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') { e.preventDefault(); set(v - 1); } if (e.key === 'ArrowRight' || e.key === 'ArrowUp') { e.preventDefault(); set(v + 1); } });
-  show();
-  return { el: box, set: (n) => { v = Math.max(0, Math.min(stops.length - 1, n)); show(); } };
-}
 
 export class Shell {
   constructor({ root, art = {}, on = {} }) {
@@ -92,20 +68,30 @@ export class Shell {
     this.mapBtn = press('sh-pill.sh-btnpill.sh-map', [svg(MAP_SVG), el('span', { text: 'Map · 1v1' })], call('onMap'), { aria: 'Map and two players' });
     this.bottom = el('div.sh-bottom', {}, this.shedBtn, this.stance, this.mapBtn);
     // (1.35) the way back to the Main Menu, beside the gear
-    this.menuBtn = press('sh-pill.sh-btnpill.sh-menubtn', [svg(MENU_SVG), el('span', { text: 'Menu' })], call('onMenu'), { aria: 'Main menu' });
+    this.menuBtn = press('sh-pill.sh-btnpill.sh-menubtn', [svg(HOME_SVG), el('span', { text: 'Home' })], call('onMenu'), { aria: 'Home — Main menu' });
 
-    // ---- the Main Menu (1.35): over the live hill, the camera circling it ----
-    const item = (id, label, sub, cls = '') => press(`sh-menu-item${cls}`, [el('b', { text: label }), sub ? el('small', { text: sub }) : null], call(id), { 'data-menu': id });
-    this.menuDaily = item('onMenuDaily', 'DAILY CHALLENGE', 'One spot, one tyre, a new one every day');
+    // ---- the Main Menu (Release Phase 3): the Workshop Title Board over the live hill, the camera circling it ----
+    // (a timber-framed board: the wordmark, the Awhitu hazard plate and PLAY on one side; a card for each other place
+    // to go on the other; one board top to bottom on a phone held upright)
+    this.menuSummary = el('small.sh-menu-summary');
+    this.menuPlay = press('sh-menu-play', [el('b', { text: 'PLAY' }), this.menuSummary], call('onMenuPlay'), { 'data-menu': 'onMenuPlay' });
+    const card = (id, icon, label, sub, extra = null) => press('sh-menu-card', [icon, el('span.sh-menu-card-txt', {}, el('b', { text: label }), sub), extra], call(id), { 'data-menu': id });
+    this.menuCoins = el('b', { text: '0' });
+    this.menuShedDot = el('span.sh-dot.sh-menu-dot', { hidden: true, 'aria-hidden': 'true' });
+    this.menuShed = card('onMenuShed', artIcon(art.tyre || TAB_ART.tyre, '.sh-menu-ico'), 'TYRE SHED',
+      el('small.sh-menu-lug', {}, el('img.sh-coin-img', { src: art.lugnut || BADGE_ART.lugnut, alt: '', draggable: 'false' }), this.menuCoins, el('span', { text: ' Lug-Nuts' })), this.menuShedDot);
+    this.menuAreaImg = el('img.sh-menu-ico.sh-menu-postcard', { src: AREA_ART.awhitu, alt: '', draggable: 'false', decoding: 'async' });
+    this.menuAreaName = el('small', { text: 'Awhitu' });
+    this.menuMaps = card('onMenuMaps', this.menuAreaImg, 'MAPS & SPOTS', this.menuAreaName);
+    this.menuDaily = card('onMenuDaily', artIcon(BADGE_ART.daily, '.sh-menu-ico'), 'DAILY CHALLENGE', el('small', { text: 'One spot, one tyre, a new one every day' }));
+    this.menu1v1 = card('onMenu1v1', artIcon(BADGE_ART.versus, '.sh-menu-ico'), '1v1 MULTIPLAYER', el('small', { text: 'Play a mate' }));
+    this.menuSettings = press('sh-menu-settings.tr-btn-icon', [svg(GEAR_SVG), el('b', { text: 'SETTINGS' })], call('onMenuSettings'), { 'data-menu': 'onMenuSettings', aria: 'Settings' });
     this.mainMenu = el('section.sh-mainmenu', { role: 'dialog', 'aria-label': 'Main menu', hidden: true },
-      el('div.sh-menu-word', { 'aria-hidden': 'true' }, el('span.sh-word-1', { text: 'TYRE ROLL' }), el('span.sh-word-2', { text: 'Awhitu' })),
-      el('div.sh-menu-list', {},
-        item('onMenuPlay', 'PLAY', 'To the launch pad: aim, drag the ramp, flick', '.is-play'),
-        item('onMenuShed', 'TYRE SHED', 'Tyres, rims, air and weights'),
-        item('onMenuMaps', 'MAPS & SPOTS', 'Awhitu, Kenepuru, Kumano, Ghandruk'),
-        this.menuDaily,
-        item('onMenu1v1', '1v1 MULTIPLAYER', 'Room code or quick match with a mate'),
-        item('onMenuSettings', 'SETTINGS', 'Sound, voice, haptics, graphics, backup')));
+      el('div.sh-board', {},
+        el('div.sh-board-hero', {},
+          el('div.sh-menu-word', { 'aria-hidden': 'true' }, el('span.sh-word-1', { text: 'TYRE ROLL' }), el('span.sh-word-2.sh-hazard', { text: 'Awhitu' })),
+          this.menuPlay),
+        el('div.sh-board-cards', {}, this.menuShed, this.menuMaps, this.menuDaily, this.menu1v1, this.menuSettings)));
 
     // ---- one-state things ----
     this.wordmark = el('div.sh-wordmark', { 'aria-hidden': 'true' }, el('span.sh-word-1', { text: 'TYRE ROLL' }), el('span.sh-word-2', { text: 'Awhitu' }));
@@ -146,29 +132,10 @@ export class Shell {
     };
     if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('keydown', this._onKey, true);
 
-    // ---- the shed card (bottom, at most 28% of the screen) ----
-    this.shedCats = el('div.sh-seg.sh-shed-cats', { role: 'tablist', 'aria-label': 'What to change' });
-    this.shedTitle = el('h2.sh-shed-title');
-    this.shedPerk = el('p.sh-shed-perk');
-    this.shedStats = el('div.sh-stats');
-    this.shedCta = press('sh-btn.sh-btn-go.sh-shed-cta', 'EQUIP', call('onShedAction'));
-    this.shedTuneBtn = press('sh-round.sh-tune', [svg(WRENCH_SVG)], () => { this.tuneBox.hidden = !this.tuneBox.hidden; this.shedTuneBtn.setAttribute('aria-expanded', String(!this.tuneBox.hidden)); this.shedCard.classList.toggle('is-tuning', !this.tuneBox.hidden); call('onSound')(); }, { aria: 'Pro Tune', 'aria-expanded': 'false', hidden: true });
-    this.tuneBox = el('div.sh-tunebox', { hidden: true });
-    this.dials = {
-      pressure: dial({ label: 'Air pressure', stops: ['Soft grip', 'Softish', 'Stock', 'Firm', 'Hard bounce'], value: 2, onChange: (v) => call('onTune', 'pressure', v)() }),
-      balance: dial({ label: 'Wheel balance', stops: ['True', 'Slight', 'Lumpy', 'Lopsided', 'Wild wobble'], value: 0, onChange: (v) => call('onTune', 'balance', v)() }),
-    };
-    this.tuneBox.append(this.dials.pressure.el, this.dials.balance.el);
-    this.shedCount = el('span.sh-shed-count');
-    this.shedCard = el('section.sh-card.sh-shedcard', { hidden: true, 'aria-label': 'Shed' },
-      el('div.sh-shed-top', {}, this.shedCats, this.shedTuneBtn),
-      el('div.sh-shed-main', {},
-        press('sh-round.sh-arrow', '‹', call('onShedCycle', -1), { aria: 'Previous' }),
-        el('div.sh-shed-info', {}, el('div.sh-shed-name', {}, this.shedTitle, this.shedCount), this.shedPerk, this.shedStats),
-        press('sh-round.sh-arrow', '›', call('onShedCycle', 1), { aria: 'Next' })),
-      this.tuneBox,
-      // (1.35: the way out, beside the main button, always: the tabs get the top row to themselves)
-      el('div.sh-shed-foot', {}, press('sh-pill.sh-btnpill.sh-shed-back', [el('span', { text: '← Back to Hill' })], call('onShedClose'), { aria: 'Back to the hill' }), this.shedCta));
+    // ---- the Tyre Shed: the workshop (ui/shedPanel.js), the 3D wheel showing through its preview window ----
+    this.shedPanel = new ShedPanel({ on: { onShedPick: (k, v) => call('onShedPick', k, v)(), onShedClose: call('onShedClose') } });
+    this.garage = this.shedPanel.el;
+    this.shedCard = this.shedPanel.panel;
 
     // ---- the ridge overlook: a top bar, and the labels of the signposts ----
     this.biomes = el('div.sh-seg.sh-biomes', { role: 'tablist', 'aria-label': 'Places' });
@@ -198,7 +165,7 @@ export class Shell {
       this.endNote, this.endButtons);
 
     this.root.append(this.wordmark, this.finger, this.rankPill, this.gearBtn, this.menuBtn, this.dist, this.pops, this.bottom, this.rampBtn, this.rampsToggle,
-      this.overBar, this.overHint, this.pinLayer, this.shedCard, this.endCard, this.mainMenu, this.toastEl, this.bannerEl, this.gearScrim, this.gearCard);
+      this.overBar, this.overHint, this.pinLayer, this.garage, this.endCard, this.mainMenu, this.toastEl, this.bannerEl, this.gearScrim, this.gearCard);
     this.setView(SHELL.READY_HILLTOP, {});
   }
 
@@ -218,7 +185,7 @@ export class Shell {
     this.finger.hidden = !h.finger;
     show(this.dist, h.distance);
     this.pops.hidden = !h.distance;
-    this.shedCard.hidden = !h.shedCard;
+    this.garage.hidden = !h.shedCard;
     this.overBar.hidden = !h.overBar; this.overHint.hidden = !h.overBar; this.pinLayer.hidden = !h.pins;
     if (!h.endCard) this.endCard.hidden = true;
     if (!h.rampButton) { this.rampBtn.hidden = true; this.rampsToggle.hidden = true; }
@@ -236,6 +203,18 @@ export class Shell {
     this.rankPill.title = `${fmt(coins)} Lug-Nuts`;
     this.shedDot.hidden = !affordable;
     this.shedBtn.classList.toggle('is-afford', !!affordable);
+    this.menuCoins.textContent = fmt(coins);
+    this.menuShedDot.hidden = !affordable;
+    this.menuShed.setAttribute('aria-label', `Tyre Shed: ${fmt(coins)} Lug-Nuts${affordable ? ', a look you can afford' : ''}`);
+  }
+
+  /** The Main Menu's PLAY line and Maps card: { tyre, spot, area, areaId } (main.js: what is equipped, and where). */
+  setMenuSummary({ tyre = '', spot = '', area = '', areaId = '' } = {}) {
+    this.menuSummary.textContent = [tyre, spot].filter(Boolean).join(' · ');
+    this.menuAreaName.textContent = area || '';
+    if (AREA_ART[areaId] && this.menuAreaImg.getAttribute('src') !== AREA_ART[areaId]) this.menuAreaImg.src = AREA_ART[areaId];
+    this.menuPlay.setAttribute('aria-label', `Play${tyre ? `: ${tyre}` : ''}${spot ? ` at ${spot}` : ''}`);
+    this.menuMaps.setAttribute('aria-label', `Maps and spots${area ? `: ${area}` : ''}`);
   }
 
   setStance(id) {
@@ -376,41 +355,14 @@ export class Shell {
   }
 
   // ------------------------------------------------------------------ the shed
-  /**
-   * model: { cats: [{ id, label }], cat, title, perk, index, count, stats: [{ label, value 1..10 }], cta: { label, kind: 'equip'|'buy'|'locked'|'on', price },
-   *          tune: { show, pressure, balance } }
-   */
   /** The Main Menu's daily row: today's spot and tyre (or best today), from main's dailyButton(); null hides it. */
   setMenuDaily(d) {
     this.menuDaily.hidden = !d;
     const small = this.menuDaily.querySelector && this.menuDaily.querySelector('small');
     if (d && small) small.textContent = d.sub || d.label || '';
   }
-  showShed(m) {
-    this.shedCats.replaceChildren(...m.cats.map((c) => press(`sh-seg-opt${c.id === m.cat ? '.is-on' : ''}`, c.label, this._call('onShedCategory', c.id), { role: 'tab', 'aria-selected': String(c.id === m.cat) })));
-    this.shedTitle.textContent = m.title;
-    this.shedCount.textContent = m.count > 1 ? `${m.index + 1}/${m.count}` : '';
-    this.shedPerk.textContent = m.perk || '';
-    this.shedStats.replaceChildren(...(m.stats || []).map((s) => el('div.sh-stat', { role: 'img', 'aria-label': `${s.label} ${s.value} out of 10` },
-      el('span.sh-stat-l', { text: s.label }),
-      el('span.sh-stat-bar', {}, ...Array.from({ length: 10 }, (_, i) => el('i', { class: i < s.value ? 'is-on' : '' }))),
-      el('b.sh-stat-v', { text: String(s.value) }))));
-    const c = m.cta || { label: 'EQUIP', kind: 'equip' };
-    this.shedCta.textContent = c.label;
-    this.shedCta.disabled = c.kind === 'poor' || c.kind === 'award';
-    this.shedCta.className = `sh-btn sh-shed-cta ${c.kind === 'buy' ? 'sh-btn-buy' : c.kind === 'locked' ? 'sh-btn-quiet is-locked' : c.kind === 'poor' || c.kind === 'award' ? 'sh-btn-quiet' : 'sh-btn-go'}`;
-    const tune = m.tune || {};
-    // (1.35: Air and Weights are tabs of their own; the card shows that one dial)
-    this.shedTuneBtn.hidden = true;
-    const dialOn = m.dial === 'pressure' || m.dial === 'balance';
-    this.tuneBox.hidden = !dialOn;
-    this.dials.pressure.el.hidden = m.dial !== 'pressure'; this.dials.balance.el.hidden = m.dial !== 'balance';
-    this.shedCard.classList.toggle('is-tuning', dialOn);
-    this.shedCard.dataset.cat = m.cat || '';
-    if (Number.isFinite(tune.pressure)) this.dials.pressure.set(tune.pressure);
-    if (Number.isFinite(tune.balance)) this.dials.balance.set(tune.balance);
-  }
-
+  /** The Tyre Shed's workshop: a game/shedBench.js shedModel(). */
+  showShed(m) { this.shedPanel.render(m); }
   // ------------------------------------------------------------------ the overlook
   /** model: { biomes: [{ id, label, locked, lockText, on }], mate: { show, locked, text }, daily: { label, sub } | null } */
   setOverlook(m) {

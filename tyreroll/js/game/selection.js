@@ -1,7 +1,9 @@
 // Tyre Roll: Awhitu — what the next throw uses (Clean-Slate M1/M4): the tyre equipped in the shed, its rim, the spot,
 // the ramps, and the Pro Tune dials. Pure: no DOM, no three.js.
 //
-//   loadPicks(store) / savePicks(store, picks)   { siteId, ramps, pressure 0..4, balance 0..4, sizes { shedId: index } }
+//   loadPicks(store) / savePicks(store, picks)   { siteId, ramps, psi 0.33..1.6, weightKind, weightAmount, sizes { shedId: index } }
+//     (Release Phase 3: the Air bench's slider and the Lead bench's chips. A save from before, with the 1.35 dials'
+//      pressure 0..4 and balance 0..4, is read through PRESSURE_PSI and BALANCE)
 //   shedSizeIndex(shedTyre, picks) -> the size a shed tyre is thrown at: the player's pick, else its own sizeIndex
 //   throwSelection(prog, picks, fallbackSite, look) -> the selection startAim takes
 //   shedStats(spec) -> [{ label, value 1..10 }]   Speed, Bounce, Stability, from the wheel's own physics numbers
@@ -20,6 +22,12 @@ export const BALANCE = Object.freeze([
   Object.freeze({ kind: 'wobble', amount: 0.35 }),
 ]);
 const stop = (v, d) => (Number.isFinite(+v) ? Math.max(0, Math.min(4, Math.round(+v))) : d);
+/** The Air bench's range: a third of the usual pressure up to 1.6 times it (data/tyres.js pressureRange). */
+export const PSI_MIN = 0.33, PSI_MAX = 1.6;
+export const WEIGHT_KIND_IDS = Object.freeze(['none', 'balanced', 'lopsided', 'wobble']);
+export const WEIGHT_AMOUNT_VALUES = Object.freeze([0.05, 0.2, 0.5]);
+/** The nearest of the Lead bench's amounts (a tie goes to the larger). */
+const nearAmount = (a) => WEIGHT_AMOUNT_VALUES.reduce((b, v) => (Math.abs(v - a) <= Math.abs(b - a) + 1e-9 ? v : b), WEIGHT_AMOUNT_VALUES[0]);
 
 const sizeCount = (tyreId) => { const f = TYRES.find((t) => t.id === tyreId); return f ? f.sizes.length : 1; };
 /** A size index for a shed tyre, or null: an integer within its family's sizes. */
@@ -33,7 +41,19 @@ export function cleanPicks(o) {
   if (x.sizes && typeof x.sizes === 'object' && !Array.isArray(x.sizes)) {
     for (const t of SHED_TYRES) { const s = Object.hasOwn(x.sizes, t.id) ? cleanSize(t, x.sizes[t.id]) : null; if (s !== null) sizes[t.id] = s; }
   }
-  return { siteId: typeof x.siteId === 'string' && x.siteId.length <= 48 ? x.siteId : null, ramps: !!x.ramps, pressure: stop(x.pressure, 2), balance: stop(x.balance, 0), sizes };
+  // air: the slider's fraction of the usual pressure; an old save's dial stop if there is no slider value yet
+  const psiRaw = Number.isFinite(x.psi) ? x.psi : x.pressure != null && Number.isFinite(+x.pressure) ? PRESSURE_PSI[stop(x.pressure, 2)] : 1;
+  const psi = Math.round(Math.max(PSI_MIN, Math.min(PSI_MAX, psiRaw)) * 100) / 100;
+  // lead: a kind and how much; an old save's balance dial if neither is there
+  let weightKind = 'none', weightAmount = 0.2;
+  if (typeof x.weightKind === 'string' || x.weightAmount != null) {
+    weightKind = WEIGHT_KIND_IDS.includes(x.weightKind) ? x.weightKind : 'none';
+    weightAmount = WEIGHT_AMOUNT_VALUES.includes(x.weightAmount) ? x.weightAmount : 0.2;
+  } else if (x.balance != null && Number.isFinite(+x.balance)) {
+    const b = BALANCE[stop(x.balance, 0)];
+    if (b) { weightKind = b.kind; weightAmount = nearAmount(b.amount); }
+  }
+  return { siteId: typeof x.siteId === 'string' && x.siteId.length <= 48 ? x.siteId : null, ramps: !!x.ramps, psi, weightKind, weightAmount, sizes };
 }
 /** The size a shed tyre is thrown at: the one picked for it in the shed, else its own default (SHED_TYRES sizeIndex). */
 export function shedSizeIndex(t, picks) {
@@ -55,11 +75,12 @@ export function throwSelection(prog, picks, fallbackSite, look = undefined) {
   const t = shedTyre(prog && prog.equipped);
   const rimId = (prog && prog.rims && prog.rims[t.id]) || t.rimId;
   const tune = unlocked(prog, 'proTune');
-  const w = tune ? BALANCE[picks.balance] : null;
+  const p = cleanPicks(picks);
+  const w = tune && p.weightKind !== 'none' ? { kind: p.weightKind, amount: p.weightAmount } : null;
   return {
     tyreId: t.tyreId, sizeIndex: shedSizeIndex(t, picks), rimId, siteId: picks.siteId || fallbackSite, ramps: !!picks.ramps,
-    psi: tune ? PRESSURE_PSI[picks.pressure] : 1,
-    weights: w ? { kind: w.kind, amount: w.amount } : undefined,
+    psi: tune ? p.psi : 1,
+    weights: w || undefined,
     look: t.look ? { ...(look || {}), ...t.look } : look,
     shedId: t.id,
   };

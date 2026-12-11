@@ -1,7 +1,7 @@
 // Tyre Roll: Awhitu — glue: renderer, game states, physics stepping, camera, UI, scoring, audio.
 import { EDGE_WALL } from './world/props/edgeWall.js';
 import * as THREE from '../vendor/three.module.min.js';
-import { TYRES, RIMS, rimsFor, buildWheelSpec, wheelModelFor } from './data/tyres.js';
+import { TYRES, RIMS, buildWheelSpec, wheelModelFor } from './data/tyres.js';
 import { TyreBody } from './physics/tyreBody.js';
 import { throwLimits, throwPose } from './physics/throw.js';
 import { Terrain } from './world/terrain.js';
@@ -27,7 +27,7 @@ import { loadTrim } from './render/trim.js';
 import { buildScenery } from './render/scenery3d.js';
 import { carMaterials, nearCarGeo } from './world/props/carModels.js';
 import { Particles, FX } from './render/particles.js';
-import { CameraRig, CAMERA_LABELS, spotterPoint } from './render/cameraRig.js';
+import { CameraRig, CAMERA_LABELS, spotterPoint, viewFov } from './render/cameraRig.js';
 import { drawSharePicture, sharePicture, SHARE_W, SHARE_H } from './ui/sharePic.js';
 import { throwCount, overrideThrows, countThrow } from './game/throws.js';
 import { Shell } from './ui/shell.js';
@@ -36,15 +36,16 @@ import { TouchRig } from './ui/touchRig.js';
 import { Workbench, SpotPins, studioHide, studioShow } from './render/shellProps.js';
 import { SettingsModal, returnStateOf, inputModeFor, guard } from './ui/settingsModal.js';
 import { recordRun, spotMedal } from './game/records.js';
-import { loadProgress, saveProgress, checkParams, recordThrow, unlocked, ftue, canAffordCosmetic, shedTyre, SHED_TYRES, RIM_PRICES } from './game/progression.js';
-import { loadPicks, savePicks, throwSelection, shedStats, shedSizeIndex } from './game/selection.js';
+import { loadProgress, saveProgress, checkParams, recordThrow, unlocked, ftue, canAffordCosmetic, shedTyre, SHED_TYRES } from './game/progression.js';
+import { shedModel, shedApply, shedTabId, freshShedView } from './game/shedBench.js';
+import { loadPicks, savePicks, throwSelection } from './game/selection.js';
 import { AboutSection } from './ui/aboutSection.js';
 import { throwsFromText, LEARN_THROWS } from './game/learning.js';
 import { rampsTakeMedals, cheersFor } from './data/spotMedals.js';
 import { ensureUiRoot, bindPressFeedback } from './ui/dom.js';
 import { Scoring, COMBO_WINDOW } from './game/scoring.js';
 import { Wallet, creditsFor } from './game/wallet.js';
-import { applyLook, lookItems, trailOf, trailColour, puffColours, cosmeticById, COSMETICS, SLOTS, TIERS, priceOf } from './data/cosmetics.js';
+import { applyLook, lookItems, trailOf, trailColour, puffColours, cosmeticById } from './data/cosmetics.js';
 import { Sfx } from './audio/sfx.js';
 import { seaNear, SheepCalls } from './audio/ambience.js';
 import { Targets } from './game/targets.js';
@@ -931,7 +932,7 @@ let prog = null, picks = null;
 let stance = 'roll', coldBoot = true, firstTouched = false;
 const tyreScreen = { x: 0, y: 0, r: 40, ok: false };      // the held tyre on screen, CSS px (touchRig.getTyreScreenBounds)
 let mpFlow = null;                 // two players: what the overlook and the shed lead to next (mpToSetup)
-const shedView = { cat: 'tyre', i: 0, items: [], key: '' };
+const shedView = { tab: 'tyre', cat: 'car', slot: 'tread', trying: null, key: '' };
 const shellEye = new THREE.Vector3(), shellLook = new THREE.Vector3(), _pinV = new THREE.Vector3();
 let endSpin = 0, shellKey = -1, pinModels = [];
 // The Main Menu (1.35): over the live hill on launch, and from the HUD's Menu button. It is a view over the pad, not a
@@ -953,6 +954,7 @@ function openMenu() {
   if (aimPath) aimPath.hide();
   clearSpot();
   shell.setMenuDaily(dailyButton());
+  shell.setMenuSummary(menuSummary());
   guard('sound', () => { sfx.whoosh(0.3); haptics.play('ui', 0.3); });
   syncShell();
   return true;
@@ -965,6 +967,13 @@ function closeMenu(sound = true) {
   if (sound) guard('sound', () => { sfx.ui('pop'); haptics.play('ui', 0.3); });
   syncShell();
   return true;
+}
+/** The Main Menu's PLAY line and Maps card: the tyre on the axle, the spot it will be thrown from, and the place. */
+function menuSummary() {
+  const t = shedTyre(prog && prog.equipped);
+  const spotId = (picks && picks.siteId && (terrain.launchSites.some((x) => x.id === picks.siteId) || areaOfSite(picks.siteId)) ? picks.siteId : null) || (site && site.id) || terrain.launchSites[0].id;
+  const a = areaById(areaOfSite(spotId) || areaId);
+  return { tyre: t.name, spot: siteName(spotId) || '', area: a ? a.name : '', areaId: a ? a.id : areaId };
 }
 /** A Main Menu button: the menu goes, then the screen it names opens (each with its own sound). */
 function menuGo(what) {
@@ -1068,117 +1077,69 @@ function onGearSetting(k, v) {
   if (shell.gearMode) settingsModal.run('refresh', () => shell.refreshGear(gearModel()));
 }
 
-// ---- the shed: a woolshed workbench beside the pad ----
-function shedItems(cat) {
-  const t = shedTyre(prog.equipped);
-  // (1.35: Air and Weights tune the tyre on the axle: one item, the equipped tyre, with its dial under it)
-  if (cat === 'air' || cat === 'weights') return [{ ...t, kind: 'tyre' }];
-  if (cat === 'rim') {
-    // (Release Phase 2: every rim free, and the bare tyre too, for any tyre that holds air)
-    const rims = rimsFor(t.tyreId).map((r) => ({ kind: 'rim', id: r.id, name: r.name, perk: r.description || '', price: RIM_PRICES[r.id] ?? 0 }));
-    const fam = TYRES.find((x) => x.id === t.tyreId);
-    if (!(fam && fam.solid)) { const bare = RIMS.find((r) => r.id === 'none'); if (bare) rims.push({ kind: 'rim', id: 'none', name: bare.name, perk: bare.description || '', price: RIM_PRICES.none ?? 0 }); }
-    return rims;
-  }
-  if (cat === 'look') {
-    // (every look is for sale from the first boot, legendary ones too: Lug-Nuts are the only thing between)
-    return COSMETICS.filter((c) => priceOf(c) > 0).map((c) => ({ kind: 'look', id: c.id, slot: c.slot, name: c.name, perk: `${(SLOTS.find((s) => s.id === c.slot) || {}).name || c.slot} · ${(TIERS[c.tier] || {}).name || ''}`, price: priceOf(c) }));
-  }
-  return SHED_TYRES.map((x) => ({ ...x, kind: 'tyre' }));
-}
-function shedOwns(it) { return it.kind === 'look' ? wallet.owns(it.id) : true; }     // (tyres and rims: all free)
-function shedEquipped(it) {
-  const t = shedTyre(prog.equipped);
-  if (it.kind === 'tyre') return it.id === prog.equipped;
-  if (it.kind === 'rim') return (prog.rims[t.id] || t.rimId) === it.id;
-  return wallet.wearing(it.slot) === it.id;
-}
-/** The wheel the shed shows for an item: that tyre; the equipped tyre on that rim; or wearing that look. */
-function shedSpecFor(it) {
-  const t = shedTyre(prog.equipped);
-  if (it.kind === 'tyre') return specFor({ shedId: it.id, tyreId: it.tyreId, rimId: it.rimId, sizeIndex: shedSizeIndex(it, picks), look: it.look ? { ...wallet.look, ...it.look } : wallet.look, ...tuneOf() });
-  if (it.kind === 'rim') return specFor({ shedId: t.id, tyreId: t.tyreId, rimId: it.id, sizeIndex: shedSizeIndex(t, picks), look: { ...wallet.look, ...(t.look || {}) }, ...tuneOf() });
-  return specFor({ shedId: t.id, tyreId: t.tyreId, rimId: prog.rims[t.id] || t.rimId, sizeIndex: shedSizeIndex(t, picks), look: { ...wallet.look, ...(t.look || {}), [it.slot]: it.id }, ...tuneOf() });
-}
-function tuneOf() { const s = throwSelection(prog, picks, '', undefined); return { psi: s.psi, weights: s.weights }; }
-function shedModel() {
-  const items = shedView.items, it = items[shedView.i];
-  const spec = shedSpecFor(it);
-  const owns = shedOwns(it), on = shedEquipped(it);
-  // (Release Phase 2: nothing is locked. Tyres and rims are free and fit on one tap; only looks cost Lug-Nuts)
-  const tuning = shedView.cat === 'air' || shedView.cat === 'weights';
-  const actionLabel = tuning || on ? 'Equipped' : it.kind === 'tyre' ? 'Fit tyre' : it.kind === 'rim' ? 'Fit rim' : owns ? 'Wear' : 'Buy';
-  const cta = tuning || on ? { label: 'EQUIPPED ✓ · BACK TO HILL', kind: 'on' } : it.kind !== 'look' ? { label: actionLabel.toUpperCase(), kind: 'equip' } : owns ? { label: 'WEAR', kind: 'equip' }
-    : wallet.credits >= it.price ? { label: `BUY — ${it.price} LUG-NUTS`, kind: 'buy', price: it.price } : { label: `BUY — ${it.price} LUG-NUTS (need ${it.price - wallet.credits} more)`, kind: 'poor', price: it.price };
-  const cats = [{ id: 'tyre', label: 'Tyre' }, { id: 'rim', label: 'Rim' }, { id: 'air', label: 'Air' }, { id: 'weights', label: 'Weights' }, { id: 'look', label: 'Looks' }];
-  const dial = shedView.cat === 'air' ? 'pressure' : shedView.cat === 'weights' ? 'balance' : '';
-  const perk = shedView.cat === 'air' ? 'Air pressure: soft grips and bounces less, hard rolls further' : shedView.cat === 'weights' ? 'Weights: lead on the rim, for a wobble or a wheelie' : it.perk || '';
-  return { cats, cat: shedView.cat, dial, title: it.name, perk, index: shedView.i, count: items.length, stats: shedStats(spec), cta, actionLabel,
-    tune: { show: unlocked(prog, 'proTune'), pressure: picks.pressure, balance: picks.balance }, spec };
-}
+// ---- the Tyre Shed (Release Phase 3): the five-bench workshop, game/shedBench.js; the wheel on its stand in the studio ----
+function shedCtx() { return { prog, picks, view: shedView, wallet, specFor, mp: mpFlow ? { garageLabel: mpFlow.garageLabel || 'Pick a launch spot' } : null }; }
 function shedShow(sound = true) {
-  const m = shedModel();
+  const m = shedModel(shedCtx());
   shell.showShed(m);
   // the wheel on the axle: built again only when it is another wheel
-  const key = `${m.spec.name}|${m.spec.rimId}|${JSON.stringify(m.spec.visual && [m.spec.visual.tyreColor, m.spec.visual.sidewallColor, m.spec.visual.brand, m.spec.visual.rimPaint, m.spec.visual.treadArt])}|${m.spec.mass.toFixed(2)}|${JSON.stringify(m.spec.model)}|${modelIds().length}`;   // (and again once late models arrive)
-  if (key !== shedView.key) {
-    shedView.key = key;
-    const old = bench.mount(buildWheelMesh(m.spec), m.spec.outerRadius);
-    if (old) disposeWheel(old);
+  const spec = m.spec;
+  if (spec) {
+    const key = `${spec.name}|${spec.sizeIndex}|${spec.rimId}|${JSON.stringify(spec.visual && [spec.visual.tyreColor, spec.visual.sidewallColor, spec.visual.brand, spec.visual.rimPaint, spec.visual.treadArt])}|${JSON.stringify(m.selection.look)}|${spec.mass.toFixed(2)}|${JSON.stringify(spec.model)}|${modelIds().length}`;   // (and again once late models arrive)
+    if (key !== shedView.key) {
+      shedView.key = key;
+      const old = bench.mount(buildWheelMesh(spec), spec.outerRadius);
+      if (old) disposeWheel(old);
+    }
   }
   if (sound) { sfx.thud(0.3); haptics.play('ui', 0.4); }
 }
-/** cat: the bench to open on ('tyre' unless asked: the Lug-Nut pill opens 'look'). */
-function openShed(cat = 'tyre') {
-  const from = state;
+/** tab: the bench to open on ('tyre' unless asked: the Lug-Nut pill opens 'shop'; 'look' and 'weights' are old names). */
+function openShed(tab = 'tyre') {
   menuOpen = false;
   touch.setMode('shed');
   if (aimPath) aimPath.hide();
   if (wheel) wheel.visible = false;
   clearSpot();
-  shedView.cat = ['tyre', 'rim', 'air', 'weights', 'look'].includes(cat) ? cat : 'tyre'; shedView.items = shedItems(shedView.cat);
-  shedView.i = Math.max(0, shedView.items.findIndex((x) => shedEquipped(x)));
+  Object.assign(shedView, freshShedView(prog, tab));
   enterStudio();
   shedView.key = '';
   state = 'shed';
   shedShow(false);
   // (the camera cuts to the studio: a spring from the pad would fly it 600 m up through whatever is in the way)
-  bench.view(shellEye, shellLook, camera.aspect);
+  bench.view(shellEye, shellLook, camera.aspect, viewFov(48, camera.aspect));
   rig.shellSnap(shellEye, shellLook);
-  void from;
   sfx.whoosh(0.3); haptics.play('ui', 0.3);
   syncShell();
 }
-function shedCycle(d) {
-  const n = shedView.items.length;
-  shedView.i = (shedView.i + d + n) % n;
-  bench.flick(d * 6);
-  shedShow(true);
-}
-function shedCategory(id) {
-  shedView.cat = id; shedView.items = shedItems(id);
-  shedView.i = Math.max(0, shedView.items.findIndex((x) => shedEquipped(x)));
-  shedShow(true);
-}
-function shedAction() {
-  const it = shedView.items[shedView.i];
-  if (!it) return;
-  if (shedEquipped(it)) { closeShed(); return; }
-  if (!shedOwns(it)) {
-    // (only looks are ever bought: tyres and rims are free)
-    if (it.kind !== 'look' || !wallet.buy(it.id)) { sfx.thud(0.25); haptics.play('ui', 0.3); shell.toast(`Need ${Math.max(0, it.price - wallet.credits)} more Lug-Nuts`, 1400); return; }
-    sfx.ding(2); sfx.ui('rare'); haptics.play('best', 0.6);
-    shell.toast(`Bought: ${it.name}`, 1400);
-  }
-  // equip
-  if (it.kind === 'tyre') prog.equipped = it.id;
-  else if (it.kind === 'rim') prog.rims[shedTyre(prog.equipped).id] = it.id;
-  else wallet.wear(it.id);
-  saveProg(); refreshWallet();
-  sfx.ui('pop'); haptics.play('ui', 0.6);
-  bench.flick(10);
+/** One tap in the Shed (shedBench.js shedApply): kind 'tab' | 'cat' | 'tyre' | 'size' | 'rim' | 'psi' | 'psiDone' |
+ *  'usual' | 'weight' | 'amount' | 'slot' | 'item' | 'buy'. Returns what changed, or null when it was refused. */
+function shedPick(kind, value) {
+  if (state !== 'shed') return null;
+  if (kind === 'psiDone') { savePicks(safeStore, picks); guard('sound', () => { sfx.ui('pop'); haptics.play('ui', 0.3); }); return { picks: true }; }
+  const r = shedApply(shedCtx(), kind, value);
+  if (!r) { guard('sound', () => { sfx.thud(0.2); haptics.play('ui', 0.2); }); return null; }
+  if (r.prog) saveProg();
+  if (r.picks && kind !== 'psi') savePicks(safeStore, picks);
+  if (r.look || r.sound === 'buy') refreshWallet();
+  guard('sound', () => {
+    if (r.sound === 'buy') { sfx.ding(2); sfx.ui('rare'); haptics.play('best', 0.6); shell.toast(`Bought: ${(cosmeticById(r.bought) || {}).name || ''}`, 1400); }
+    else if (r.sound === 'no') { sfx.thud(0.25); haptics.play('ui', 0.3); }
+    else if (kind === 'psi') haptics.play('ui', 0.08);
+    else { sfx.ui('pop'); haptics.play('ui', r.sound === 'tab' ? 0.3 : 0.5); }
+  });
+  if (r.wheel && (kind === 'tyre' || kind === 'cat' || kind === 'size' || kind === 'rim' || kind === 'buy' || kind === 'item')) bench.flick(kind === 'tyre' || kind === 'cat' ? 8 : 4);
   shedShow(false);
+  return r;
 }
+/** The next (d = 1) or last (d = -1) Shed tyre on the axle (a fast sideways swipe on the wheel; scripted checks). */
+function shedCycle(d) {
+  const i = SHED_TYRES.findIndex((t) => t.id === prog.equipped);
+  const n = SHED_TYRES.length;
+  return shedPick('tyre', SHED_TYRES[((i < 0 ? 0 : i) + (d < 0 ? -1 : 1) + n) % n].id);
+}
+/** Open a bench: 'tyre' | 'rim' | 'air' | 'lead' | 'shop' (and the old 'weights', 'look'). */
+function shedCategory(id) { return shedPick('tab', shedTabId(id)); }
 // The Shed is a studio of its own high in the sky (render/shellProps.js STUDIO): the world below is hidden while it is
 // open, and the camera's near plane is the studio's, so no hill, cutting or prop can ever come between it and the wheel.
 let studioHidden = null;
@@ -1196,17 +1157,11 @@ function leaveStudio() {
 }
 function closeShed() {
   if (state !== 'shed') return;
+  shedView.trying = null;         // (a look tried on and not bought never goes onto the hill)
   leaveStudio();
   if (mpFlow) { const f = mpFlow; f.onGarageNext(throwSelection(prog, picks, (site || terrain.launchSites[0]).id, wallet.look)); return; }
   goReady(false);       // (a cut back to the pad, as the way in was a cut: no flight down from the studio)
 }
-function onTune(k, v) {
-  if (k === 'pressure') picks.pressure = v; else picks.balance = v;
-  savePicks(safeStore, picks);
-  sfx.ui('pop'); haptics.play('ui', 0.35);
-  shedShow(false);
-}
-
 // ---- the ridge overlook: a diorama of the place, a signpost at each spot ----
 const AREA_ORDER = ['awhitu', 'kenepuru', 'kumano', 'ghandruk'];
 function overlookModel() {
@@ -1375,7 +1330,7 @@ function setupUi() {
   shell = new Shell({ root, art: { lugnut: BADGE_ART.lugnut, tyre: TAB_ART.tyre }, on: {
     onGear: () => { if (state === 'run' && !mpOn()) pauser.request('button'); else openGear('home'); },
     onGearClose: () => closeGear('x'),
-    onLugNuts: () => { if (state === 'aim' && !mpOn()) openShed('look'); else { shell.toast('The Shed opens from the pad', 1200); sfx.thud(0.2); haptics.play('ui', 0.2); } },
+    onLugNuts: () => { if (state === 'aim' && !mpOn()) openShed('shop'); else { shell.toast('The Shed opens from the pad', 1200); sfx.thud(0.2); haptics.play('ui', 0.2); } },
     onSettingsExit: (mode, why) => settingsModal.exit(why),
     onSound: () => sfx.ui('pop'),
     onSetting: (k, v) => onGearSetting(k, v),
@@ -1401,11 +1356,8 @@ function setupUi() {
       setRamps(selection.siteId, picks.ramps, null); selection.ramps = picks.ramps;
       sfx.thud(0.4); haptics.play('ui', 0.5); refreshRampButton(true);
     },
-    onShedAction: () => shedAction(),
+    onShedPick: (k, v) => shedPick(k, v),
     onShedClose: () => closeShed(),
-    onShedCycle: (d) => shedCycle(d),
-    onShedCategory: (id) => shedCategory(id),
-    onTune: (k, v) => onTune(k, v),
     onOverlookBack: () => closeOverlook(),
     onBiome: (id) => overlookBiome(id),
     onPin: (id) => overlookPick(id),
@@ -1562,7 +1514,7 @@ function goShortcut() {
   }
   if (params.get('menu') === '1' && state === 'aim') openMenu();
   const sh = params.get('shell') || (go === 'garage' || go === 'shop' ? 'shed' : go === 'sites' ? 'overlook' : '');
-  if (sh === 'shed') openShed();
+  if (sh === 'shed') openShed(go === 'shop' ? 'shop' : params.get('bench') || 'tyre');      // (?bench=tyre|rim|air|lead|shop)
   else if (sh === 'overlook') openOverlook();
   else if (sh === 'end') { launch({ power: 0.85, aimYaw: 0, loft: 0.05, tilt: 0, yawOffset: 0, spin: 0.6, style: 'roll' }); playOut(); }
   else if (sh === 'gear') openGear('home');
@@ -3135,7 +3087,7 @@ function frame(now) {
   } else if (state === 'shed' && bench) {
     // SHED_WORKBENCH: the camera springs to the wheel on its axle stand (0.55 s, critically damped)
     bench.update(realDt);
-    bench.view(shellEye, shellLook, camera.aspect);
+    bench.view(shellEye, shellLook, camera.aspect, viewFov(48, camera.aspect));
     rig.shell(dt, realDt, shellEye, shellLook, 48);
     shadowTarget.copy(bench.mesh.position); focus.copy(bench.mesh.position);
   } else if (state === 'overlook' && pins) {
@@ -3359,7 +3311,7 @@ function demoResult({ records = 2, feat = FEAT_TABLE[0] && FEAT_TABLE[0].id, pb 
     for (const [k, v] of keep) { try { if (v === null) localStorage.removeItem(k); else safeStore.setItem(k, v); } catch (_) {} }
   }
 }
-window.__tyre = { bootMarks, aimAt(x, z) { if (state !== 'aim') return null; setSpot({ x, y: terrain.heightAt(x, z), z }); return spotFinish(); }, get spot() { return spot ? { ...spot, answer: spotAnswer, solving: !!spotJob, marker: spotMarker.state, pending: !!spotPending, swipePower: spotSwipe } : null; }, pickSpot, setAimMode(m) { if (m !== 'spot') clearSpot(); }, get spotLaunchWaiting() { return !!spotLaunch; }, loadArea, buildings() { return props.wrecks ? props.wrecks.list.map((w) => ({ id: w.id, name: w.name, x: w.x, y: w.y, z: w.z, r: w.r, top: w.top, J: w.J, down: w.down })) : []; }, wreck(id, dx = 0, dz = 1) { return props.wrecks ? props.wrecks.force(id, dx, dz) : null; }, failNextBuild() { failNextBuild = true; }, get area() { return areaId; }, get worldBusy() { return worldBusy; }, hill() { return { colliders: props.colliders.length, puppet: props.puppet, broken: brokenOn(props) }; }, get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, get myLook() { return myLook; }, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppetOn; }, setRamps, swivelRamp, setRampLevel, rampHit, setAim(y) { if (state !== 'aim' || !Number.isFinite(y)) return null; aimYaw = y; turnAim(); return aimYaw; }, get rampLevel() { return stands[0] ? stands[0].level : rampChoice; }, get rampChoice() { return rampChoice; }, get stands() { return stands; }, edgeWall() { const W = props.edgeWall; return W ? { ...EDGE_WALL, pieces: W.pieces.length, broken: W.pieces.filter((c) => c.broken).length, gates: W.gates, triangles: W.triangles } : null; }, get rampSet() { return rampSet; }, get rampScreen() { return { ...rampScreen, q: [...rampScreen.q] }; }, ceilingAt, get camDucked() { return rig ? rig.ducked : false; }, get runEnd() { return runEnd; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get shell() { return shell; }, get shellState() { return shellM ? shellM.state : null; }, get shellLog() { return shellM ? shellM.log.slice() : []; }, get touch() { return touch; }, get prog() { return prog; }, setProg(o) { prog = { ...prog, ...o }; saveProg(); refreshWallet(); shellKey = -1; syncShell(); return prog; }, get picks() { return picks; }, openShed, closeShed, openMenu, closeMenu, get menuOpen() { return menuOpen; }, shedCycle, shedCategory, shedAction, openOverlook, closeOverlook, overlookPick, overlookBiome, openGear, closeGear, rollAgain, goReady, get bench() { return bench; }, get pins() { return pins; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get settings() { return settings; }, setShake, setMusic, changeSetting, get haptics() { return haptics; }, get timeFx() { return timeFx; }, get speedLines() { return speedLines; }, get throws() { return throwCount(); }, overrideThrows, get music() { return music; }, get voice() { return voice; }, get games() { return games; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get scenery() { return cutouts ? { kinds: cutouts.userData.scenery, triangles: cutouts.userData.triangles } : null; }, sceneryAt(id, i) { return cutouts ? cutouts.userData.at(id, i) : null; }, get tracks() { return tracks; }, get limits() { return limits; }, startAim, startDaily, get daily() { return daily; }, launch, finishRun, pause: () => pauser.request('test'), resume: () => pauser.resume(), get paused() { return pauser.paused; }, get about() { return aboutSec; }, playOut, bestBit: () => startBestBit(), stopBestBit, get bestBitInfo() { return { on: bestBit.on, t: bestBit.t, moment: bestBit.m, taped: tape.n, calm: !!bestBit.calm }; }, snapshot, demoResult, shareThrow, get shareCanvas() { return shareCanvas; }, hold(on = true) { holdSim = !!on; }, get veil() { return veilEl ? veilEl.className : ''; }, get ambience() { return { sea: seaK, wait: sheepCalls.wait, on: !pauser.paused }; }, snapAmbience, get perf() { return perf; }, get particles() { return particles; }, get sfx() { return sfx; }, get wheel() { return wheel; }, get baked() { return baked; }, get contact() { return contact; }, get flashLights() { return flashLights; }, get ribbon() { return ribbon ? { shown: ribbon.shown, visible: ribbon.mesh.visible, color: ribbon.material.color.getHex() } : null; }, get models() { return modelsUsed; }, setNight, get night() { return night; } };
+window.__tyre = { bootMarks, aimAt(x, z) { if (state !== 'aim') return null; setSpot({ x, y: terrain.heightAt(x, z), z }); return spotFinish(); }, get spot() { return spot ? { ...spot, answer: spotAnswer, solving: !!spotJob, marker: spotMarker.state, pending: !!spotPending, swipePower: spotSwipe } : null; }, pickSpot, setAimMode(m) { if (m !== 'spot') clearSpot(); }, get spotLaunchWaiting() { return !!spotLaunch; }, loadArea, buildings() { return props.wrecks ? props.wrecks.list.map((w) => ({ id: w.id, name: w.name, x: w.x, y: w.y, z: w.z, r: w.r, top: w.top, J: w.J, down: w.down })) : []; }, wreck(id, dx = 0, dz = 1) { return props.wrecks ? props.wrecks.force(id, dx, dz) : null; }, failNextBuild() { failNextBuild = true; }, get area() { return areaId; }, get worldBusy() { return worldBusy; }, hill() { return { colliders: props.colliders.length, puppet: props.puppet, broken: brokenOn(props) }; }, get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, get myLook() { return myLook; }, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppetOn; }, setRamps, swivelRamp, setRampLevel, rampHit, setAim(y) { if (state !== 'aim' || !Number.isFinite(y)) return null; aimYaw = y; turnAim(); return aimYaw; }, get rampLevel() { return stands[0] ? stands[0].level : rampChoice; }, get rampChoice() { return rampChoice; }, get stands() { return stands; }, edgeWall() { const W = props.edgeWall; return W ? { ...EDGE_WALL, pieces: W.pieces.length, broken: W.pieces.filter((c) => c.broken).length, gates: W.gates, triangles: W.triangles } : null; }, get rampSet() { return rampSet; }, get rampScreen() { return { ...rampScreen, q: [...rampScreen.q] }; }, ceilingAt, get camDucked() { return rig ? rig.ducked : false; }, get runEnd() { return runEnd; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get shell() { return shell; }, get shellState() { return shellM ? shellM.state : null; }, get shellLog() { return shellM ? shellM.log.slice() : []; }, get touch() { return touch; }, get prog() { return prog; }, setProg(o) { prog = { ...prog, ...o }; saveProg(); refreshWallet(); shellKey = -1; syncShell(); return prog; }, get picks() { return picks; }, openShed, closeShed, openMenu, closeMenu, get menuOpen() { return menuOpen; }, shedCycle, shedCategory, shedPick, get shedView() { return { ...shedView }; }, openOverlook, closeOverlook, overlookPick, overlookBiome, openGear, closeGear, rollAgain, goReady, get bench() { return bench; }, get pins() { return pins; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get settings() { return settings; }, setShake, setMusic, changeSetting, get haptics() { return haptics; }, get timeFx() { return timeFx; }, get speedLines() { return speedLines; }, get throws() { return throwCount(); }, overrideThrows, get music() { return music; }, get voice() { return voice; }, get games() { return games; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get scenery() { return cutouts ? { kinds: cutouts.userData.scenery, triangles: cutouts.userData.triangles } : null; }, sceneryAt(id, i) { return cutouts ? cutouts.userData.at(id, i) : null; }, get tracks() { return tracks; }, get limits() { return limits; }, startAim, startDaily, get daily() { return daily; }, launch, finishRun, pause: () => pauser.request('test'), resume: () => pauser.resume(), get paused() { return pauser.paused; }, get about() { return aboutSec; }, playOut, bestBit: () => startBestBit(), stopBestBit, get bestBitInfo() { return { on: bestBit.on, t: bestBit.t, moment: bestBit.m, taped: tape.n, calm: !!bestBit.calm }; }, snapshot, demoResult, shareThrow, get shareCanvas() { return shareCanvas; }, hold(on = true) { holdSim = !!on; }, get veil() { return veilEl ? veilEl.className : ''; }, get ambience() { return { sea: seaK, wait: sheepCalls.wait, on: !pauser.paused }; }, snapAmbience, get perf() { return perf; }, get particles() { return particles; }, get sfx() { return sfx; }, get wheel() { return wheel; }, get baked() { return baked; }, get contact() { return contact; }, get flashLights() { return flashLights; }, get ribbon() { return ribbon ? { shown: ribbon.shown, visible: ribbon.mesh.visible, color: ribbon.material.color.getHex() } : null; }, get models() { return modelsUsed; }, setNight, get night() { return night; } };
 
 boot().catch(err => {
   console.error(err);

@@ -158,13 +158,14 @@ test('the throw selection: the equipped tyre, its rim, the spot, and Pro Tune on
   // (1.35: Air and Weights are in the Shed from Rank 1)
   const hi = throwSelection(cleanProgress({ rank: 1, equipped: 'roadRadial' }), picks, 'x');
   assert.deepEqual([hi.tyreId, hi.rimId, hi.siteId, hi.ramps], ['car', 'alloy', 'trig', true]);
+  // (Release Phase 3: an old save's dial stops are read into the Air slider and the Lead chips)
   assert.equal(hi.psi, PRESSURE_PSI[0]);
-  assert.deepEqual(hi.weights, { ...BALANCE[4] });
+  assert.deepEqual(hi.weights, { kind: BALANCE[4].kind, amount: 0.5 }, 'Wild wobble: wobbly, the nearest amount (0.35 -> Ridiculous)');
   const ww = throwSelection(cleanProgress({ rank: 5, sandbox: true, equipped: 'whitewall', owned: ['tyre:whitewall'] }), cleanPicks({}), 'x', { tread: 'tread.stock' });
   assert.equal(ww.look.wall, 'wall.whitewall');
   assert.equal(ww.siteId, 'x', 'no saved spot: the one handed in');
   // (Release Phase 1: picks also carry the sizes picked in the shed, per shed tyre; none here)
-  assert.deepEqual(cleanPicks({ pressure: 99, balance: -4, siteId: 7 }), { siteId: null, ramps: false, pressure: 4, balance: 0, sizes: {} });
+  assert.deepEqual(cleanPicks({ pressure: 99, balance: -4, siteId: 7 }), { siteId: null, ramps: false, psi: PRESSURE_PSI[4], weightKind: 'none', weightAmount: 0.2, sizes: {} });
   assert.equal(hi.sizeIndex, 1, 'the Ute Radial is thrown at 205/55R16');
 });
 
@@ -195,4 +196,54 @@ test('Lug-Nuts reward medals and the daily on top of the throw pay; the old amou
   assert.equal(creditsFor(300, { medal: 'platinum' }), 1, 'an unknown medal pays nothing extra');
   assert.equal(creditsFor(0, { medal: 'gold', daily: true }), 0, 'no score, no bonus');
   assert.equal(creditsFor(NaN, { medal: 'gold' }), 0);
+});
+
+test('Phase 3: the Air slider (psi 0.33..1.6) and the Lead chips (weightKind, weightAmount) are kept, range-checked, migrated and thrown', async () => {
+  const { cleanPicks: clean, throwSelection: sel, savePicks, loadPicks, PICKS_KEY } = await import('../js/game/selection.js');
+  const { makeCode, readCode, applyCode } = await import('../js/game/progressCode.js');
+  const prog = cleanProgress({ equipped: 'tractorLug' });
+  for (const [psi, want] of [[0.33, 0.33], [0.5, 0.5], [1, 1], [1.37, 1.37], [1.6, 1.6], [9, 1.6], [0.01, 0.33], [NaN, 1], ['1.2', 1], [undefined, 1]]) {
+    const p = clean({ psi });
+    assert.equal(p.psi, want, `psi ${psi}`);
+    assert.equal(sel(prog, p, 'x').psi, want);
+  }
+  for (const [k, a, want] of [['balanced', 0.05, { kind: 'balanced', amount: 0.05 }], ['lopsided', 0.2, { kind: 'lopsided', amount: 0.2 }], ['wobble', 0.5, { kind: 'wobble', amount: 0.5 }],
+    ['wobble', 0.3, { kind: 'wobble', amount: 0.2 }], ['bogus', 0.5, undefined], ['none', 0.5, undefined]]) {
+    assert.deepEqual(sel(prog, clean({ weightKind: k, weightAmount: a }), 'x').weights, want, `${k} ${a}`);
+  }
+  // an old save (the 1.35 dials) is read once into the new fields; a new save keeps them
+  const old = clean({ pressure: 3, balance: 3 });
+  assert.deepEqual([old.psi, old.weightKind, old.weightAmount], [1.25, 'lopsided', 0.2]);
+  assert.ok(!('pressure' in old) && !('balance' in old));
+  assert.equal(clean({ psi: 0.7, pressure: 4 }).psi, 0.7, 'the slider wins over an old dial');
+  // round trips: storage, and a progress code to another phone
+  const mem = () => { const m = new Map(); return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) }; };
+  const a = mem(), b = mem();
+  const picks = clean({ siteId: 'trig', psi: 1.42, weightKind: 'wobble', weightAmount: 0.05, sizes: { tractorLug: 3, dumpTruck: 2 } });
+  savePicks(a, picks);
+  assert.deepEqual(loadPicks(a), picks);
+  applyCode(b, readCode(makeCode(a)).data);
+  assert.deepEqual(loadPicks(b), picks);
+  const t = sel(prog, loadPicks(b), 'x');
+  assert.deepEqual([t.psi, t.weights, t.sizeIndex], [1.42, { kind: 'wobble', amount: 0.05 }, 3]);
+  assert.ok(JSON.parse(a.getItem(PICKS_KEY)).psi === 1.42);
+});
+
+test('Phase 3: the Shed bench catalogue: every Shed tyre filed under a kind, the 7-bar sheet from a real spec', async () => {
+  const { shedCategories, shedTyresIn, telemetry, hillOMeter, rimChoicesFor, sizesOf } = await import('../js/game/shedBench.js');
+  const filed = shedCategories().flatMap((c) => shedTyresIn(c.id).map((t) => t.id));
+  assert.deepEqual([...filed].sort(), SHED_TYRES.map((t) => t.id).sort());
+  assert.deepEqual(shedTyresIn('car').map((t) => t.name).filter((n) => /Ute Radial|Whitewall/.test(n)), ['Ute Radial', 'Whitewall Cruiser']);
+  for (const t of SHED_TYRES) {
+    assert.ok(sizesOf(t).length >= 2, t.id);
+    assert.ok(rimChoicesFor(t).length >= 1, t.id);
+    const rows = telemetry(buildWheelSpec(t.tyreId, t.rimId, t.sizeIndex || 0));
+    assert.equal(rows.length, 7);
+    for (const r of rows) assert.ok(r.f >= 0 && r.f <= 1 && typeof r.value === 'string', `${t.id} ${r.id}`);
+  }
+  const bike = hillOMeter(buildWheelSpec('kidsBike', 'bikeSpoked', 0)), dump = hillOMeter(buildWheelSpec('dumpTruck', 'tractorSteel', 2));
+  assert.ok(dump.heft > bike.heft && dump.roll > bike.roll);
+  assert.match(telemetry(buildWheelSpec('dumpTruck', 'tractorSteel', 2))[5].value, / t$/, 'a dump truck tyre weighs tonnes');
+  assert.equal(telemetry(buildWheelSpec('forklift', 'steel', 0))[6].value, 'Solid');
+  assert.equal(telemetry(null)[0].value, '—');
 });
