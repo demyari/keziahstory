@@ -117,6 +117,16 @@ const tube = (rt, rb, h, seg = 6) => new THREE.CylinderGeometry(rt, rb, h, seg, 
 const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
 const puffG = new THREE.IcosahedronGeometry(1, 0);
 
+const _ba = new THREE.Vector3(), _bd = new THREE.Vector3(), _bq = new THREE.Quaternion(), _bup = new THREE.Vector3(0, 1, 0), _bs = new THREE.Vector3(1, 1, 1);
+/** A bough: an open tube from a to b ([x, y, z]), r0 thick at a, r1 at b, seg sides; noted in wood (for the tests). */
+function bough(g, wood, a, b, r0, r1, color, seg = 5) {
+  _ba.set(a[0], a[1], a[2]); _bd.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+  const len = _bd.length();
+  _bq.setFromUnitVectors(_bup, _bd.normalize());
+  g.add(tube(r1, r0, len, seg), new THREE.Matrix4().compose(_ba, _bq, _bs), color);
+  wood.push({ a, b, r0, r1 });
+}
+
 /** A leaf or blade: a flat 3-sided cone leaning out by `lean` radians toward `dir`, from (x, y, z). */
 function blade(g, x, y, z, w, len, lean, dir, color, flat = 0.35) {
   g.add(cone(w, len), mat(x, y, z, lean, dir, 0, 1, 1, flat), color);
@@ -144,39 +154,54 @@ const MODELS = {
   },
   cabbageTree() {
     // tī kōuka: a slim grey trunk forking near the top, each fork ending in a big round burst of long thin leaves
-    const g = new GeoBuilder();
+    const g = new GeoBuilder(), wood = [{ a: [0, 0, 0], b: [0, 0.62, 0], r0: 0.035, r1: 0.02 }], foliage = [];
     const bark = 0x7a6c5a, leaf = 0x7a8a3a, leaf2 = 0x9aa64e, dead = 0xb59a62;
     g.add(tube(0.02, 0.035, 0.62), mat(0, 0, 0), bark);
     for (const [bx, bz, h] of [[0.11, 0.03, 0.8], [-0.09, -0.06, 0.76]]) {
       const len = Math.hypot(bx, bz, h - 0.6);
+      // (the fork runs from inside the trunk's top right to the middle of its burst of leaves)
       g.add(tube(0.014, 0.02, len), mat(0, 0.6, 0, Math.atan2(Math.hypot(bx, bz), h - 0.6), Math.atan2(bx, bz), 0), bark);
+      wood.push({ a: [0, 0.6, 0], b: [bx, h, bz], r0: 0.02, r1: 0.014 });
+      foliage.push({ c: [bx, h, bz], r: 0.22 });
       for (let i = 0; i < 22; i++) {
         const a = i * 2.39996, up = -0.75 + (i + 0.5) / 22 * 1.7;                // spread over most of a ball
         blade(g, bx, h, bz, 0.014, 0.22, Math.acos(Math.max(-0.95, Math.min(0.95, up))), a, up < -0.4 ? dead : i % 2 ? leaf : leaf2, 0.4);
       }
     }
-    return { g, ao: 0.5, crown: [0, 0.8, 0, 0.24] };
+    return { g, ao: 0.5, crown: [0, 0.8, 0, 0.24], wood, foliage };
   },
   punga() {
     const g = new GeoBuilder();
     g.add(tube(0.04, 0.06, 0.78, 6), mat(0, 0, 0), 0x3e3026);
+    // (the crown bursts from 0.76, inside the top of the trunk)
+    const wood = [{ a: [0, 0, 0], b: [0, 0.78, 0], r0: 0.06, r1: 0.04 }], foliage = [{ c: [0, 0.76, 0], r: 0.36 }];
     // the crown: fronds arching out and down from the top
     for (let i = 0; i < 9; i++) {
       const a = i * (Math.PI * 2 / 9);
       blade(g, 0, 0.76, 0, 0.07, 0.36, 1.0 + (i % 2) * 0.18, a, i % 2 ? 0x3f6b2c : 0x4f7d34, 0.12);
       blade(g, Math.sin(a) * 0.2, 0.86, Math.cos(a) * 0.2, 0.05, 0.25, 1.9, a, 0x47732f, 0.12);
     }
-    return { g, ao: 0.5, crown: [0, 0.82, 0, 0.3] };
+    return { g, ao: 0.5, crown: [0, 0.82, 0, 0.3], wood, foliage };
   },
   pohutukawa() {
-    const g = new GeoBuilder();
-    g.add(tube(0.05, 0.09, 0.42, 6), mat(0, 0, 0, 0, 0, 0.12), 0x5c4636);
-    g.add(tube(0.035, 0.05, 0.32, 5), mat(0.04, 0.3, 0, 0, 0, -0.6), 0x5c4636);
-    const green = 0x2f5a2a, green2 = 0x3a6a30, red = 0xc0262a;
+    const g = new GeoBuilder(), bark = 0x5c4636;
+    g.add(tube(0.05, 0.09, 0.42, 6), mat(0, 0, 0, 0, 0, 0.12), bark);
+    g.add(tube(0.035, 0.05, 0.32, 5), mat(0.04, 0.3, 0, 0, 0, -0.6), bark);
+    // (the trunk leans to -x a little, its top near (-0.05, 0.42); the first bough goes off to the +x puff)
+    const wood = [{ a: [0, 0, 0], b: [-0.05, 0.42, 0], r0: 0.09, r1: 0.05 }, { a: [0.04, 0.3, 0], b: [0.22, 0.56, 0], r0: 0.05, r1: 0.035 }];
+    // Phase 5: crooked boughs (two pieces, with a kink) out of the trunk's top into the -x, +z and -z puffs and up into
+    // the top one, so that no puff floats over the trunk
+    const top = [-0.04, 0.38, 0];
+    for (const [kx, ky, kz, ex, ey, ez] of [[-0.13, 0.47, 0.03, -0.22, 0.55, -0.04], [0.04, 0.48, 0.1, 0.05, 0.57, 0.22], [-0.08, 0.49, -0.1, -0.04, 0.59, -0.22], [0.03, 0.58, -0.03, 0.02, 0.78, 0.02]]) {
+      bough(g, wood, top, [kx, ky, kz], 0.04, 0.03, bark);
+      bough(g, wood, [kx, ky, kz], [ex, ey, ez], 0.03, 0.018, bark);
+    }
+    const green = 0x2f5a2a, green2 = 0x3a6a30, red = 0xc0262a, foliage = [];
     for (const [x, y, z, r] of [[0, 0.62, 0, 0.3], [0.24, 0.56, 0.08, 0.22], [-0.24, 0.55, -0.05, 0.23], [0.05, 0.58, 0.24, 0.2], [-0.04, 0.6, -0.24, 0.21], [0.02, 0.8, 0.02, 0.2]]) {
       g.add(puffG, mat(x, y, z, 0, x * 3, 0, r, r * 0.72, r), green, (f) => (f % 3 === 0 ? red : f % 4 === 1 ? green2 : null));
+      foliage.push({ c: [x, y, z], r: [r, r * 0.72, r] });
     }
-    return { g, ao: 0.45, crown: [0, 0.62, 0, 0.36] };
+    return { g, ao: 0.45, crown: [0, 0.62, 0, 0.36], wood, foliage };
   },
   letterbox() {
     const g = new GeoBuilder();
@@ -252,6 +277,23 @@ export function bakeAO(geo, k = 0.55, crown = null) {
   }
   c.needsUpdate = true;
   return geo;
+}
+
+/**
+ * What a tree kind is made of, scaled as its model is (1 m tall): wood [{ a, b, r0, r1 }] and foliage [{ c, r }] (r a
+ * radius, or [rx, ry, rz]). For the tests (flora-visuals.test.mjs); null for a kind that does not note them.
+ */
+export function sceneryParts(id) {
+  const m = MODELS[id] && MODELS[id]();
+  if (!m || !m.wood) return null;
+  const geo = m.g.build();
+  geo.computeBoundingBox();
+  const top = geo.boundingBox.max.y || 1, k = 1 / top, v = (p) => p.map((q) => q * k);
+  geo.dispose();
+  return {
+    wood: m.wood.map((w) => ({ a: v(w.a), b: v(w.b), r0: w.r0 * k, r1: w.r1 * k })),
+    foliage: m.foliage.map((f) => ({ c: v(f.c), r: Array.isArray(f.r) ? v(f.r) : f.r * k })),
+  };
 }
 
 const cache = new Map();

@@ -15,6 +15,7 @@
 // phone's own count of the hits; the other phone says so (force(), from net/propSync.js). planeFrac() / flyTo() /
 // putPlane() keep the plane in the same part of the sky on both phones.
 import { THREE, GeoBuilder, materials, instanced, mat, clamp } from './util.js';
+import { SHAPES } from './stuff.js';
 
 const HARD = { mu: 0.5, restitution: 0.3, stiffness: 4.0e5, damping: 4.0e3 };
 const SOFT = { mu: 0.6, restitution: 0.2, stiffness: 2.0e4, damping: 2.0e3 };
@@ -44,7 +45,9 @@ export class ExtrasSystem {
     const H = 9.4, L = 8.9;
     const ax = Math.sin(yaw), az = Math.cos(yaw);
     this.fixed.add(new THREE.CylinderGeometry(0.2, 0.42, H, 8), mat(x, gy + H / 2, z), 0xf0f0ec);
-    this.fixed.add(new THREE.BoxGeometry(0.7, 0.7, 2.0), mat(x - ax * 0.2, gy + H, z - az * 0.2, 0, yaw, 0), 0xe4e4e0);
+    const nac = SHAPES.rbox();                                   // (Phase 5: the nacelle bevelled, not a box)
+    this.fixed.add(nac, mat(x - ax * 0.2, gy + H, z - az * 0.2, 0, yaw, 0, 0.7, 0.7, 2.0), 0xe4e4e0);
+    nac.dispose();
     this.fixed.add(new THREE.CylinderGeometry(0.9, 1.1, 0.3, 8), mat(x, gy + 0.15, z), 0x8d8a84);
     const t = { x, z, gy, H, L, yaw, ax, az, hx: x + ax * 0.95, hy: gy + H, hz: z + az * 0.95, ang: (this.turbines.length * 1.3) % 6.283, w: 2.0 + (this.turbines.length % 3) * 0.15, cool: 0, n: 0 };
     t.collider = P.addCollider({
@@ -213,13 +216,18 @@ export class ExtrasSystem {
     }
     if (this.plane) {
       const g = new GeoBuilder(), Y = 0xf2c21a, D = 0x2a2a2e;
-      g.add(new THREE.BoxGeometry(1.1, 1.2, 6.2), mat(0, 0, -0.4), Y);                                // fuselage (nose toward +z)
-      g.add(new THREE.BoxGeometry(0.9, 0.9, 1.4), mat(0, -0.05, 3.2), 0xd8d8d0);                     // cowling
+      // (Phase 5) a fuselage that tapers to the tail, a round cowling and a spinner on the nose, a bubble canopy and a
+      // swept fin (it was boxes)
+      g.add(new THREE.CylinderGeometry(0.6, 0.24, 6.2, 6, 1, false).rotateX(Math.PI / 2), mat(0, 0.05, -0.4, 0, 0, Math.PI / 6, 1, 1.05, 1), Y);   // fuselage (nose toward +z)
+      g.add(new THREE.CylinderGeometry(0.5, 0.6, 1.2, 6, 1, false).rotateX(Math.PI / 2), mat(0, 0.0, 3.3, 0, 0, Math.PI / 6), 0xd8d8d0);         // cowling
+      g.add(new THREE.ConeGeometry(0.24, 0.5, 6, 1, true).rotateX(Math.PI / 2), mat(0, -0.05, 4.1), D);                                         // spinner
       g.add(new THREE.BoxGeometry(11.5, 0.14, 1.7), mat(0, -0.45, 0.6), Y);                          // low wing
-      g.add(new THREE.BoxGeometry(0.9, 0.7, 1.3), mat(0, 0.85, 0.5), 0x9ac8e0);                      // canopy
-      g.add(new THREE.BoxGeometry(1.0, 0.6, 1.4), mat(0, 0.75, 1.7), Y);                             // the hopper in front of it
+      g.add(new THREE.SphereGeometry(0.5, 6, 3, 0, Math.PI * 2, 0, Math.PI / 2), mat(0, 0.5, 0.4, 0, 0, 0, 0.9, 0.85, 1.6), 0x9ac8e0);         // bubble canopy
+      g.add(new THREE.BoxGeometry(1.0, 0.5, 1.3), mat(0, 0.6, 1.8), Y);                              // the hopper in front of it
       g.add(new THREE.BoxGeometry(3.8, 0.1, 1.0), mat(0, 0.15, -3.1), Y);                            // tailplane
-      g.add(new THREE.BoxGeometry(0.1, 1.5, 1.2), mat(0, 0.85, -3.1), Y);                            // fin
+      const fin = new THREE.ExtrudeGeometry(new THREE.Shape([[-0.55, 0], [0.75, 0], [-0.15, 1.5], [-0.75, 1.5]].map(([z, y]) => new THREE.Vector2(z, y))), { depth: 0.1, bevelEnabled: false });
+      g.add(fin.translate(0, 0, -0.05).rotateY(-Math.PI / 2), mat(0, 0.15, -3.3), Y);               // swept fin (its leading edge raked back)
+      fin.dispose();
       g.add(new THREE.BoxGeometry(11.5, 0.05, 0.3), mat(0, -0.5, 1.6), D);                           // stripe
       for (const x of [-1.5, 1.5]) { g.add(new THREE.BoxGeometry(0.1, 0.9, 0.1), mat(x, -0.95, 1.0), D); g.add(new THREE.CylinderGeometry(0.32, 0.32, 0.2, 8).rotateZ(Math.PI / 2), mat(x, -1.4, 1.0), D); }
       const pl = this.plane;
@@ -244,7 +252,9 @@ export class ExtrasSystem {
       lathe.dispose();
       b.env = new THREE.Mesh(eg.build(), M.lambertDouble);
       const bg = new GeoBuilder();
-      bg.add(new THREE.BoxGeometry(1.5, 1.2, 1.5), mat(0, 1.2, 0), 0x8a6a45);
+      const bk = SHAPES.rbox();                                  // (Phase 5: the wicker basket bevelled)
+      bg.add(bk, mat(0, 1.2, 0, 0, 0, 0, 1.5, 1.2, 1.5), 0x8a6a45);
+      bk.dispose();
       bg.add(new THREE.BoxGeometry(1.6, 0.12, 1.6), mat(0, 1.82, 0), 0x5d4630);
       bg.add(new THREE.BoxGeometry(0.4, 0.3, 0.4), mat(0, 2.5, 0), 0x9aa0a6);
       for (const [x, z] of [[0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]]) bg.add(new THREE.CylinderGeometry(0.03, 0.03, 1.0, 4), mat(x * 0.95, 2.3, z * 0.95), 0x222222);

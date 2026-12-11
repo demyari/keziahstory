@@ -5,6 +5,8 @@
 // Barrels first, always: every place has its own as well as the oil drums and the red ones that go bang.
 
 const B = (c, x, y, z, w, h, d, rx = 0, ry = 0, rz = 0) => ['box', c, x, y, z, w, h, d, rx, ry, rz];
+// (Phase 5) the same, in one of stuff.js's bevelled shapes: 'rbox', 'rboxs', 'rbar', 'vanBody', 'caravanBody', 'boatHull', 'trough', 'archBox'
+const X = (shape, c, x, y, z, w, h, d, rx = 0, ry = 0, rz = 0) => [shape, c, x, y, z, w, h, d, rx, ry, rz];
 const C = (c, x, y, z, r, h, rx = 0, ry = 0, rz = 0) => ['cyl', c, x, y, z, r * 2, h, r * 2, rx, ry, rz];
 const T = (c, x, y, z, r, h, rx = 0, ry = 0, rz = 0) => ['tube', c, x, y, z, r * 2, h, r * 2, rx, ry, rz];
 const K = (c, x, y, z, r, h, rx = 0, ry = 0, rz = 0) => ['cone', c, x, y, z, r * 2, h, r * 2, rx, ry, rz];
@@ -53,13 +55,13 @@ export const AREA_STUFF = {
   },
   vendingMachine: {
     name: 'Vending machine', mass: 320, mu: 0.8, body: ['box', 0.5, 0.92, 0.4], snd: 'clang', tints: [WHITE, 0xd83a2a, 0x2a6ac8],
-    parts: [B(WHITE, 0, 0.92, 0, 1.0, 1.84, 0.8), B(0xbfe3ea, 0, 1.22, 0.405, 0.86, 0.9, 0.01), B(0x26262c, 0, 0.3, 0.405, 0.6, 0.2, 0.01),
+    parts: [X('rboxs', WHITE, 0, 0.92, 0, 1.0, 1.84, 0.8), B(0xbfe3ea, 0, 1.22, 0.405, 0.86, 0.9, 0.01), B(0x26262c, 0, 0.3, 0.405, 0.6, 0.2, 0.01),
       ...[0, 1, 2].flatMap((r) => [-0.3, -0.1, 0.1, 0.3].map((x, i) => B(BRIGHT[(r * 4 + i) % 8], x, 0.95 + r * 0.26, 0.41, 0.12, 0.16, 0.01)))],
     spill: [12, BRIGHT, 0.08, 4], award: aw('vendingMachine', 220, 'Vending machine down! Free drinks', 'Vending machines toppled'),
   },
   keiTruck: {
     name: 'Kei truck', mass: 700, mu: 0.9, fly: 6, body: ['box', 0.72, 0.62, 1.7], snd: 'crunch', kind: 'wreck', tints: [WHITE, 0xd8d8d0, 0xb8c0c8],
-    parts: [B(WHITE, 0, 0.62, -0.95, 1.42, 1.0, 1.3), B(0x2a3a44, 0, 0.85, -1.61, 1.3, 0.4, 0.03), B(WHITE, 0, 0.52, 0.65, 1.42, 0.12, 1.95),
+    parts: [X('vanBody', WHITE, 0, 0.62, -0.95, 1.42, 1.0, 1.3, 0, Math.PI, 0), B(0x2a3a44, 0, 0.88, -1.49, 1.3, 0.36, 0.03, 0.5, 0, 0), B(WHITE, 0, 0.52, 0.65, 1.42, 0.12, 1.95),
       B(WHITE, 0.7, 0.72, 0.65, 0.03, 0.36, 1.95), B(WHITE, -0.7, 0.72, 0.65, 0.03, 0.36, 1.95), B(WHITE, 0, 0.72, 1.62, 1.42, 0.36, 0.03),
       W(BLACK, 0, 0.27, -0.95, 0.27, 1.4), W(BLACK, 0, 0.27, 1.05, 0.27, 1.4), S(0xf07818, 0.3, 0.75, 0.6, 0.22), S(0xf07818, -0.2, 0.72, 0.9, 0.2)],
     spill: [10, [0xf07818, 0xe8601a], 0.1, 4], award: aw('keiTruck', 180, 'Shunted a kei truck', 'Kei trucks shunted'),
@@ -113,7 +115,7 @@ export const AREA_STUFF = {
   },
   futonPile: {
     name: 'Futon pile', mass: 60, body: ['box', 1.0, 0.45, 1.1], soft: true, bounce: 11, snd: 'boing',
-    parts: [B(0xf2ece0, 0, 0.12, 0, 2.0, 0.24, 2.2), B(0x3a62a8, 0, 0.36, 0, 1.96, 0.22, 2.16), B(0xe8a0b0, 0, 0.58, 0, 1.92, 0.22, 2.12), B(0xf8f4ea, 0, 0.78, 0, 1.9, 0.18, 2.1)],
+    parts: [X('rbar', 0xf2ece0, 0, 0.12, 0, 2.0, 0.24, 2.2), X('rbar', 0x3a62a8, 0, 0.36, 0, 1.96, 0.22, 2.16), X('rbar', 0xe8a0b0, 0, 0.58, 0, 1.92, 0.22, 2.12), X('rbar', 0xf8f4ea, 0, 0.78, 0, 1.9, 0.18, 2.1)],
     award: aw('futonPile', 200, 'Boing! Futon pile', 'Futon piles bounced'),
   },
   sumoRing: {
@@ -265,7 +267,7 @@ export const AREA_STUFF = {
   },
   snowmobile: {
     name: 'Snowmobile', mass: 260, body: ['box', 0.55, 0.5, 1.4], snd: 'crunch', fly: 4,
-    parts: [B(0xd8281e, 0, 0.55, 0.2, 1.0, 0.5, 2.0), B(0x1a1a1e, 0, 0.85, -0.3, 0.6, 0.18, 1.0), B(0x9ac8d8, 0, 1.0, 0.7, 0.8, 0.35, 0.05, -0.5, 0, 0),
+    parts: [X('boatHull', 0xd8281e, 0, 0.55, 0.2, 1.0, 0.5, 2.0), X('rbar', 0x1a1a1e, 0, 0.85, -0.3, 0.6, 0.18, 1.0), B(0x9ac8d8, 0, 1.0, 0.7, 0.8, 0.35, 0.05, -0.5, 0, 0),
       B(STEEL, 0.4, 0.08, 1.1, 0.12, 0.06, 1.0), B(STEEL, -0.4, 0.08, 1.1, 0.12, 0.06, 1.0), B(0x2a2a2e, 0, 0.22, -0.6, 0.8, 0.35, 1.4)],
     award: aw('snowmobile', 240, 'Snowmobile flipped!', 'Snowmobiles flipped'),
   },
@@ -325,7 +327,7 @@ export const AREA_STUFF = {
   },
   konbini: {
     name: 'Konbini', body: ['box', 3.4, 1.6, 2.6], smash: { J: 700, bits: [22, [0xbfe3ea, WHITE, 0x1e8a4a, 0x2a62c8, 0xe8c21a], 0.22, 4] }, fx: 'glass', flam: 9, snd: 'glass',
-    parts: [B(0xf2f2ee, 0, 1.6, 0, 6.8, 3.2, 5.2), B(0x2a62c8, 0, 3.0, 0, 6.9, 0.3, 5.3), B(0x1e8a4a, 0, 2.75, 0, 6.9, 0.2, 5.3), B(0xbfe3ea, 0, 1.3, 2.62, 5.4, 2.1, 0.04),
+    parts: [X('rboxs', 0xf2f2ee, 0, 1.6, 0, 6.8, 3.2, 5.2), B(0x2a62c8, 0, 3.0, 0, 6.9, 0.3, 5.3), B(0x1e8a4a, 0, 2.75, 0, 6.9, 0.2, 5.3), B(0xbfe3ea, 0, 1.3, 2.62, 5.4, 2.1, 0.04),
       B(WHITE, 2.4, 0.5, 2.9, 0.8, 1.0, 0.5), B(0x2a62c8, -2.6, 0.6, 2.85, 0.9, 1.2, 0.4), B(0xe8c21a, 0, 3.25, 2.66, 3.0, 0.35, 0.04)],
     award: aw('konbini', 500, 'Through the konbini! Onigiri everywhere', 'Konbini demolished', true), awards: { clang: aw('konbiniKnock', 40, 'Rattled the konbini', 'Konbini rattled') },
   },
@@ -373,8 +375,9 @@ export const AREA_STUFF = {
   vinylHouse: {
     // (a long tunnel of plastic sheet on hoops, strawberries inside: the tyre tears right through it)
     name: 'Vinyl greenhouse', reach: 380, body: ['box', 2.6, 1.4, 8.0], smash: { J: 0, bits: [26, [0xeef4f0, 0xd8e8e0, 0x3e8a3a, 0xd8281e], 0.25, 4] }, snd: 'crunch', giveFrac: 0.06,
-    parts: [B(0xe8f0ec, 2.5, 0.8, 0, 0.04, 1.6, 16), B(0xe8f0ec, -2.5, 0.8, 0, 0.04, 1.6, 16), B(0xeef4f0, 1.3, 2.05, 0, 2.7, 0.04, 16, 0, 0, -0.42), B(0xeef4f0, -1.3, 2.05, 0, 2.7, 0.04, 16, 0, 0, 0.42),
-      B(0xe0ece6, 0, 1.3, 8.0, 5.0, 2.6, 0.04), B(0xe0ece6, 0, 1.3, -8.0, 5.0, 2.6, 0.04), B(0x3e8a3a, 1.2, 0.2, 0, 0.8, 0.4, 15), B(0x3e8a3a, -1.2, 0.2, 0, 0.8, 0.4, 15),
+    // (Phase 5: the sheet is one hooped tunnel, arched over and closed at the ends, with the beds showing along its foot)
+    parts: [X('archBox', 0xe8f0ec, 0, 1.3, 0, 5.04, 2.6, 16.04), B(0xd8e4de, 2.53, 0.5, 0, 0.02, 0.06, 16), B(0xd8e4de, -2.53, 0.5, 0, 0.02, 0.06, 16),
+      B(0x3e8a3a, 1.2, 0.2, 0, 0.8, 0.4, 15), B(0x3e8a3a, -1.2, 0.2, 0, 0.8, 0.4, 15),
       ...[-6, -2, 2, 6].map((z) => S(0xd8281e, 1.2, 0.45, z, 0.12)), ...[-4, 0, 4].map((z) => S(0xd8281e, -1.2, 0.45, z, 0.12))],
     award: aw('vinylHouse', 260, 'Tore through the greenhouse! Strawberries everywhere', 'Vinyl greenhouses torn', true),
   },
@@ -516,7 +519,7 @@ export const AREA_STUFF = {
   tollBooth: {
     // (giveFrac: a booth is a shed of glass and tin; the tyre bursts through it keeping most of its way)
     name: 'Toll booth', body: ['box', 1.4, 1.35, 1.2], smash: { J: 30, bits: [18, [WHITE, 0x9ac8d8, 0x2a6ac8, STEEL], 0.25, 5] }, snd: 'crunch', giveFrac: 0.08,
-    parts: [B(0x8a8a86, 0, 0.1, 0, 2.8, 0.2, 2.4), B(WHITE, 0, 0.7, 0, 2.7, 1.0, 2.25), B(0x9ac8d8, 0, 1.65, 0, 2.72, 0.9, 2.28),
+    parts: [B(0x8a8a86, 0, 0.1, 0, 2.8, 0.2, 2.4), X('rboxs', WHITE, 0, 0.7, 0, 2.7, 1.0, 2.25), B(0x9ac8d8, 0, 1.65, 0, 2.72, 0.9, 2.28),
       B(0x2a6ac8, 0, 1.15, 0, 2.74, 0.12, 2.31), B(0xe0dcd2, 0, 2.25, 0, 3.0, 0.22, 2.7), B(0x1e6a3a, 0, 2.58, 0, 1.6, 0.42, 0.06),
       B(WHITE, 0, 2.58, 0.035, 1.1, 0.12, 0.01), B(0x5a5a60, 1.36, 0.95, 0, 0.04, 1.6, 1.05), B(0xe8c21a, -1.36, 1.15, 0, 0.04, 0.3, 1.5)],
     award: aw('tollBooth', 600, 'SMASHED THROUGH THE TOLL BOOTH!', 'Toll booths smashed', true),

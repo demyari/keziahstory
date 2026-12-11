@@ -18,6 +18,7 @@
 import { EDGE_WALL } from './edgeWall.js';
 import { nearCarGeo, nearUteGeo, farGeo, carMaterials, crumple, modelUte, NEAR_M, FAR_M } from './carModels.js';
 import { THREE, GeoBuilder, materials, mat, clamp, Rng, featurePoints } from './util.js';
+import { SHAPES } from './stuff.js';
 
 /** How hard a hit (m/s, see trafficContact) blows a vehicle up instead of getting a honk. */
 export const TRAFFIC_HARD = 7;
@@ -167,19 +168,19 @@ function quadGeo(paint) {
   for (const x of [0.62, -0.62]) for (const z of [0.52, -0.52]) wheel(g, x, z, 0.32, 0.26);
   return g.build();
 }
+// (Phase 5) the boats' hulls are one pointed hull each (stuff.js boatHull, bow to +x), not a box with a cone on the end
+function hull(g, x, y, len, beam, h, col) { const s = SHAPES.boatHull(); g.add(s, mat(x, y, 0, 0, Math.PI / 2, 0, beam, h, len), col); s.dispose(); }
 function tinnyGeo() {
   const g = new GeoBuilder();
-  g.add(new THREE.BoxGeometry(4.0, 0.55, 1.6), mat(0, 0.25, 0), 0xb8c0c8);
-  g.add(new THREE.ConeGeometry(0.8, 0.9, 4, 1), mat(2.3, 0.28, 0, 0, Math.PI / 4, -Math.PI / 2, 1, 1, 0.75), 0xb8c0c8);
-  g.add(new THREE.BoxGeometry(3.6, 0.1, 1.4), mat(0, 0.48, 0), 0x8a929a);
+  hull(g, 0.25, 0.25, 4.9, 1.6, 0.55, 0xb8c0c8);
+  g.add(new THREE.BoxGeometry(3.0, 0.1, 1.3), mat(-0.25, 0.48, 0), 0x8a929a);
   g.add(new THREE.BoxGeometry(0.4, 0.7, 0.3), mat(-2.1, 0.5, 0), 0x2a2a2e);                   // the outboard
   return g.build();
 }
 function launchGeo() {
   const g = new GeoBuilder();
-  g.add(new THREE.BoxGeometry(7.4, 1.2, 2.8), mat(0, 0.4, 0), 0xf4f4f0);
-  g.add(new THREE.ConeGeometry(1.4, 1.6, 4, 1), mat(4.4, 0.42, 0, 0, Math.PI / 4, -Math.PI / 2, 1, 1, 0.85), 0xf4f4f0);
-  g.add(new THREE.BoxGeometry(7.4, 0.2, 2.84), mat(0, -0.1, 0), 0x2a4a8a);                     // the waterline stripe
+  hull(g, 0.45, 0.4, 8.9, 2.8, 1.2, 0xf4f4f0);
+  hull(g, 0.45, -0.1, 8.95, 2.84, 0.2, 0x2a4a8a);                                             // the waterline stripe
   g.add(new THREE.BoxGeometry(2.6, 1.4, 2.2), mat(0.8, 1.6, 0), 0xf4f4f0);                    // wheelhouse
   g.add(new THREE.BoxGeometry(2.62, 0.5, 2.24), mat(0.8, 1.8, 0), 0x26323c);
   g.add(new THREE.CylinderGeometry(0.06, 0.06, 2.2, 5), mat(0.4, 3.3, 0), 0xd8d8d0);          // aerial
@@ -188,8 +189,7 @@ function launchGeo() {
 }
 function yachtGeo() {
   const g = new GeoBuilder();
-  g.add(new THREE.BoxGeometry(7.6, 0.9, 2.6), mat(0, 0.3, 0), 0xf4f4f0);
-  g.add(new THREE.ConeGeometry(1.3, 1.8, 4, 1), mat(4.6, 0.32, 0, 0, Math.PI / 4, -Math.PI / 2, 1, 1, 0.7), 0xf4f4f0);
+  hull(g, 0.45, 0.3, 9.3, 2.6, 0.9, 0xf4f4f0);
   g.add(new THREE.BoxGeometry(3.0, 0.6, 1.8), mat(-0.6, 1.05, 0), 0xe4e0d4);
   g.add(new THREE.CylinderGeometry(0.08, 0.1, 11, 6), mat(0.8, 6.0, 0), 0xd8d8d0);           // mast
   const sail = new THREE.BufferGeometry();

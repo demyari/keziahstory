@@ -53,9 +53,10 @@ function stuffOnGive(c, nx, nz, v) { return c._sys._give(c._o, nx, nz, v); }
 // (a bowled thing's push, read once by the tyre that gave it: one shared object, no allocation)
 const GIVE_PUSH = { J: 0, nx: 0, ny: 0, nz: 0 };
 
-const SHAPES = {
+export const SHAPES = {
   box: () => new THREE.BoxGeometry(1, 1, 1),
   cyl: () => new THREE.CylinderGeometry(0.5, 0.5, 1, 7, 1, false),
+  cyl5: () => new THREE.CylinderGeometry(0.5, 0.5, 1, 5, 1, false),     // (a small round thing that is one of many: sandcastle turrets)
   tube: () => new THREE.CylinderGeometry(0.5, 0.5, 1, 7, 1, true),
   cone: () => new THREE.ConeGeometry(0.5, 1, 7, 1, false),
   hat: () => new THREE.ConeGeometry(0.5, 1, 7, 1, true),
@@ -67,20 +68,150 @@ const SHAPES = {
   wheel: () => new THREE.CylinderGeometry(0.5, 0.5, 1, 8, 1, false).rotateX(Math.PI / 2),
   // (Clean-Slate M3) bevelled extrusions for cars, one unit box like 'box' (x across, y up, z along the length):
   // the lower body with a sloped nose and tail, and the glasshouse on top of it
-  carBody: () => bevelled([[-0.5, -0.5], [0.5, -0.5], [0.5, 0.05], [0.42, 0.5], [-0.44, 0.5], [-0.5, 0.1]]),
-  carCabin: () => bevelled([[-0.5, -0.5], [0.5, -0.5], [0.24, 0.5], [-0.36, 0.5]]),
+  // (Phase 5: one bevel segment, like the shapes below: 44 and 28 triangles, were 68 and 44)
+  carBody: () => bevelled([[-0.5, -0.5], [0.5, -0.5], [0.5, 0.05], [0.42, 0.5], [-0.44, 0.5], [-0.5, 0.1]], 1),
+  carCabin: () => bevelled([[-0.5, -0.5], [0.5, -0.5], [0.24, 0.5], [-0.36, 0.5]], 1),
+  // (Phase 5) lean bevelled shapes, each one unit box like 'box' (x across, y up, z along the length), for the bodies
+  // of things that read as soft-cornered: a plain box stays for slats, legs, panes, stripes and flags.
+  //   rbox     every edge chamfered (44 triangles), chamfer 0.1 of each side: kennels, coops, tractors, pumps
+  //   rboxs    the same with a fine chamfer (0.035): big crisp things (containers, shops, vending machines)
+  //   rbar     the four long edges (along z) chamfered, square ends (28): mattresses, cushions; stood on end (rx
+  //            a quarter turn), the upright edges of a bin, a chilly bin, a TV, a portaloo
+  rbox: () => chamferBox(0.1),
+  rboxs: () => chamferBox(0.035),
+  rbar: () => chamferBar(0.16),
+  //   rtop     only the two top long edges chamfered (20): a bale sitting on its flat bottom
+  //   sleeve   a box open at both ends (along z), four sides (8): a band round something, its ends inside it
+  rtop: () => chamferBar(0.2, true),
+  sleeve: () => sleeve(),
+  //   vanBody      a van's body from the side: sloped windscreen and bonnet at +z, rounded roof (44)
+  //   caravanBody  a caravan: rounded roof corners, the nose tucked in at the foot (52)
+  //   boatHull     a hull from above: a pointed bow at +z, a square transom, the bottom drawn in to a V keel (52)
+  //   trough       an open-topped tub (a bathtub, a barrow tray): sides drawn in toward the bottom, a rim, a well (28)
+  //   archBox      a box with an arched top across x, along z (a letterbox, a hood, a hoop house) (52)
+  vanBody: () => bevelled([[-0.5, -0.5], [0.5, -0.5], [0.5, 0.02], [0.3, 0.5], [-0.46, 0.5], [-0.5, 0.42]], 1),
+  caravanBody: () => bevelled([[-0.5, -0.5], [0.44, -0.5], [0.5, -0.3], [0.5, 0.3], [0.38, 0.5], [-0.4, 0.5], [-0.5, 0.34]], 1),
+  boatHull: () => hull(),
+  trough: () => tub(),
+  archBox: () => across(bevelled([[-0.5, -0.5], [0.5, -0.5], [0.5, 0.12], [0.36, 0.4], [0, 0.5], [-0.36, 0.4], [-0.5, 0.12]], 1)),
 };
-/** A side profile (x along the length, y up, both -0.5..0.5) extruded across with rounded edges, fitted to a unit box. */
-function bevelled(pts) {
+/**
+ * A side profile (x along the length, y up, both -0.5..0.5) extruded across with rounded edges, fitted to a unit box.
+ * segs: bevel segments (0: square edges).
+ */
+function bevelled(pts, segs = 2) {
   const e = new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y))),
-    { depth: 0.84, bevelEnabled: true, bevelThickness: 0.08, bevelSize: 0.06, bevelSegments: 2, curveSegments: 1 });
+    { depth: 0.84, bevelEnabled: segs > 0, bevelThickness: 0.08, bevelSize: 0.06, bevelSegments: Math.max(1, segs), curveSegments: 1 });
   e.translate(0, 0, -0.42);
   e.rotateY(-Math.PI / 2);                          // (the profile's length onto z, its depth across x)
+  return unitBox(e);
+}
+/** Fit a geometry to the unit box round the origin. */
+function unitBox(e) {
   e.computeBoundingBox();
   const b = e.boundingBox;
   e.translate(-(b.min.x + b.max.x) / 2, -(b.min.y + b.max.y) / 2, -(b.min.z + b.max.z) / 2);
   e.scale(1 / (b.max.x - b.min.x), 1 / (b.max.y - b.min.y), 1 / (b.max.z - b.min.z));
   return e;
+}
+/** A profile drawn along z turned to lie across x (its extrusion then runs along z). */
+function across(e) { e.rotateY(Math.PI / 2); return unitBox(e); }
+/** A hull from above, pointed at +z, extruded up y; the lower half drawn in toward the keel. */
+function hull() {
+  const e = bevelled([[-0.5, -0.5], [0.12, -0.5], [0.36, -0.36], [0.5, 0], [0.36, 0.36], [0.12, 0.5], [-0.5, 0.5]], 1);
+  e.rotateZ(Math.PI / 2);                           // (the profile's width onto x, its extrusion up y)
+  const p = e.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const y = p.getY(i);
+    if (y < 0) p.setX(i, p.getX(i) * (1 + y * 0.7));          // (a V toward the keel: 65 % as wide at the bottom)
+  }
+  return unitBox(e);
+}
+/** A unit box with every edge cut by c (of a side): 6 faces, 12 edge bevels, 8 corner triangles (44). */
+function chamferBox(c) {
+  const h = 0.5, k = 0.5 - c, pos = [];
+  const corner = (sx, sy, sz) => ({ x: [sx * h, sy * k, sz * k], y: [sx * k, sy * h, sz * k], z: [sx * k, sy * k, sz * h] });
+  const C = {};
+  for (const sx of [1, -1]) for (const sy of [1, -1]) for (const sz of [1, -1]) C[`${sx}${sy}${sz}`] = corner(sx, sy, sz);
+  const at = (sx, sy, sz, ax) => C[`${sx}${sy}${sz}`][ax];
+  const tri = (a, b, c2) => {
+    // (wound to face out: the normal and the centre's direction agree)
+    const n = [(b[1] - a[1]) * (c2[2] - a[2]) - (b[2] - a[2]) * (c2[1] - a[1]), (b[2] - a[2]) * (c2[0] - a[0]) - (b[0] - a[0]) * (c2[2] - a[2]), (b[0] - a[0]) * (c2[1] - a[1]) - (b[1] - a[1]) * (c2[0] - a[0])];
+    const m = [a[0] + b[0] + c2[0], a[1] + b[1] + c2[1], a[2] + b[2] + c2[2]];
+    if (n[0] * m[0] + n[1] * m[1] + n[2] * m[2] < 0) pos.push(...a, ...c2, ...b); else pos.push(...a, ...b, ...c2);
+  };
+  const quad = (a, b, c2, d) => { tri(a, b, c2); tri(a, c2, d); };
+  const S = [1, -1];
+  // faces: the four corners' points on that face, in order round it
+  for (const s of S) {
+    quad(at(s, 1, 1, 'x'), at(s, -1, 1, 'x'), at(s, -1, -1, 'x'), at(s, 1, -1, 'x'));
+    quad(at(1, s, 1, 'y'), at(-1, s, 1, 'y'), at(-1, s, -1, 'y'), at(1, s, -1, 'y'));
+    quad(at(1, 1, s, 'z'), at(-1, 1, s, 'z'), at(-1, -1, s, 'z'), at(1, -1, s, 'z'));
+  }
+  // edge bevels: between two faces, along the third axis
+  for (const a of S) for (const b of S) {
+    quad(at(a, b, 1, 'x'), at(a, b, 1, 'y'), at(a, b, -1, 'y'), at(a, b, -1, 'x'));    // x-y edges, along z
+    quad(at(a, 1, b, 'x'), at(a, 1, b, 'z'), at(a, -1, b, 'z'), at(a, -1, b, 'x'));    // x-z edges, along y
+    quad(at(1, a, b, 'y'), at(1, a, b, 'z'), at(-1, a, b, 'z'), at(-1, a, b, 'y'));    // y-z edges, along x
+  }
+  for (const sx of S) for (const sy of S) for (const sz of S) tri(at(sx, sy, sz, 'x'), at(sx, sy, sz, 'y'), at(sx, sy, sz, 'z'));
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals();
+  return g;
+}
+/**
+ * An open-topped tub in a unit box: the outside drawn in toward the bottom, a flat rim, and a well inside down to a
+ * floor; closed all round (28). (A U extruded along z would leave the ends open: a bathtub with no ends.)
+ */
+function tub() {
+  const h = 0.5, pos = [];
+  const ring = (x, y, z) => [[x, y, z], [x, y, -z], [-x, y, -z], [-x, y, z]];
+  const top = ring(h, h, h), bot = ring(0.4, -h, 0.44), rim = ring(0.4, h, 0.43), floor = ring(0.32, -0.3, 0.36);
+  // (a quad a-b-c-d, wound so that it faces where its right-hand normal points)
+  const quad = (a, b, c, d) => pos.push(...a, ...b, ...c, ...a, ...c, ...d);
+  for (let i = 0; i < 4; i++) {
+    const j = (i + 1) % 4;
+    quad(top[i], bot[i], bot[j], top[j]);         // outside
+    quad(rim[i], top[i], top[j], rim[j]);         // the rim
+    quad(floor[i], rim[i], rim[j], floor[j]);     // the well, facing in
+  }
+  quad(bot[0], bot[3], bot[2], bot[1]);           // the bottom, facing down
+  quad(floor[0], floor[1], floor[2], floor[3]);   // the floor, facing up
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals();
+  return g;
+}
+/** A unit box with no ends (along z): four sides, eight triangles. */
+function sleeve() {
+  const h = 0.5, pos = [], R = [[h, -h], [h, h], [-h, h], [-h, -h]];
+  for (let i = 0; i < 4; i++) { const [ax, ay] = R[i], [bx, by] = R[(i + 1) % 4]; pos.push(ax, ay, h, bx, by, -h, bx, by, h, ax, ay, h, ax, ay, -h, bx, by, -h); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals();
+  return g;
+}
+/**
+ * A unit bar along z with its four long edges cut by c: an octagon in section, its ends closed (28). top: only the two
+ * top edges cut, a hexagon (20).
+ */
+function chamferBar(c, top = false) {
+  const h = 0.5, k = 0.5 - c, pos = [];
+  const ring = top ? [[h, -h], [h, k], [k, h], [-k, h], [-h, k], [-h, -h]] : [[h, k], [k, h], [-k, h], [-h, k], [-h, -k], [-k, -h], [k, -h], [h, -k]];
+  const n = ring.length;
+  for (let i = 0; i < n; i++) {
+    const [ax, ay] = ring[i], [bx, by] = ring[(i + 1) % n];
+    pos.push(ax, ay, h, bx, by, -h, bx, by, h, ax, ay, h, ax, ay, -h, bx, by, -h);
+  }
+  for (let i = 1; i < n - 1; i++) {
+    const [ax, ay] = ring[0], [bx, by] = ring[i], [cx, cy] = ring[i + 1];
+    pos.push(ax, ay, h, bx, by, h, cx, cy, h, ax, ay, -h, cx, cy, -h, bx, by, -h);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals();
+  return g;
 }
 
 // the kinds drawn from a glTF model when it has loaded (render/models.js): as tall as the parts below, in the model's
@@ -97,16 +228,56 @@ export function stuffMesh(type, T) {
   return g;
 }
 
-/** Build a type's mesh from its parts list: [shape, colour, x, y, z, sx, sy, sz, rx, ry, rz] (feet on y = 0). */
+/**
+ * Build a type's mesh from its parts list: [shape, colour, x, y, z, sx, sy, sz, rx, ry, rz] (feet on y = 0).
+ * Faces nobody can see are left out (Phase 5: they pay for the bevels): a face wholly inside a solid box part, or lying
+ * on one of its sides facing into it; and, on a thing that never moves (no mass, never topples), a face flat on the
+ * ground facing down.
+ */
 export function stuffGeo(T) {
-  const g = new GeoBuilder();
+  const g = new GeoBuilder(), solid = [], owner = [];
   for (const p of T.parts) {
     const [shape, col, x = 0, y = 0, z = 0, sx = 1, sy = 1, sz = 1, rx = 0, ry = 0, rz = 0] = p;
-    const geo = SHAPES[shape]();
-    g.add(geo, mat(x, y, z, rx, ry, rz, sx, sy, sz), col);
+    const geo = SHAPES[shape](), m = mat(x, y, z, rx, ry, rz, sx, sy, sz), n0 = g.pos.length / 9;
+    g.add(geo, m, col);
     geo.dispose();
+    for (let t = n0; t < g.pos.length / 9; t++) owner.push(solid.length);
+    // (a box is solid: what is inside it is hidden. Not a paper-thin one: a stripe on a door)
+    solid.push(shape === 'box' && sx > 0.02 && sy > 0.02 && sz > 0.02 ? m.clone().invert() : null);
   }
+  hideUnseen(g, solid, owner, !T.mass && !T.topple);
   return g.build();
+}
+
+const _h = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()], _hn = new THREE.Vector3(), _he = new THREE.Vector3(), _hf = new THREE.Vector3();
+/** Take out of builder g the faces nobody can see (stuffGeo). solid[i]: part i's inverse matrix if it is a solid box. */
+function hideUnseen(g, solid, owner, still) {
+  const P = g.pos, keep = [], e = 1e-3, AX = ['x', 'y', 'z'];
+  for (let t = 0; t < owner.length; t++) {
+    const i = t * 9;
+    let hid = false;
+    if (still && P[i + 1] < 0.02 && P[i + 4] < 0.02 && P[i + 7] < 0.02) {
+      // (the face's normal, from its winding, as GeoBuilder.build works it out)
+      _h[0].set(P[i + 3] - P[i], P[i + 4] - P[i + 1], P[i + 5] - P[i + 2]); _h[1].set(P[i + 6] - P[i], P[i + 7] - P[i + 1], P[i + 8] - P[i + 2]);
+      hid = _hn.crossVectors(_h[0], _h[1]).normalize().y < -0.5;
+    }
+    for (let b = 0; b < solid.length && !hid; b++) {
+      const inv = solid[b];
+      if (!inv || b === owner[t]) continue;
+      let all = true;
+      for (let k = 0; k < 3 && all; k++) { _h[k].set(P[i + k * 3], P[i + k * 3 + 1], P[i + k * 3 + 2]).applyMatrix4(inv); all = Math.abs(_h[k].x) <= 0.5 + e && Math.abs(_h[k].y) <= 0.5 + e && Math.abs(_h[k].z) <= 0.5 + e; }
+      if (!all) continue;
+      // on one of the box's sides: hidden only if it faces into the box (facing out, it is a sticker on the side)
+      hid = true;
+      _hn.crossVectors(_he.subVectors(_h[1], _h[0]), _hf.subVectors(_h[2], _h[0]));
+      for (const ax of AX) for (const sg of [1, -1]) if (_h[0][ax] * sg >= 0.5 - e && _h[1][ax] * sg >= 0.5 - e && _h[2][ax] * sg >= 0.5 - e && _hn[ax] * sg >= 0) hid = false;
+    }
+    if (!hid) keep.push(t);
+  }
+  if (keep.length === owner.length) return;
+  const pos = [], col = [];
+  for (const t of keep) for (let k = 0; k < 9; k++) { pos.push(P[t * 9 + k]); col.push(g.col[t * 9 + k]); }
+  g.pos = pos; g.col = col;
 }
 
 const NO_TYRE = { x: 0, y: 0, z: 0, r: 0.4, vx: 0, vz: 0, speed: 0, onFire: false };

@@ -9,6 +9,8 @@
 import { AREA_STUFF } from './stuffAreas.js';
 
 const B = (c, x, y, z, w, h, d, rx = 0, ry = 0, rz = 0) => ['box', c, x, y, z, w, h, d, rx, ry, rz];
+// (Phase 5) the same, in one of stuff.js's bevelled shapes: 'rbox', 'rboxs', 'rbar', 'vanBody', 'caravanBody', 'boatHull', 'trough', 'archBox'
+const X = (shape, c, x, y, z, w, h, d, rx = 0, ry = 0, rz = 0) => [shape, c, x, y, z, w, h, d, rx, ry, rz];
 const C = (c, x, y, z, r, h, rx = 0, ry = 0, rz = 0) => ['cyl', c, x, y, z, r * 2, h, r * 2, rx, ry, rz];
 const T = (c, x, y, z, r, h, rx = 0, ry = 0, rz = 0) => ['tube', c, x, y, z, r * 2, h, r * 2, rx, ry, rz];
 const K = (c, x, y, z, r, h, rx = 0, ry = 0, rz = 0) => ['cone', c, x, y, z, r * 2, h, r * 2, rx, ry, rz];
@@ -42,7 +44,7 @@ export const STUFF = {
   },
   wheelieBin: {
     name: 'Wheelie bin', mass: 14, body: ['box', 0.3, 0.55, 0.32], snd: 'plastic',
-    parts: [B(0x2e6a3a, 0, 0.52, 0, 0.55, 0.95, 0.58), B(YELLOW, 0, 1.03, 0, 0.6, 0.08, 0.64), W(BLACK, 0, 0.1, -0.26, 0.1, 0.62)],
+    parts: [X('rbar', 0x2e6a3a, 0, 0.52, 0, 0.55, 0.58, 0.95, Math.PI / 2, 0, 0), B(YELLOW, 0, 1.03, 0, 0.6, 0.08, 0.64), W(BLACK, 0, 0.1, -0.26, 0.1, 0.62)],
     spill: [10, [WHITE, 0x3a3a3a, BLUE, 0xc8b070], 0.12, 4], award: aw('wheelieBin', 90, 'Bin day!', 'Bins tipped'),
   },
   washingLine: {
@@ -63,22 +65,22 @@ export const STUFF = {
   },
   bbq: {
     name: 'Barbecue', mass: 35, body: ['box', 0.5, 0.5, 0.3], fire: [0.5, 0.7, 0.8], snd: 'clang',
-    parts: [B(0x2a2a2e, 0, 0.75, 0, 0.9, 0.3, 0.55), B(STEEL, 0, 0.92, 0, 0.8, 0.04, 0.45), B(0x2a2a2e, -0.4, 0.3, 0, 0.05, 0.6, 0.5), B(0x2a2a2e, 0.4, 0.3, 0, 0.05, 0.6, 0.5), C(0x8a3a2a, 0.15, 0.96, 0, 0.03, 0.14, 0, 0, 1.57), C(0x8a3a2a, -0.1, 0.96, 0.08, 0.03, 0.14, 0, 0, 1.57)],
+    parts: [X('archBox', 0x2a2a2e, 0, 0.78, 0, 0.55, 0.36, 0.9, 0, Math.PI / 2, 0), B(STEEL, 0, 0.62, 0, 0.8, 0.04, 0.45), B(0x2a2a2e, -0.4, 0.3, 0, 0.05, 0.6, 0.5), B(0x2a2a2e, 0.4, 0.3, 0, 0.05, 0.6, 0.5), C(0x8a3a2a, 0.15, 0.96, 0, 0.03, 0.14, 0, 0, 1.57), C(0x8a3a2a, -0.1, 0.96, 0.08, 0.03, 0.14, 0, 0, 1.57)],
     spill: [6, [0x8a3a2a, 0x6a2a1a], 0.1, 4], award: aw('bbq', 140, 'Wrecked the barbie!', 'Barbies wrecked', true),
   },
   kennel: {
     name: 'Dog kennel', body: ['box', 0.5, 0.5, 0.6], smash: { J: 250, bits: PLANKS }, snd: 'wood',
-    parts: [B(0xa83a2a, 0, 0.35, 0, 0.9, 0.7, 1.1), P(0x4a4a50, 0, 0.9, 0, 1.0, 0.45, 1.2), B(BLACK, 0, 0.25, 0.56, 0.35, 0.45, 0.02)],
+    parts: [X('rbox', 0xa83a2a, 0, 0.35, 0, 0.9, 0.7, 1.1), P(0x4a4a50, 0, 0.9, 0, 1.0, 0.45, 1.2), B(BLACK, 0, 0.25, 0.56, 0.35, 0.45, 0.02)],
     award: aw('kennel', 150, 'Kennel flattened!', 'Kennels flattened', true),
   },
   chickenCoop: {
     name: 'Chook house', body: ['box', 1.0, 0.75, 0.8], smash: { J: 450, bits: PLANKS }, fx: 'feathers', fxColor: WHITE, snd: 'wood',
-    parts: [B(WOOD, 0, 0.7, 0, 1.9, 0.9, 1.5), B(0x7a8088, 0, 1.28, 0, 2.1, 0.08, 1.75, 0, 0, 0.15), C(DARK, 0.8, 0.13, 0.6, 0.05, 0.26), C(DARK, -0.8, 0.13, 0.6, 0.05, 0.26), C(DARK, 0.8, 0.13, -0.6, 0.05, 0.26), C(DARK, -0.8, 0.13, -0.6, 0.05, 0.26), B(DARK, 0.5, 0.2, 0.9, 0.3, 0.03, 0.6, 0.5)],
+    parts: [X('rbox', WOOD, 0, 0.7, 0, 1.9, 0.9, 1.5), B(0x7a8088, 0, 1.28, 0, 2.1, 0.08, 1.75, 0, 0, 0.15), C(DARK, 0.8, 0.13, 0.6, 0.05, 0.26), C(DARK, -0.8, 0.13, 0.6, 0.05, 0.26), C(DARK, 0.8, 0.13, -0.6, 0.05, 0.26), C(DARK, -0.8, 0.13, -0.6, 0.05, 0.26), B(DARK, 0.5, 0.2, 0.9, 0.3, 0.03, 0.6, 0.5)],
     award: aw('chickenCoop', 200, 'Chook house demolished!', 'Chook houses demolished', true),
   },
   beehive: {
     name: 'Beehive', mass: 25, body: ['box', 0.28, 0.42, 0.28], fx: 'bees', snd: 'bees', spill: [0, [WHITE], 0.1, 1],
-    parts: [B(WHITE, 0, 0.3, 0, 0.5, 0.28, 0.5), B(0xe8dca0, 0, 0.58, 0, 0.5, 0.26, 0.5), B(STEEL, 0, 0.74, 0, 0.56, 0.05, 0.56), B(DARK, 0, 0.08, 0, 0.56, 0.16, 0.4)],
+    parts: [B(WHITE, 0, 0.3, 0, 0.5, 0.28, 0.5), X('rbar', 0xe8dca0, 0, 0.58, 0, 0.5, 0.5, 0.26, Math.PI / 2, 0, 0), B(STEEL, 0, 0.74, 0, 0.56, 0.05, 0.56), B(DARK, 0, 0.08, 0, 0.56, 0.16, 0.4)],
     award: aw('beehive', 160, 'Angry bees!!', 'Beehives upset'),
   },
   glasshouse: {
@@ -104,12 +106,12 @@ export const STUFF = {
   },
   gardenShed: {
     name: 'Garden shed', body: ['box', 1.1, 1.1, 0.9], smash: { J: 2200, bits: [18, [0x5a7a5a, STEEL, WOOD], 0.3, 4] }, snd: 'tin',
-    parts: [B(0x5a7a5a, 0, 1.0, 0, 2.2, 2.0, 1.8), B(STEEL, 0, 2.1, 0, 2.4, 0.08, 2.0, 0.12), B(0x3a4a3a, 0.3, 0.9, 0.91, 0.8, 1.8, 0.02)],
+    parts: [X('rboxs', 0x5a7a5a, 0, 1.0, 0, 2.2, 2.0, 1.8), B(STEEL, 0, 2.1, 0, 2.4, 0.08, 2.0, 0.12), B(0x3a4a3a, 0.3, 0.9, 0.91, 0.8, 1.8, 0.02)],
     award: aw('gardenShed', 350, 'Garden shed flattened!', 'Garden sheds flattened', true), awards: { clang: aw('shedClang', 40, 'Clanged the garden shed', 'Shed clangs') },
   },
   wheelbarrow: {
     name: 'Wheelbarrow', mass: 16, body: ['box', 0.35, 0.3, 0.65], snd: 'clang',
-    parts: [B(0x3a8a4a, 0, 0.42, 0, 0.6, 0.3, 0.9), W(BLACK, 0, 0.18, -0.6, 0.18, 0.1), B(WOOD, 0.28, 0.4, 0.7, 0.04, 0.04, 0.8), B(WOOD, -0.28, 0.4, 0.7, 0.04, 0.04, 0.8), S(MUD, 0, 0.55, 0, 0.28, 0.6)],
+    parts: [X('trough', 0x3a8a4a, 0, 0.42, 0, 0.6, 0.3, 0.9), W(BLACK, 0, 0.18, -0.6, 0.18, 0.1), B(WOOD, 0.28, 0.4, 0.7, 0.04, 0.04, 0.8), B(WOOD, -0.28, 0.4, 0.7, 0.04, 0.04, 0.8), S(MUD, 0, 0.55, 0, 0.28, 0.6)],
     spill: [6, [MUD, 0x6a5238], 0.14, 3], award: aw('wheelbarrow', 90, 'Tipped the wheelbarrow', 'Wheelbarrows tipped'),
   },
   rainTank: {
@@ -124,7 +126,7 @@ export const STUFF = {
   },
   piano: {
     name: 'Old piano', body: ['box', 0.75, 0.62, 0.3], smash: { J: 150, bits: [16, [DARK, BLACK, WHITE, 0x3a2a1a], 0.25, 4] }, snd: 'piano',
-    parts: [B(0x3a2a1a, 0, 0.62, 0, 1.5, 1.25, 0.5), B(WHITE, 0, 0.75, 0.32, 1.3, 0.05, 0.2), B(BLACK, 0, 0.72, 0.42, 1.4, 0.04, 0.04)],
+    parts: [X('rboxs', 0x3a2a1a, 0, 0.62, 0, 1.5, 1.25, 0.5), B(WHITE, 0, 0.75, 0.32, 1.3, 0.05, 0.2), B(BLACK, 0, 0.72, 0.42, 1.4, 0.04, 0.04)],
     award: aw('piano', 250, 'Piano! (Key change)', 'Pianos played', true),
   },
   gumboot: {
@@ -140,12 +142,12 @@ export const STUFF = {
   },
   caravan: {
     name: 'Caravan', body: ['box', 1.1, 1.25, 2.6], smash: { J: 5000, bits: [24, [WHITE, 0xe8dcc0, STEEL, 0x5ab0c8], 0.4, 4] }, snd: 'tin', lift: 0.35,
-    parts: [B(0xf0ead8, 0, 1.3, 0, 2.2, 1.9, 5.0), B(0x5ab0c8, 0, 1.0, 0, 2.24, 0.25, 5.04), B(0x3a4a5a, 1.11, 1.6, 0.8, 0.02, 0.6, 1.2), B(0x3a4a5a, -1.11, 1.6, -0.6, 0.02, 0.6, 1.2), W(BLACK, 0, 0.35, 0.3, 0.35, 2.3), B(STEEL, 0, 0.45, -3.0, 0.08, 0.08, 1.1)],
+    parts: [X('caravanBody', 0xf0ead8, 0, 1.3, 0, 2.2, 1.9, 5.0), B(0x5ab0c8, 0, 1.0, 0, 2.24, 0.25, 4.9), B(0x3a4a5a, 1.11, 1.6, 0.8, 0.02, 0.6, 1.2), B(0x3a4a5a, -1.11, 1.6, -0.6, 0.02, 0.6, 1.2), W(BLACK, 0, 0.35, 0.3, 0.35, 2.3), B(STEEL, 0, 0.45, -3.0, 0.08, 0.08, 1.1)],
     award: aw('caravan', 500, 'Caravan destroyed!!', 'Caravans destroyed', true), awards: { clang: aw('caravanRock', 60, 'Rocked the caravan', 'Caravans rocked') },
   },
   portaloo: {
     name: 'Portaloo', mass: 90, body: ['box', 0.55, 1.1, 0.55], fx: 'splat', fxColor: 0x3a8ae8, snd: 'plastic', pop: 4,
-    parts: [B(0x2a7ac8, 0, 1.1, 0, 1.1, 2.2, 1.1), B(WHITE, 0, 2.25, 0, 1.2, 0.1, 1.2), B(0x1a5a9a, 0, 1.0, 0.56, 0.8, 1.8, 0.02)],
+    parts: [X('rbar', 0x2a7ac8, 0, 1.1, 0, 1.1, 1.1, 2.2, Math.PI / 2, 0, 0), B(WHITE, 0, 2.25, 0, 1.2, 0.1, 1.2), B(0x1a5a9a, 0, 1.0, 0.56, 0.8, 1.8, 0.02)],
     spill: [8, [0x3a8ae8, WHITE], 0.12, 3], award: aw('portaloo', 250, 'Portaloo down!!', 'Portaloos tipped', true),
   },
   picnicTable: {
@@ -155,7 +157,7 @@ export const STUFF = {
   },
   chillyBin: {
     name: 'Chilly bin', mass: 8, body: ['box', 0.3, 0.2, 0.2], snd: 'plastic', pop: 6,
-    parts: [B(0x2a62c8, 0, 0.18, 0, 0.6, 0.32, 0.4), B(WHITE, 0, 0.37, 0, 0.62, 0.07, 0.42)],
+    parts: [X('rbar', 0x2a62c8, 0, 0.18, 0, 0.6, 0.4, 0.32, Math.PI / 2, 0, 0), B(WHITE, 0, 0.37, 0, 0.62, 0.07, 0.42)],
     spill: [9, [0xc8a020, STEEL, 0x3a8a3a], 0.09, 4], award: aw('chillyBin', 90, 'Not the chilly bin!', 'Chilly bins spilt'),
   },
   gasBottle: {
@@ -208,7 +210,7 @@ export const STUFF = {
   },
   hayBale: {
     name: 'Hay bale', mass: 20, body: ['box', 0.45, 0.22, 0.25], flam: 8, snd: 'straw', soft: true,
-    parts: [B(STRAW, 0, 0.22, 0, 0.9, 0.44, 0.5), B(0xb89a50, 0, 0.22, 0, 0.3, 0.46, 0.52)],
+    parts: [X('rtop', STRAW, 0, 0.22, 0, 0.5, 0.44, 0.9, 0, Math.PI / 2, 0), X('sleeve', 0xb89a50, 0, 0.22, 0, 0.52, 0.46, 0.3, 0, Math.PI / 2, 0)],
     spill: [5, [STRAW, 0xc8a850], 0.1, 2.5], award: aw('hayBale', 40, 'Hay everywhere', 'Hay bales scattered'),
   },
   dunkTank: {
@@ -239,7 +241,7 @@ export const STUFF = {
   },
   vintageTractor: {
     name: 'Vintage tractor', body: ['box', 0.9, 0.9, 1.6], snd: 'clang', kind: 'tractor', lift: 0.05,
-    parts: [B(0x4a7ab8, 0, 1.0, -0.5, 0.7, 0.6, 1.6), B(0x3a3a3a, 0, 0.75, 0.6, 0.6, 0.5, 0.9), W(BLACK, 0, 0.75, 0.75, 0.75, 1.75), W(BLACK, 0, 0.4, -1.1, 0.4, 1.3), C(0x2a2a2a, 0.2, 1.7, -0.9, 0.04, 0.8), B(0x3a3a3a, 0, 1.45, 0.75, 0.5, 0.08, 0.5)],
+    parts: [X('rbox', 0x4a7ab8, 0, 1.0, -0.5, 0.7, 0.6, 1.6), X('rbox', 0x3a3a3a, 0, 0.75, 0.6, 0.6, 0.5, 0.9), W(BLACK, 0, 0.75, 0.75, 0.75, 1.75), W(BLACK, 0, 0.4, -1.1, 0.4, 1.3), C(0x2a2a2a, 0.2, 1.7, -0.9, 0.04, 0.8), B(0x3a3a3a, 0, 1.45, 0.75, 0.5, 0.08, 0.5)],
     awards: { clang: aw('vintageTractor', 150, 'Clanged the vintage tractor', 'Vintage tractors clanged') },
   },
   barrier: {
@@ -249,7 +251,7 @@ export const STUFF = {
   },
   iceCreamVan: {
     name: 'Ice-cream van', body: ['box', 1.0, 1.15, 2.3], smash: { J: 7000, bits: [24, [WHITE, PINK, 0xf2e0b0, STEEL], 0.4, 4] }, snd: 'jingle', lift: 0.3,
-    parts: [B(WHITE, 0, 1.25, 0.3, 2.0, 1.9, 3.6), B(PINK, 0, 0.75, 0, 2.04, 0.3, 4.4), B(WHITE, 0, 0.95, -1.9, 2.0, 1.1, 0.9), B(0x3a4a5a, 0, 1.55, -1.52, 1.8, 0.6, 0.05), W(BLACK, 0, 0.33, 1.3, 0.33, 2.1), W(BLACK, 0, 0.33, -1.4, 0.33, 2.1), K(0xf2d090, 0, 2.5, 0.3, 0.25, 0.6, 3.14), S(PINK, 0, 2.85, 0.3, 0.28)],
+    parts: [X('archBox', WHITE, 0, 1.25, 0.3, 2.0, 1.9, 3.6), X('rbar', PINK, 0, 0.75, 0, 2.04, 0.3, 4.4), X('vanBody', WHITE, 0, 0.95, -1.9, 2.0, 1.1, 0.9, 0, Math.PI, 0), B(0x3a4a5a, 0, 1.55, -1.52, 1.8, 0.6, 0.05), W(BLACK, 0, 0.33, 1.3, 0.33, 2.1), W(BLACK, 0, 0.33, -1.4, 0.33, 2.1), K(0xf2d090, 0, 2.5, 0.3, 0.25, 0.6, 3.14), S(PINK, 0, 2.85, 0.3, 0.28)],
     award: aw('iceCreamVan', 500, 'Mr Whippy is no more', 'Ice-cream vans destroyed', true), awards: { clang: aw('vanJingle', 120, 'Rocked the ice-cream van', 'Ice-cream vans rocked') },
   },
   teddy: {
@@ -270,7 +272,7 @@ export const STUFF = {
   },
   sandcastle: {
     name: 'Sandcastle', body: ['sphere', 0.55], soft: true, squash: 'dust', dust: SAND, flat: 0.85, snd: 'crunch',
-    parts: [B(SAND, 0, 0.2, 0, 0.9, 0.4, 0.9), C(SAND, 0.4, 0.35, 0.4, 0.14, 0.7), C(SAND, -0.4, 0.35, 0.4, 0.14, 0.7), C(SAND, 0.4, 0.35, -0.4, 0.14, 0.7), C(SAND, -0.4, 0.35, -0.4, 0.14, 0.7), K(SAND, 0, 0.6, 0, 0.2, 0.4), B(RED, 0.05, 0.9, 0, 0.12, 0.08, 0.01)],
+    parts: [B(SAND, 0, 0.2, 0, 0.9, 0.4, 0.9), ...[[0.4, 0.4], [-0.4, 0.4], [0.4, -0.4], [-0.4, -0.4]].map(([x, z]) => ['cyl5', SAND, x, 0.35, z, 0.28, 0.7, 0.28]), K(SAND, 0, 0.6, 0, 0.2, 0.4), B(RED, 0.05, 0.9, 0, 0.12, 0.08, 0.01)],
     award: aw('sandcastle', 70, 'Flattened a sandcastle. Monster.', 'Sandcastles flattened'),
   },
   surfboard: {
@@ -295,7 +297,7 @@ export const STUFF = {
   },
   dinghy: {
     name: 'Dinghy', mass: 60, body: ['box', 0.7, 0.3, 1.5], snd: 'wood', mu: 0.3, fly: 2.2,
-    parts: [B(0xe8e0d0, 0, 0.3, 0.2, 1.3, 0.5, 2.4), P(0xe8e0d0, 0, 0.3, -1.3, 0.92, 0.9, 0.35), B(0x3a6a9a, 0, 0.56, 0.2, 1.36, 0.06, 2.44), B(WOOD, 0, 0.45, 0.3, 1.2, 0.05, 0.3)],
+    parts: [X('boatHull', 0xe8e0d0, 0, 0.3, -0.05, 1.3, 0.5, 2.9, 0, Math.PI, 0), X('boatHull', 0x3a6a9a, 0, 0.56, -0.05, 1.36, 0.06, 2.95, 0, Math.PI, 0), B(WOOD, 0, 0.45, 0.3, 1.2, 0.05, 0.3)],
     award: aw('dinghy', 140, 'Launched the dinghy', 'Dinghies launched'),
   },
   // ------------------------------------------------------------------ the wreckers
@@ -326,12 +328,12 @@ export const STUFF = {
   },
   container: {
     name: 'Shipping container', body: ['box', 1.22, 1.3, 3.05], snd: 'bong', tints: [0xa8442a, 0x2a5a8a, 0x3a7a4a, 0xb8962a],
-    parts: [B(WHITE, 0, 1.3, 0, 2.44, 2.6, 6.1), B(0xcccccc, 0, 1.3, 3.06, 2.2, 2.4, 0.02), B(0x888888, 0, 1.3, 3.08, 0.05, 2.3, 0.02)],
+    parts: [X('rboxs', WHITE, 0, 1.3, 0, 2.44, 2.6, 6.1), B(0xcccccc, 0, 1.3, 3.06, 2.2, 2.4, 0.02), B(0x888888, 0, 1.3, 3.08, 0.05, 2.3, 0.02)],
     awards: { clang: aw('container', 100, 'BONG! Shipping container', 'Containers bonged') },
   },
   fridge: {
     name: 'Old fridge', mass: 60, body: ['box', 0.35, 0.85, 0.33], snd: 'clang',
-    parts: [B(0xe8e8e0, 0, 0.85, 0, 0.7, 1.7, 0.66), B(0xc8c8c0, 0.28, 1.2, 0.34, 0.04, 0.5, 0.03), B(0x9a9a92, 0, 1.12, 0.335, 0.7, 0.02, 0.01)],
+    parts: [X('rbar', 0xe8e8e0, 0, 0.85, 0, 0.7, 0.66, 1.7, Math.PI / 2, 0, 0), B(0xc8c8c0, 0.2, 1.2, 0.34, 0.04, 0.5, 0.03), B(0x9a9a92, 0, 1.12, 0.335, 0.46, 0.02, 0.01)],
     award: aw('fridge', 130, 'Fridge down', 'Fridges toppled'),
   },
   trolley: {
@@ -361,7 +363,7 @@ export const STUFF = {
   },
   tv: {
     name: 'Old telly', body: ['box', 0.35, 0.3, 0.3], smash: { J: 0, bits: [10, [BLACK, GLASS, 0x3a3a3a], 0.14, 3] }, fx: 'sparks', snd: 'glass', mat: { stiffness: 3e4 },
-    parts: [B(0x3a3a3a, 0, 0.3, 0, 0.7, 0.6, 0.6), B(0x7a9aa8, 0, 0.32, 0.305, 0.52, 0.42, 0.01), C(STEEL, 0.12, 0.75, 0, 0.01, 0.4, 0, 0, 0.4), C(STEEL, -0.12, 0.75, 0, 0.01, 0.4, 0, 0, -0.4)],
+    parts: [X('rbar', 0x3a3a3a, 0, 0.3, 0, 0.7, 0.6, 0.6, Math.PI / 2, 0, 0), B(0x7a9aa8, 0, 0.32, 0.305, 0.52, 0.42, 0.01), B(STEEL, 0.12, 0.75, 0, 0.02, 0.4, 0.02, 0, 0, 0.4), B(STEEL, -0.12, 0.75, 0, 0.02, 0.4, 0.02, 0, 0, -0.4)],   // (rabbit ears: a rod 2 cm thick needs no round section)
     award: aw('tv', 110, 'Smashed a telly', 'Tellies smashed', true),
   },
   toilet: {
@@ -371,17 +373,17 @@ export const STUFF = {
   },
   bathtub: {
     name: 'Bathtub', mass: 70, body: ['box', 0.38, 0.3, 0.85], snd: 'bong', mu: 0.3,
-    parts: [B(WHITE, 0, 0.32, 0, 0.75, 0.5, 1.7), B(0x7ab0c8, 0, 0.56, 0, 0.6, 0.03, 1.5), C(STEEL, 0.3, 0.05, 0.7, 0.04, 0.1), C(STEEL, -0.3, 0.05, 0.7, 0.04, 0.1), C(STEEL, 0.3, 0.05, -0.7, 0.04, 0.1), C(STEEL, -0.3, 0.05, -0.7, 0.04, 0.1)],
+    parts: [X('trough', WHITE, 0, 0.32, 0, 0.75, 0.5, 1.7), B(0x7ab0c8, 0, 0.42, 0, 0.54, 0.03, 1.34), X('cyl5', STEEL, 0.3, 0.05, 0.7, 0.08, 0.1, 0.08), X('cyl5', STEEL, -0.3, 0.05, 0.7, 0.08, 0.1, 0.08), X('cyl5', STEEL, 0.3, 0.05, -0.7, 0.08, 0.1, 0.08), X('cyl5', STEEL, -0.3, 0.05, -0.7, 0.08, 0.1, 0.08)],
     award: aw('bathtub', 100, 'Bath time is over', 'Bathtubs shunted'),
   },
   couch: {
     name: 'Couch', mass: 35, body: ['box', 0.95, 0.42, 0.45], soft: true, flam: 8, snd: 'thump', tints: [0x8a5a3a, 0x5a6a8a, 0x7a8a5a, 0x9a4a4a],
-    parts: [B(WHITE, 0, 0.3, 0.05, 1.9, 0.4, 0.8), B(WHITE, 0, 0.6, -0.35, 1.9, 0.6, 0.2), B(WHITE, 0.87, 0.5, 0.05, 0.18, 0.4, 0.8), B(WHITE, -0.87, 0.5, 0.05, 0.18, 0.4, 0.8)],
+    parts: [X('rbar', WHITE, 0, 0.3, 0.05, 0.8, 0.4, 1.9, 0, Math.PI / 2, 0), B(WHITE, 0, 0.6, -0.35, 1.9, 0.6, 0.2), B(WHITE, 0.87, 0.5, 0.05, 0.18, 0.4, 0.8), B(WHITE, -0.87, 0.5, 0.05, 0.18, 0.4, 0.8)],
     award: aw('couch', 120, 'Couch surfing', 'Couches surfed'),
   },
   mattress: {
     name: 'Mattress', body: ['box', 0.75, 0.16, 1.0], soft: true, bounce: 9, flam: 7, snd: 'boing', burnDown: true,
-    parts: [B(0xe8e0d0, 0, 0.16, 0, 1.5, 0.32, 2.0), B(0x9ab0c8, 0, 0.16, 0, 1.52, 0.06, 2.02)],
+    parts: [X('rbar', 0xe8e0d0, 0, 0.16, 0, 1.5, 0.32, 2.0), B(0x9ab0c8, 0, 0.16, 0, 1.46, 0.06, 2.02)],
     award: aw('mattress', 150, 'Mattress bounce!', 'Mattress bounces'),
   },
   // ------------------------------------------------------------------ out on the farm
@@ -458,7 +460,7 @@ export const STUFF = {
   },
   tankerCab: {
     name: 'Milk tanker', body: ['box', 1.25, 1.5, 1.5], jack: { J: 120, dir: -1, pz: -1.9, a: 0.45 }, snd: 'tin',
-    parts: [B(0x2a62c8, 0, 1.75, 0.1, 2.5, 2.3, 2.6), B(GLASS, 0, 2.25, 1.42, 2.2, 0.9, 0.05), B(0x1c1c1c, 0, 0.75, 1.5, 2.5, 0.4, 0.2), B(0x333338, 0, 0.85, -0.6, 2.2, 0.3, 3.0),
+    parts: [X('vanBody', 0x2a62c8, 0, 1.75, 0.1, 2.5, 2.3, 2.6), B(GLASS, 0, 2.25, 1.22, 2.2, 0.9, 0.05, -0.44, 0, 0), B(0x1c1c1c, 0, 0.75, 1.5, 2.5, 0.4, 0.2), B(0x333338, 0, 0.85, -0.6, 2.2, 0.3, 3.0),
       W(RUBBER, 0, 0.5, 0.8, 0.5, 2.6), W(RUBBER, 0, 0.5, -1.1, 0.5, 2.6), C(STEEL, 1.15, 2.9, -1.0, 0.07, 1.6), C(STEEL, -1.15, 2.9, -1.0, 0.07, 1.6), B(WHITE, 0, 3.0, 0.6, 2.3, 0.25, 1.2)],
   },
   tankerTrailer: {
@@ -470,7 +472,7 @@ export const STUFF = {
   // ------------------------------------------------------------------ the petrol station
   petrolPump: {
     name: 'Petrol pump', body: ['box', 0.42, 0.95, 0.32], boom: { J: 40, r: 9, vy: 11 }, snd: 'boom',
-    parts: [B(STEEL, 0, 0.06, 0, 1.3, 0.12, 0.95), B(RED, 0, 0.9, 0, 0.8, 1.6, 0.56), B(WHITE, 0, 1.3, 0.29, 0.6, 0.45, 0.02), B(WHITE, 0, 1.3, -0.29, 0.6, 0.45, 0.02), B(BLACK, 0.45, 1.0, 0, 0.07, 0.55, 0.12), B(WHITE, 0, 1.82, 0, 0.9, 0.2, 0.62)],
+    parts: [B(STEEL, 0, 0.06, 0, 1.3, 0.12, 0.95), X('rbox', RED, 0, 0.9, 0, 0.8, 1.6, 0.56), B(WHITE, 0, 1.3, 0.29, 0.6, 0.45, 0.02), B(WHITE, 0, 1.3, -0.29, 0.6, 0.45, 0.02), B(BLACK, 0.45, 1.0, 0, 0.07, 0.55, 0.12), B(WHITE, 0, 1.82, 0, 0.9, 0.2, 0.62)],
     award: aw('petrolPump', 450, 'BOOM! Petrol pump', 'Petrol pumps blown up', true), cost: 45000,
   },
   servoCanopy: {
@@ -559,7 +561,7 @@ export const STUFF = {
   },
   woolBale: {
     name: 'Wool bale', mass: 180, body: ['box', 0.38, 0.6, 0.55], soft: true, snd: 'thump', flam: 8,
-    parts: [B(0xd8cfa8, 0, 0.6, 0, 0.76, 1.2, 1.1), B(BLACK, 0, 0.75, 0.56, 0.42, 0.28, 0.01), B(0xc8be96, 0, 1.21, 0, 0.5, 0.02, 1.12)],
+    parts: [X('rbar', 0xd8cfa8, 0, 0.6, 0, 0.76, 1.1, 1.2, Math.PI / 2, 0, 0), B(BLACK, 0, 0.75, 0.56, 0.42, 0.28, 0.01), B(0xc8be96, 0, 1.21, 0, 0.5, 0.02, 1.12)],
     award: aw('woolBale', 110, 'Shunted a wool bale', 'Wool bales shunted'), cost: 1100,
   },
   woolPress: {

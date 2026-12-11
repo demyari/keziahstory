@@ -11,6 +11,7 @@ import { MATERIALS, wrapWrecks, shadeHex } from './scenery.js';
 import { drawModel, modelBox } from './modelGeo.js';
 import { modelParts } from '../../render/modelKit.js';
 import { footprint, stilts, plinth, steps, place, FOOT } from './footing.js';
+import { SHAPES } from './stuff.js';
 
 const { TIMBER, CONCRETE, IRON, ROCK } = MATERIALS;
 const VERMILION = 0xc8401e;
@@ -459,8 +460,10 @@ export class Buildings {
 
   /** A boat at anchor (no collider: the tyre floats past it). */
   mooredBoat(fixed, x, z, yaw, mat, THREE, col) {
-    fixed.add(new THREE.BoxGeometry(2.2, 0.8, 6.5), mat(x, 0.25, z, 0, yaw, 0), col);
-    fixed.add(new THREE.ConeGeometry(1.1, 2.2, 4, 1).rotateX(Math.PI / 2).rotateY(Math.PI / 4), mat(x + Math.sin(yaw) * 4.2, 0.25, z + Math.cos(yaw) * 4.2, 0, yaw, 0), col);
+    // (Phase 5) one hull with a pointed bow and a V keel, as long as the box and cone it was (bow to +z, turned by yaw)
+    const hull = SHAPES.boatHull();
+    fixed.add(hull, mat(x + Math.sin(yaw) * 1.0, 0.25, z + Math.cos(yaw) * 1.0, 0, yaw, 0, 2.2, 0.8, 8.6), col);
+    hull.dispose();
     fixed.add(new THREE.BoxGeometry(1.6, 1.3, 2.0), mat(x - Math.sin(yaw) * 0.6, 1.2, z - Math.cos(yaw) * 0.6, 0, yaw, 0), 0xf2f2ee);
     fixed.add(new THREE.CylinderGeometry(0.05, 0.05, 6, 5), mat(x + Math.sin(yaw) * 0.8, 3.6, z + Math.cos(yaw) * 0.8), 0xd8d8d0);
   }

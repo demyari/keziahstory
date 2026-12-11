@@ -3,6 +3,7 @@
 // Contact impulses accumulate per frame; update() turns them into Δv = J/m and simulates a cheap
 // slide (Coulomb friction) or a ballistic tumble with bounces.
 import { THREE, GeoBuilder, materials, instanced, mat } from './util.js';
+import { SHAPES } from './stuff.js';
 
 const G = 9.81;
 function looseOnContact(info) { this._sys._contact(this, info); }
@@ -21,19 +22,30 @@ function baleGeo() {
   g.add(new THREE.CylinderGeometry(0.6, 0.6, 1.2, 10, 1, false), null, 0xffffff);
   return g.build();
 }
+// (Phase 5) an arched letterbox, the door to the road (+x), a newspaper tube under it and a red flag on its side,
+// all inside the same -1..1 box as the plain box it was (the collider is unchanged)
 function letterboxGeo() {
-  const g = new GeoBuilder();
-  g.add(new THREE.BoxGeometry(2, 2, 2), mat(0, 0, 0), 0xffffff);
-  g.add(new THREE.BoxGeometry(0.1, 1.5, 1.5), mat(1.0, 0, 0), 0x2a2a2a); // door / slot face (+x faces road)
-  g.add(new THREE.BoxGeometry(0.05, 0.9, 0.12), mat(0.2, 1.4, 1.02), 0xc0392b); // little red flag
+  const g = new GeoBuilder(), shape = (k) => { const s = SHAPES[k](); return s; };
+  const arch = shape('archBox');
+  g.add(arch, mat(-0.05, 0.22, 0, 0, Math.PI / 2, 0, 1.75, 1.56, 1.9), 0xffffff);              // body: the arch across z, the length along x
+  arch.dispose();
+  g.add(new THREE.BoxGeometry(0.06, 1.05, 1.3), mat(0.92, 0.12, 0), 0x2a2a2a);                     // door / slot face (+x faces road)
+  g.add(new THREE.CylinderGeometry(0.5, 0.5, 1, 6, 1, true).rotateZ(Math.PI / 2), mat(0, -0.74, 0, 0, 0, 0, 0.52, 1.8, 0.52), 0x3a6a9a);   // newspaper tube
+  g.add(new THREE.BoxGeometry(0.06, 0.72, 0.06), mat(-0.45, 0.62, 0.9), 0x2a2a2a);                // the flag's arm
+  g.add(new THREE.BoxGeometry(0.36, 0.24, 0.04), mat(-0.3, 0.86, 0.92), 0xc0392b);                // little red flag
   return g.build();
 }
+// (Phase 5) a bevelled body, rounded fenders over each pair of wheels, a tank and saddle that taper toward the bars,
+// and headlamps
 function quadGeo() {
-  const g = new GeoBuilder();
-  g.add(new THREE.BoxGeometry(1.3, 0.35, 0.7), mat(0, 0.05, 0), 0xb3261e);
-  g.add(new THREE.BoxGeometry(0.55, 0.18, 0.42), mat(-0.1, 0.3, 0), 0x222222);
-  g.add(new THREE.BoxGeometry(0.4, 0.08, 1.05), mat(0.55, 0.3, 0), 0x777777); // front rack
-  g.add(new THREE.BoxGeometry(0.45, 0.08, 1.05), mat(-0.6, 0.3, 0), 0x777777); // rear rack
+  const g = new GeoBuilder(), put = (k, m, c) => { const s = SHAPES[k](); g.add(s, m, c); s.dispose(); };
+  put('rbox', mat(0, 0.05, 0, 0, 0, 0, 1.3, 0.35, 0.7), 0xb3261e);
+  put('rbar', mat(0.55, 0.2, 0, 0, 0, 0, 0.5, 0.16, 1.12), 0xb3261e);                             // front fender
+  put('rbar', mat(-0.6, 0.2, 0, 0, 0, 0, 0.55, 0.16, 1.12), 0xb3261e);                            // rear fender
+  put('carCabin', mat(-0.1, 0.33, 0, 0, Math.PI / 2, 0, 0.42, 0.22, 0.82), 0x222222);           // tank and saddle (the steep end to the bars)
+  g.add(new THREE.BoxGeometry(0.05, 0.1, 0.5), mat(0.86, 0.15, 0), 0xf4ecc0);                      // headlamps
+  g.add(new THREE.BoxGeometry(0.4, 0.08, 1.05), mat(0.55, 0.32, 0), 0x777777); // front rack
+  g.add(new THREE.BoxGeometry(0.45, 0.08, 1.05), mat(-0.6, 0.32, 0), 0x777777); // rear rack
   g.add(new THREE.BoxGeometry(0.06, 0.06, 0.75), mat(0.35, 0.55, 0), 0x1a1a1a); // handlebars
   for (const [x, z] of [[0.55, 0.48], [0.55, -0.48], [-0.55, 0.48], [-0.55, -0.48]]) {
     g.add(new THREE.CylinderGeometry(0.28, 0.28, 0.22, 8, 1, false), mat(x, -0.2, z, Math.PI / 2, 0, 0), 0x1c1c1c);

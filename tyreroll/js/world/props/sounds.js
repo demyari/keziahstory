@@ -10,6 +10,7 @@
 //
 // Awhitu never comes through here, so its layout (and every seeded draw before and after) stays as it was.
 import { mat, pointInPoly, THREE } from './util.js';
+import { SHAPES } from './stuff.js';
 import { Buildings } from './buildings.js';
 
 const TAU = Math.PI * 2;
@@ -63,7 +64,9 @@ export function soundsBuildings(P, feats, sb) {
       for (let k = 0; k < 8; k++) { const a = k / 8 * TAU; X.fixed.add(new THREE.CylinderGeometry(0.06, 0.06, 1.0, 4), mat(x + Math.cos(a) * 12, 0.75, z + Math.sin(a) * 12), 0x2a2a2c); }
     }
     X.fixed.add(new THREE.BoxGeometry(2, 0.3, 30), mat(sf.x, 0.3, sf.z), 0x8a8e92);
-    X.fixed.add(new THREE.BoxGeometry(10, 1.4, 6), mat(sf.x + 48, 0.6, sf.z), 0x2a3a4a);
+    const barge = SHAPES.boatHull();                             // (Phase 5: the feed barge's hull, bow to +x, not a box)
+    X.fixed.add(barge, mat(sf.x + 48.6, 0.6, sf.z, 0, Math.PI / 2, 0, 6, 1.4, 11.2), 0x2a3a4a);
+    barge.dispose();
     X.fixed.add(new THREE.BoxGeometry(6, 2.4, 4.4), mat(sf.x + 48, 2.5, sf.z), 0xe8e4d8);
     X.fixed.add(new THREE.CylinderGeometry(0.9, 0.9, 3, 10), mat(sf.x + 46, 4.6, sf.z), 0xd8d8d0);
   }
