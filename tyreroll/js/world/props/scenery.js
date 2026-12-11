@@ -3,6 +3,7 @@
 import { WreckSystem } from './wrecks.js';
 import { THREE, GeoBuilder, materials, buildingMaterial, instanced, mat, clamp } from './util.js';
 import { drawModel, clippedParts } from './modelGeo.js';
+import { footprint, stilts, plinth, steps, rampDown, place, FOOT } from './footing.js';
 import { partsBox, fitPoint } from '../../render/modelKit.js';
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
@@ -258,36 +259,39 @@ export class StaticBuilder {
     });
   }
 
-  // footprint ground range
-  groundRange(F, hx, hz) {
-    let lo = Infinity, hi = -Infinity;
-    for (const [a, b] of [[-hx, -hz], [hx, -hz], [hx, hz], [-hx, hz], [0, 0]]) {
-      const p = this.toWorld(F, a, 0, b);
-      const h = this.props.terrain.heightAt(p.x, p.z);
-      lo = Math.min(lo, h); hi = Math.max(hi, h);
-    }
-    return { lo, hi };
+  // the lowest and highest ground under a footprint (a 5 x 5 grid over it: props/footing.js)
+  groundRange(F, hx, hz) { return footprint(this.props.terrain, F.x, F.z, F.yaw, hx, hz); }
+
+  /** Grade a level bench under a footprint (terrain.gradePad), then the ground range on it. */
+  bench(x, z, yaw, hx, hz, kind, o = {}) {
+    const T = this.props.terrain;
+    if (T.gradePad) T.gradePad(x, z, hx, hz, yaw, { kind, ...o });
+    return footprint(T, x, z, yaw, hx, hz);
   }
 
   woolshed(x, z, yaw, w = 24, d = 14) {
-    const F0 = this.frame(x, 0, z, yaw);
-    const { lo, hi } = this.groundRange(F0, w / 2, d / 2);
+    const { lo, hi } = this.bench(x, z, yaw, w / 2, d / 2, 'woolshed');
     const F = this.frame(x, hi, z, yaw);
     const sub = hi - lo + 1.1; // piles: raised board, taller on the downhill side
+    const PILE = 0x4a3b2c;
     const fl = 1.1, eave = 4.3, ridge = 6.6, hx = w / 2, hz = d / 2;
     // assets/models/woolshed.glb when it has loaded: woolshedFit (below) scales it evenly into this shed's footprint,
     // its feet on the highest ground under it; piles below it to the lowest ground, so it never floats on a slope.
     const M = woolshedFit(w, d);
     if (M) {
-      if (hi - lo > 0.02) this.box(F, 0, (0.15 - (hi - lo + 0.3)) / 2, 0, M.box.max[0] - M.box.min[0] - 0.4, hi - lo + 0.45, M.box.max[2] - M.box.min[2] - 0.4, 0x4a3b2c);
+      // (its piles: a post under every bearer crossing, down into the ground, so no corner stands on air)
+      const posts = stilts(this, F, (M.box.max[0] - M.box.min[0]) / 2 - 0.3, (M.box.max[2] - M.box.min[2]) / 2 - 0.3, PILE, { top: 0.1 });
+      place(this.props, { kind: 'woolshed', cls: 'timber', x, z, yaw, hx: w / 2, hz: d / 2, floor: hi, posts, bottom: Math.min(...posts.map((q) => q.bottom)) });
       drawModel(this.gb, 'woolshed', F.m, null, { keep: WOOLSHED_KEEP, fit: M.fit });
       const bottom = -(hi - lo);
       this.collider('woolshed', 'Corrugated-iron woolshed', F, 0, (M.box.max[1] + bottom) / 2, 0, M.half[0], (M.box.max[1] - bottom) / 2, M.half[2], IRON);
       return { y: hi, floor: hi + M.floor };
     }
     const red1 = 0x9c3b2b, red2 = 0x8b3326, iron1 = 0x9aa0a4, iron2 = 0x868c90;
-    // subfloor slats / piles
-    this.box(F, 0, fl - sub / 2, 0, w - 0.2, sub, d - 0.2, 0x4a3b2c);
+    // the raised board: its floor on piles, a post under every bearer crossing down into the ground, braced where tall
+    this.box(F, 0, fl - 0.12, 0, w - 0.2, 0.24, d - 0.2, PILE);
+    const posts = stilts(this, F, hx - 0.25, hz - 0.25, PILE, { top: fl - 0.24 });
+    place(this.props, { kind: 'woolshed', cls: 'timber', x, z, yaw, hx, hz, floor: hi + fl - 0.24, posts, bottom: Math.min(...posts.map((q) => q.bottom)) });
     // walls (corrugated iron)
     this.corrWall(F, -hx, hx, fl - 0.1, eave, hz, 1, red1, red2);
     this.corrWall(F, -hx, hx, fl - 0.1, eave, -hz, -1, red1, red2);
@@ -313,7 +317,7 @@ export class StaticBuilder {
     for (const W of [front, back]) for (const lx of [-9, -4.5, 4.5, 9]) if (W !== front || Math.abs(lx + 3) > 3) this.window(W, lx, fl + 2.55, 0.9, 0.6, { frame: 0xe8e4da, bars: 'mid' });
     this.box(F, 0, ridge + 0.3, 0, w * 0.5, 0.6, 1.2, iron2);
     // loading ramp to the yards
-    this.box(F, hx + 1.5, fl * 0.5 + (hi - lo) * 0.25, 0, 3.4, 0.15, 1.4, 0x6e5a40, 0, 0, -0.35);
+    rampDown(this, F, hx + 0.05, 0, 1, 0, 1.4, 0x6e5a40, fl);
     this.collider('woolshed', 'Corrugated-iron woolshed', F, 0, (ridge + 0.4 - sub + fl) / 2, 0, hx + 0.3, (ridge + 0.4 + sub - fl) / 2, hz + 0.3, IRON);
     return { y: hi, floor: hi + fl };
   }
@@ -358,12 +362,17 @@ export class StaticBuilder {
   }
 
   farmhouse(x, z, yaw, w = 16, d = 12) {
-    const F0 = this.frame(x, 0, z, yaw);
-    const { lo, hi } = this.groundRange(F0, w / 2, d / 2);
-    const F = this.frame(x, hi + 0.4, z, yaw);
     const hx = w / 2 - 2, hz = d / 2 - 1.5;
+    // (the bench: the house and its veranda, which runs out 2.75 m along local +z)
+    const pc = this.toWorld(this.frame(x, 0, z, yaw), 0, 0, 1.4);
+    const { lo, hi } = this.bench(pc.x, pc.z, yaw, hx + 0.4, hz + 1.4, 'farmhouse');
+    const F = this.frame(x, hi + 0.4, z, yaw);
     const wall = 0xece7da, wall2 = 0xe2dccc, roof1 = 0xa23a2d, roof2 = 0x8f3226, trim = 0xf6f4ee;
-    this.box(F, 0, -(hi - lo + 0.4) / 2, 0, 2 * hx, hi - lo + 0.8, 2 * hz, 0x6a5d50);
+    // a villa on piles: the floor's bearers, a post under every crossing, the veranda deck on its own posts
+    this.box(F, 0, -0.14, 0, 2 * hx, 0.28, 2 * hz, 0x6a5d50);
+    const posts = stilts(this, F, hx - 0.12, hz - 0.12, 0x5e4a36, { top: -0.28 });
+    posts.push(...stilts(this, this.sub(F, 0, 0, hz + 1.35), hx - 0.12, 1.2, 0x5e4a36, { top: 0.02 }));
+    place(this.props, { kind: 'farmhouse', cls: 'timber', x, z, yaw, hx: hx + 0.4, hz: hz + 1.4, cx: pc.x, cz: pc.z, floor: F.y, posts, bottom: Math.min(...posts.map((q) => q.bottom)) });
     // lapped weatherboards, white corner boards, a dark skirting board at the foot
     for (const { W, half } of this.wallsOf(F, hx, hz)) {
       this.lap(W, -half, half, 0.15, 2.7, wall, wall2, 0.19);
@@ -398,6 +407,8 @@ export class StaticBuilder {
     for (const lx of [-hx + 0.15, -hx / 2, 0, hx / 2, hx - 0.15]) this.box(F, lx, 1.17, hz + 2.6, 0.12, 2.3, 0.12, trim);
     // (the rail stops short of the end by the door: the way up on to the veranda)
     for (const y of [0.95, 0.55]) this.box(F, -hx / 4, y, hz + 2.6, 1.5 * hx - 0.15, 0.07, 0.07, trim);
+    // (steps off the veranda by the front door, through the gap in the rail, down to the ground)
+    steps(this, F, 0.75 * hx, hz + 2.55, 0, 1, 1.3, 0x907252, 0.1);
     // corrugated water tank
     const tw = this.toWorld(F, hx + 2.6, 0, -hz + 1.5);
     const tf = this.frame(tw.x, this.props.terrain.heightAt(tw.x, tw.z), tw.z, yaw);
@@ -407,8 +418,12 @@ export class StaticBuilder {
   }
 
   ute(x, z, yaw) {
-    const gy = this.props.terrain.heightAt(x, z);
+    // parked level on its own little gravel bench, all four tyres flush on it (never tipped to the slope)
+    const g = this.bench(x, z, yaw, 2.65, 0.95, 'ute');
+    const gy = g.hi;
     const F = this.frame(x, gy, z, yaw);
+    place(this.props, { kind: 'ute', cls: 'vehicle', x, z, yaw, hx: 2.65, hz: 0.93, floor: gy,
+      wheels: [[1.7, 0.85], [1.7, -0.85], [-1.6, 0.85], [-1.6, -0.85]].map(([lx, lz]) => { const p = this.toWorld(F, lx, 0, lz); return { x: p.x, z: p.z, y: gy }; }) });
     // assets/models/farm_ute.glb when it has loaded: its nose (+Z in the model) to the front (+X), fitted to the collider
     if (drawModel(this.gb, 'farm_ute', F.m, { min: [-2.65, 0, -0.93], max: [2.65, 1.9, 0.93] }, { turn: 1 })) {
       this.collider('ute', 'Farm ute', F, 0, 0.95, 0, 2.65, 0.95, 0.93, { mu: 0.45, restitution: 0.4, stiffness: 6e5, damping: 6e3 });
@@ -452,8 +467,12 @@ export class StaticBuilder {
   }
 
   lighthouse(x, z) {
-    const gy = this.props.terrain.heightAt(x, z);
+    // on a bench of its own, its concrete base down below the lowest ground under it
+    const g = this.bench(x, z, 0, 2.5, 2.5, 'lighthouse');
+    const gy = g.hi;
     const F = this.frame(x, gy, z, 0);
+    plinth(this, F, 2.5, 2.5, g.lo - FOOT.plinth, 0xcfcac0);
+    place(this.props, { kind: 'lighthouse', cls: 'stone', x, z, yaw: 0, hx: 2.5, hz: 2.5, floor: gy, bottom: g.lo - FOOT.plinth });
     this.box(F, 0, 0.3, 0, 5, 0.6, 5, 0xcfcac0);
     const m = F.m.clone().multiply(mat(0, 5.5, 0));
     this.gb.add(new THREE.CylinderGeometry(1.4, 1.9, 10, 10, 1, true), m, 0xf4f1ea);

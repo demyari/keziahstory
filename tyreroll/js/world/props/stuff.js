@@ -23,9 +23,21 @@
 // 'bend' | 'spin' | 'boom' | 'rocket' | 'zone', kind: typeId, snd, ... }. Effects for the tyre itself ride on the same event:
 // vy (throw it up), douse (put it out), slow, push and cap (a speed pad: m/s added along the way it goes, never past
 // cap), boom (radius) and toast (what a big blast says).
+import { footprint, place } from './footing.js';
+import { boxDistance } from '../terrain/bench.js';
 import { THREE, GeoBuilder, materials, mat, clamp, rampKeepOut } from './util.js';
 import { STUFF } from './stuffData.js';
 import { modelGeometry, geoBox } from './modelGeo.js';
+
+// things with wheels that stand parked where the layout put them, and the little buildings and sheds among the stuff:
+// each gets a level bench of its own (add below), and stands on it, never tipped (props/footing.js)
+const PARKED = new Set(['caravan', 'vintageTractor', 'iceCreamVan', 'carWreck', 'keiTruck', 'tankerCab', 'tankerTrailer', 'snowmobile']);
+const SHEDS = new Set(['gardenShed', 'glasshouse', 'chickenCoop', 'kennel', 'servoShop', 'konbini', 'container', 'tollBooth', 'vinylHouse',
+  'portaloo', 'longDrop', 'lifeguardTower', 'marquee', 'viewTower', 'yatai', 'foodStall', 'bouncyCastle']);
+// (stood in the road on purpose: their benches level the road under them)
+const ROADSIDE = new Set(['tollBooth']);
+// (the ways a parked thing is nudged off a road: along its sides, then corner-wise)
+const NUDGE = [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]];
 
 const G = 9.81;
 const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _v = new THREE.Vector3(), _ax = new THREE.Vector3(), _s = new THREE.Vector3();
@@ -152,8 +164,35 @@ export class StuffSystem {
     const T = STUFF[type];
     if (!T) throw new Error('unknown stuff: ' + type);
     const P = this.props;
-    const base = opts.y != null ? opts.y : this.terrain.heightAt(x, z);
     const b = T.body;
+    let base = opts.y != null ? opts.y : this.terrain.heightAt(x, z);
+    // a parked vehicle (not one stacked on another, nor one dealt out somewhere new each roll): a little level gravel
+    // bench under it, and it stands on the highest ground of that, every wheel flush and nothing tipped (props/footing.js)
+    const parked = PARKED.has(type);
+    let benched = false;
+    if ((parked || SHEDS.has(type)) && opts.y == null && !opts.roam && b && b[0] === 'box') {
+      const sx = opts.sx > 0 ? opts.sx : 1, hx = b[1] * sx, hz = b[3];
+      const c0 = Math.cos(yaw), s0 = Math.sin(yaw);
+      // (a bench is not cut into a road: something set down with its bench on one is moved off it, a metre at a time
+      // along its own sides, up to 8 m; a toll booth stands in the road and levels the road under it)
+      const T0 = this.terrain, onRoad = ROADSIDE.has(type);
+      if (!onRoad && T0.roadUnder && T0.roadUnder(x, z, hx, hz, yaw)) {
+        found: for (let d = 1; d <= 8; d++) for (const [ax, az] of NUDGE) {
+          const nx = x + (ax * c0 + az * s0) * d, nz = z + (-ax * s0 + az * c0) * d;
+          if (!T0.roadUnder(nx, nz, hx, hz, yaw)) { x = nx; z = nz; base = T0.heightAt(x, z); break found; }
+        }
+      }
+      // (the ground it is parked on is cleared: a tree standing on its bench is not planted)
+      if (P.trees && P.trees.never) P.trees.never((t) => boxDistance(t.x - x, t.z - z, hx + 2, hz + 2, c0, s0) < 3.5 + (t.r || 0));
+      if (this.terrain.gradePad) this.terrain.gradePad(x, z, hx, hz, yaw, { kind: type, onRoad });
+      base = footprint(this.terrain, x, z, yaw, hx, hz).hi;
+      benched = true;
+      const c = Math.cos(yaw), sn = Math.sin(yaw);
+      place(P, { kind: type, cls: parked ? 'vehicle' : 'shed', x, z, yaw, hx, hz, floor: base, wheels: [[0.8, 0.72], [-0.8, 0.72], [0.8, -0.72], [-0.8, -0.72]].map(([a, d]) => {
+        const lx = a * hx, lz = d * hz;
+        return { x: x + lx * c + lz * sn, z: z - lx * sn + lz * c, y: base };
+      }) });
+    }
     const hy = !b ? 0 : b[0] === 'box' ? b[2] : b[0] === 'cyl' ? b[2] / 2 : b[1];
     this._cells = null;           // (the blast grid is built again, with this in it, at the next bang)
     const o = {
@@ -164,7 +203,7 @@ export class StuffSystem {
       tint: opts.tint != null ? opts.tint : (T.tints ? T.tints[this.list.length % T.tints.length] : 0xffffff),
       group: opts.group || null, to: opts.to || null, supported: opts.y != null, stacked: opts.y != null, cool: 0,
       set: opts.set || null, inside: opts.inside || null, zip: opts.zip || null, fell: false, fall: null, jk: null,
-      sx: b && b[0] === 'box' && opts.sx > 0 ? opts.sx : 1,
+      sx: b && b[0] === 'box' && opts.sx > 0 ? opts.sx : 1, benched,
     };
     if (b) {
       const m = T.soft ? SOFT : (T.mass < 40 ? LIGHT : HARD);
@@ -217,7 +256,38 @@ export class StuffSystem {
     this.props.slowMove(c);                                                  // (every stuff collider is a 'slow' one)
   }
 
+  /**
+   * Stand everything back on the ground under it (a bench graded after it was set down, for a caravan or a shed
+   * further along, may have moved the ground a little: terrain.gradePad), and whatever is stacked on it with it.
+   * The things with a bench of their own already stand on it. Returns how many moved.
+   */
+  reseat() {
+    const T = this.terrain, moved = [];
+    for (const o of this.list) {
+      if (o.supported || o.benched || o.roam) continue;
+      const d = T.heightAt(o.x0, o.z0) - o.base;
+      if (Math.abs(d) < 1e-7) continue;
+      this._lift(o, d);
+      moved.push([o, d]);
+    }
+    // (a stack goes with what it stands on)
+    if (moved.length) for (const o of this.list) {
+      if (!o.supported) continue;
+      for (const [m, d] of moved) if ((m.x0 - o.x0) ** 2 + (m.z0 - o.z0) ** 2 < 2.25) { this._lift(o, d); break; }
+    }
+    return moved.length;
+  }
+
+  _lift(o, d) {
+    o.base += d; o.y0 += d;
+    if (o.src && Number.isFinite(o.src.y)) o.src.y += d;
+    if (o.fl && Number.isFinite(o.fl.y)) o.fl.y += d;
+    this._rest(o);
+  }
+
   build() {
+    // (the last bench has been graded by now: everything set down before one stands on the ground as it is)
+    this.reseat();
     const M = materials();
     this.group = new THREE.Group();
     this.group.name = 'stuff';

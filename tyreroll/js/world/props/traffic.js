@@ -30,6 +30,7 @@ const EDGE = EDGE_WALL.gate - 0.25;   // m: past this a vehicle has gone into a 
 const SOFT = { mu: 0.5, restitution: 0.25, stiffness: 6.0e4, damping: 3.0e3 };
 const G = 9.81;
 const RIDE = 0.03;           // m: wheels sit this far above the ground's own height (the drawn hill is a coarser cut of it)
+const BUMPER = 0.22;         // m: how far a bumper's underside stands above the wheels' feet (none dips into the road)
 const _off = new THREE.Vector3();
 // where the driver sits (forward, up, right of the vehicle's origin): head under the roof, on the right (NZ)
 const CAR_SEAT = [0.0, -0.05, 0.4], UTE_SEAT = [0.75, 0.32, 0.42];
@@ -277,7 +278,11 @@ function trafficContact(info) {
   // A tyre that is itself rolling in (MOVING_IN or more) meets an oncoming vehicle at the two speeds added together.
   const n = info.normal;
   const ok = n && Number.isFinite(n.x) && Number.isFinite(n.z);
-  const own = Number.isFinite(info.relSpeed) && info.relSpeed > 0 ? info.relSpeed : 0;
+  // (a normal pointing up, the vehicle over the tyre: it came down on or drove over the tyre, which is never the tyre
+  // going into it, however hard the tyre bounces back up under it; at a low frame rate a car's box jumps on to a tyre
+  // lying in its road)
+  const under = ok && Number.isFinite(n.y) && n.y > 0.5;
+  const own = !under && Number.isFinite(info.relSpeed) && info.relSpeed > 0 ? info.relSpeed : 0;
   let rs = own;
   if (ok) { const along = v.vx * n.x + v.vz * n.z; rs = along > 0 ? Math.max(0, own - along) : own >= MOVING_IN ? own - along : own; }
   if (rs > v.hitSpeed) v.hitSpeed = rs;
@@ -586,17 +591,18 @@ export class TrafficSystem {
     if (S.boat) { v.y = (this.props.waterLevel || 0) + 0.12 * Math.sin(this.t * 1.3 + v.idx * 2.1); v.pitch = 0; v.roll = 0; }
     else if (S.rail) { v.y = r.railY; v.pitch = 0; v.roll = 0; }                 // (on the level track, on past the map's edge too)
     else {
-      // standing on its wheels: the road under the front and back axles tips it nose up or down, the road under the
-      // two sides leans it, and it sits on the plane through them (not on the one point under its middle, which on
-      // a hill buries the bonnet or the boot)
+      // standing on its wheels along the road: the road under the front and back axles tips it nose up or down (its
+      // pitch); it is never leant over sideways (roll 0: 1.34, a car on a cambered or cross-sloped road stays upright),
+      // and it sits high enough that no wheel is in the road and neither bumper digs into it over a crest or a dip
       const a = S.hx * 0.66, b = S.hz * 0.9, lx = dz * b, lz = -dx * b, fx = dx * a, fz = dz * a;
       const hFL = T.heightAt(v.x + fx + lx, v.z + fz + lz), hFR = T.heightAt(v.x + fx - lx, v.z + fz - lz);
       const hBL = T.heightAt(v.x - fx + lx, v.z - fz + lz), hBR = T.heightAt(v.x - fx - lx, v.z - fz - lz);
       v.pitch = Math.atan2((hFL + hFR - hBL - hBR) / 2, 2 * a);
-      v.roll = Math.atan2((hFL + hBL - hFR - hBR) / 2, 2 * b);
-      // (high enough that no wheel is in the road where it twists: each wheel's height on the tipped plane, y = 0 there)
-      const sp = a * Math.sin(v.pitch) * Math.cos(v.roll), sr = b * Math.sin(v.roll);
-      v.y = Math.max(hFL - sp - sr, hFR - sp + sr, hBL + sp - sr, hBR + sp + sr) + RIDE;
+      v.roll = 0;
+      const sp = Math.sin(v.pitch), na = S.hx * sp, nx = dx * S.hx, nz = dz * S.hx;
+      const hN = Math.max(T.heightAt(v.x + nx + lx, v.z + nz + lz), T.heightAt(v.x + nx - lx, v.z + nz - lz));
+      const hT = Math.max(T.heightAt(v.x - nx + lx, v.z - nz + lz), T.heightAt(v.x - nx - lx, v.z - nz - lz));
+      v.y = Math.max(Math.max(hFL, hFR) - a * sp, Math.max(hBL, hBR) + a * sp, hN - na - BUMPER, hT + na - BUMPER) + RIDE;
     }
     // past the edge of the map (where the sealed road runs on out of the district) it is out of sight and out of reach
     // (the train: once all of it is past the wall)

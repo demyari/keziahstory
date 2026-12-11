@@ -55,6 +55,7 @@ import { areaById } from './areas.js';
 import { buildTerrainData, N, CELL, X0 } from './terrain/build.js';
 import { buildTerrainMesh } from './terrain/mesh.js';
 import { microEval } from './terrain/micro.js';
+import { gradeBench, boxDistance, quintic, BENCH } from './terrain/bench.js';
 import { layerWeights, roadAttrs, LAYERS } from './terrain/surface.js';
 
 export const DEFAULT_SEED = 20251;
@@ -97,6 +98,7 @@ export class Terrain {
     this.cell = CELL;
     this.bounds = { minX: -WORLD_HALF, maxX: WORLD_HALF, minZ: -WORLD_HALF, maxZ: WORLD_HALF };
     this._mesh = null;
+    this.pads = [];                // the level benches cut and filled under buildings and parked vehicles (gradePad)
     this._ramps = null;            // optional built ramps (see world/ramps.js); null = the plain hill
     this.meshBuildMs = 0;
     this.triangles = 0;
@@ -131,6 +133,150 @@ export class Terrain {
     const h00 = h[k];
     return u >= v ? h00 + (h[k + 1] - h00) * u + (h[k + 1026] - h[k + 1]) * v
       : h00 + (h[k + 1026] - h[k + 1025]) * u + (h[k + 1025] - h00) * v;
+  }
+
+  /**
+   * Cut and fill a level bench into the hill (terrain/bench.js) under a building, shed or parked vehicle: footprint
+   * centre (x, z), half sizes hw x hd turned by yaw (the props' frames' yaw), three metres of level ground round it (more than a cell's diagonal of the height grid), then
+   * a 2.5-4 m apron easing into a bank no steeper than BENCH.cap. The bench is gravel, its apron is tinted toward
+   * worn clay (padAt), and the small bumps of the micro-relief are taken off it. Roads beside it are left alone.
+   * Done by the props as they set things down, before the mesh is first drawn (main.js builds the props first);
+   * returns the bench's level (m), or NaN when nothing was graded (over water, on a road).
+   */
+  gradePad(x, z, hw, hd, yaw = 0, o = {}) {
+    if (![x, z, hw, hd, yaw].every(Number.isFinite) || hw <= 0 || hd <= 0) return NaN;
+    if (this._mesh) console.warn('terrain.gradePad after the mesh was built: the drawn ground will not show it');
+    // (roads and water as the terrain build left them: an earlier bench's gravel is not a road)
+    if (!this._g0) this._g0 = this._g.slice();
+    const grid = { n: N, x0: X0, cell: CELL }, g = this._g0;
+    const sealed = GROUNDS.sealedRoad.index, gravelI = GROUNDS.gravelRoad.index, waterI = GROUNDS.water.index;
+    const m = o.margin ?? 3, ex = hw + m, ez = hd + m;          // (3 m: more than a cell's diagonal, so the ground is level right to the footprint's edge)
+    // the same footprint again (a building's bench asked for twice): nothing more to do
+    const same = this.pads.find((q) => Math.abs(q.x - x) < 0.01 && Math.abs(q.z - z) < 0.01 && Math.abs(q.hw - ex) < 0.01 && Math.abs(q.hd - ez) < 0.01 && Math.abs(q.yaw - yaw) < 1e-4);
+    if (same) return same.y;
+    // the benches already cut near it: each keeps its own ground, and one this overlaps sets its level
+    const R0 = Math.hypot(ex, ez) + 16, near = this.pads.filter((q) => Math.hypot(q.x - x, q.z - z) < R0 + Math.hypot(q.hw, q.hd));
+    let y = o.y;
+    if (!Number.isFinite(y)) for (const q of near) if (boxDistance(x - q.x, z - q.z, q.hw + Math.hypot(ex, ez), q.hd + Math.hypot(ex, ez), q.c, q.s) <= 0 && boxDistance(x - q.x, z - q.z, q.hw, q.hd, q.c, q.s) < Math.hypot(ex, ez)) { y = q.y; break; }
+    const onOld = (k) => {
+      if (!near.length) return false;
+      const px = X0 + (k % N) * CELL, pz = X0 + ((k / N) | 0) * CELL;
+      for (const q of near) if (boxDistance(px - q.x, pz - q.z, q.hw, q.hd, q.c, q.s) <= 0) return true;
+      return false;
+    };
+    // what else is left alone: a road or water beside it or in its margin (not right under it: the ground under a car
+    // parked on the shoulder is level with it),
+    // and the ground round anything already standing that the props say must not move (padKeep: fence posts)
+    const keepOut = this.padKeep || null;
+    // (and a launch spot's own ground, 12 m round it: the throw starts on the pad it always had)
+    const spots = this.launchSites.filter((st) => Math.hypot(st.position.x - x, st.position.z - z) < Math.hypot(ex, ez) + 40);
+    const onSpot = (k) => {
+      if (!spots.length) return false;
+      const px = X0 + (k % N) * CELL, pz = X0 + ((k / N) | 0) * CELL;
+      for (const st of spots) if ((st.position.x - px) ** 2 + (st.position.z - pz) ** 2 < 144) return true;
+      return false;
+    };
+    const kept = (k, e) => {
+      if (onSpot(k)) return true;
+      // (e is measured from the footprint grown by the margin: a road cell is changed only under the thing itself)
+      if (!o.onRoad && e > -m + 0.5 && (g[k] === sealed || g[k] === gravelI || g[k] === waterI) && !onOld(k)) return true;
+      if (keepOut && keepOut(X0 + (k % N) * CELL, X0 + ((k / N) | 0) * CELL)) return true;
+      return onOld(k);
+    };
+    // (what it is about to change is kept, so ungrade() can put the hill back: a second set of props built on this
+    // same hill (the tests' two phones) lays itself out on the ground the first one started from)
+    this._keepUndo(x, z, Math.hypot(ex, ez) + BENCH.reachMax + 1);
+    const r = gradeBench(this._h, grid, { x, z }, ex, ez, yaw, { y, keep: (k, e) => !kept(k, e) });
+    const roadNear = (k) => kept(k, 1);
+    const pad = { x, z, hw: ex, hd: ez, yaw, y: r.y, apron: r.apron, reach: r.reach, c: Math.cos(yaw), s: Math.sin(yaw), kind: o.kind || '' };
+    this.pads.push(pad);
+    // the bench and the inner half of its apron: gravel, no tussocks or pugging; the rest of the apron eases back in
+    const mi = this._mi, gravel = GROUNDS.gravelRoad.index;
+    const stamp = (cx, cz, R, fn) => {
+      const i0 = Math.max(0, Math.floor((cx - R - X0) / CELL)), i1 = Math.min(N - 1, Math.ceil((cx + R - X0) / CELL));
+      const j0 = Math.max(0, Math.floor((cz - R - X0) / CELL)), j1 = Math.min(N - 1, Math.ceil((cz + R - X0) / CELL));
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) fn(j * N + i, X0 + i * CELL - cx, X0 + j * CELL - cz);
+    };
+    stamp(x, z, Math.hypot(ex, ez) + r.apron + 2, (k, dx, dz) => {
+      const e = boxDistance(dx, dz, ex, ez, pad.c, pad.s);
+      if (e > 0 && roadNear(k)) return;
+      if (e > r.apron) return;
+      const w = quintic(e / r.apron);
+      if (mi) { mi.A[k] = Math.round(mi.A[k] * w); mi.T[k] = Math.round(mi.T[k] * w); if (e < 1.5) mi.B[k] = 0; }
+      if (e < r.apron * 0.5 && this._g[k] !== GROUNDS.water.index) this._g[k] = gravel;
+    });
+    return r.y;
+  }
+
+  _keepUndo(x, z, R) {
+    const i0 = Math.max(0, Math.floor((x - R - X0) / CELL)), i1 = Math.min(N - 1, Math.ceil((x + R - X0) / CELL));
+    const j0 = Math.max(0, Math.floor((z - R - X0) / CELL)), j1 = Math.min(N - 1, Math.ceil((z + R - X0) / CELL));
+    const n = (i1 - i0 + 1) * (j1 - j0 + 1), idx = new Int32Array(n), h = new Float32Array(n), g = new Uint8Array(n * 4), mi = this._mi;
+    let q = 0;
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++, q++) {
+      const k = j * N + i;
+      idx[q] = k; h[q] = this._h[k]; g[q * 4] = this._g[k];
+      if (mi) { g[q * 4 + 1] = mi.A[k]; g[q * 4 + 2] = mi.T[k]; g[q * 4 + 3] = mi.B[k]; }
+    }
+    (this._undo || (this._undo = [])).push({ idx, h, g });
+  }
+
+  /** Put the hill back as it was before any bench was graded (newest first), and forget the benches. */
+  /**
+   * Whether a footprint (centre x, z, half sizes hw x hd turned by yaw, grown by `margin` m) has road or water in it,
+   * as the terrain build left them (a bench's own gravel is not a road). (5 m: the bench's 3 m of level margin and a cell
+   * of untouched ground between it and the road, so no step is left at the road's edge.)
+   */
+  roadUnder(x, z, hw, hd, yaw = 0, margin = 5) {
+    const g = this._g0 || this._g, c = Math.cos(yaw), s = Math.sin(yaw), ex = hw + margin, ez = hd + margin, R = Math.hypot(ex, ez);
+    const road = [GROUNDS.sealedRoad.index, GROUNDS.gravelRoad.index, GROUNDS.water.index];
+    const i0 = Math.max(0, Math.floor((x - R - X0) / CELL)), i1 = Math.min(N - 1, Math.ceil((x + R - X0) / CELL));
+    const j0 = Math.max(0, Math.floor((z - R - X0) / CELL)), j1 = Math.min(N - 1, Math.ceil((z + R - X0) / CELL));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const k = j * N + i;
+      if ((g[k] === road[0] || g[k] === road[1] || g[k] === road[2]) && boxDistance(X0 + i * CELL - x, X0 + j * CELL - z, ex, ez, c, s) <= 0) return true;
+    }
+    return false;
+  }
+
+  ungrade() {
+    const u = this._undo, mi = this._mi;
+    if (u) for (let a = u.length - 1; a >= 0; a--) {
+      const { idx, h, g } = u[a];
+      for (let q = 0; q < idx.length; q++) {
+        const k = idx[q];
+        this._h[k] = h[q]; this._g[k] = g[q * 4];
+        if (mi) { mi.A[k] = g[q * 4 + 1]; mi.T[k] = g[q * 4 + 2]; mi.B[k] = g[q * 4 + 3]; }
+      }
+    }
+    this._undo = null;
+    this.pads.length = 0;
+    this._padGridN = -1;
+  }
+
+  /** How much of a graded pad (x, z) is on: 1 on the bench, easing to 0 across its apron, 0 elsewhere. */
+  padAt(x, z) {
+    if (!this.pads.length) return 0;
+    // (the pads filed by 32 m square, made again when there are more of them: the ground mesh asks at every vertex)
+    if (this._padGridN !== this.pads.length) {
+      const g = new Map();
+      for (const p of this.pads) {
+        const R = Math.hypot(p.hw, p.hd) + p.apron;
+        for (let i = Math.floor((p.x - R) / 32); i <= Math.floor((p.x + R) / 32); i++)
+          for (let j = Math.floor((p.z - R) / 32); j <= Math.floor((p.z + R) / 32); j++) { const k = i * 4096 + j; let a = g.get(k); if (!a) g.set(k, a = []); a.push(p); }
+      }
+      this._padGrid = g; this._padGridN = this.pads.length;
+    }
+    const a = this._padGrid.get(Math.floor(x / 32) * 4096 + Math.floor(z / 32));
+    if (!a) return 0;
+    let best = 0;
+    for (let k = 0; k < a.length; k++) {
+      const p = a[k], e = boxDistance(x - p.x, z - p.z, p.hw, p.hd, p.c, p.s);
+      if (e >= p.apron) continue;
+      const w = 1 - quintic(e / p.apron);
+      if (w > best) best = w;
+    }
+    return best;
   }
 
   /**

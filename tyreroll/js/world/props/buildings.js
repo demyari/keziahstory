@@ -10,9 +10,11 @@
 import { MATERIALS, wrapWrecks, shadeHex } from './scenery.js';
 import { drawModel, modelBox } from './modelGeo.js';
 import { modelParts } from '../../render/modelKit.js';
+import { footprint, stilts, plinth, steps, place, FOOT } from './footing.js';
 
 const { TIMBER, CONCRETE, IRON, ROCK } = MATERIALS;
 const VERMILION = 0xc8401e;
+const POSTS = 0x5e4a36;                                    // (timber posts and braces under a raised floor)
 const PRAYER = [0x2a62c8, 0xf4f4f0, 0xd8281e, 0x2a9a4a, 0xf2c21a];          // the five colours, in their order
 // roof coverings: the width of a row up the slope, how far each row stands proud, how much the sun glints off it, how much
 // darker the second face of each row is
@@ -36,14 +38,31 @@ export class Buildings {
     wrapWrecks(this, ['tileHouse', 'thatchHouse', 'shrine', 'pagoda', 'torii', 'stoneHouse', 'tinShed', 'stupa', 'gompa', 'bach', 'boatshed']);
   }
 
-  /** A frame on the highest corner of the footprint, and the plinth under it down to the lowest. */
-  _pad(x, z, yaw, hx, hz, col, lift = 0.3) {
-    const sb = this.sb, F0 = sb.frame(x, 0, z, yaw);
-    const { lo, hi } = sb.groundRange(F0, hx, hz);
-    const F = sb.frame(x, hi + lift, z, yaw);
-    const deep = hi - lo + lift + 0.4;
-    sb.box(F, 0, -deep / 2, 0, hx * 2, deep, hz * 2, col);
-    return { F, deep };
+  /**
+   * Set a building down on the hill (props/footing.js): a level bench graded under it (and under its deck, o.deck: the
+   * local z it runs out to), its floor `lift` over the highest ground anywhere under the footprint, and under that a
+   * timber floor on posts (o.cls 'timber': cross-braced where tall) or a plumb masonry plinth to below the lowest
+   * ground (o.cls 'stone'). Never tipped. Returns its frame and how deep it reaches below the floor (for its collider).
+   */
+  _pad(x, z, yaw, hx, hz, col, lift = 0.3, o = {}) {
+    const sb = this.sb, T = this.T, cls = o.cls || 'timber', deckZ = o.deck || 0;
+    // (the bench: the building and its deck; the deck runs out along local +z)
+    const pz = deckZ ? (deckZ - hz) / 2 : 0, phz = deckZ ? (deckZ + hz) / 2 : hz;
+    const pc = sb.toWorld(sb.frame(x, 0, z, yaw), 0, 0, pz);
+    if (T.gradePad) T.gradePad(pc.x, pc.z, hx, phz, yaw, { kind: o.kind || cls });
+    const g = footprint(T, pc.x, pc.z, yaw, hx, phz);
+    const F = sb.frame(x, g.hi + lift, z, yaw);
+    let posts = null, bottom;
+    if (cls === 'stone') bottom = plinth(sb, F, hx, hz, g.lo - FOOT.plinth, col).bottom;
+    else {
+      // the floor's bearers and joists, then the posts under them
+      sb.box(F, 0, -0.14, 0, hx * 2, 0.28, hz * 2, shadeHex(col, 0.9));
+      posts = stilts(sb, F, hx - 0.12, hz - 0.12, POSTS, { top: -0.28 });
+      if (deckZ) posts.push(...stilts(sb, sb.sub(F, 0, 0, (hz + deckZ) / 2), hx - 0.12, (deckZ - hz) / 2 - 0.1, POSTS, { top: -0.17 }));
+      bottom = Math.min(...posts.map((q) => q.bottom));
+    }
+    place(this.props, { kind: o.kind || 'building', cls, x, z, yaw, hx, hz: phz, cx: pc.x, cz: pc.z, floor: F.y, posts, bottom });
+    return { F, deep: F.y - Math.min(bottom, g.lo) };
   }
 
   /**
@@ -96,7 +115,7 @@ export class Buildings {
   // ------------------------------------------------------------------ Kumano
   tileHouse(x, z, yaw, w = 10, d = 8) {
     const sb = this.sb, hx = w / 2, hz = d / 2;
-    const { F, deep } = this._pad(x, z, yaw, hx + 0.6, hz + 0.6, 0x8a867e);
+    const { F, deep } = this._pad(x, z, yaw, hx + 0.6, hz + 0.6, 0x8a867e, 0.3, { kind: 'tileHouse' });
     const plaster = 0xece6d6, post = 0x4a3426;
     sb.box(F, 0, 1.45, 0, w, 2.9, d, plaster);
     for (const lx of [-hx, -hx / 3, hx / 3, hx]) { sb.box(F, lx, 1.45, hz + 0.02, 0.18, 2.9, 0.06, post); sb.box(F, lx, 1.45, -hz - 0.02, 0.18, 2.9, 0.06, post); }
@@ -115,7 +134,7 @@ export class Buildings {
 
   thatchHouse(x, z, yaw, w = 11, d = 8) {
     const sb = this.sb, hx = w / 2, hz = d / 2;
-    const { F, deep } = this._pad(x, z, yaw, hx + 0.8, hz + 0.8, 0x7a7266);
+    const { F, deep } = this._pad(x, z, yaw, hx + 0.8, hz + 0.8, 0x7a7266, 0.3, { kind: 'thatchHouse' });
     const wall = 0x8a6a48, post = 0x3e2a1e;
     sb.box(F, 0, 1.3, 0, w, 2.6, d, wall);
     for (const lx of [-hx, 0, hx]) sb.box(F, lx, 1.3, hz + 0.02, 0.2, 2.6, 0.06, post);
@@ -132,7 +151,7 @@ export class Buildings {
   shrine(x, z, yaw) {
     // a small honden on posts: vermilion frame, white walls, copper-green roof with crossed chigi at the ends
     const sb = this.sb, hx = 3.2, hz = 2.6;
-    const { F, deep } = this._pad(x, z, yaw, hx + 1.4, hz + 1.4, 0x9a968e, 0.5);
+    const { F, deep } = this._pad(x, z, yaw, hx + 1.4, hz + 1.4, 0x9a968e, 0.5, { cls: 'stone', kind: 'shrine' });
     for (const lx of [-hx, hx]) for (const lz of [-hz, hz]) sb.cyl(F, lx, 1.6, lz, 0.16, 3.2, 6, VERMILION);
     sb.box(F, 0, 0.9, 0, hx * 2, 0.2, hz * 2, 0x6a4a32);
     sb.box(F, 0, 2.1, 0, hx * 2 - 0.4, 2.2, hz * 2 - 0.4, 0xf2eee4);
@@ -147,7 +166,7 @@ export class Buildings {
 
   pagoda(x, z, yaw, tiers = 5) {
     const sb = this.sb, base = 4.2;
-    const { F, deep } = this._pad(x, z, yaw, base + 1.2, base + 1.2, 0x9a968e, 0.8);
+    const { F, deep } = this._pad(x, z, yaw, base + 1.2, base + 1.2, 0x9a968e, 0.8, { cls: 'stone', kind: 'pagoda' });
     let y = 0;
     for (let k = 0; k < tiers; k++) {
       const s = base * (1 - k * 0.11), h = k === 0 ? 3.6 : 2.6;
@@ -169,8 +188,12 @@ export class Buildings {
 
   torii(x, z, yaw, span = 5.4, h = 5.2) {
     // the posts stand either side of the path (the frame's local z), the beams across it
-    const sb = this.sb, gy = this.T.heightAt(x, z);
+    // (on the highest ground under its two posts, so neither is buried; the lower one stands on a longer black foot)
+    const sb = this.sb, F0 = sb.frame(x, 0, z, yaw), feet = [-span / 2, span / 2].map((lz) => { const p = sb.toWorld(F0, 0, 0, lz); return { lz, x: p.x, z: p.z, g: this.T.heightAt(p.x, p.z) }; });
+    const gy = Math.max(feet[0].g, feet[1].g);
     const F = sb.frame(x, gy, z, yaw);
+    for (const f of feet) { const b = f.g - FOOT.sink - gy; sb.cyl(F, 0, (0.4 + b) / 2, f.lz, 0.32, 0.4 - b, 8, 0x2a2a2a); }
+    place(this.props, { kind: 'torii', cls: 'marker', x, z, yaw, hx: 0.3, hz: span / 2, floor: gy, posts: feet.map((f) => ({ x: f.x, z: f.z, top: gy, bottom: f.g - FOOT.sink, ground: f.g })) });
     // assets/models/torii_gate.glb when it has loaded: its posts (across the model's X) onto the colliders' posts (the
     // frame's z, ±span / 2), its top level with the built-in kasagi's, as deep as it is scaled wide
     const posts = toriiPosts();
@@ -181,9 +204,8 @@ export class Buildings {
     }
     for (const lz of [-span / 2, span / 2]) {
       if (!posts) sb.cyl(F, 0, h / 2, lz, 0.24, h, 8, VERMILION);
-      if (!posts) sb.cyl(F, 0, 0.2, lz, 0.32, 0.4, 8, 0x2a2a2a);
       const p = sb.toWorld(F, 0, 0, lz);
-      this.props.addCollider({ type: 'cylinder', x: p.x, z: p.z, y0: gy - 0.3, y1: gy + h, r: 0.26, mass: Infinity, material: { ...TIMBER }, stiffness: TIMBER.stiffness, damping: TIMBER.damping, kind: 'torii', name: 'Torii gate', broken: false });
+      this.props.addCollider({ type: 'cylinder', x: p.x, z: p.z, y0: Math.min(...feet.map((f) => f.g)) - 0.3, y1: gy + h, r: 0.26, mass: Infinity, material: { ...TIMBER }, stiffness: TIMBER.stiffness, damping: TIMBER.damping, kind: 'torii', name: 'Torii gate', broken: false });
     }
     if (posts) return;
     sb.box(F, 0, h - 0.75, 0, 0.3, 0.35, span + 1.0, VERMILION);                          // nuki
@@ -213,7 +235,7 @@ export class Buildings {
   stoneHouse(x, z, yaw, w = 8, d = 6, two = false) {
     // dry stone walls, timber window frames painted blue, a grey slate roof; lodges have two storeys and a terrace
     const sb = this.sb, hx = w / 2, hz = d / 2, H = two ? 5.6 : 3.0;
-    const { F, deep } = this._pad(x, z, yaw, hx + 0.4, hz + 0.4, 0x7e7a72);
+    const { F, deep } = this._pad(x, z, yaw, hx + 0.4, hz + 0.4, 0x7e7a72, 0.3, { cls: 'stone', kind: 'stoneHouse' });
     sb.box(F, 0, H / 2, 0, w, H, d, 0x6e6a62);                                    // (the mortar, between the stones)
     const walls = sb.wallsOf(F, hx, hz);
     for (const { W, half } of walls) this._stones(W, -half, half, 0, H);
@@ -238,7 +260,7 @@ export class Buildings {
 
   tinShed(x, z, yaw, w = 5, d = 4) {
     const sb = this.sb, hx = w / 2, hz = d / 2;
-    const { F, deep } = this._pad(x, z, yaw, hx, hz, 0x7e7a72);
+    const { F, deep } = this._pad(x, z, yaw, hx, hz, 0x7e7a72, 0.3, { kind: 'tinShed' });
     sb.corrWall(F, -hx, hx, 0, 2.3, hz, 1, 0xa8a49a, 0x96928a);
     sb.corrWall(F, -hx, hx, 0, 2.3, -hz, -1, 0xa8a49a, 0x96928a);
     sb.corrWallZ(F, -hz, hz, 0, 2.3, hx, 1, 0xa8a49a, 0x96928a);
@@ -252,7 +274,12 @@ export class Buildings {
 
   stupa(x, z, yaw, s = 1) {
     // a white dome on a stepped base, a square harmika with the painted eyes, a gold spire of rings
-    const sb = this.sb, gy = this.T.heightAt(x, z), F = sb.frame(x, gy, z, yaw);
+    // (a level bench graded under its 9 m base, the base on the highest ground of it and its masonry down below the lowest)
+    const sb = this.sb, T = this.T;
+    if (T.gradePad) T.gradePad(x, z, 4.5 * s, 4.5 * s, yaw, { kind: 'stupa' });
+    const g = footprint(T, x, z, yaw, 4.5 * s, 4.5 * s), gy = g.hi, F = sb.frame(x, gy, z, yaw);
+    plinth(sb, F, 4.5 * s, 4.5 * s, g.lo - FOOT.plinth, 0xd8d4ca);
+    place(this.props, { kind: s < 1 ? 'chorten' : 'stupa', cls: 'stone', x, z, yaw, hx: 4.5 * s, hz: 4.5 * s, floor: gy, bottom: g.lo - FOOT.plinth });
     sb.box(F, 0, 0.5 * s, 0, 9 * s, 1.0 * s, 9 * s, 0xe8e4da);
     sb.box(F, 0, 1.3 * s, 0, 7 * s, 0.6 * s, 7 * s, 0xf2eee6);
     sb.cyl(F, 0, 2.9 * s, 0, 3.1 * s, 2.6 * s, 12, 0xf6f4ee);
@@ -272,7 +299,7 @@ export class Buildings {
 
   gompa(x, z, yaw, w = 14, d = 10) {
     const sb = this.sb, hx = w / 2, hz = d / 2;
-    const { F, deep } = this._pad(x, z, yaw, hx + 0.6, hz + 0.6, 0x8a867e);
+    const { F, deep } = this._pad(x, z, yaw, hx + 0.6, hz + 0.6, 0x8a867e, 0.3, { cls: 'stone', kind: 'gompa' });
     sb.box(F, 0, 2.6, 0, w, 5.2, d, 0xf0ece2);
     sb.box(F, 0, 5.0, 0, w + 0.1, 0.8, d + 0.1, 0x8a1e1e);                              // the red band under the eaves
     // the windows in their black surrounds, wider at the foot; the red door under a gold lintel
@@ -351,7 +378,7 @@ export class Buildings {
   bach(x, z, yaw, w = 8, d = 6, col = 0xf2eee4) {
     // a fibrolite-and-weatherboard holiday cottage, its deck facing the water
     const sb = this.sb, hx = w / 2, hz = d / 2;
-    const { F, deep } = this._pad(x, z, yaw, hx, hz, 0x6a5d50, 0.6);
+    const { F, deep } = this._pad(x, z, yaw, hx, hz, 0x6a5d50, 0.6, { kind: 'bach', deck: hz + 3.1 });
     const walls = sb.wallsOf(F, hx, hz), trim = 0xf6f4ee;
     for (const { W, half } of walls) sb.lap(W, -half, half, 0, 2.5, col, shadeHex(col, 0.95), 0.2);
     for (const [a, b] of [[hx, hz], [-hx, hz], [hx, -hz], [-hx, -hz]]) sb.box(F, a, 1.25, b, 0.12, 2.5, 0.12, trim);
@@ -369,13 +396,15 @@ export class Buildings {
     for (let k = 0; k < 10; k++) sb.box(F, -hx + w * (k + 0.5) / 10, -0.1, hz + 1.6, w / 10 - 0.03, 0.14, 3.0, k % 2 ? 0x9a7a5a : 0x927454);
     for (const lx of [-hx, -hx / 2, hx / 2, hx]) sb.box(F, lx, 0.35, hz + 3.05, 0.1, 0.9, 0.1, 0x8a6a4a);
     for (const [a, b] of [[-hx, -0.6], [0.6, hx]]) sb.box(F, (a + b) / 2, 0.78, hz + 3.05, b - a, 0.07, 0.07, 0x8a6a4a);
+    // (steps down off the deck through the gap in the rail, to wherever the ground is)
+    steps(sb, F, 0, hz + 3.1, 0, 1, 1.1, 0x927454, -0.03);
     sb.collider('house', 'Bach', F, 0, (3.4 - deep) / 2, 0, hx + 0.4, (3.4 + deep) / 2, hz + 0.4, TIMBER);
     this.props.footprints.push({ x, z, r: Math.hypot(hx, hz) + 1.5 });
   }
 
   boatshed(x, z, yaw) {
     const sb = this.sb, hx = 3.5, hz = 4.5;
-    const { F, deep } = this._pad(x, z, yaw, hx, hz, 0x5a4e42, 0.2);
+    const { F, deep } = this._pad(x, z, yaw, hx, hz, 0x5a4e42, 0.3, { kind: 'boatshed' });
     sb.corrWallZ(F, -hz, hz, 0, 3.4, hx, 1, 0xb84a2a, 0xa8402a);
     sb.corrWallZ(F, -hz, hz, 0, 3.4, -hx, -1, 0xb84a2a, 0xa8402a);
     sb.corrWall(F, -hx, hx, 0, 3.4, -hz, -1, 0xb84a2a, 0xa8402a);

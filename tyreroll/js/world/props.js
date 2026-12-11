@@ -518,6 +518,11 @@ export class Props {
       this.ponds.push({ x: p.x, z: p.z, r: Number.isFinite(r) ? r : 15 });
     }
 
+    // (the hill as it was before any bench was cut: this lays out the same whether or not other props were built on it)
+    if (T.ungrade) T.ungrade();
+    // (a bench graded later never moves the ground under a tree already planted (it keeps the height it was planted
+    // at): terrain.gradePad. Fence posts are stood back on the ground instead, once everything is laid out: below)
+    T.padKeep = (x, z) => this._nearTree(x, z, 3);
     this.fallLines = sites.map(s => this._fallLine(s));
     this.debris = new Debris(this);
     this.fire = new FireSystem(this);
@@ -553,12 +558,32 @@ export class Props {
     this.traffic.build();
     this.shade = buildShade(this, (T.look && T.look.sky && T.look.sky.sunDir) || undefined);     // (this place's sun: review 12)
     this.edgeWall = buildEdgeWall(this);          // (the wall round the edge: added last, so nothing laid out before moves)
+    // (a bench graded after the fences went up, under a parked caravan, say, may have moved the ground under a post or two:
+    // each stands back on the ground, plumb, its wires with it: terrain.gradePad, props/footing.js)
+    this.fences.reseat();
 
     // assemble
     for (const g of [this.fences.group, this.trees.group, this.powerGroup, this.troughMesh, this.rockMesh, this.staticMesh, this.loose.group, this.animals.group, this.stuff.group, this.extras.group, this.traffic.group, this.shade.mesh, this.debris.mesh, this.edgeWall.mesh, ...(this.kitMeshes || [])]) {
       if (g) this.mesh.add(g);
     }
     this._rebuildDynamic();
+  }
+
+  /** Is a tree planted within r m of (x, z)? (a hash of the trees, made again when there are more of them) */
+  _nearTree(x, z, r) {
+    const list = this.trees && this.trees.trees;
+    if (!list || !list.length) return false;
+    if (!this._treeHash || this._treeHashN !== list.length) {
+      const h = new Map();
+      for (const t of list) { const k = Math.floor(t.x / 8) * 4096 + Math.floor(t.z / 8); let a = h.get(k); if (!a) h.set(k, a = []); a.push(t); }
+      this._treeHash = h; this._treeHashN = list.length;
+    }
+    const i0 = Math.floor((x - r) / 8), i1 = Math.floor((x + r) / 8), j0 = Math.floor((z - r) / 8), j1 = Math.floor((z + r) / 8);
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+      const a = this._treeHash.get(i * 4096 + j);
+      if (a) for (const t of a) if (!t.never && (t.x - x) ** 2 + (t.z - z) ** 2 < r * r) return true;
+    }
+    return false;
   }
 
   // steepest-descent line with momentum: the "popular line" a tyre takes from a site

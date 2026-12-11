@@ -420,9 +420,12 @@ test('every player gets the honk points: a turn passing starts them again', () =
   fresh();
 });
 
-test('road vehicles stand on all four wheels on a hill: tipped and leaned with the road, nothing buried', () => {
+// (1.34, the owner's spec: moving traffic follows the road's pitch only and is never leant over sideways (roll 0), and
+// no bumper is buried. Where a road falls away across a bend, the downhill wheels stand off the road by that fall:
+// the test holds each wheel to its own axle's cross-fall, so no wheel floats for any other reason)
+test('road vehicles stand on the road on a hill: tipped with it, never leant over, nothing buried', () => {
   fresh();
-  let worst = 0, worstWhat = '', steep = 0;
+  let worst = 0, worstWhat = '', steep = 0, rolled = 0, rest = 0, restWhat = '';
   for (let t = 0; t < 240; t += 0.7) {
     T.t = t;
     for (const v of T.list) {
@@ -430,19 +433,31 @@ test('road vehicles stand on all four wheels on a hill: tipped and leaned with t
       T._place(v, t); T._write(v);
       if (v.away) continue;
       v.mesh.updateMatrixWorld(true);
+      rolled = Math.max(rolled, Math.abs(v.roll || 0), Math.abs(v.mesh.rotation.x));
       const S = v.S, a = S.hx * 0.66, b = S.hz * 0.9;
-      const ground = (lx, ly, lz) => { const p = v.mesh.localToWorld(Object.assign(v.mesh.position.clone(), { x: lx, y: ly, z: lz })); return p.y - terrain.heightAt(p.x, p.z); };
-      // the bottoms of the four wheels: on the road (within a few cm), not under it and not in the air
-      for (const [lx, lz] of [[a, b], [a, -b], [-a, b], [-a, -b]]) {
-        const d = ground(lx, 0, lz);
-        if (Math.abs(d - 0.03) > Math.abs(worst)) { worst = d - 0.03; worstWhat = `${v.kind} wheel (${lx.toFixed(1)}, ${lz.toFixed(1)}) ${d.toFixed(2)} m off the road at t ${t.toFixed(1)}`; }
+      const at = (lx, ly, lz) => v.mesh.localToWorld(Object.assign(v.mesh.position.clone(), { x: lx, y: ly, z: lz }));
+      const ground = (lx, ly, lz) => { const p = at(lx, ly, lz); return p.y - terrain.heightAt(p.x, p.z); };
+      // the bottoms of the four wheels: none under the road; each off it by no more than its axle's own cross-fall
+      let low = Infinity;
+      for (const lx of [a, -a]) {
+        const dL = ground(lx, 0, b), dR = ground(lx, 0, -b);
+        const pL = at(lx, 0, b), pR = at(lx, 0, -b), fall = Math.abs(terrain.heightAt(pL.x, pL.z) - terrain.heightAt(pR.x, pR.z));
+        for (const [d, lz] of [[dL, b], [dR, -b]]) {
+          low = Math.min(low, d);
+          const over = d < 0 ? -d : Math.max(0, d - 0.03 - fall - 0.12);
+          if (over > Math.abs(worst)) { worst = d < 0 ? d : over; worstWhat = `${v.kind} wheel (${lx.toFixed(1)}, ${lz.toFixed(1)}) ${d.toFixed(2)} m off the road (axle cross-fall ${fall.toFixed(2)} m) at t ${t.toFixed(1)}`; }
+        }
       }
+      // and it rests on the road: its lowest wheel is on it
+      if (low - 0.03 > rest) { rest = low - 0.03; restWhat = `${v.kind}: lowest wheel ${low.toFixed(2)} m over the road at t ${t.toFixed(1)}`; }
       // and the nose and tail stay above the road
       for (const lx of [S.hx, -S.hx]) { const d = ground(lx, 0.25, 0); if (d < 0) { worst = Math.min(worst, d); worstWhat = `${v.kind} end buried ${d.toFixed(2)} m`; } }
       steep = Math.max(steep, Math.abs(v.pitch || 0));
     }
   }
-  assert.ok(Math.abs(worst) < 0.12, worstWhat);
+  assert.ok(Math.abs(worst) < 0.05, worstWhat);
+  assert.ok(rest < 0.12, restWhat);
+  assert.equal(rolled, 0, 'never leant over sideways');
   assert.ok(steep > 0.05, `the roads do go up and down (steepest pitch ${steep.toFixed(3)} rad)`);
 });
 

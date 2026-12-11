@@ -46,7 +46,8 @@ const WIRE_SETS = {
 const NET_TOP = 6;          // netting verticals run from wire 0 to wire 6
 const NET_VERTS = 15;
 const HOT_H = 0.75, HOT_OFF = 0.22;
-const POST_H = 1.15, STRAINER_H = 1.25, EMBED = 0.35;
+// (EMBED: how far each post is sunk into the ground, plumb: 1.34, tools/check-prop-placement.mjs checks it)
+export const POST_H = 1.15, STRAINER_H = 1.25, EMBED = 0.25;
 const MAX_GRADE = 0.55;      // steepest a fence line climbs (rise / run)
 const MIN_RUN = 28;          // m: a shorter piece of fence joined to nothing is not built
 const SEGS = 6;             // segments per wire span
@@ -334,6 +335,22 @@ export class FenceSystem {
 
     this._buildMeshes(nV, nB, nIns);
     this._renderAll();
+  }
+
+  /**
+   * Stand every post back on the ground under it (after a bench was graded near it: terrain.gradePad), plumb, its
+   * collider, its gate and its wires with it. Returns how many moved.
+   */
+  reseat() {
+    let n = 0;
+    for (const p of this.posts) {
+      const y = this.terrain.heightAt(p.x, p.z), d = y - p.y;
+      if (Math.abs(d) < 1e-5) continue;
+      p.y = y; n++;
+      if (p.collider) { p.collider.y0 += d; p.collider.y1 += d; }
+    }
+    if (n) { for (const g of this.gates) this._placeGate(g); this._renderAll(); }
+    return n;
   }
 
   _breakForceAt(T0, a, b, L) {

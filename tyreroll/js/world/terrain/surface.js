@@ -36,6 +36,8 @@ const R_DRY = ratio(0xa9a04e, PALETTE[0]);
 const R_HIGH = ratio(0x8aa24a, PALETTE[0]);
 const R_LUSH = ratio(0x4a8434, PALETTE[0]);
 const R_DEEP = ratio(0x1f4a50, PALETTE[7]);
+// the apron round a graded pad (terrain.js gradePad): pasture worn and packed toward bare clay and gravel
+const R_CLAY = ratio(0xa08a62, PALETTE[0]);
 
 const G = GROUNDS;
 const HIGH = [120, 190];
@@ -103,6 +105,9 @@ export function vertexTint(terrain, n2, x, z, y, ny, e, out, o) {
   } else if (ground === G.sand && y < 1.4) {
     r *= 0.7; g *= 0.7; b *= 0.72; // wet sand at the waterline
   }
+  // worn round a building's or a parked vehicle's bench (full on the bench, easing out across its apron)
+  const pw = terrain.pads && terrain.pads.length ? terrain.padAt(x, z) : 0;
+  if (pw > 0) { const f = 0.7 * pw; r *= 1 + (R_CLAY[0] - 1) * f; g *= 1 + (R_CLAY[1] - 1) * f; b *= 1 + (R_CLAY[2] - 1) * f; }
   // landform: hollows darker and lusher, ridges and lips paler; plus broad mottling
   const ce = Math.max(6, e);
   const lap = (H(x + ce, z) + H(x - ce, z) + H(x, z + ce) + H(x, z - ce) - 4 * y) / (ce * ce);

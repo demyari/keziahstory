@@ -2,6 +2,7 @@
 // The things to hit: junk with its own behaviour (stuff.js), fire, trees that bend and fall, animals that burst,
 // and the awards all of it carries.
 import { test } from 'node:test';
+import { footprint } from '../js/world/props/footing.js';
 import assert from 'node:assert/strict';
 import { Terrain } from '../js/world/terrain.js';
 import { Props } from '../js/world/props.js';
@@ -54,7 +55,11 @@ test('nothing stands in the water, in a building or under the ground', () => {
   for (const o of props.stuff.list) {
     assert.ok(Number.isFinite(o.x0 + o.y0 + o.z0), o.type);
     if (o.stacked) continue;
-    assert.ok(Math.abs(o.base - terrain.heightAt(o.x0, o.z0)) < 1e-6, `${o.type} is on the ground`);
+    if (o.benched) {
+      // (1.34: a parked vehicle or a shed stands level on the bench graded under it, on its highest ground, never in it)
+      const b = STUFF[o.type].body, f = footprint(terrain, o.x0, o.z0, o.yaw0, b[1] * o.sx, b[3]);
+      assert.ok(Math.abs(o.base - f.hi) < 1e-6 && f.hi - f.lo < 0.06, `${o.type} is on its bench (${(f.hi - f.lo).toFixed(3)} m uneven)`);
+    } else assert.ok(Math.abs(o.base - terrain.heightAt(o.x0, o.z0)) < 1e-6, `${o.type} is on the ground`);
     if (!STUFF[o.type].zone) assert.ok(!terrain.groundAt(o.x0, o.z0).isWater, `${o.type} in the water at ${o.x0.toFixed(0)}, ${o.z0.toFixed(0)}`);
   }
 });

@@ -437,6 +437,14 @@ async function buildWorld(id, say) {
   // the exact-detail patch carries the close-up ground, so the far land can be coarser (keeps the scene near 250k triangles)
   terrain = new Terrain(undefined, { triangleBudget: Math.round((lowSpec ? 70000 : 88000) * (areaById(id).meshScale || 1)), area: id });
   areaId = terrain.area.id;
+  say(terrain.area.kit === 'nz' ? 'Strainin\' the fences\u2026' : 'Putting things on the hill\u2026');
+  await nextFrame();
+  // (the props come before the land is drawn: they grade level benches into it under the buildings and parked
+  // vehicles (terrain.gradePad), and the drawn ground must show those. They draw the glTF models that have arrived by
+  // now; whatever has not is built in code)
+  if (MODELS_ON) modelsUsed = await modelsReady();
+  props = new Props(terrain);
+  props.eye = camera.position;          // (traffic picks its near, middle or far models by the distance from it)
   // (the light from below is the colour of the place's ground: render/stylizedShader.js BOUNCE)
   sky.setLook(toonOn ? { ...(terrain.look && terrain.look.sky), hemiGround: bounceFor(areaId) } : terrain.look && terrain.look.sky);
   skyEnv.refresh();
@@ -447,12 +455,6 @@ async function buildWorld(id, say) {
   terrain.setSunDirection(sky.sunDir);
   sky.setFogGround(terrain);
   if (firstLookDue) firstLook();
-  say(terrain.area.kit === 'nz' ? 'Strainin\' the fences\u2026' : 'Putting things on the hill\u2026');
-  await nextFrame();
-  // (the props and the wheels draw the glTF models that have arrived by now; whatever has not is built in code)
-  if (MODELS_ON) modelsUsed = await modelsReady();
-  props = new Props(terrain);
-  props.eye = camera.position;          // (traffic picks its near, middle or far models by the distance from it)
   scene.add(props.mesh);
   setupShadows();
   say('Growing the grass\u2026');
