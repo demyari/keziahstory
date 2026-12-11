@@ -138,7 +138,7 @@ function serve() {
     check(await seen('.sh-shd-back') && await seen('.sh-shd-done') && await seen('.sh-shd-size'), 'Shed: Back, Done → and the size tier');
     check(await page.evaluate(() => document.querySelectorAll('.sh-meters .sh-meter-fill').length === 3), 'Shed: three bars (Speed, Bounce, Smash)');
     await shot('shed');
-    for (const [id, inside] of [['rim', '.sh-shd-rim'], ['feel', '.sh-shd-stop'], ['shop', '.sh-shd-swatch'], ['tyre', '.sh-shd-tyre']]) {
+    for (const [id, inside] of [['rim', '.sh-shd-rim'], ['feel', '.sh-shd-stop'], ['shop', '.sh-shd-swatch'], ['tyre', '.sh-shd-tyre.is-on']]) {
       await tap(`.sh-shd-tab[data-tab="${id}"]`, `the ${id} bench`);
       await page.waitForTimeout(250);
       const on = await page.evaluate((t) => __tyre.shedView.tab === t && document.querySelector('.sh-shed-dock').dataset.cat === t, id);
