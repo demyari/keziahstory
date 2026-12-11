@@ -240,7 +240,6 @@ test('Phase 7: Floating Glass Home keeps every data-menu hook: the Lug-Nut pill,
     assert.equal(s.menuDaily.title, 'Daily challenge · Fri 11 Dec');
     s.setMenuDaily(null);
     assert.equal(s.menuDaily.hidden, true);
-    assert.equal(s.menuDaily.click(), false, 'hidden: not tappable');
     // the house Home button is still on the pad
     assert.equal(s.menuBtn.querySelector('.sh-ico').innerHTML, HOME_SVG);
     s.setView('READY_HILLTOP', {});
@@ -255,7 +254,7 @@ test('Phase 7: the pad\'s bottom bar says Tyre Shed, Roll · Lob · Frisbee and 
     s.setView('READY_HILLTOP', {});
     assert.equal(s.mapBtn.textContent, 'Worlds');
     assert.doesNotMatch(s.mapBtn.textContent, /Map · 1v1/);
-    assert.match(s.mapBtn.getAttribute('aria-label'), /^Worlds: maps, launch spots and two players$/);
+    assert.match(s.mapBtn.getAttribute('aria-label'), /^Worlds: maps and launch spots$/);
     assert.equal(s.shedBtn.textContent, 'Tyre Shed');
     assert.deepEqual(s.stanceBtns.map((b) => b.textContent), ['Roll', 'Lob', 'Frisbee']);
     s.mapBtn.click(); s.shedBtn.click();

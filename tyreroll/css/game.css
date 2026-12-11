@@ -755,7 +755,7 @@ html, body { overscroll-behavior: none; }
 .sh-mp-switch-v { min-width: 38px; padding: 0 8px; border-radius: 999px; background: rgba(255, 255, 255, 0.14); color: var(--gl-ink); font-size: 13px; font-weight: 900; line-height: 24px; text-align: center; transition: opacity 0.15s ease-out; }
 .sh-mp-switch.is-on .sh-mp-switch-v { background: var(--gl-cta); color: var(--gl-cta-ink); }
 .sh-mp-switch[aria-disabled="true"] { cursor: default; opacity: 0.8; }
-.sh-mp-switch.is-locked .sh-mp-switch-v::after { content: " (always)"; font-weight: 700; font-size: 11px; color: var(--gl-dim); }
+.sh-mp-switch.is-locked .sh-mp-switch-v::after { content: " (always)"; font-weight: 800; font-size: 11px; color: var(--gl-cta-ink); }
 .sh-mp-switch[hidden] { display: none; }
 /* the stepper dock */
 .sh-mp-dock { position: absolute; left: var(--sh-sal); right: var(--sh-sar); bottom: var(--sh-sab); width: fit-content; max-width: min(620px, calc(100% - var(--sh-sal) - var(--sh-sar))); margin: 0 auto;
@@ -766,7 +766,7 @@ html, body { overscroll-behavior: none; }
 .sh-mp-sum { pointer-events: auto; touch-action: manipulation; cursor: pointer; appearance: none; border: 0; flex: 1 1 auto; min-width: 0; max-width: 250px; min-height: 56px; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 2px;
   padding: 2px 8px; border-radius: 22px; background: transparent; color: var(--gl-ink); text-align: center; transition: transform 0.08s ease-out; }
 .sh-mp-sum.is-open { background: var(--gl-soft); }
-.sh-mp-card-name { max-width: 100%; font-size: 15px; font-weight: 900; line-height: 1.15; overflow-wrap: anywhere; }
+.sh-mp-card-name { max-width: 100%; font-size: 15px; font-weight: 900; line-height: 1.15; overflow-wrap: break-word; }
 .sh-mp-subrow { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 3px 8px; }
 .sh-mp-medals { display: inline-flex; gap: 4px; }
 .sh-mp-medals .tr-coin-medal { width: 20px; height: 20px; }
@@ -781,7 +781,7 @@ html, body { overscroll-behavior: none; }
   padding: 0 16px; border-radius: 999px; background: var(--gl-cta); color: var(--gl-cta-ink); box-shadow: var(--gl-cta-shadow); font-size: 18px; font-weight: 900; white-space: nowrap; transition: transform 0.08s ease-out; }
 .sh-mp-go:disabled { opacity: 0.5; cursor: default; }
 /* the spot list: above the dock, closed until the spot's name is tapped */
-.sh-mp-pop { position: absolute; left: var(--sh-sal); right: var(--sh-sar); bottom: calc(var(--sh-sab) + 76px); width: min(620px, calc(100% - var(--sh-sal) - var(--sh-sar))); margin: 0 auto;
+.sh-mp-pop { position: absolute; left: var(--sh-sal); right: var(--sh-sar); bottom: calc(var(--sh-sab) + var(--dock-h, 70px) + 8px); width: min(620px, calc(100% - var(--sh-sal) - var(--sh-sar))); margin: 0 auto;
   max-height: min(48vh, 380px); overflow-y: auto; overscroll-behavior: contain; pointer-events: auto; padding: 6px; border-radius: 22px; animation: sh-pop-up 0.2s cubic-bezier(.2, .8, .2, 1); }
 @keyframes sh-pop-up { from { transform: translateY(12px); opacity: 0; } }
 .sh-mp-spots { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px; }
@@ -811,6 +811,9 @@ html, body { overscroll-behavior: none; }
   .sh-mp-dock { width: calc(100% - var(--sh-sal) - var(--sh-sar)); }
   .sh-mp-sum { max-width: none; }
   .sh-mp-go { padding: 0 14px; font-size: 17px; }
+  .sh-mp-dock.is-longgo { flex-wrap: wrap; row-gap: 3px; }
+  .sh-mp-dock.is-longgo .sh-mp-sum { flex: 1 1 0; }
+  .sh-mp-dock.is-longgo .sh-mp-go { flex: 1 0 100%; }
 }
 @media (prefers-reduced-motion: reduce) {
   .sh-home-dock, .sh-mp-dock, .sh-mp-pop { animation: none; }

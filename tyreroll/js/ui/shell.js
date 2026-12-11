@@ -67,7 +67,7 @@ export class Shell {
     this.shedBtn = press('sh-pill.sh-btnpill.sh-shed', [el('img.sh-pill-img', { src: art.tyre || '', alt: '', draggable: 'false' }), el('span', { text: 'Tyre Shed' }), this.shedDot], call('onShed'), { aria: 'Tyre Shed: tyres, rims, air and weights' });
     this.stanceBtns = ['roll', 'lob', 'frisbee'].map((id) => press('sh-stance-opt', el('span', { text: id === 'roll' ? 'Roll' : id === 'lob' ? 'Lob' : 'Frisbee' }), () => { this.setStance(id); call('onStance', id)(); }, { 'aria-pressed': 'false', 'data-id': id }));
     this.stance = el('div.sh-stance', { role: 'group', 'aria-label': 'How to throw it' }, ...this.stanceBtns);
-    this.mapBtn = press('sh-pill.sh-btnpill.sh-map', [svg(MAP_SVG), el('span', { text: 'Worlds' })], call('onMap'), { aria: 'Worlds: maps, launch spots and two players' });
+    this.mapBtn = press('sh-pill.sh-btnpill.sh-map', [svg(MAP_SVG), el('span', { text: 'Worlds' })], call('onMap'), { aria: 'Worlds: maps and launch spots' });
     this.bottom = el('div.sh-bottom', {}, this.shedBtn, this.stance, this.mapBtn);
     // (1.35) the way back to the Main Menu, beside the gear
     this.menuBtn = press('sh-pill.sh-btnpill.sh-menubtn', [svg(HOME_SVG), el('span', { text: 'Home' })], call('onMenu'), { aria: 'Home — Main menu' });
@@ -142,7 +142,7 @@ export class Shell {
 
     // ---- Maps & Spots (Release Phase 4): the live 3D spot preview and the workshop map panel (ui/mapPanel.js) ----
     // (no floating pins over the map any more: every spot is a card in the panel, called by its whole name)
-    this.mapPanel = new MapPanel({ on: { onMapPick: (k, v) => call('onMapPick', k, v)(), onMapBack: call('onOverlookBack'), onMapDaily: call('onDaily'), onMap1v1: call('onMate') } });
+    this.mapPanel = new MapPanel({ on: { onMapPick: (k, v) => call('onMapPick', k, v)(), onMapBack: call('onOverlookBack') } });   // (Phase 7: Daily and 1v1 are on the Home screen)
     this.mapScreen = this.mapPanel.el;
 
     // ---- the run-end card ----

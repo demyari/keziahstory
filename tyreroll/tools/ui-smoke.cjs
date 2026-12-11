@@ -195,10 +195,11 @@ function serve() {
     check(await waitFor((b) => __tyre.state === 'overlook' && __tyre.mapView.siteId !== b, spotWas, 5000), '› previews the next spot');
     // a night spot from the list: the first tap previews it (its night sky), it does not go
     await tap('.sh-mp-sum', 'the spot name (opens the list)');
-    check(await seen('.sh-mp-spot[data-id="possumRun"]'), 'the spot list is open');
-    await shot('maps-list');
+    check(await page.evaluate(() => !document.querySelector('.sh-mp-pop').hidden), 'the spot list is open');
     await page.evaluate(() => document.querySelector('.sh-mp-spot[data-id="possumRun"]').scrollIntoView({ block: 'center' }));
     await frames();
+    check(await seen('.sh-mp-spot[data-id="possumRun"]'), 'Possum Run in the list, scrolled to');
+    await shot('maps-list');
     await tap('.sh-mp-spot[data-id="possumRun"]', 'Possum Run in the list');
     check(await waitFor(() => __tyre.state === 'overlook' && __tyre.mapView.siteId === 'possumRun' && __tyre.night === true && __tyre.targets.site && __tyre.targets.site.id === 'possumRun', null, 10000), 'a first tap previews Possum Run: still on the map, at night, its hoops up');
     check(await page.evaluate(() => document.querySelector('.sh-mp-card-name').textContent.startsWith('Possum Run')), 'the dock names Possum Run');

@@ -55,18 +55,18 @@ export class MapPanel {
 
     // ---- the spot list: a glass popover above the dock, closed by default ----
     this.spotList = el('div.sh-mp-spots', { role: 'radiogroup', 'aria-label': 'Launch spot' });
-    this.pop = el('div.sh-glass.sh-mp-pop', { hidden: true }, this.spotList);
+    this.pop = el('div.sh-glass.sh-mp-pop', { hidden: true, id: 'sh-mp-spotlist' }, this.spotList);
     this.listOpen = false;
 
     // ---- the stepper dock ----
     this.prevBtn = btn('sh-mp-step.sh-mp-prev', el('span', { text: '‹', 'aria-hidden': 'true' }), () => this.step(-1), { 'aria-label': 'Previous spot' });
     this.nextBtn = btn('sh-mp-step.sh-mp-next', el('span', { text: '›', 'aria-hidden': 'true' }), () => this.step(1), { 'aria-label': 'Next spot' });
     this.cardName = el('b.sh-mp-card-name', { 'aria-live': 'polite' });
-    this.cardMedals = el('span.sh-mp-medals', { role: 'list', 'aria-label': 'Medals at this spot' });
+    this.cardMedals = el('span.sh-mp-medals');                // (inside a button: its aria-label says the medals)
     this.counter = el('span.sh-mp-count');
     this.tags = el('span.sh-mp-tags');
     this.card = btn('sh-mp-sum', [this.cardName, el('span.sh-mp-subrow', {}, this.cardMedals, this.counter, this.tags)],
-      () => this.openList(!this.listOpen), { 'aria-expanded': 'false', 'aria-haspopup': 'true' });
+      () => this.openList(!this.listOpen), { 'aria-expanded': 'false', 'aria-controls': 'sh-mp-spotlist' });
     this.goBtn = btn('sh-mp-go', el('span', { text: 'Roll →' }), () => pick('go'));
     this.dock = el('div.sh-glass.sh-mp-dock', {}, this.prevBtn, this.card, this.nextBtn, this.goBtn);
 
@@ -105,11 +105,16 @@ export class MapPanel {
 
   /** Open or close the spot list above the dock. */
   openList(on = true) {
+    // (the focus was in the list as it closes: back to the spot's name, not lost to the page)
+    const inList = !on && typeof document !== 'undefined' && document.activeElement && this.pop.contains(document.activeElement);
     this.listOpen = !!on;
     this.pop.hidden = !this.listOpen;
     this.card.setAttribute('aria-expanded', String(this.listOpen));
     this.card.classList.toggle('is-open', this.listOpen);
+    if (inList) try { this.card.focus({ preventScroll: true }); } catch (_) {}
     if (this.listOpen) {
+      // (just above the dock, however tall the dock is with a long name)
+      this.pop.style.setProperty('--dock-h', `${Math.round(this.dock.getBoundingClientRect().height || 70)}px`);
       const row = this.spotList.querySelector(`[data-id="${this._siteId}"]`);
       if (row && row.scrollIntoView) try { row.scrollIntoView({ block: 'nearest' }); } catch (_) {}
     }
@@ -125,7 +130,7 @@ export class MapPanel {
     // the dock's middle: the whole name, three medals, where it is in the list, its tags
     this.cardName.textContent = c ? c.name : '';
     if (c) {
-      this.cardMedals.replaceChildren(...c.medals.map((x) => medalCoin(MEDAL_BY_ID[x.id], x.won, { role: 'listitem', 'aria-label': x.label, title: x.label })));
+      this.cardMedals.replaceChildren(...c.medals.map((x) => medalCoin(MEDAL_BY_ID[x.id], x.won, { 'aria-label': x.label, title: x.label })));
       const tags = row ? row.tags.slice() : [];
       if (c.jumpsNote) tags.push('Jumps on');
       this.tags.replaceChildren(...tags.map((t) => el('span.sh-mp-tag', { class: t === 'Night' ? 'is-night' : t === 'Jumps on' ? 'is-jumpson' : 'is-jump', text: t })));
@@ -158,8 +163,16 @@ export class MapPanel {
     this._sync(this.areaRow, m.areas.map((a) => a.id).join(), () => m.areas.map((a) => this._btn('sh-mp-area', [
       a.art ? el('img.sh-mp-area-img', { src: a.art, alt: '', draggable: 'false', decoding: 'async' }) : null,
       el('span.sh-mp-area-name', { text: a.name })],
-    () => this._pick('area', a.id), { role: 'radio', 'aria-checked': 'false', 'data-id': a.id, 'aria-label': a.label, title: `${a.name}: medals at ${a.medalText} spots` })), m.areas);
-    for (const [k, b] of Array.from(this.areaRow.children).entries()) if (m.areas[k]) b.setAttribute('aria-label', m.areas[k].label);
+    () => this._pick('area', a.id), { role: 'radio', 'aria-checked': 'false', 'data-id': a.id, 'aria-label': a.label })), m.areas);
+    for (const [k, b] of Array.from(this.areaRow.children).entries()) {
+      const a = m.areas[k];
+      if (!a) continue;
+      b.setAttribute('aria-label', a.label);
+      b.title = `${a.name}: medals at ${a.medalText} spots`;            // (a medal won since: the count up to date)
+      if (a.on && this._areaId !== a.id && b.scrollIntoView && !this.el.hidden) try { b.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (_) {}
+    }
+    const here = m.areas.find((a) => a.on);
+    if (!this.el.hidden) this._areaId = here ? here.id : null;
     // the spot list, each by its whole name
     this._sync(this.spotList, m.spots.map((s) => `${s.id}:${s.medal || ''}`).join(), () => m.spots.map((s) => this._btn('sh-mp-spot', [
       el('span.sh-mp-spot-name', { text: s.name }),
@@ -180,6 +193,7 @@ export class MapPanel {
     }
     // Roll →
     this.goBtn.firstChild.textContent = m.go.label;
+    this.dock.classList.toggle('is-longgo', m.go.label.length > 8);   // (two players' "Next: pick tyres": its own row on a tall screen)
     this.goBtn.disabled = !m.go.siteId;
     this.goBtn.setAttribute('aria-label', `${m.go.label.replace(' →', '')}${c ? ` from ${c.name}` : ''}${m.badge ? ` with ${m.badge}` : ''}`);
   }
