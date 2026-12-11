@@ -184,6 +184,7 @@ export class Shell {
     show(this.dist, h.distance);
     this.pops.hidden = !h.distance;
     this.garage.hidden = !h.shedCard;
+    if (h.mapPanel && this.mapScreen.hidden) this.mapPanel._siteId = null;    // (shown again: bring the spot's card into view)
     this.mapScreen.hidden = !h.mapPanel;
     if (!h.endCard) this.endCard.hidden = true;
     if (!h.rampButton) { this.rampBtn.hidden = true; this.rampsToggle.hidden = true; }

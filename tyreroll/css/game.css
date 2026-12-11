@@ -744,6 +744,8 @@ html, body { overscroll-behavior: none; }
 .sh-mp-area-medals { position: absolute; top: 4px; right: 4px; display: inline-flex; align-items: center; gap: 2px; padding: 1px 6px 1px 2px; border-radius: 999px;
   background: rgba(255, 250, 240, 0.95); color: var(--sh-iron-ink); font-size: 11px; font-weight: 900; font-variant-numeric: tabular-nums; }
 .sh-mp-area-coin { width: 16px; height: 16px; object-fit: contain; }
+.sh-mp-area-medals:not(.is-won) .sh-mp-area-coin { opacity: 0.4; filter: grayscale(1); }
+.sh-mp-switch[aria-disabled="true"] { cursor: default; opacity: 0.8; }
 .sh-mp-area.is-on { border-color: #ffc21a; }
 .sh-mp-area.is-on .sh-mp-area-name::before { content: "\2713\00a0"; color: #ffc21a; }
 .sh-mp-spots { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
@@ -779,7 +781,7 @@ html, body { overscroll-behavior: none; }
 }
 /* a phone on its side: tighter, so the spots have the height; the postcards in one row */
 @media (orientation: landscape) and (max-height: 600px) {
-  .sh-mp-panel { margin-top: 10px; margin-bottom: 10px; padding: 2px 4px 4px; gap: 4px; }
+  .sh-mp-panel { margin-top: max(10px, env(safe-area-inset-top)); margin-bottom: max(10px, env(safe-area-inset-bottom)); padding: 2px 4px 4px; gap: 4px; }
   .sh-mp-title { font-size: 16px; }
   .sh-mp-areas { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
   .sh-mp-area { min-height: 60px; padding: 4px 6px; }

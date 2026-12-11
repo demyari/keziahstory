@@ -1169,6 +1169,7 @@ function closeShed() {
 // previews one launch spot at a time (its sky, its ramps, its hoops) in the open window beside the map panel; there
 // are no map pins (the SpotPins signposts stay hidden: __tyre.pins is kept for checks) ----
 const mapView = { siteId: null };            // the spot being previewed
+let mapSite = null;                          // (its site, found once per change, not every frame: rule 10)
 let mapHave = {};                            // what the 3D world shows now (mapPicker.js syncWorld)
 const mapOpt = { aspect: 1, fov: 55, heightAt: (x, z) => terrain.heightAt(x, z) };   // (reused every frame: rule 10)
 const mapWorld = {
@@ -1196,12 +1197,15 @@ function mapCtx() {
 /** Draw the panel and bring the 3D preview in line with the spot (and the Jumps switch). */
 function mapShow() {
   shell.setOverlook(mapModel(mapCtx()));
-  const s = siteById(mapView.siteId);
+  const s = mapSite = siteById(mapView.siteId);
   focus.copy(s.position);                    // (the grass is planted round the spot being shown)
   syncWorld(mapWorld, previewWorld(s, picks), mapHave);
 }
+/** Another hill is loading (a postcard, or the daily in another place): the map waits for it. */
+const mapBusy = () => worldBusy || !terrain;
 /** Put the pad's own spot back in 3D (its sky, its ramps, its hoops): leaving the map without picking the spot shown. */
 function mapRestore() {
+  if (mapBusy()) return;
   const id = selection && terrain.launchSites.some((x) => x.id === selection.siteId) ? selection.siteId : null;
   if (!id) return;                           // (another place is up: the pad is built afresh there)
   syncWorld(mapWorld, previewWorld(siteById(id), { ramps: !!selection.ramps }), mapHave);
@@ -1218,14 +1222,16 @@ function openOverlook() {
   pins.mesh.visible = false;
   mapView.siteId = startPreviewId(terrain.launchSites, (selection && selection.siteId) || picks.siteId);
   mapHave = worldNow();
+  mapHave.siteId = null;      // (the ramps are built afresh: after two players threw together, two launch ramps stood there)
+  syncShell();                // (the screen first, so the panel can bring the spot's card into view)
   mapShow();
   sfx.whoosh(0.35); haptics.play('ui', 0.3);
-  syncShell();
 }
 /** One tap in the map panel (mapPicker.js mapApply): 'spot' | 'go' | 'jumps' | 'area' | 'turns'. Returns what changed,
  *  or null when it was refused. */
 function mapPick(kind, value) {
   if (state !== 'overlook') return null;
+  if (mapBusy()) { guard('sound', () => { sfx.thud(0.2); haptics.play('ui', 0.2); }); shell.toast('Loading the hill…', 900); return null; }
   const ctx = mapCtx();
   const r = mapApply(ctx, kind, value);
   if (!r) { guard('sound', () => { sfx.thud(0.2); haptics.play('ui', 0.2); }); return null; }
@@ -1259,8 +1265,10 @@ function overlookBiome(id) {
 }
 function closeOverlook() {
   if (state !== 'overlook') return;
-  mapRestore();
-  if (mpFlow) { mpFlow.onSitesBack(); return; }
+  if (mapBusy()) { guard('sound', () => { sfx.thud(0.2); haptics.play('ui', 0.2); }); shell.toast('Loading the hill…', 900); return; }
+  // (two players: the pad's own spot is put back here; one player: goReady builds the pad from the saved picks, so
+  // putting it back first would only build the ramps twice, review 2026-12-11)
+  if (mpFlow) { mapRestore(); mpFlow.onSitesBack(); return; }
   goReady(true);
 }
 
@@ -1402,9 +1410,9 @@ function setupUi() {
     onShedClose: () => closeShed(),
     onOverlookBack: () => closeOverlook(),
     onMapPick: (k, v) => mapPick(k, v),
-    onDaily: () => { if (state === 'overlook') mapRestore(); if (!startDaily()) { shell.toast('No daily challenge today', 1600); sfx.thud(0.25); } },
+    onDaily: () => { if (state === 'overlook') { if (mapBusy()) { sfx.thud(0.2); return; } mapRestore(); } if (!startDaily()) { shell.toast('No daily challenge today', 1600); sfx.thud(0.25); } },
     onMate: () => {
-      if (state === 'overlook') mapRestore();
+      if (state === 'overlook') { if (mapBusy()) { sfx.thud(0.2); return; } mapRestore(); }
       state = 'lobby'; syncShell(); lobby.show('choose'); sfx.ui('pop');
     },
     onAgain: () => rollAgain(),
@@ -3136,7 +3144,7 @@ function frame(now) {
   } else if (state === 'overlook') {
     // RIDGE_OVERLOOK (Maps & Spots): behind and above the spot being previewed, looking down its throw, the pad and
     // run-out in the open window beside (landscape) or above (portrait) the map panel (game/mapPicker.js spotView)
-    const s = siteById(mapView.siteId);
+    const s = mapSite && terrain.launchSites.includes(mapSite) ? mapSite : (mapSite = siteById(mapView.siteId));
     mapOpt.aspect = camera.aspect; mapOpt.fov = viewFov(55, camera.aspect);
     spotView(s, mapOpt, shellEye, shellLook);
     rig.shell(dt, realDt, shellEye, shellLook, 55);

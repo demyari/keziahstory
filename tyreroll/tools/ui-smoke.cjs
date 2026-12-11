@@ -232,6 +232,16 @@ function serve() {
     await shot('result');
     await tap('.sh-end-shed', 'Tyre Shed on the result card');
     check(await waitFor(() => window.__tyre.state === 'shed', null, 10000), 'Tyre Shed from the result card opens the Shed');
+
+    // ---- (Release Phase 4 review) Maps & Spots while another hill loads: taps and Back are refused, nothing throws ----
+    await tap('.sh-shed-back', 'Back to Hill, for the map');
+    await waitFor(() => window.__tyre.state === 'aim', null, 20000);
+    const swap = await page.evaluate(() => { const T = __tyre, r = []; T.openOverlook(); T.overlookBiome('kumano');
+      for (const f of [() => T.mapPick('spot', 'trig'), () => T.mapPick('go'), () => T.closeOverlook(), () => window.tyreBack()]) { try { f(); r.push('ok'); } catch (e) { r.push('threw: ' + e.message); } } return r; });
+    check(swap.every((x) => x === 'ok'), `map taps and Back while a hill loads do not throw (${swap.join(', ')})`);
+    check(await waitFor(() => !__tyre.worldBusy && __tyre.area === 'kumano' && __tyre.state === 'overlook' && __tyre.terrain.launchSites.some((s) => s.id === __tyre.mapView.siteId), null, 300000), 'Fuji loaded: the map shows its spots');
+    check(await page.evaluate(() => [...document.querySelectorAll('.sh-mp-spot')].map((b) => b.dataset.id).join() === __tyre.terrain.launchSites.map((s) => s.id).join()), 'the spot cards are Fuji\'s');
+    await shot('maps-fuji');
   } catch (e) {
     failures.push('the check itself threw: ' + e.message);
   }

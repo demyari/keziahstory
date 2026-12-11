@@ -26,13 +26,13 @@ export class MapPanel {
 
     // ---- the open window over the 3D spot (touches go through it) ----
     this.badge = el('b.sh-mp-badge');
-    this.cardName = el('b.sh-mp-card-name');
+    this.cardName = el('b.sh-mp-card-name', { 'aria-live': 'polite' });
     this.cardAbout = el('p.sh-mp-about');
     this.cardBest = el('span.sh-mp-best');
     this.cardNext = el('span.sh-mp-next');
     this.cardMedals = el('div.sh-mp-medals', { role: 'list', 'aria-label': 'Medals at this spot' });
     this.cardJumps = el('p.sh-mp-jumpsnote', { hidden: true });
-    this.card = el('div.sh-mp-card', { 'aria-live': 'polite' },
+    this.card = el('div.sh-mp-card', {},
       this.cardName, this.cardAbout, el('div.sh-mp-score', {}, el('span.sh-mp-bestline', {}, this.cardBest, this.cardNext), this.cardMedals), this.cardJumps);
     this.preview = el('div.sh-mp-preview', {}, el('div.sh-mp-top', {}, this.badge), this.card);
 
@@ -96,7 +96,7 @@ export class MapPanel {
     this.title.textContent = m.title;
     this.jumpsBtn.setAttribute('aria-checked', String(!!m.jumps.on));
     this.jumpsBtn.classList.toggle('is-on', !!m.jumps.on);
-    this.jumpsBtn.disabled = !!m.jumps.locked;
+    this.jumpsBtn.setAttribute('aria-disabled', String(!!m.jumps.locked));     // (still tappable: the refusal is heard)
     this.jumpsBtn.classList.toggle('is-locked', !!m.jumps.locked);
     this.jumpsBtn.title = m.jumps.locked ? 'This spot is all jump: always on' : '';
     this.dailyBtn.hidden = !m.daily;
@@ -111,7 +111,7 @@ export class MapPanel {
     this._sync(this.areaRow, m.areas.map((a) => `${a.id}:${a.medalText}`).join(), () => m.areas.map((a) => {
       const b = this._btn('sh-mp-area', [
         el('span.sh-mp-area-name', { text: a.name }), el('span.sh-mp-area-place', { text: a.place }),
-        el('span.sh-mp-area-medals', { 'aria-hidden': 'true' }, el('img.sh-mp-area-coin', { src: MEDAL_ART.gold, alt: '', draggable: 'false' }), el('span', { text: a.medalText }))],
+        el('span.sh-mp-area-medals', { 'aria-hidden': 'true', class: a.won ? 'is-won' : '' }, el('img.sh-mp-area-coin', { src: MEDAL_ART.gold, alt: '', draggable: 'false' }), el('span', { text: a.medalText }))],
       () => this._pick('area', a.id), { role: 'radio', 'aria-checked': 'false', 'data-id': a.id, 'aria-label': a.label });
       if (a.art) b.style.backgroundImage = `url("${a.art}")`;
       return b;
@@ -130,7 +130,11 @@ export class MapPanel {
       const row = this.spotList.querySelector(`[data-id="${m.siteId}"]`);
       if (row && row.scrollIntoView && !this.el.hidden) try { row.scrollIntoView({ block: 'nearest' }); } catch (_) {}
     }
-    for (const b of this.spotList.children) b.title = b.classList.contains('is-on') ? 'Tap again to roll from here' : '';
+    for (const [i, b] of Array.from(this.spotList.children).entries()) {
+      const on = b.classList.contains('is-on'), s = m.spots[i];
+      b.title = on ? 'Tap again to roll from here' : '';
+      if (s) b.setAttribute('aria-label', on ? `${s.label}. Showing: activate again to roll from here` : s.label);
+    }
     // the footer
     this.goBtn.firstChild.textContent = m.go.label;
     this.goBtn.disabled = !m.go.siteId;
