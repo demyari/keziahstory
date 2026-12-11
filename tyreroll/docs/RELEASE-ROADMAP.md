@@ -28,7 +28,7 @@ These do not change between phases. A phase that would break one stops and asks 
 - [x] Phase 1: Heavy-Tyre Momentum, Fence Substep Break, Soil Drag & Tyre Sizes
 - [x] Phase 2: Remove Rank/Mission Gates — Unlock All Gameplay + Cosmetics-Only Economy
 - [x] Phase 3: Tactile Workshop Main Menu, Home Button & Full 5-Bench Tyre Shed Restoration
-- [ ] Phase 4: Illustrated Map & Spot Selector Overhaul (Zero 2-Letter Pins + Live Spot Preview)
+- [x] Phase 4: Illustrated Map & Spot Selector Overhaul (Zero 2-Letter Pins + Live Spot Preview)
 - [ ] Phase 5: Connected Tree Canopies/Boughs & Bevelled 3D Prop Silhouettes
 - [ ] Phase 6: Full Regression Suite, Prop Placement Audit & Android APK Sync
 
@@ -95,3 +95,32 @@ Checked: `npm test` 1086 of 1089 pass. The 3 that fail (two in `feel.test.mjs`, 
 same way on 4e56311, before this phase. `tools/ui-smoke.cjs` at 915x412 and 390x844: 0 errors, 0 failed checks;
 the pictures were looked at. Not checked: feel, touch and frame rate on the Nothing Phone (3a); dragging the Air
 slider and opening the Shed are the things to try there.
+
+### Phase 4 result (2026-12-11)
+
+- **No pins.** The floating map labels and their 2-letter `.is-compact` initials are gone (`placePins`, `.sh-pin*`), and
+  the 3D `SpotPins` signposts are never shown (`__tyre.pins` stays, for checks). Every spot is called by its whole name.
+- **Maps & Spots** is `game/mapPicker.js` (the model, pure) and `ui/mapPanel.js` (the view), laid out like the Shed: the
+  live 3D spot in the open window (left half on its side, top 38 % upright) with the tyre badge and the Spot Detail Card
+  (best, the next medal and what it needs, three medal chips with their letters, the Jumps note), and the
+  `panel_frame.webp` panel: Back, Maps & Spots, Jumps (locked on at Big Air), Daily and 1v1 (Take turns for a host
+  setting up two players), the four `AREA_ART` postcards with medals won per area, every spot card (pips, Night, Ski
+  jump, its medal) and a sticky `btn_primary.webp` LET'S ROLL! (64 px). A first tap previews a spot (its sky, ramps and
+  hoops); a second tap, or LET'S ROLL!, goes. Back, Daily and 1v1 put the pad's own spot back.
+- **The camera** stands back, 14 m to one side and up from the pad (from straight behind, the launch ramp hid the
+  hill), turned so the run sits in the window. Over every spot of all four areas it is 3 m or more above the ground,
+  and the pad and the run-out project into the window at 2.2 and 0.46 aspect (`tests/mapPicker.test.mjs`).
+- **Jumps** switched on in the map is kept (it is the same `picks.ramps` as the pad's Jumps), so it stays on after Back.
+
+Review fixes (a separate reviewer, given the code): map taps and Back threw while another hill loaded (seen in the
+browser: four TypeErrors; now refused with a thud and "Loading the hill…", and ui-smoke checks it); after two players
+threw side by side the preview kept both launch ramps (the ramps are now rebuilt on opening); the locked Jumps switch
+was silent; a per-frame `find`; the spot's card was not scrolled into view on opening; safe-area margins on a short
+landscape screen; a gold coin on a postcard with no medals.
+
+Checked: `npm test` 1095 of 1098 pass; the 3 that fail (two in `feel.test.mjs`, one in `propsync.test.mjs`) fail the
+same on ec006bc. The new `tests/mapPicker.test.mjs` (9) pass; its "no pins left" test fails on the Phase 3 shell.
+`tools/ui-smoke.cjs` at 915x412 and 390x844: 0 errors, 0 failed checks; the pictures were looked at. `tools/capture.cjs`
+was updated but not run. Not checked: feel, touch and frame rate on the Nothing Phone (3a): tap through spots quickly
+(each builds that spot's ramps and grass) and look for a stutter; open Possum Run and see the night come in.
+
