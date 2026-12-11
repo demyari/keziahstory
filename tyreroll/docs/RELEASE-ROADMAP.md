@@ -283,6 +283,27 @@ say "version 1.37 (build 43)"):
     `offReason`, `done`, and the `airStop` / `balanceStop` picks; `psi`, `usual`, `weight` and `amount` still work.
 - **Version** 1.38 / build 44 in `js/version.js` and `tyreroll-android/build.gradle.kts`.
 
+Review (a separate reviewer, given the code). Fixed, each with a test seen to fail first:
+- the tyre that is on was not brought into the strip's view when the Shed opened, because it was drawn while hidden;
+- in two-player, Back did what Done does (Back is hidden there now);
+- the Buy bar's place went stale when the dock changed height (a `ResizeObserver` follows it now);
+- the Lug-Nut pill could run into the title on a 360 px phone (10,000 and over shows as 12k);
+- a locked Air stop did not say why to a screen reader.
+
+Also fixed: upright, Balance ran off the Feel strip (Air and Balance are on two lines there now, and the size is the
+tier up top). Left as it is: while a look is tried on, the Buy bar covers the bottom of a big wheel on a wide screen,
+and of any wheel at 360x560.
+
+Checked (OBSERVED, in this container; headless Chromium renders in software, so it is not a phone):
+
+- `npm test`: **1122 pass, 0 fail**.
+- `tools/ui-smoke.cjs` at 915x412 and at 390x844: 119 checks ok each, 0 failed, 0 console or page errors. The Shed is
+  21.4 % under glass on its side and 21.8 % upright (the limit is 22 %); a tyre from the strip, a size pill, Hard and
+  Wild thrown; Done → back to the pad.
+- `tools/capture.cjs cards`: 56 pictures at seven sizes from 360x560 to 1280x720, 0 errors, 0 warnings (the Home
+  dock is now measured once its slide-in ends).
+- Every Shed button is 48 x 48 or more, and Done and Buy are 56 or more.
+
 **On the Nothing Phone (3a)** (About should say "version 1.38 (build 44)"):
 
 1. The Shed: the wheel in the middle, clear of the glass, upright and on its side; a drag on the open woolshed still
