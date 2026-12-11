@@ -2,13 +2,13 @@
 //
 //   node tools/ui-smoke.cjs [--out DIR] [--size 915x412] [--dpr 1]
 //
-// Starts its own local server, opens the game with empty storage (a brand-new player, Rank 1, run 0) and checks:
+// Starts its own local server, opens the game with empty storage (a brand-new player, nothing thrown yet) and checks:
 //   1. no pageerror and no console.error from the cold boot to the end;
 //   2. the Main Menu is up over the hill with PLAY, TYRE SHED, MAPS & SPOTS, 1v1 MULTIPLAYER and SETTINGS;
 //   3. TYRE SHED opens the Shed: the wheel on the stand, and the Tyre, Rim, Air and Weights tabs, each tab working
 //      (shed.png);
 //   4. Back to Hill, the Menu button, MAPS & SPOTS, a spot picked: the pad, with the Tyre Shed, Menu and Map buttons,
-//      the ramp steepness control and the mission tracker (hilltop.png);
+//      the ramp steepness control and the Lug-Nut pill, and no mission tracker (hilltop.png);
 //   5. Settings opened and closed from the pad, and the pad still takes touches afterwards (a tap on Tyre Shed opens
 //      the Shed again).
 //   6. a throw to the result card: Tyre Shed and Menu on it, and Tyre Shed opening the Shed (result.png).
@@ -90,8 +90,8 @@ function serve() {
     check(await waitFor(() => window.__tyre && window.__tyre.state === 'aim', null, 300000), 'the game boots to the pad');
     await waitFor(() => window.__tyre.menuOpen, null, 10000);
     await page.waitForTimeout(800);
-    const fresh = await page.evaluate(() => ({ rank: __tyre.prog.rank, runs: __tyre.prog.runs, menu: __tyre.menuOpen }));
-    check(fresh.rank === 1 && fresh.runs === 0, `a brand-new career (Rank ${fresh.rank}, ${fresh.runs} runs)`);
+    const fresh = await page.evaluate(() => ({ throws: __tyre.prog.throws, menu: __tyre.menuOpen }));
+    check(fresh.throws === 0, `a brand-new player (${fresh.throws} throws)`);
     check(fresh.menu, 'the Main Menu opens on launch');
     check(await seen('.sh-mainmenu'), 'the Main Menu is visible');
     for (const [id, label] of [['onMenuPlay', 'PLAY'], ['onMenuShed', 'TYRE SHED'], ['onMenuMaps', 'MAPS & SPOTS'], ['onMenu1v1', '1v1 MULTIPLAYER'], ['onMenuSettings', 'SETTINGS'], ['onMenuDaily', 'DAILY CHALLENGE']]) {
@@ -142,7 +142,8 @@ function serve() {
     check(await seen('.sh-menubtn'), 'pad: Menu button');
     check(await seen('.sh-map'), 'pad: Map button');
     check(await seen('.sh-ramp'), 'pad: the ramp steepness control');
-    check(await seen('.sh-next'), 'pad: the mission tracker');
+    check(await seen('.sh-lugpill'), 'pad: the Lug-Nut pill');
+    check(!(await seen('.sh-next')), 'pad: no mission tracker (Release Phase 2)');
     check(await seen('.sh-stance') || await seen('.sh-stances') || await page.evaluate(() => !!document.querySelector('[class*="stance"]')), 'pad: the stance chips');
     await shot('hilltop');
 

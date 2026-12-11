@@ -1375,7 +1375,7 @@ function setupUi() {
   shell = new Shell({ root, art: { lugnut: BADGE_ART.lugnut, tyre: TAB_ART.tyre }, on: {
     onGear: () => { if (state === 'run' && !mpOn()) pauser.request('button'); else openGear('home'); },
     onGearClose: () => closeGear('x'),
-    onLugNuts: () => { if (state === 'aim' && !mpOn()) openShed('look'); else { sfx.thud(0.2); haptics.play('ui', 0.2); } },
+    onLugNuts: () => { if (state === 'aim' && !mpOn()) openShed('look'); else { shell.toast('The Shed opens from the pad', 1200); sfx.thud(0.2); haptics.play('ui', 0.2); } },
     onSettingsExit: (mode, why) => settingsModal.exit(why),
     onSound: () => sfx.ui('pop'),
     onSetting: (k, v) => onGearSetting(k, v),

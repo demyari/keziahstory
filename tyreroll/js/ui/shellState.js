@@ -41,7 +41,7 @@ export function hudFor(state, f = {}) {
   const ready = state === SHELL.READY_HILLTOP;
   const ftue = !!f.ftue;
   const out = {
-    rank: ready,
+    rank: ready && !f.twoPlayer,          // (the Lug-Nut pill: nothing to spend in two-player)
     gear: state !== SHELL.SHED_WORKBENCH && state !== SHELL.RIDGE_OVERLOOK,
     menu: (ready || state === SHELL.RUN_END_ORBIT) && !f.twoPlayer,
     shed: ready && !f.twoPlayer,

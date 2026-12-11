@@ -51,11 +51,11 @@ export class AboutSection {
       el('p', { text: 'The game collects nothing about you: no accounts, no adverts, no tracking. Only two-player games use the internet.' }),
       this.privacyBtn, this.privacyBody,
       el('h3.sh-h', { text: 'Move to another phone' }),
-      el('p', { text: 'Copy your progress code and paste it into the game on the other phone. It carries your rank, missions, scores, medals, coins, looks and settings.' }),
+      el('p', { text: 'Copy your progress code and paste it into the game on the other phone. It carries your scores, medals, Lug-Nuts, looks, chosen tyre and settings.' }),
       btn('Copy progress code', () => this._copy()),
       this.codeOut, this.copyNote, this.codeIn, this.loadBtn, this.loadNote,
       el('h3.sh-h', { text: 'Start again' }),
-      el('p', { text: 'Erases your rank, missions, scores, medals, coins and looks on this phone. Your settings stay.' }),
+      el('p', { text: 'Erases your scores, medals, Lug-Nuts and looks on this phone. Your settings stay.' }),
       this.resetBtn, this.resetNote);
   }
 

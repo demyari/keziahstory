@@ -142,3 +142,12 @@ test('Settings has no Active missions heading', async () => {
     assert.doesNotMatch(s.gearBtn.getAttribute('aria-label'), /mission/i);
   } finally { dom.uninstall(); }
 });
+
+test('review (Phase 2): the About text names no ranks or missions; the Lug-Nut pill is not on a two-player pad', async () => {
+  const { readFileSync } = await import('node:fs');
+  const about = readFileSync(new URL('../js/ui/aboutSection.js', import.meta.url), 'utf8');
+  const texts = [...about.matchAll(/text: '([^']*)'/g)].map((m) => m[1]).join(' | ');
+  assert.doesNotMatch(texts, /\brank|mission/i);
+  assert.equal(hudFor(SHELL.READY_HILLTOP, { twoPlayer: true }).rank, false, 'nothing to spend in two-player: no pill to tap');
+  assert.equal(hudFor(SHELL.READY_HILLTOP, {}).rank, true);
+});
