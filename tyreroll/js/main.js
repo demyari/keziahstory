@@ -37,7 +37,7 @@ import { Workbench, SpotPins, studioHide, studioShow } from './render/shellProps
 import { SettingsModal, returnStateOf, inputModeFor, guard } from './ui/settingsModal.js';
 import { recordRun, spotMedal } from './game/records.js';
 import { loadProgress, saveProgress, checkParams, recordRun as progressRun, missionCard, unlocked, ftue, affordable, rankFor, shedTyre, ownsItem, buyItem, SHED_TYRES, RIM_PRICES, UNLOCKS, MAX_RANK, RANK_BANNER_MS, ACTIVE, nextUnlock, nextHeader, rankRoad, lockLabel, resetCareer, isSignature, missionDoneText } from './game/progression.js';
-import { loadPicks, savePicks, throwSelection, shedStats } from './game/selection.js';
+import { loadPicks, savePicks, throwSelection, shedStats, shedSizeIndex } from './game/selection.js';
 import { AboutSection } from './ui/aboutSection.js';
 import { throwsFromText, LEARN_THROWS } from './game/learning.js';
 import { rampsTakeMedals, cheersFor } from './data/spotMedals.js';
@@ -1124,9 +1124,9 @@ function shedEquipped(it) {
 /** The wheel the shed shows for an item: that tyre; the equipped tyre on that rim; or wearing that look. */
 function shedSpecFor(it) {
   const t = shedTyre(prog.equipped);
-  if (it.kind === 'tyre') return specFor({ shedId: it.id, tyreId: it.tyreId, rimId: it.rimId, sizeIndex: 0, look: it.look ? { ...wallet.look, ...it.look } : wallet.look, ...tuneOf() });
-  if (it.kind === 'rim') return specFor({ shedId: t.id, tyreId: t.tyreId, rimId: it.id, sizeIndex: 0, look: { ...wallet.look, ...(t.look || {}) }, ...tuneOf() });
-  return specFor({ shedId: t.id, tyreId: t.tyreId, rimId: prog.rims[t.id] || t.rimId, sizeIndex: 0, look: { ...wallet.look, ...(t.look || {}), [it.slot]: it.id }, ...tuneOf() });
+  if (it.kind === 'tyre') return specFor({ shedId: it.id, tyreId: it.tyreId, rimId: it.rimId, sizeIndex: shedSizeIndex(it, picks), look: it.look ? { ...wallet.look, ...it.look } : wallet.look, ...tuneOf() });
+  if (it.kind === 'rim') return specFor({ shedId: t.id, tyreId: t.tyreId, rimId: it.id, sizeIndex: shedSizeIndex(t, picks), look: { ...wallet.look, ...(t.look || {}) }, ...tuneOf() });
+  return specFor({ shedId: t.id, tyreId: t.tyreId, rimId: prog.rims[t.id] || t.rimId, sizeIndex: shedSizeIndex(t, picks), look: { ...wallet.look, ...(t.look || {}), [it.slot]: it.id }, ...tuneOf() });
 }
 function tuneOf() { const s = throwSelection(prog, picks, '', undefined); return { psi: s.psi, weights: s.weights }; }
 function shedModel() {
@@ -3334,7 +3334,7 @@ function snapshot() {
  *  Since 1.25 also when it has run out of puff (game/runEnd.js), said and heard at once. */
 function runEnds(dt) {
   const stopped = body.state === 'stopped' || body.state === 'sunk';
-  const why = runEnd.step(dt, runTime, body.stats.speed);
+  const why = runEnd.step(dt, runTime, body.stats.speed, body.spec.mass);
   const capped = runTime > 120, drifted = body.waterState === 'floating' && runTime > 8 && body.stats.speed < 0.4;
   if ((stopped || capped || drifted || why) && endTimer < 0) {
     endTimer = 1.6;

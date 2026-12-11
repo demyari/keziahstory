@@ -12,12 +12,16 @@
 // no more than this.)
 //
 //   const e = new RunEnd();  e.reset() at each throw
-//   e.step(dt, runTime, speed) -> null | 'slow'
+//   e.step(dt, runTime, speed, mass) -> null | 'slow'      mass: the wheel's kg (spec.mass); heavy wheels are let
+//   roll on slower (Release Phase 1: a 700 kg earthmover at 3.9 m/s still carries 5 kN·s, and is still crushing
+//   things down the hill): over 80 kg slow is 2.2 m/s, over 25 kg 3.0 m/s, else RUN_END.slow.
 //
 // Plain numbers in, no DOM and no three.js: tested in Node (tests/runEnd.test.mjs); the planners use it too
 // (tools/lib/throws.mjs), so what they plan for is where runs end in the game.
 
 export const RUN_END = { after: 20, slow: 4, slowFor: 4 };
+/** The slow speed (m/s) for a wheel of `mass` kg: lower for heavy wheels. */
+export function slowSpeedFor(mass, slow = RUN_END.slow) { return mass > 80 ? Math.min(slow, 2.2) : mass > 25 ? Math.min(slow, 3.0) : slow; }
 
 /** What the player is told when a run is called over while the tyre still moves, by number: the number is what
  *  goes to the other phone in two-player (event 'd', w), so the watcher is told the same. */
@@ -33,9 +37,10 @@ export class RunEnd {
     this.slowFor = 0;      // seconds the tyre has been slower than o.slow, without a break
   }
 
-  step(dt, t, speed) {
+  step(dt, t, speed, mass = 15) {
     if (!(dt > 0) || !Number.isFinite(t)) return null;
-    this.slowFor = speed < this.o.slow ? this.slowFor + dt : 0;     // (NaN is not slow)
+    const slow = slowSpeedFor(Number.isFinite(mass) ? mass : 15, this.o.slow);
+    this.slowFor = speed < slow ? this.slowFor + dt : 0;     // (NaN is not slow)
     if (t > this.o.after && this.slowFor >= this.o.slowFor) return 'slow';
     return null;
   }

@@ -132,7 +132,7 @@ export const TYRES = [
   {
     id: 'atv', preferredRim: 'steel', name: 'Quad / ride-on mower tyre', category: 'other', family: 'small',
     description: 'Balloon tyres off the farm quad and the ride-on. Soft as a pillow, about 5 psi.',
-    blurb: 'Squishy balloon', crr: 0.03, mu: 0.95, restitution: 0.45, rimWidthFactor: 0.8, shoulder: 0.4,
+    blurb: 'Squishy balloon', crr: 0.018, mu: 0.95, restitution: 0.45, rimWidthFactor: 0.8, shoulder: 0.4,
     pattern: 'lug', tread: 'atv', tyreColor: 0x1f1f21, sidewallColor: 0x2b2b2b,
     sizes: [
       { code: '15x6.00-6', label: 'Mower front 15x6.00-6', mass: 1.8, pressureKPa: 100, pattern: 'road', tread: 'turf', rimColor: 0xe4dfcc },
@@ -197,7 +197,7 @@ export const TYRES = [
   {
     id: 'tractorRear', preferredRim: 'tractorSteel', name: 'Tractor rear tyre', category: 'tractor', family: 'ag',
     description: 'Big chevron-lugged drive tyre at barely 1 bar. Taller than you and it knows it.',
-    blurb: 'Big and soft', crr: 0.02, mu: 0.9, restitution: 0.45, rimWidthFactor: 0.82, shoulder: 0.35, rimDuty: 1.0,
+    blurb: 'Big and soft', crr: 0.014, mu: 0.9, restitution: 0.45, rimWidthFactor: 0.82, shoulder: 0.35, rimDuty: 1.0,
     pattern: 'lug', tyreColor: 0x202022, sidewallColor: 0x2b2b2b,
     sizes: [
       { code: '18.4R38', label: '18.4R38', mass: 140, pressureKPa: 110, aspect: 0.84 },
@@ -220,7 +220,7 @@ export const TYRES = [
   {
     id: 'earthmover', preferredRim: 'tractorSteel', name: 'Earthmover tyre', category: 'earthmover', family: 'otr',
     description: 'Borrowed off a loader at the quarry. Weighs as much as a small car. Nothing stops it.',
-    blurb: 'Absolute unit', crr: 0.025, mu: 0.9, restitution: 0.42, rimWidthFactor: 0.85, shoulder: 0.3, rimDuty: 3.0,
+    blurb: 'Absolute unit', crr: 0.015, mu: 0.9, restitution: 0.42, rimWidthFactor: 0.85, shoulder: 0.3, rimDuty: 3.0,
     pattern: 'block', tread: 'loader', tyreColor: 0x232325, sidewallColor: 0x2e2e2e,
     sizes: [
       { code: '23.5R25', label: '23.5R25 loader', mass: 410, pressureKPa: 450, aspect: 0.83 },
@@ -232,7 +232,7 @@ export const TYRES = [
     // Rigid dump truck (quarry / mine haul) tyres: Michelin/Bridgestone data-book masses, 6-7 bar.
     id: 'dumpTruck', preferredRim: 'tractorSteel', name: 'Dump truck tyre', category: 'earthmover', family: 'otr',
     description: 'Off a rigid dump truck at the quarry. Rock tread a hand deep, and it takes a crane to stand it up.',
-    blurb: 'Quarry giant', crr: 0.02, mu: 0.9, restitution: 0.42, rimWidthFactor: 0.8, shoulder: 0.3, rimDuty: 3.0,
+    blurb: 'Quarry giant', crr: 0.014, mu: 0.9, restitution: 0.42, rimWidthFactor: 0.8, shoulder: 0.3, rimDuty: 3.0,
     pattern: 'block', tread: 'rock', tyreColor: 0x222224, sidewallColor: 0x303030,
     sizes: [
       { code: '18.00R33', label: '18.00R33 · 35 t', mass: 520, pressureKPa: 650, aspect: 0.98 },

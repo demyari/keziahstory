@@ -439,14 +439,18 @@ test('every tyre breaks through a fence, losing a share of its speed, however ma
     }
     return { v, broken: ws.every(w => w.broken), kept: -v / speed };
   }
-  const ok = (r, what) => {
+  const ok = (r, what, heavy = false) => {
     assert.ok(r.broken, `${what}: breaks through`);
     // (about 60 %: 40 % is taken. A light wheel pressed by four wires in the same millisecond loses a little more)
-    assert.ok(r.kept > 0.4 && r.kept < 0.75, `${what}: keeps ${(100 * r.kept).toFixed(0)} % of its speed`);
+    // Release Phase 1: a heavy tyre no longer pays 40 % (that pinned the bug: up to 7 kN·s off an earthmover on one
+    // fence). The wires' own break load and WIRE.MAX_PASS_J cap what it pays; it keeps nearly all of its speed.
+    if (heavy) assert.ok(r.kept > 0.75, `${what}: keeps ${(100 * r.kept).toFixed(0)} % of its speed`);
+    else assert.ok(r.kept > 0.4 && r.kept < 0.75, `${what}: keeps ${(100 * r.kept).toFixed(0)} % of its speed`);
   };
   for (const [what, mass, speed] of [['bike wheel', 1.2, 9], ['bike wheel, slower', 1.2, 4], ['car tyre', 9, 9], ['car wheel', 18, 6], ['truck tyre', 160, 9]]) {
-    for (const k of [1, 3]) ok(run(mass, speed, { k }), `${what} at ${speed} m/s through ${k} wire(s)`);
-    ok(run(mass, speed, { k: 2, spans: 2 }), `${what} at ${speed} m/s pressing on two spans at once`);
+    const heavy = mass > 80;
+    for (const k of [1, 3]) ok(run(mass, speed, { k }), `${what} at ${speed} m/s through ${k} wire(s)`, heavy);
+    ok(run(mass, speed, { k: 2, spans: 2 }), `${what} at ${speed} m/s pressing on two spans at once`, heavy);
   }
   // review 1.24: wires met one after another, 14 ms apart, on a 120 Hz screen or through hit-stop frames
   for (const [mass, speed] of [[1.2, 3], [1.2, 4], [1.2, 9], [9, 6]]) {

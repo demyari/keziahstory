@@ -59,6 +59,7 @@ export class WreckSystem {
     const c0 = w.colliders.reduce((a, c) => (c.type === 'box' && (!a || c.hx * c.hz > a.hx * a.hz) ? c : a), null) || w.colliders[0];
     w.name = c0.name || 'Building'; w.kind = c0.kind || 'building';
     w.J = wreckJ(vol);
+    for (const c of w.colliders) c.breakJ = w.J;      // (what a tyre giving way pays at most: physics/tyreBody.js)
     const pts = Math.round(clamp(w.J * 4, 300, 1200) / 10) * 10;
     w.award = { key: 'building', pts, hit: `Flattened the ${w.name.toLowerCase()}!`, line: 'Buildings flattened', group: 'farm', destructive: true };
     w.cost = Math.round(w.J * 180 / 100) * 100;

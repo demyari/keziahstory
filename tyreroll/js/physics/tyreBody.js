@@ -152,6 +152,7 @@ export class TyreBody {
     this._near = [];
     this.groundContact = false;
     this.ground = null;
+    this.soilScale = 1; this.soilMax = 0.5;     // (turf compaction scale and cap: setGround, TUNING.TURF_RR)
     this.contactForce = 0;
     this.slipSpeed = 0;
     this.submerged = 0;
@@ -406,6 +407,11 @@ export class TyreBody {
     // Soil: Bekker constants for soft grounds; rock/seal/gravel are rigid at these loads (tyre does the squashing)
     const soil = T.SOIL[g.id] !== undefined ? T.SOIL[g.id] : (g.sinkage > 0 ? T.SOIL.pasture : null);
     this.soil = soil;
+    // turf (TUNING.TURF_RR): a big free-rolling wheel bridges the sward instead of ploughing it, so its Bekker
+    // compaction resistance is scaled by sqrt(refR / R) and capped. Mud, sand and the rest plough as before.
+    const turf = T.TURF_RR.ids.includes(g.id);
+    this.soilScale = turf ? Math.sqrt(T.TURF_RR.refR / Math.max(T.TURF_RR.refR, this.R)) : 1;
+    this.soilMax = turf ? T.TURF_RR.max : 0.5;
     this.hard = !soil;
     this.kG = this.hard ? Infinity : Math.max(1e3, (g.stiffness ?? 1e6) * (soil.kScale ?? T.groundKScale) * this.contactScale);
     // The tyre is the only spring in the contact; the ground's give (elastic + plastic) is the rut state zs, which
@@ -1143,7 +1149,7 @@ export class TyreBody {
       if (soil && this._nTf > 1e-3 && this.zs > 0) {
         const n1 = soil.n + 1;
         const Rc = (soil.kc + this.W * soil.kphi) * Math.pow(this.zs, n1) / n1;
-        this.rrSoil = Math.min(0.5, Rc / this._nTf);
+        this.rrSoil = Math.min(this.soilMax, this.soilScale * Rc / this._nTf);
       } else this.rrSoil = 0;
     }
     this.rrTotal = this.crr + (this.hard ? this.rrGround : this.rrGround + this.rrSoil);
@@ -1443,7 +1449,12 @@ export class TyreBody {
         // moves lets the tyre through once it has taken this much of its push, instead of all of it
         const GV = TUNING.give;
         rec.gave = false;
-        rec.Jgive = c.onGive && penRate >= GV.minSpeed ? m * ((c.giveFrac ?? GV.frac) * penRate + GV.add) : Infinity;
+        // (Release Phase 1: never more than the thing's own breaking impulse c.breakJ, N·s, where it says one: the share
+        // of the push grows with the tyre's mass, so a 2-tonne tyre paid tonnes of N·s to fell a tree that breaks at 200)
+        if (c.onGive && penRate >= GV.minSpeed) {
+          const Jg = m * ((c.giveFrac ?? GV.frac) * penRate + GV.add), bJ = c.breakJ;
+          rec.Jgive = bJ > 0 && bJ < Jg ? bJ : Jg;
+        } else rec.Jgive = Infinity;
         if (now - rec.lastImpact > 0.3) { rec.reported = false; rec.lastImpact = now; }
         if (c.type === 'wire') { rec.nx = nX; rec.ny = nY; rec.nz = nZ; }
       }

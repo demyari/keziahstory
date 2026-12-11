@@ -28,6 +28,10 @@ export const TUNING = {
   },
   // Grass/turf hysteresis on top of Bekker compaction (small; Bekker already gives 0.03-0.08 on loam)
   SOIL_RR_EXTRA: { pasture: 0.008, longGrass: 0.02, scrub: 0.04 },
+  // Release Phase 1: on turf the static Bekker rut over-charges a big, unloaded, free-rolling wheel (an earthmover
+  // had rrTotal 0.154 on Awhitu pasture, 5x a road bike's slowing). Its compaction term is scaled by sqrt(refR / R)
+  // for wheels bigger than refR m, and capped at max. Mud and sand are not turf: they still plough.
+  TURF_RR: { ids: ['pasture', 'longGrass'], refR: 0.35, max: 0.035 },
   soilDensity: 1600,         // kg/m^3 for ploughing 1/2 rho b z v^2
   rutRateUp: 0.5,            // m/s: how fast soil yields under a rising load (rate-strengthening: impacts sink less)
   rutRateDown: 1.0,          // m/s max: climbing out of the rut / onto firmer ground (dynamics.md 7.5)

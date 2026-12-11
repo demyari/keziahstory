@@ -710,7 +710,7 @@ export class TreeSystem {
       t.fellJ = S.fell * k * k;
       t.collider = this.props.addCollider({
         type: 'cylinder', x, z, y0: gy - 0.3, y1: gy + H * S.trunkFrac, r, mass: Infinity, material: { ...WOODY }, stiffness: WOODY.stiffness, damping: WOODY.damping,
-        kind: 'tree', name: label ? `${S.name} (${label})` : S.name, broken: false, onContact: treeOnContact, onGive: treeOnGive, giveFrac: 0.12, _sys: this, _t: t,
+        kind: 'tree', name: label ? `${S.name} (${label})` : S.name, broken: false, onContact: treeOnContact, onGive: treeOnGive, giveFrac: 0.12, breakJ: t.fellJ, _sys: this, _t: t,
       });
     }
     if (S.flam && this.props.fire) {

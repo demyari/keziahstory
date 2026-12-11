@@ -31,6 +31,9 @@ export const WIRE = {
   // after the last one (on the tyre's own clock: the same at any frame rate and through hit-stop, review 1.24).
   THROUGH_V: 2.5,    // m/s
   THROUGH_LOSS: 0.4,
+  // ...but never more than MAX_PASS_J (N·s) in one pass, whatever the tyre weighs (Release Phase 1): seven No. 8 wires
+  // cannot take 7 kN·s off a 700 kg earthmover. A bike wheel still pays its 40 %; a heavy tyre loses well under 2 m/s.
+  MAX_PASS_J: 400,
   PASS_GAP: 0.25,    // s
   MU: 0.0385,        // kg/m  steel wire
   SLACK_T: 150,      // N  residual tension once a run has broken
@@ -52,6 +55,9 @@ const MAX_GRADE = 0.55;      // steepest a fence line climbs (rise / run)
 const MIN_RUN = 28;          // m: a shorter piece of fence joined to nothing is not built
 const SEGS = 6;             // segments per wire span
 const V_PER_WIRE = SEGS * 2;
+
+/** Angular impulse (N·m·s) that snaps a post at once, inside the physics substep: line post, strainer. */
+export const POST_SNAP_H = { line: 260, strainer: 750 };
 
 const WOOD = { mu: 0.5, restitution: 0.25, stiffness: 4.0e5, damping: 3.0e3 };
 const STEEL_GATE = { mu: 0.35, restitution: 0.35, stiffness: 3.0e5, damping: 2.0e3 };
@@ -492,7 +498,10 @@ export class FenceSystem {
       if (info.relSpeed >= WIRE.THROUGH_V && this.passV < WIRE.THROUGH_V) this.passJ = 0;
       if (info.relSpeed > this.passV) this.passV = info.relSpeed;
       this.passJ += F * (info.dt > 0 ? info.dt : 0.001);
-      if (this.passV >= WIRE.THROUGH_V) { if (this.passJ >= WIRE.THROUGH_LOSS * m * this.passV) this._breakWire(w, t); return; }
+      // fast enough to go through: the wire goes once the pass has taken its share of the tyre's push, or the cap.
+      // (No early return: the wire's own break load below still applies too. Release Phase 1: with the return a heavy
+      // tyre held the wires until it had paid 40 % of its momentum, up to 7 kN·s on one fence.)
+      if (this.passV >= WIRE.THROUGH_V && this.passJ >= Math.min(WIRE.THROUGH_LOSS * m * this.passV, WIRE.MAX_PASS_J)) { this._breakWire(w, t); return; }
     }
     if (F > c.breakForce || T >= WIRE.TBREAK) this._breakWire(w, t);
   }
@@ -536,6 +545,12 @@ export class FenceSystem {
     p.Hx += fx * M * dt; p.Hz += fz * M * dt;
     if (M > p.peakM) { p.peakM = M; p.pkx = fx; p.pkz = fz; }
     this._activatePost(p);
+    // snaps in this substep once it has had its breaking blow (Release Phase 1): waiting for update() at the end of
+    // the frame left a post as a fixed bollard for ~16 substeps, and a heavy tyre paid >1,600 N·s on one post.
+    // (Not on the watching phone: the thrower's phone says what broke.)
+    if (!this.props.puppet && (Math.hypot(p.Hx, p.Hz) >= (p.strainer ? POST_SNAP_H.strainer : POST_SNAP_H.line) || M >= p.Ms * 1.15)) {
+      this._snapPost(p, fx, fz);
+    }
   }
 
   _gateContact(c, info) {

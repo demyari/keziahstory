@@ -31,7 +31,7 @@ export function simulateThrows(terrain, props, site, { wheels = WHEELS, aims = [
       const path = [];
       for (let i = 0; i < 60 * seconds && !stopped; i++) {
         b.step(1 / 60, terrain, props); props.update(1 / 60);
-        if (end.step(1 / 60, (i + 1) / 60, b.stats.speed)) stopped = true;
+        if (end.step(1 / 60, (i + 1) / 60, b.stats.speed, spec.mass)) stopped = true;
         const g = b.contact && b.contact.active ? b.ground : null;
         path.push([b.position.x, b.position.y, b.position.z, b.velocity.x, b.velocity.z, g ? 0 : 1, b.stats.speed, g && g.id === 'ramp' ? g.rampIndex : -1]);
       }

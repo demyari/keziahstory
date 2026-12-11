@@ -210,7 +210,7 @@ export class StuffSystem {
       const material = { ...m, ...(T.mat || {}) };
       const common = {
         mass: Number.isFinite(T.mass) ? T.mass : Infinity, material, stiffness: material.stiffness, damping: material.damping,
-        kind: T.kind || type, name: T.name, broken: false, onContact: stuffOnContact, onGive: stuffOnGive, giveFrac: T.giveFrac, _sys: this, _o: o, award: false,
+        kind: T.kind || type, name: T.name, broken: false, onContact: stuffOnContact, onGive: stuffOnGive, giveFrac: T.giveFrac, breakJ: (T.smash && T.smash.J) || (T.topple && T.topple.J) || undefined, _sys: this, _o: o, award: false,
       };
       const c0 = b[0] === 'box' ? { type: 'box', cx: x, cy: o.y0, cz: z, hx: b[1] * o.sx, hy: b[2], hz: b[3], yaw }
         : b[0] === 'cyl' ? { type: 'cylinder', x, z, y0: base + (T.lift || 0), y1: base + (T.lift || 0) + b[2], r: b[1] }

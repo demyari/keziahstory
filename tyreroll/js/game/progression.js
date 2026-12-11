@@ -52,23 +52,26 @@ export const RANK_NEWS = Object.freeze({
 
 // ------------------------------------------------------------------ the shed catalogue
 // The spec's five tyres are the spine; the rest of the game's tyres come in as the ranks go up (nothing is thrown away).
+// sizeIndex: which of the family's sizes (data/tyres.js) the shed tyre is, unless the player picks another (Release
+// Phase 1: size 0 for every tyre made the Off-Road Mudder a 4 kg mower wheel and the Aircraft Tyre a Cessna nosewheel).
+// Left out: 0. The mudder stays an 'atv' (quad rear 25x10-12) so wheel_monster_mudder.glb still draws it.
 export const SHED_TYRES = Object.freeze([
-  { id: 'roadRadial', name: 'Ute Radial', tyreId: 'car', rimId: 'alloy', rank: 1, price: 0, perk: 'The all-rounder: rolls true and keeps going.' },
-  { id: 'tractorLug', name: 'Tractor Tyre', tyreId: 'tractorRear', rimId: 'tractorSteel', rank: 2, price: 60, signature: true, perk: 'Huge and heavy: flattens fences, ignores sheep.' },
-  { id: 'semiSlick', name: 'Semi-Slick', tyreId: 'dragSlick', rimId: 'alloy', rank: 2, price: 45, perk: 'Low drag: the fastest thing down a sealed road.' },
+  { id: 'roadRadial', name: 'Ute Radial', tyreId: 'car', rimId: 'alloy', sizeIndex: 1, rank: 1, price: 0, perk: 'The all-rounder: rolls true and keeps going.' },
+  { id: 'tractorLug', name: 'Tractor Tyre', tyreId: 'tractorRear', rimId: 'tractorSteel', sizeIndex: 1, rank: 2, price: 60, signature: true, perk: 'Huge and heavy: flattens fences, ignores sheep.' },
+  { id: 'semiSlick', name: 'Semi-Slick', tyreId: 'dragSlick', rimId: 'alloy', sizeIndex: 2, rank: 2, price: 45, perk: 'Low drag: the fastest thing down a sealed road.' },
   { id: 'barrow', name: 'Barrow Wheel', tyreId: 'wheelbarrow', rimId: 'steel', rank: 3, price: 30, perk: 'Small and bouncy: hops over everything.' },
   { id: 'bmx', name: 'BMX Knobbly', tyreId: 'bmx', rimId: 'bikeSpoked', rank: 3, price: 35, signature: true, perk: 'Light: big air off every kicker.' },
   { id: 'dirtBike', name: 'Dirt Bike', tyreId: 'motoDirt', rimId: 'motoWire', rank: 4, price: 70, signature: true, perk: 'Knobbly grip that digs into a slope.' },
-  { id: 'whitewall', name: 'Whitewall Cruiser', tyreId: 'car', rimId: 'chrome', look: { wall: 'wall.whitewall', pattern: 'pattern.whitewall' }, rank: 5, price: 150, signature: true, perk: 'Chrome and whitewalls: a Sunday cruise, with style.' },
+  { id: 'whitewall', name: 'Whitewall Cruiser', tyreId: 'car', rimId: 'chrome', sizeIndex: 1, look: { wall: 'wall.whitewall', pattern: 'pattern.whitewall' }, rank: 5, price: 150, signature: true, perk: 'Chrome and whitewalls: a Sunday cruise, with style.' },
   { id: 'vanTyre', name: 'Van Tyre', tyreId: 'van', rimId: 'steel', rank: 6, price: 110, signature: true, perk: 'A heavy road tyre that shrugs off bumps.' },
-  { id: 'mudder', name: 'Off-Road Mudder', tyreId: 'atv', rimId: 'steel', rank: 7, price: 220, signature: true, perk: 'Fat and soft: claws through mud and paddies.' },
+  { id: 'mudder', name: 'Off-Road Mudder', tyreId: 'atv', rimId: 'steel', sizeIndex: 3, rank: 7, price: 220, signature: true, perk: 'Fat and soft: claws through mud and paddies.' },
   { id: 'scooter', name: 'Scooter Tyre', tyreId: 'motoRoad', rimId: 'motoCast', rank: 8, price: 140, signature: true, perk: 'Nimble: leans hard and curves round.' },
-  { id: 'forklift', name: 'Solid Forklift', tyreId: 'forklift', rimId: 'steel', rank: 9, price: 180, signature: true, perk: 'No air at all: hits like a brick.' },
+  { id: 'forklift', name: 'Solid Forklift', tyreId: 'forklift', rimId: 'steel', sizeIndex: 2, rank: 9, price: 180, signature: true, perk: 'No air at all: hits like a brick.' },
   { id: 'truckTyre', name: 'Heavy Truck', tyreId: 'truck', rimId: 'truckSteel', rank: 10, price: 320, signature: true, perk: 'Momentum for days: nothing stops it.' },
   { id: 'roadBike', name: 'Road Bike', tyreId: 'roadBike', rimId: 'bikeSpoked', rank: 11, price: 160, signature: true, perk: 'Thin and fast, and it falls over a lot.' },
-  { id: 'aircraft', name: 'Aircraft Tyre', tyreId: 'aircraft', rimId: 'aircraftAlloy', rank: 12, price: 420, signature: true, perk: 'Built for landing at 250 km/h.' },
-  { id: 'earthmover', name: 'Earthmover', tyreId: 'earthmover', rimId: 'tractorSteel', rank: 14, price: 650, perk: 'Taller than a ute. Mind the woolshed.' },
-  { id: 'dumpTruck', name: 'Dump Truck', tyreId: 'dumpTruck', rimId: 'tractorSteel', rank: 16, price: 900, perk: 'The biggest wheel on the farm.' },
+  { id: 'aircraft', name: 'Aircraft Tyre', tyreId: 'aircraft', rimId: 'aircraftAlloy', sizeIndex: 2, rank: 12, price: 420, signature: true, perk: 'Built for landing at 250 km/h.' },
+  { id: 'earthmover', name: 'Earthmover', tyreId: 'earthmover', rimId: 'tractorSteel', sizeIndex: 1, rank: 14, price: 650, perk: 'Taller than a ute. Mind the woolshed.' },
+  { id: 'dumpTruck', name: 'Dump Truck', tyreId: 'dumpTruck', rimId: 'tractorSteel', sizeIndex: 1, rank: 16, price: 900, perk: 'The biggest wheel on the farm.' },
 ]);
 /** Rims for sale, by id; the tyre's own rim is always free. */
 export const RIM_PRICES = Object.freeze({ none: 0, steel: 15, alloy: 25, chrome: 60, bikeSpoked: 10, motoWire: 30, motoCast: 30, truckSteel: 40, aircraftAlloy: 80, tractorSteel: 40, wood: 35 });

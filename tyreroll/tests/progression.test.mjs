@@ -173,7 +173,9 @@ test('the throw selection: the equipped tyre, its rim, the spot, and Pro Tune on
   const ww = throwSelection(cleanProgress({ rank: 5, sandbox: true, equipped: 'whitewall', owned: ['tyre:whitewall'] }), cleanPicks({}), 'x', { tread: 'tread.stock' });
   assert.equal(ww.look.wall, 'wall.whitewall');
   assert.equal(ww.siteId, 'x', 'no saved spot: the one handed in');
-  assert.deepEqual(cleanPicks({ pressure: 99, balance: -4, siteId: 7 }), { siteId: null, ramps: false, pressure: 4, balance: 0 });
+  // (Release Phase 1: picks also carry the sizes picked in the shed, per shed tyre; none here)
+  assert.deepEqual(cleanPicks({ pressure: 99, balance: -4, siteId: 7 }), { siteId: null, ramps: false, pressure: 4, balance: 0, sizes: {} });
+  assert.equal(hi.sizeIndex, 1, 'the Ute Radial is thrown at 205/55R16');
 });
 
 test('shed stat bars are 1..10 and tell the tyres apart', () => {

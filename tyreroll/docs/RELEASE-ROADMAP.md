@@ -1,0 +1,60 @@
+# Tyre Roll: Awhitu — release roadmap (handoff)
+
+Branch: `claude/relaxed-dirac-6k4d9l`. Six phases, done in order, one commit set per phase. `CLAUDE.md` still
+governs how work is checked (OBSERVED / NOT VERIFIED, failing test first, separate review).
+
+## Immutable design rules
+
+These do not change between phases. A phase that would break one stops and asks the user.
+
+1. **Heavy-tyre physics.** Heavy and large tyres carry real momentum: they smash through wire fences, wooden posts
+   and light props with little speed lost, and out-roll small bike tyres downhill.
+2. **No gameplay progression gates.** All 4 areas, every launch spot, all 18 tyre families, all 47 tyre sizes, all
+   11 rims (bare `none` included), stances, PSI and weights are unlocked and free from first boot. No Ranks, no Rank
+   Road, no blocking missions.
+3. **Cosmetics-only currency.** Lug-Nuts (`js/game/wallet.js`) are earned from runs, medals, the daily and 1v1, and
+   spent only on visual cosmetics (`js/data/cosmetics.js`).
+4. **UI and the Workshop Shed.** The run HUD has a `Home` button (house icon, not `Menu`). The Workshop Main Menu
+   uses the `assets/ui/*.webp` art. The Tyre Shed brings back the 5-bench Workshop: `Tyre` (categories, cards,
+   sizes), `Rim` (bare tyre included), `Air` (PSI), `Lead` (weights), and a 9-slot swatch `Shop` with 3D try-on
+   and the 7-stat telemetry sheet from `015ab6c:tyreroll/js/ui/menu.js`, inside a proper 3D woolshed interior.
+   The Map screen never uses 2-letter `.is-compact` pin initials.
+5. **3D visuals and performance.** Tree trunks and boughs reach deep inside rounded crowns (no canopy floating on
+   air). Square `BoxGeometry` props get bevelled or extruded silhouettes. Steady 60 fps is the target on the
+   user's Nothing Phone (3a); only the user can measure that on the phone.
+
+## Phases
+
+- [x] Phase 1: Heavy-Tyre Momentum, Fence Substep Break, Soil Drag & Tyre Sizes
+- [ ] Phase 2: Remove Rank/Mission Gates — Unlock All Gameplay + Cosmetics-Only Economy
+- [ ] Phase 3: Tactile Workshop Main Menu, Home Button & Full 5-Bench Tyre Shed Restoration
+- [ ] Phase 4: Illustrated Map & Spot Selector Overhaul (Zero 2-Letter Pins + Live Spot Preview)
+- [ ] Phase 5: Connected Tree Canopies/Boughs & Bevelled 3D Prop Silhouettes
+- [ ] Phase 6: Full Regression Suite, Prop Placement Audit & Android APK Sync
+
+### Phase 1 result (measured in Node on Awhitu, Props seed 42; 1.36 = commit 42ec692)
+
+- **Fences.** 7-wire span at 15 m/s, same wheel sizes both builds: tractor 366 kg lost 6.34 → 0.04 m/s
+  (wires took 2,321 → 14 N·s), earthmover 987 kg 6.26 → 0.01 m/s (6,180 → 14 N·s), dump truck 1,289 kg
+  6.28 → 0.01 m/s (8,092 → 14 N·s); road bike unchanged (9.1 m/s, 10 N·s). A 16 kg car tyre now also breaks
+  the wires on force: 6.28 → 0.86 m/s at 15 m/s (at 6–9 m/s light tyres still pay 25–60 %, props.test.mjs).
+  Earthmover into a line post at 15 m/s: never snapped in 200 ms (24,065 N·s) → snaps in 2 substeps (18 N·s).
+- **Give-way and sizes.** Earthmover at 9 m/s into a 150 N·s give-way shed paid 2,772 → 241 N·s (speed lost
+  2.96 → 0.44 m/s). Shed sizes: Mudder 4.4 → 17.4 kg, Aircraft 7.0 → 127.7 kg, Semi-Slick 8.7 → 31.6 kg,
+  Ute Radial 12.6 → 16.4 kg, Forklift 20.0 → 66.1 kg, Tractor 251 → 366 kg, Earthmover 699 → 987 kg,
+  Dump Truck 795 → 1,289 kg. All 5 `.glb` Shed wheels still resolve.
+- **Hill runs.** Full power from `trig`, aim 0: tractor 722 → 1,181 m, earthmover 464 → 1,220 m, dump truck
+  520 → 1,277 m (bike 87 m, Ute Radial 772 m). Over five aims the median is tractor 517 → 1,060 m, earthmover
+  485 → 1,174 m, road bike 458 → 406 m (one bike throw falls over at 17 m/s: 87 m), car tyre 464 → 452 m.
+
+Changed: `world/props/fences.js` (no early return, `WIRE.MAX_PASS_J` 400 N·s, posts snap inside the substep at
+`POST_SNAP_H` 260/750 N·m·s or 1.15 × Ms), `physics/tyreBody.js` + `tuning.js` (give capped by `c.breakJ`;
+`TURF_RR`: turf compaction × sqrt(0.35 / R), cap 0.035), `flora.js` / `wrecks.js` / `stuff.js` (`breakJ`),
+`data/tyres.js` (crr: tractorRear .014, earthmover .015, dumpTruck .014, atv .018), `game/runEnd.js` (slow
+2.2 m/s over 80 kg, 3.0 over 25 kg, mass passed from `main.js` and `tools/lib/throws.mjs`),
+`game/progression.js` (`SHED_TYRES` `sizeIndex`), `game/selection.js` (`picks.sizes`, `shedSizeIndex`).
+Tests: `tests/heavy-momentum.test.mjs` (all 7 fail on 1.36). Edited: `props.test.mjs` (the 160 kg truck tyre
+no longer has to lose 40 % at a fence), `progression.test.mjs` (`cleanPicks` now has `sizes`).
+
+Not checked in Phase 1: the game in a browser (no screenshot was taken), and feel or frame rate on the phone.
+Heavier Shed tyres may look bigger in the Shed and on the pad; check that in Phase 3.
