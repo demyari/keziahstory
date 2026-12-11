@@ -141,11 +141,8 @@ export function throwParams(stance, s) {
 
 // ------------------------------------------------------------------ the DOM side
 export class TouchRig {
-  constructor(layer, { getTyreScreenBounds, rampHit = null, fov = () => ({ vFov: 60, aspect: 1 }), on = {} } = {}) {
+  constructor(layer, { getTyreScreenBounds, fov = () => ({ vFov: 60, aspect: 1 }), on = {} } = {}) {
     this.layer = layer;
-    // (1.34) (x, y) -> is this touch on the launch ramp or its handle? It is asked first, so neither the tyre's flick
-    // nor the sky's aim can take a drag meant for the ramp; the drag goes to on.onRampDrag(phase, fx, fy)
-    this.rampHit = rampHit;
     this.bounds = getTyreScreenBounds || (() => null);
     this.fov = fov;
     this.on = on;
@@ -203,21 +200,15 @@ export class TouchRig {
     if (this.mode !== 'aim' || this.g) return;
     e.preventDefault();
     try { this.layer.setPointerCapture(e.pointerId); } catch (_) {}
-    let onRamp = false;
-    try { onRamp = !!(this.rampHit && this.rampHit(e.clientX, e.clientY)); } catch (err) { console.error(err); }
-    if (onRamp) {
-      this.g = { id: e.pointerId, kind: 'ramp', x0: e.clientX, y0: e.clientY, t0: e.timeStamp, moved: 0 };
-      this.aimV = 0;
-      this._call('onRampDrag', 'start', e.clientX / innerWidth, e.clientY / innerHeight);
-      return;
-    }
     const b = this.bounds();
     const rPx = b ? Math.max(14, b.r) : 40;
     const near = b ? Math.hypot(e.clientX - b.x, e.clientY - b.y) <= LEAN_REACH * rPx + 8 : false;
     const above = b ? e.clientY < b.y - LEAN_REACH * rPx : e.clientY < innerHeight * 0.55;
-    // a touch below the tyre counts as on it (a thumb comes from below)
+    // a touch below the tyre counts as on it (a thumb comes from below: a flick up from there still throws). (1.36) Only
+    // within the tyre's own reach does a sideways drag lean it; off it, on the launch ramp or the hill, a sideways drag
+    // turns the aim as the sky does (the ramp turns on its fixed pad; it is never dragged along the hill)
     const kind = near || (!above && b && e.clientY > b.y) ? 'tyre' : 'sky';
-    this.g = { id: e.pointerId, kind, sub: '', x0: e.clientX, y0: e.clientY, t0: e.timeStamp, lean0: this.lean, aim0: this.aimYaw, cx: b ? b.x : e.clientX, rPx, moved: 0 };
+    this.g = { id: e.pointerId, kind, near, sub: '', x0: e.clientX, y0: e.clientY, t0: e.timeStamp, lean0: this.lean, aim0: this.aimYaw, cx: b ? b.x : e.clientX, rPx, moved: 0 };
     this.ring.clear(); this.ring.push(e.clientX, e.clientY, e.timeStamp);
     this.aimV = 0;
   }
@@ -229,7 +220,6 @@ export class TouchRig {
     this.ring.push(e.clientX, e.clientY, e.timeStamp);
     const dx = e.clientX - g.x0, dy = e.clientY - g.y0;
     g.moved = Math.max(g.moved, Math.hypot(dx, dy));
-    if (g.kind === 'ramp') { this._call('onRampDrag', 'move', e.clientX / innerWidth, e.clientY / innerHeight); return; }
     if (g.kind === 'sky') {
       const f = this.fov();
       this.aimYaw = clamp(g.aim0 + aimFromDrag(dx, innerWidth, f.vFov, f.aspect), -this.aimLimit, this.aimLimit);
@@ -239,10 +229,14 @@ export class TouchRig {
     // on the tyre: sideways = lean (until it is plainly going up); down = slingshot, if that is on
     if (!g.sub) {
       if (this.slingshot && dy > 12 && dy > Math.abs(dx) * 0.6) g.sub = 'sling';
-      else if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.2) g.sub = 'lean';
+      else if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.2) g.sub = g.near ? 'lean' : 'aim';
       else if (dy < -14) g.sub = 'flick';
     }
-    if (g.sub === 'lean') {
+    if (g.sub === 'aim') {
+      const f = this.fov();
+      this.aimYaw = clamp(g.aim0 + aimFromDrag(dx, innerWidth, f.vFov, f.aspect), -this.aimLimit, this.aimLimit);
+      this._pose();
+    } else if (g.sub === 'lean') {
       this.lean = clamp(g.lean0 + leanFromDrag(dx, g.rPx), -LEAN_MAX, LEAN_MAX);
       const tick = Math.round(this.lean / LEAN_TICK);
       if (tick !== this._leanTick) { this._leanTick = tick; this._call('onLeanTick', this.lean); }
@@ -272,10 +266,9 @@ export class TouchRig {
     const dt = e.timeStamp - g.t0, travel = Math.hypot(e.clientX - g.x0, e.clientY - g.y0);
     const tap = !cancelled && dt < TAP_MS && travel < TAP_PX;
     if (g.kind === 'runtap') { if (tap) this._call('onRunTap'); return; }
-    if (g.kind === 'ramp') { this._call('onRampDrag', cancelled ? 'cancel' : 'end', e.clientX / innerWidth, e.clientY / innerHeight); return; }
     if (cancelled) { this._sling(null); return; }
     this.ring.push(e.clientX, e.clientY, e.timeStamp);
-    if (g.kind === 'sky') {
+    if (g.kind === 'sky' || g.sub === 'aim') {
       if (tap) { if (this.tapSpot) this._call('onTap', e.clientX / innerWidth, e.clientY / innerHeight); return; }
       // momentum: the drag's last speed carries on and dies away
       const v = this.ring.velocity(RING_MS, this._vel), f = this.fov();

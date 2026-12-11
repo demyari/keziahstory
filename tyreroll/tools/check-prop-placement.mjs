@@ -3,7 +3,8 @@
 // three.js drawing, no DOM) and checks every building, shed, deck, shrine, torii, parked vehicle, fence post and the
 // traffic driving about:
 //   (a) plumb: nothing built is tipped (pitch 0, roll 0), and no building's collider is either
-//   (b) no wall is buried: each floor stands at or above the highest ground under its footprint (5 x 5 grid)
+//   (b) no wall is buried: each floor stands at or above the highest ground under its footprint (5 x 5 grid); a
+//       'footing' (a bridge tower's) may be buried, it must only reach FOOT.plinth below the lowest ground
 //   (c) nothing floats: every post and stilt goes into the ground under it, every plinth below the lowest ground under
 //       it, every parked vehicle's wheels sit on the ground (within 6 cm), fence posts stand on the ground plumb and
 //       sunk 0.25 m, traffic keeps roll 0 with no wheel or bumper in the road
@@ -46,9 +47,9 @@ export function checkArea(id) {
     counts.structures++;
     // (b) the floor over the highest ground under the whole footprint (bench and deck included)
     const fp = footprint(T, r.cx ?? r.x, r.cz ?? r.z, r.yaw, r.hx, r.hz);
-    if (r.cls !== 'marker' && r.floor < fp.hi - TOL) fail(r.kind, r, `floor ${(fp.hi - r.floor).toFixed(2)} m below the highest ground under it`);
+    if (r.cls !== 'marker' && r.cls !== 'footing' && r.floor < fp.hi - TOL) fail(r.kind, r, `floor ${(fp.hi - r.floor).toFixed(2)} m below the highest ground under it`);
     // (c)
-    if (r.cls === 'stone' && r.bottom > fp.lo - FOOT.plinth + TOL) fail(r.kind, r, `plinth stops ${(r.bottom - fp.lo).toFixed(2)} m from the lowest ground (want ${-FOOT.plinth})`);
+    if ((r.cls === 'stone' || r.cls === 'footing') && r.bottom > fp.lo - FOOT.plinth + TOL) fail(r.kind, r, `plinth stops ${(r.bottom - fp.lo).toFixed(2)} m from the lowest ground (want ${-FOOT.plinth})`);
     for (const q of r.posts || []) {
       counts.posts++;
       const g = T.heightAt(q.x, q.z);

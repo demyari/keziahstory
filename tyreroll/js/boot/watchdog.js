@@ -7,10 +7,15 @@
 (function (root) {
   'use strict';
   var BOOT_LIMIT_MS = 5000;
+  // (1.36) the renderer could not get a WebGL context at all: almost always hardware acceleration switched off in the
+  // browser (or the GPU blocked). Said in plain words; the raw error goes to the console only.
+  var NO_WEBGL = /WebGL could not start|Error creating WebGL context|WebGL context could not be created|WebGL(Renderer)?[^a-z]*(is )?not supported|webglcontextcreationerror/i;
+  var NO_WEBGL_TEXT = '3D hardware acceleration / WebGL is turned off in this browser.';
 
   /** What the card should say, or null for "leave it": pure, so Node can test it. */
   function verdict(s) {
     if (s.booted) return null;
+    if (s.error && NO_WEBGL.test(String(s.error))) return { reason: 'nowebgl', text: NO_WEBGL_TEXT };
     if (s.error) return { reason: 'error', text: String(s.error).slice(0, 160) };
     if (s.elapsed >= BOOT_LIMIT_MS) return { reason: 'timeout', text: 'The game took too long to start.' };
     return null;
@@ -39,12 +44,14 @@
     boot.className = 'recover';
     boot.innerHTML = '';
     var card = document.createElement('div'); card.className = 'rc-card'; card.setAttribute('role', 'alertdialog');
-    var h = document.createElement('h1'); h.textContent = 'Tyre Roll could not start';
-    var p = document.createElement('p'); p.textContent = v.reason === 'timeout'
-      ? 'This phone took too long to set up the 3D hill. Low-spec mode turns off shadows, grass and sharp pixels.'
-      : 'Something went wrong while setting up the 3D hill. Low-spec mode turns off shadows, grass and sharp pixels.';
-    var small = document.createElement('p'); small.className = 'rc-why'; small.textContent = v.text;
-    var safe = /[?&]safe=1(&|$)/.test(location.search);
+    var safe = /[?&]safe=1(&|$)/.test(location.search), noGL = v.reason === 'nowebgl';
+    var h = document.createElement('h1'); h.textContent = noGL ? '3D is turned off' : 'Tyre Roll could not start';
+    var p = document.createElement('p'); p.textContent = noGL
+      ? v.text + ' Tyre Roll needs it to draw the hill. Turn on "Use graphics acceleration when available" (or "hardware acceleration") in the browser\'s settings, restart the browser, then try again.'
+      : v.reason === 'timeout'
+        ? 'This phone took too long to set up the 3D hill. Low-spec mode turns off shadows, grass and sharp pixels.'
+        : 'Something went wrong while setting up the 3D hill. Low-spec mode turns off shadows, grass and sharp pixels.';
+    var small = document.createElement('p'); small.className = 'rc-why'; small.textContent = noGL ? (safe ? 'Low-spec mode could not start it either.' : 'Low-spec mode may still work on some phones.') : v.text;
     var b = document.createElement('button'); b.type = 'button'; b.className = 'rc-btn'; b.id = 'rcRetry';
     b.textContent = safe ? 'Try Again' : 'Retry Low-Spec Mode';
     b.addEventListener('click', function () { location.href = safeUrl(location.href); if (safe) location.reload(); });
@@ -73,5 +80,8 @@
   setTimeout(check, BOOT_LIMIT_MS);
   /** The game says it failed (main.js's own catch): show the card at once. */
   // (the first frame may already be up, the rest of the hill not: the game saying it failed always shows the card)
-  window.__tyrerollBootFailed = function (err) { if (!firstError) firstError = (err && err.message) || String(err); show({ reason: 'error', text: String(firstError).slice(0, 160) }, true); };
+  window.__tyrerollBootFailed = function (err) {
+    if (!firstError) firstError = (err && err.message) || String(err);
+    show(verdict({ booted: false, error: firstError, elapsed: 0 }), true);
+  };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

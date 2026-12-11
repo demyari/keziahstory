@@ -478,14 +478,11 @@ test('the ready view (1.34): 3.6 m over the pad, 4.8 m behind, looking down 18-2
   assert.equal(READY.up, 3.6); assert.equal(READY.back, 4.8); assert.equal(READY.ahead, 12);
 });
 
-test('the ready view lifts 0.45 m to peek while the ramp is dragged, and ducks under a ceiling (the Toll Road tunnel), then rises again', () => {
+test('the ready view ducks under a ceiling (the Toll Road tunnel), then rises again', () => {
   const rig = new CameraRig(new THREE.PerspectiveCamera(60, 2, 0.1, 5000), flat);
   const site = { position: new THREE.Vector3(0, 0, 0) };
   rig.turnAim(site, 0, 0.35, 0.8);
   const open = rig.eye.clone();
-  rig.peek = true; rig.turnAim(site, 0, 0.35, 0.8);
-  assert.ok(Math.abs(rig.eye.y - open.y - 0.45) < 1e-6, 'aim peek');
-  rig.peek = false;
   // a roof 3 m over the road: under it, 0.35 m below its underside, and a little closer
   rig.ceilingAt = (x, z) => 3;
   rig.turnAim(site, 0, 0.35, 0.8);

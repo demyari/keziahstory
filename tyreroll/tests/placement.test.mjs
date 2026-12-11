@@ -5,6 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { gradeBench, BENCH, quintic, boxDistance } from '../js/world/terrain/bench.js';
 import { Terrain } from '../js/world/terrain.js';
+import { Props } from '../js/world/props.js';
 import { AREAS } from '../js/world/areas.js';
 import { EMBED } from '../js/world/props/fences.js';
 import { FOOT } from '../js/world/props/footing.js';
@@ -80,3 +81,18 @@ for (const a of AREAS) {
     assert.deepEqual(r.fails.slice(0, 8), [], `${r.fails.length} failures`);
   });
 }
+
+test('ghandruk: every mani wall course and both bridge towers are written down for the check, level and footed (1.36)', () => {
+  const T = new Terrain(undefined, { area: 'ghandruk' });
+  const P = new Props(T);
+  const walls = P.placements.filter((r) => r.kind === 'maniWall'), towers = P.placements.filter((r) => r.kind === 'bridgeTower');
+  assert.ok(walls.length >= 10, `${walls.length} mani wall courses`);
+  assert.equal(towers.length, 2);
+  for (const r of [...walls, ...towers]) {
+    assert.equal(r.pitch, 0); assert.equal(r.roll, 0);
+    assert.ok(r.hx * 2 <= 2.2 || r.kind !== 'maniWall', `a course ${2 * r.hx} m long`);
+  }
+  for (const t of towers) for (const q of t.posts) assert.ok(q.bottom <= T.heightAt(q.x, q.z) - FOOT.sink, 'a tower leg into the bank');
+  const r = checkArea('ghandruk');
+  assert.deepEqual(r.fails.filter((f) => f.what === 'maniWall' || f.what === 'bridgeTower'), []);
+});

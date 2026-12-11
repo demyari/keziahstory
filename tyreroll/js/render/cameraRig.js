@@ -129,7 +129,7 @@ export function critStep(x, target, vel, i, w, dt) {
  * Dragging the ramp lifts it another PEEK. Under a ceiling (the Toll Road tunnel) it ducks to DUCK below the
  * underside, never lower than LOW over the ground, and comes in to PULL of the distance.
  */
-export const READY = Object.freeze({ up: 3.6, back: 4.8, ahead: 12, pitchMin: 18, pitchMax: 22, peek: 0.45, duck: 0.35, low: 1.15, pull: 0.8 });
+export const READY = Object.freeze({ up: 3.6, back: 4.8, ahead: 12, pitchMin: 18, pitchMax: 22, duck: 0.35, low: 1.15, pull: 0.8 });
 /** A bigger tyre pushes the ready view back and up a little. */
 export function readyOffsets(R = 0.35, extraBack = 0) {
   const big = Math.max(0, R - 0.35);
@@ -141,7 +141,6 @@ export class CameraRig {
   constructor(camera, terrain) {
     this.camera = camera;
     this.terrain = terrain;
-    this.peek = false;            // (1.34) the ramp is being dragged: lift the ready view a little
     this.ceilingAt = null;        // (1.34) (x, z) -> the underside of whatever roof is over (x, z), or Infinity
     this.ducked = false;
     this.mode = 'hilltop';
@@ -234,7 +233,7 @@ export class CameraRig {
     const fx = -Math.sin(heading), fz = -Math.cos(heading);
     const p = site.position, T = this.terrain;
     const o = readyOffsets(wheelRadius, extraBack);
-    const want = p.y + o.up + (this.peek ? READY.peek : 0);
+    const want = p.y + o.up;
     // the ceiling over a place: the tunnel's roof (asked of the props), or the spot's own roof height
     const ceil = (x, z) => {
       let c = this.ceilingAt ? this.ceilingAt(x, z) : Infinity;

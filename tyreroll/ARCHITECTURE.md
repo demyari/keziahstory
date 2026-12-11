@@ -574,13 +574,8 @@ Budget for pass 2 additions: grass + tracks ≤ 60k triangles and ≤ 4 draw cal
   `tests/placement.test.mjs` runs it for each area.
 - **Ghandruk** gets the per-100 m-square filler Kumano has: at least two things that blow up and eight things in all
   in every square of land (`kits.js`, end of `layoutGhandruk`).
-- **Movable ramp** (`game/rampMove.js`, `input/touchRig.js` `rampHit`): drag the launch ramp along the hillside on the
-  ready screen, while its handle is shown. The ramp takes the drag before the flick. It never stands in a building, a
-  fence or a live tree; a moved ramp that a new aim would swing into one goes back to the spot's own pad. The ready camera sits 3.6 m up and 4.8 m back, and ducks
-  under the Toll Road tunnel's roof.
-
-## The Main Menu, nothing behind a rank, and the Shed's four tabs (1.35)
-
+- **Movable ramp** (1.34, taken out in 1.36): see 1.36 below. The ready camera sits 3.6 m up and 4.8 m back, and
+  ducks under the Toll Road tunnel's roof.
 - **Rank never hides a screen or a button.** `UNLOCKS` in `game/progression.js` opens the Shed, the stance chips, the
   launch ramp, aiming at a spot, 1v1, the daily challenge and Air / Weights at Rank 1, run 0. Ranks open only the later
   places (Kenepuru 4, Kumano 7, Ghandruk 10) and the better tyres, rims and looks inside the Shed, which show in its
@@ -598,3 +593,26 @@ Budget for pass 2 additions: grass + tracks ≤ 60k triangles and ≤ 4 draw cal
 - **`tools/ui-smoke.cjs`** is the click-through: a cold boot with empty storage to the menu, then the Shed and its tabs,
   the map and a spot, the pad's buttons, Settings in and out, and a throw to the result card, all with real clicks and a
   check that each button is on the screen and not covered. It exits 1 on any failure or any page or console error.
+
+## The ramp turns on its pad, the cards scroll, walls and towers footed (1.36)
+
+- **The launch stand never moves.** It stands at its spot's authored `site.position` for good (two players throwing
+  together still stand side by side, as before). The 1.34 drag along the hill, `game/rampMove.js`, its "Drag ramp"
+  chip and the camera's lift while dragging are gone. Off the tyre's own lean and flick reach, a mostly sideways drag
+  anywhere, on the launch ramp, the hill below it or the sky, turns the aim (`touchRig`, sub-gesture `aim`); a flick
+  up from below the tyre still throws, and only a drag on the tyre itself leans it. The ramp, the tyre and the yellow
+  path swing together about the pad (`site.heading + aimYaw`, `launchRampDef`, `turnAim`), inside the aim limit.
+  `__tyre.rampHit(x, y)` says whether a screen point is on the whole launch ramp (platform and slope), for checks. The steepness levels (Low to Very steep) are as they were.
+  `node tools/capture.cjs rampaim` drags on the ramp and in the sky at each level with real pointer events and fails
+  if the aim does not turn, the ramp does not turn with it, or the pad moves.
+- **Cards**: the Tyre Shed card is at most `min(50dvh, 440px)` tall and scrolls (contained) instead of cutting its
+  stats, dials or buttons off; its words wrap, and its Back to Hill and main button stay in view along its foot. On a phone on its side the run-end card's buttons take two rows, share,
+  replay and Tyre Shed, then ROLL AGAIN the whole width of the card. `node tools/capture.cjs cards` opens every Shed
+  tab and the run-end card at portrait, short and landscape sizes and fails on anything cut off or a squeezed ROLL AGAIN.
+- **Mani walls** are laid in level courses of at most 2 m stepping down the hill, each on the highest ground under
+  it on a plumb stone plinth to 0.5 m below the lowest (no bench is cut: one would move the ground under the course
+  beside it). **Suspension bridge towers** stand on plumb concrete footings, their tops level with the deck's end (buried
+  where the bank rises across it, never above the deck), their feet 0.5 m below the lowest bank under them, the legs
+  running down into them (placement class `footing`). Both record themselves in `props.placements` for the placement check.
+- **No WebGL** (hardware acceleration turned off): the recovery card says "3D hardware acceleration / WebGL is turned
+  off in this browser" and how to turn it on, never the raw error (`boot/watchdog.js` `verdict`, reason `nowebgl`).

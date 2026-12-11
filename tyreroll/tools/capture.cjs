@@ -13,6 +13,8 @@
 //   closeups   one close picture of each kind of model on the hill
 //   looks      the same views in each area (aim, wide, nearest building, chase at 4 s), HUD hidden; --sites a,b
 //   chat       the two-player chat panel, open, at two phone sizes
+//   rampaim    drags on the launch ramp and the sky turn the aim; the pad never moves (each steepness level)
+//   cards      the Tyre Shed (each tab, Pro Tune) and the run-end card at portrait and landscape sizes: clipping, ROLL AGAIN
 //   restore    the WebGL context lost and given back: the baked shadows and reflections must come back
 //   career     1.33: Rank 1 with its next-unlock card, the Shed Rank Road, Settings open (Reset Career, Sandbox) and
 //              closed by a tap on the backdrop, and the Shed opened from Kumano's Toll Road (the sky studio)
@@ -45,7 +47,7 @@ for (let i = 0; i < args.length; i++) {
   if (args[i].startsWith('--')) opt[args[i].slice(2)] = args[++i];
   else scenarios.push(args[i]);
 }
-if (!scenarios.length) { console.error(fs.readFileSync(__filename, 'utf8').split('\n').slice(1, 23).map((l) => l.replace(/^\/\/ ?/, '')).join('\n')); process.exit(2); }
+if (!scenarios.length) { console.error(fs.readFileSync(__filename, 'utf8').split("\n").slice(1, 25).map((l) => l.replace(/^\/\/ ?/, '')).join('\n')); process.exit(2); }
 
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.wasm': 'application/wasm', '.glb': 'model/gltf-binary', '.bin': 'application/octet-stream', '.ktx2': 'image/ktx2', '.ogg': 'audio/ogg', '.opus': 'audio/ogg', '.mp3': 'audio/mpeg' };
 
@@ -98,6 +100,7 @@ const PHONE_SIZES = [[915, 412], [780, 360], [960, 432], [1280, 720], [640, 360]
     return page;
   }
   const settle = (page, ms = 900) => page.waitForTimeout(ms);
+  const innerW = (page) => page.viewportSize().width;
   async function shot(page, dir, name, note = '') {
     fs.mkdirSync(dir, { recursive: true });
     const file = path.join(dir, name + '.png');
@@ -278,6 +281,133 @@ const PHONE_SIZES = [[915, 412], [780, 360], [960, 432], [1280, 720], [640, 360]
         await settle(page, 1200); await shot(page, dir, `${tag}-end`); await checkTargets(page, `end ${tag}`);
         await page.close();
       }
+    },
+    // (1.36) the Tyre Shed (every tab, the Pro Tune dials open) and the run-end card at portrait, short and landscape
+    // phone sizes: anything cut off by a box that does not scroll is an error, and so is a squeezed ROLL AGAIN
+    async cards() {
+      const dir = outDir('cards');
+      const sizes = (opt.sizes || '360x640,390x844,412x915,360x560,640x360,780x360,915x412,1280x720').split(',');
+      const clipped = (page, sel) => page.evaluate((sel) => {
+        const card = document.querySelector(sel);
+        if (!card || card.hidden || !card.offsetParent) return { missing: true };
+        const out = [];
+        const shown = (e) => { for (let a = e; a; a = a.parentElement) { if (a.hidden) return false; const o = getComputedStyle(a); if (o.display === 'none' || o.visibility === 'hidden' || o.opacity === '0') return false; } return true; };
+        for (const e of card.querySelectorAll('*')) {
+          if (e.children.length && !/^(BUTTON|IMG|svg)$/i.test(e.tagName)) continue;
+          if (!shown(e)) continue;
+          const b = e.getBoundingClientRect();
+          if (b.width < 1 || b.height < 1) continue;
+          for (let a = e.parentElement; a && a !== card.parentElement; a = a.parentElement) {
+            const o = getComputedStyle(a), cy = /hidden|clip/.test(o.overflowY), cx = /hidden|clip/.test(o.overflowX);
+            if (!cx && !cy) continue;
+            // (a box that scrolls one way reaches what is past its edge that way: only the axes it cuts count)
+            const r = a.getBoundingClientRect();
+            if ((cy && (b.bottom > r.bottom + 1 || b.top < r.top - 1)) || (cx && (b.right > r.right + 1 || b.left < r.left - 1))) {
+              out.push(`${(e.textContent || e.getAttribute('aria-label') || e.className.baseVal || e.className || e.tagName).toString().trim().slice(0, 24)} cut by ${a.className}`); break;
+            }
+          }
+        }
+        // (words that spill out of their own button or line, or are cut short with "...", are cut off too)
+        for (const e of card.querySelectorAll('button, .sh-shed-perk, .sh-shed-title, .sh-end-head')) {
+          if (!shown(e) || !e.clientWidth) continue;
+          if (e.scrollWidth > e.clientWidth + 1) out.push(`${e.textContent.trim().slice(0, 24)} spills (${e.scrollWidth} > ${e.clientWidth})`);
+        }
+        const r = card.getBoundingClientRect();
+        const onScreen = r.top >= -1 && r.bottom <= innerHeight + 1 && r.left >= -1 && r.right <= innerWidth + 1;
+        return { clipped: out, onScreen, scrolls: card.scrollHeight > card.clientHeight + 1, h: Math.round(r.height), w: Math.round(r.width) };
+      }, sel);
+      for (const tag of sizes) {
+        const page = await open(tag, `rank=6&runs=3&site=${opt.site}&tyre=${opt.tyre}&seed=${opt.seed}`);
+        await settle(page, 1500);
+        await page.evaluate(() => window.__tyre.openShed());
+        await settle(page, 900);
+        for (const cat of ['tyre', 'rim', 'air', 'weights', 'look']) {
+          await page.evaluate((c) => window.__tyre.shedCategory(c), cat);
+          await settle(page, 350);
+          const c = await clipped(page, '.sh-shedcard');
+          await shot(page, dir, `${tag}-shed-${cat}`, JSON.stringify(c));
+          if (c.missing) report.errors.push(`cards ${tag} shed ${cat}: no shed card`);
+          else { if (c.clipped.length) report.errors.push(`cards ${tag} shed ${cat}: cut off: ${c.clipped.join('; ')}`); if (!c.onScreen) report.errors.push(`cards ${tag} shed ${cat}: the card runs off the screen`); }
+        }
+        await page.evaluate(() => window.__tyre.shedCategory('tyre'));
+        await page.evaluate(() => { const b = document.querySelector('.sh-shedcard .sh-tune'); if (b && !b.hidden) b.click(); });
+        await settle(page, 350);
+        const tune = await clipped(page, '.sh-shedcard');
+        await shot(page, dir, `${tag}-shed-protune`, JSON.stringify(tune));
+        if (tune.clipped && tune.clipped.length) report.errors.push(`cards ${tag} Pro Tune: cut off: ${tune.clipped.join('; ')}`);
+        await checkTargets(page, `cards shed ${tag}`);
+        await page.evaluate(() => window.__tyre.closeShed());
+        await settle(page, 600);
+        await page.evaluate(() => { window.__tyre.hold(true); window.__tyre.launch({ power: 0.8, aimYaw: 0, loft: 0.1, tilt: 0, yawOffset: 0, spin: 0.3 }); window.__tyre.fastForward(200); window.__tyre.hold(false); });
+        await page.waitForFunction(() => window.__tyre.state === 'result', null, { timeout: 120000 }).catch(() => report.errors.push(`cards ${tag}: no result screen`));
+        await settle(page, 1300);
+        const end = await clipped(page, '.sh-endcard');
+        const btn = await page.evaluate(() => [...document.querySelectorAll('.sh-end-buttons button')].filter((e) => e.offsetParent).map((e) => { const b = e.getBoundingClientRect(); return { t: (e.textContent.trim() || e.getAttribute('aria-label') || '').slice(0, 16), w: Math.round(b.width), h: Math.round(b.height), x: Math.round(b.left), y: Math.round(b.top), over: e.scrollWidth > e.clientWidth + 1 }; }));
+        await shot(page, dir, `${tag}-end`, JSON.stringify({ ...end, btn }));
+        const again = btn.find((b) => /ROLL AGAIN/.test(b.t));
+        if (!again) report.errors.push(`cards ${tag}: no ROLL AGAIN`);
+        else if (again.w < 200 || again.h < 64 || again.over) report.errors.push(`cards ${tag}: ROLL AGAIN squeezed (${again.w}x${again.h}${again.over ? ', text overflows' : ''})`);
+        for (const b of btn) if (b.w < 48 || b.h < 48) report.errors.push(`cards ${tag}: end button "${b.t}" is ${b.w}x${b.h}`);
+        if (end.clipped && end.clipped.length) report.errors.push(`cards ${tag} run end: cut off: ${end.clipped.join('; ')}`);
+        await checkTargets(page, `cards end ${tag}`);
+        await page.close();
+      }
+    },
+    // (1.36) the launch ramp turns on its fixed pad: a sideways drag on the ramp (off the tyre) and one in the sky each
+    // turn aimYaw, the ramp's heading follows it, and the pad (site.position, the ramp's x and z) never moves. Then each
+    // steepness level, and the same drags again. Real pointer events on the touch layer, not hooks.
+    async rampaim() {
+      const dir = outDir('rampaim'), page = await open(opt.size, `go=aim&site=${opt.site}&tyre=${opt.tyre}&seed=${opt.seed}`);
+      await settle(page, 2000);
+      const read = () => page.evaluate(() => {
+        const T = window.__tyre, r = T.rampSet && T.rampSet.ramps[0], p = T.stands[0].site.position;
+        return { aim: +T.touch.aimYaw.toFixed(4), pad: [+p.x.toFixed(3), +p.z.toFixed(3)], ramp: r ? [+r.x.toFixed(3), +r.z.toFixed(3), +Math.atan2(-r.dx, -r.dz).toFixed(4)] : null, level: T.rampLevel };
+      });
+      // a point on the ramp, well off the tyre (what a thumb would drag)
+      const findRamp = () => page.evaluate(() => {
+        const T = window.__tyre, b = T.touch.bounds(), reach = 1.4 * Math.max(14, b ? b.r : 40) + 8;
+        let best = null;
+        for (let y = 0; y < innerHeight - 24; y += 6) for (let x = 60; x < innerWidth - 60; x += 6) {
+          if (!T.rampHit(x, y)) continue;
+          const e = document.elementFromPoint(x, y);
+          if (!e || !e.classList.contains('sh-touch')) continue;               // (a button over the ramp takes the touch)
+          const d = b ? Math.hypot(x - b.x, y - b.y) : 999;
+          // (the platform under and behind the tyre first: below it on screen, where a thumb drags)
+          const score = d + (b && y > b.y ? 1000 : 0);
+          if (d > reach + 6 && (!best || score > best.score)) best = { x, y, d, below: !!(b && y > b.y), score };
+        }
+        return best;
+      });
+      const drag = async (x0, y0, dx) => { await page.mouse.move(x0, y0); await page.mouse.down(); for (let i = 1; i <= 12; i++) { await page.mouse.move(x0 + dx * i / 12, y0); await page.waitForTimeout(16); } await page.mouse.up(); await settle(page, 700); };
+      const home = await read();
+      await shot(page, dir, '0-start', JSON.stringify(home));
+      const levels = ['low', 'gentle', 'normal', 'steep', 'vsteep'];
+      for (let li = -1; li < levels.length; li++) {
+        if (li >= 0) { await page.evaluate((l) => window.__tyre.setRampLevel(l), levels[li]); await settle(page, 600); }
+        const tag = li < 0 ? 'default' : levels[li];
+        await page.evaluate(() => window.__tyre.touch.setAim(0)); await settle(page, 1500);      // (the camera eases round)
+        const p = await findRamp();
+        if (!p) { report.errors.push(`rampaim ${tag}: no point on the ramp off the tyre to drag`); continue; }
+        const a0 = await read();
+        await drag(p.x, p.y, p.x > innerW(page) / 2 ? -140 : 140);           // (toward the middle, clear of the edges)
+        const a1 = await read();
+        await shot(page, dir, `${tag}-1-ramp-drag`, JSON.stringify({ from: p, a0, a1 }));
+        await drag(innerW(page) * 0.3, 90, Math.round(innerW(page) * 0.35));
+        const a2 = await read();
+        await shot(page, dir, `${tag}-2-sky-drag`, JSON.stringify(a2));
+        console.log(`  ${tag}: level ${a1.level}; ramp drag at (${p.x}, ${p.y})${p.below ? ' below the tyre' : ''} aim ${a0.aim} -> ${a1.aim}, ramp heading ${a0.ramp[2]} -> ${a1.ramp[2]}; sky drag -> ${a2.aim}; pad ${a2.pad}`);
+        if (!p.below) report.warnings.push(`rampaim ${tag}: no point on the ramp below the tyre; dragged at (${p.x}, ${p.y})`);
+        const thrown = await page.evaluate(() => window.__tyre.state);
+        if (thrown !== 'aim') report.errors.push(`rampaim ${tag}: the drag on the ramp threw (${thrown})`);
+        if (!(Math.abs(a1.aim - a0.aim) > 0.03)) report.errors.push(`rampaim ${tag}: a drag on the ramp did not turn the aim (${a0.aim} -> ${a1.aim})`);
+        if (!(Math.abs(a2.aim - a1.aim) > 0.03)) report.errors.push(`rampaim ${tag}: a drag in the sky did not turn the aim`);
+        for (const a of [a0, a1, a2]) {
+          if (a.pad[0] !== home.pad[0] || a.pad[1] !== home.pad[1]) report.errors.push(`rampaim ${tag}: the pad moved ${home.pad} -> ${a.pad}`);
+          if (!a.ramp || a.ramp[0] !== home.pad[0] || a.ramp[1] !== home.pad[1]) report.errors.push(`rampaim ${tag}: the ramp is not on the pad (${a.ramp})`);
+        }
+        if (Math.abs(a1.ramp[2] - a0.ramp[2]) < 0.03) report.errors.push(`rampaim ${tag}: the ramp did not turn with the aim`);
+      }
+      await page.close();
     },
     async looks() {
       // The same views in every area, for judging lighting and models before and after a change: the aim view, a wide

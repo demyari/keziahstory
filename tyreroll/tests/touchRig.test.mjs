@@ -210,24 +210,32 @@ test('a slingshot pull that is cancelled, or let back under the threshold, puts 
   assert.equal(got.poses[got.poses.length - 1].aimYaw, r.aimYaw, 'under the threshold: no pull shown');
 });
 
-test('the launch ramp: a touch on it (or its handle) drags the ramp, before the tyre or the sky can take it', () => {
-  const drags = [];
-  const { r, layer, got } = rig({ onRampDrag: (phase, fx, fy) => drags.push([phase, +fx.toFixed(3), +fy.toFixed(3)]) });
-  r.rampHit = (x, y) => y > 380 && y < 560;            // the ramp on screen: in front of (above) the tyre at y 600
-  const poses = got.poses.length;
-  stroke(layer, line(195, 470, 260, 430, 6));
-  assert.equal(drags[0][0], 'start'); assert.equal(drags.at(-1)[0], 'end');
-  assert.ok(drags.filter((d) => d[0] === 'move').length >= 5, 'every move is passed on (the yellow path follows live)');
-  assert.deepEqual(drags.at(-1).slice(1), [+(260 / 390).toFixed(3), +(430 / 844).toFixed(3)]);
+test('off the tyre (on the launch ramp or the hill below it) a sideways drag turns the aim like the sky; a flick up from there still throws', () => {
+  const { r, layer, got } = rig();
+  // beside and below the tyre at (195, 600), outside its lean reach: before 1.36 this leaned (or dragged the ramp)
+  const leanTicks = got.ticks, poses = got.poses.length;
+  stroke(layer, line(270, 650, 170, 650, 8));
   assert.equal(got.throws.length, 0, 'no throw');
-  assert.equal(got.poses.length, poses, 'and the aim did not swing');
-  // a drag on the tyre itself is still a flick, and the sky still aims
+  assert.equal(r.lean, 0, 'no lean');
+  assert.equal(got.ticks, leanTicks);
+  assert.ok(got.poses.length > poses && r.aimYaw > 0.05, `the aim swung (aimYaw ${r.aimYaw})`);
+  // the same drag in the sky swings it the same way (momentum included)
+  const a1 = r.aimYaw;
+  r.setAim(0);
+  stroke(layer, line(270, 200, 170, 200, 8));
+  assert.ok(Math.abs(r.aimYaw - a1) < 0.05, `sky ${r.aimYaw} vs ramp ${a1}`);
+  // held inside the limit, however far it goes
+  r.setAim(0);
+  stroke(layer, line(329, 650, -300, 650, 20));
+  assert.ok(Math.abs(r.aimYaw) <= r.aimLimit + 1e-9);
+  // a flick up from the same place below the tyre still throws (a thumb comes from below)
+  r.setAim(0);
+  stroke(layer, line(240, 700, 240, 480, 6), 8);
+  assert.equal(got.throws.length, 1, 'a flick from below the tyre throws');
+  // the tyre itself still leans and flicks
+  stroke(layer, line(195, 600, 235, 600, 6));
+  assert.ok(r.lean !== 0, 'a drag on the tyre still leans');
   stroke(layer, line(195, 600, 195, 380, 6), 8);
-  assert.equal(got.throws.length, 1);
-  stroke(layer, line(100, 200, 200, 200, 6));
-  assert.ok(got.poses.length > poses);
-  // a cancelled drag says so (the ramp goes back)
-  drags.length = 0;
-  layer.fire('pointerdown', 195, 470, 5000); layer.fire('pointermove', 230, 470, 5010); layer.fire('pointercancel', 230, 470, 5020);
-  assert.equal(drags.at(-1)[0], 'cancel');
+  assert.equal(got.throws.length, 2, 'and a flick on it still throws');
+  assert.equal(r.on.onRampDrag, undefined);
 });

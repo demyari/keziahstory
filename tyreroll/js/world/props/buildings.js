@@ -318,18 +318,28 @@ export class Buildings {
   }
 
   maniWall(points) {
-    // a low wall of carved stones; each length of it falls on its own (wrecks.js)
-    const sb = this.sb;
+    // a low wall of carved stones; each length of it falls on its own (wrecks.js). (1.36) Never tipped and never
+    // floating: each length is laid in level courses of at most 2 m, stepping down the hill, each on the highest ground
+    // under it with a plumb stone plinth to FOOT.plinth below the lowest (props/footing.js). The ground is not graded:
+    // a bench cut for one course would move the ground under the one beside it.
+    const sb = this.sb, T = this.T, HZ = 0.7, TOP = 1.33;
     for (let i = 0; i < points.length - 1; i++) {
       const a = points[i], b = points[i + 1], L = Math.hypot(b.x - a.x, b.z - a.z);
       if (L < 0.5) continue;
       const mine = sb.wrecks.begin(sb.gb);
-      const xm = (a.x + b.x) / 2, zm = (a.z + b.z) / 2, yaw = Math.atan2(-(b.z - a.z), b.x - a.x), gy = this.T.heightAt(xm, zm);
-      const F = sb.frame(xm, gy, zm, yaw);
-      sb.box(F, 0, 0.55, 0, L + 0.1, 1.3, 1.2, 0x8a867c);
-      sb.box(F, 0, 1.26, 0, L + 0.2, 0.14, 1.4, 0x6a665e);
-      for (let k = 0; k < Math.floor(L / 0.9); k++) sb.box(F, -L / 2 + 0.45 + k * 0.9, 0.7, 0.61, 0.7, 0.5, 0.02, k % 3 ? 0x5a5e66 : 0x3a4a6a);
-      sb.collider('wall', 'Mani wall', F, 0, 0.5, 0, L / 2 + 0.05, 0.9, 0.62, ROCK);
+      const yaw = Math.atan2(-(b.z - a.z), b.x - a.x), n = Math.max(1, Math.ceil(L / 2)), l = L / n;
+      for (let k = 0; k < n; k++) {
+        const t = (k + 0.5) / n, xm = a.x + (b.x - a.x) * t, zm = a.z + (b.z - a.z) * t;
+        const g = footprint(T, xm, zm, yaw, l / 2 + 0.05, HZ), F = sb.frame(xm, g.hi, zm, yaw), bottom = g.lo - FOOT.plinth;
+        plinth(sb, F, l / 2 + 0.05, 0.62, bottom, 0x7a766c);
+        sb.box(F, 0, 0.6, 0, l + 0.1, 1.2, 1.2, 0x8a867c);
+        sb.box(F, 0, 1.26, 0, l + 0.2, 0.14, 1.4, 0x6a665e);
+        for (let m = 0; m < Math.floor(l / 0.9); m++) sb.box(F, -l / 2 + 0.45 + m * 0.9, 0.7, 0.61, 0.7, 0.5, 0.02, (k + m) % 3 ? 0x5a5e66 : 0x3a4a6a);
+        // (the collider takes in the plinth down to the lowest ground, so nothing rolls under a course)
+        const lo = g.lo - g.hi - 0.1;
+        sb.collider('wall', 'Mani wall', F, 0, (TOP + lo) / 2, 0, l / 2 + 0.05, (TOP - lo) / 2, 0.62, ROCK);
+        place(this.props, { kind: 'maniWall', cls: 'stone', x: xm, z: zm, yaw, hx: l / 2 + 0.05, hz: HZ, floor: g.hi, bottom });
+      }
       if (mine) sb.wrecks.end(sb.gb);
     }
   }
@@ -352,10 +362,20 @@ export class Buildings {
       }
       this.props.addCollider({ type: 'box', cx: xm, cy: ym - 0.05, cz: zm, hx: L / n / 2 / Math.cos(pitch) + 0.02, hy: 0.08, hz: 0.8, yaw, pitch, mass: Infinity, material: { ...IRON }, stiffness: IRON.stiffness, damping: IRON.damping, kind: 'bridge', name: 'Suspension bridge', broken: false });
     }
+    // (1.36) each tower stands on a plumb concrete footing, its top level with the deck's end (never above it: where the
+    // bank rises across the deck it is buried there) and its foot FOOT.plinth below the lowest bank under it; the legs
+    // run down into it
+    const FHX = 0.45, FHZ = 1.45;
     for (const [x, z, y] of [[x0, z0, y0], [x1, z1, y1]]) {
-      const F = sb.frame(x, y, z, yaw);
-      for (const lz of [-1.1, 1.1]) sb.box(F, 0, 1.6, lz, 0.35, 3.2, 0.35, 0x5a5e62);
-      sb.box(F, 0, 3.2, 0, 0.35, 0.3, 2.6, 0x5a5e62);
+      const g = footprint(this.T, x, z, yaw, FHX, FHZ), top = y, bottom = Math.min(g.lo, y) - FOOT.plinth;
+      const F = sb.frame(x, top, z, yaw);
+      plinth(sb, F, FHX, FHZ, bottom, 0x8a867e);
+      // (the legs: from the footing's foot, local bottom - top, up to the tower's head at world y + 3.2)
+      const legLo = bottom - top, legHi = 3.2 + y - top;
+      for (const lz of [-1.1, 1.1]) sb.box(F, 0, (legLo + legHi) / 2, lz, 0.35, legHi - legLo, 0.35, 0x5a5e62);
+      const legs = [-1.1, 1.1].map((lz) => { const p = sb.toWorld(F, 0, 0, lz); return { x: p.x, z: p.z, top: y + 3.2, bottom }; });
+      place(this.props, { kind: 'bridgeTower', cls: 'footing', x, z, yaw, hx: FHX, hz: FHZ, floor: top, posts: legs, bottom });
+      sb.box(F, 0, 3.2 + y - top, 0, 0.35, 0.3, 2.6, 0x5a5e62);
       this.props.footprints.push({ x, z, r: 3 });
     }
   }

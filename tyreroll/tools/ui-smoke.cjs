@@ -8,7 +8,7 @@
 //   3. TYRE SHED opens the Shed: the wheel on the stand, and the Tyre, Rim, Air and Weights tabs, each tab working
 //      (shed.png);
 //   4. Back to Hill, the Menu button, MAPS & SPOTS, a spot picked: the pad, with the Tyre Shed, Menu and Map buttons,
-//      the movable ramp and the mission tracker (hilltop.png);
+//      the ramp steepness control and the mission tracker (hilltop.png);
 //   5. Settings opened and closed from the pad, and the pad still takes touches afterwards (a tap on Tyre Shed opens
 //      the Shed again).
 //   6. a throw to the result card: Tyre Shed and Menu on it, and Tyre Shed opening the Shed (result.png).
@@ -141,7 +141,7 @@ function serve() {
     check(await seen('.sh-shed'), 'pad: Tyre Shed button');
     check(await seen('.sh-menubtn'), 'pad: Menu button');
     check(await seen('.sh-map'), 'pad: Map button');
-    check(await seen('.sh-ramp') || await seen('.sh-rampchip'), 'pad: the movable ramp control');
+    check(await seen('.sh-ramp'), 'pad: the ramp steepness control');
     check(await seen('.sh-next'), 'pad: the mission tracker');
     check(await seen('.sh-stance') || await seen('.sh-stances') || await page.evaluate(() => !!document.querySelector('[class*="stance"]')), 'pad: the stance chips');
     await shot('hilltop');

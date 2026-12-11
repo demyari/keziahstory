@@ -60,3 +60,15 @@ test('next frame never hangs when no frames come', async () => {
 test('watchdog: an empty query gets no stray &', () => {
   assert.equal(watch.safeUrl('https://x/index.html?'), 'https://x/index.html?safe=1');
 });
+
+test('watchdog: WebGL that will not start (hardware acceleration off) is said in plain English, no raw error (1.36)', () => {
+  for (const raw of ['Uncaught Error: WebGL could not start: Error creating WebGL context. / Error creating WebGL context.',
+    'THREE.WebGLRenderer: Error creating WebGL context.', 'Uncaught Error: THREE.WebGLRenderer: A WebGL context could not be created. Reason: Web page caused context loss and was blocked']) {
+    const v = watch.verdict({ booted: false, error: raw, elapsed: 10 });
+    assert.equal(v.reason, 'nowebgl', raw);
+    assert.match(v.text, /3D hardware acceleration \/ WebGL is turned off in this browser/);
+    assert.doesNotMatch(v.text, /Uncaught|THREE|Error creating/);
+  }
+  // any other error keeps its own words
+  assert.equal(watch.verdict({ booted: false, error: 'boom', elapsed: 10 }).reason, 'error');
+});
