@@ -184,7 +184,9 @@ export class Shell {
     this.finger.hidden = !h.finger;
     show(this.dist, h.distance);
     this.pops.hidden = !h.distance;
+    const shedUp = h.shedCard && this.garage.hidden;
     this.garage.hidden = !h.shedCard;
+    if (shedUp) this.shedPanel.shown();      // (drawn while hidden: bring what is on into view now)
     if (h.mapPanel && this.mapScreen.hidden) { this.mapPanel._siteId = null; this.mapPanel.closeList(); }   // (shown again: the spot list closed, the hill in sight)
     this.mapScreen.hidden = !h.mapPanel;
     if (!h.endCard) this.endCard.hidden = true;

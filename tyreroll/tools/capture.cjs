@@ -343,7 +343,7 @@ const PHONE_SIZES = [[915, 412], [780, 360], [960, 432], [1280, 720], [640, 360]
           }
         }
         // (words that spill out of their own button or line, or are cut short with "...", are cut off too)
-        for (const e of card.querySelectorAll('button, .sh-shed-perk, .sh-shed-title, .sh-end-head')) {
+        for (const e of card.querySelectorAll('button, .sh-shd-name, .sh-end-head')) {
           if (!shown(e) || !e.clientWidth) continue;
           if (e.scrollWidth > e.clientWidth + 1) out.push(`${e.textContent.trim().slice(0, 24)} spills (${e.scrollWidth} > ${e.clientWidth})`);
         }

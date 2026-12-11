@@ -92,29 +92,6 @@ export function tyreIcon({ outer = 1, ratio = 0.6, rim = true, spokes = 0, tread
 }
 
 /**
- * Wraps a vertically scrolling element so it shows when there is more above or below: the wrapper carries the classes
- * `can-up` / `can-down` (CSS fades that edge and shows a small arrow). Returns the wrapper; scroller._cue() re-checks.
- */
-export function scrollBox(scroller) {
-  const more = el('span.tr-more', { 'aria-hidden': 'true', html: '<svg viewBox="0 0 24 24" width="20" height="20"><path d="M5 9l7 7 7-7" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></svg>' });
-  const box = el('div.tr-scrollbox', {}, scroller, more);
-  const update = () => {
-    const max = scroller.scrollHeight - scroller.clientHeight;
-    box.classList.toggle('can-up', scroller.scrollTop > 4);
-    box.classList.toggle('can-down', max - scroller.scrollTop > 4);
-  };
-  scroller.addEventListener('scroll', update, { passive: true });
-  if (typeof ResizeObserver !== 'undefined') {
-    const ro = new ResizeObserver(update);
-    ro.observe(scroller);
-    for (const c of scroller.children) ro.observe(c);
-  }
-  scroller._cue = update;
-  if (typeof requestAnimationFrame !== 'undefined') requestAnimationFrame(update);
-  return box;
-}
-
-/**
  * A spot medal: its picture with its letter on a tag (B, S, G: never the picture or colour alone). Unwon medals are
  * shown faded. m is a spotMedals.js MEDALS entry. The node keeps the class tr-coin-medal (is-bronze.., is-won).
  */

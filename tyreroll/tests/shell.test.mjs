@@ -519,3 +519,59 @@ test('Phase 8: the size tier is S / M / L / XL, never a code; Done says the two-
     assert.equal(P.doneBtn.textContent, 'Pick a launch spot');
   } finally { dom.uninstall(); }
 });
+
+// ---- Phase 8 review fixes ----
+test('Phase 8 review: opening the Shed brings the tyre that is on into view (the strip is drawn while still hidden)', async () => {
+  const { s, dom } = await shellRig();
+  const { shedModel, freshShedView } = await import('../js/game/shedBench.js');
+  const { freshProgress } = await import('../js/game/progression.js');
+  const { cleanPicks } = await import('../js/game/selection.js');
+  try {
+    const ctx = { prog: { ...freshProgress(), equipped: 'tractorLug' }, picks: cleanPicks({}), view: null, wallet: null, mp: null };
+    ctx.view = freshShedView(ctx.prog, 'tyre');
+    const P = s.shedPanel;
+    s.setView('READY_HILLTOP', {});
+    s.showShed(shedModel(ctx));                  // (main.js openShed: drawn first, the garage still hidden)
+    const on = P.tyreStrip.children.find((b) => b.getAttribute('data-id') === 'tractorLug');
+    let seen = 0; on.scrollIntoView = () => { seen++; };
+    s.setView('SHED_WORKBENCH', {});            // (then syncShell shows it)
+    assert.equal(s.garage.hidden, false);
+    assert.ok(seen >= 1, 'the worn tyre was scrolled into view when the Shed came up');
+  } finally { dom.uninstall(); }
+});
+
+test('Phase 8 review: in two-player there is no Back arrow that goes forward; the Lug-Nut count is short enough for the top bar; a locked Air stop says why', async () => {
+  const { shedModel } = await import('../js/game/shedBench.js');
+  const { dom, P, ctx, s, kids, wallet } = await shedRig();
+  try {
+    assert.equal(P.backBtn.hidden, false);
+    ctx.mp = { garageLabel: 'Pick a launch spot' };
+    ctx.model = shedModel(ctx); s.showShed(ctx.model);
+    assert.equal(P.backBtn.hidden, true, 'two players: Done is the only way on');
+    ctx.mp = null;
+    wallet.credits = 123456;
+    ctx.model = shedModel(ctx); s.showShed(ctx.model);
+    assert.equal(P.backBtn.hidden, false);
+    assert.equal(P.coinNum.textContent, '123k');
+    assert.match(P.lugBtn.getAttribute('aria-label'), /123,456 Lug-Nuts/);
+    wallet.credits = 9999; ctx.model = shedModel(ctx); s.showShed(ctx.model);
+    assert.equal(P.coinNum.textContent, '9,999');
+    s.on.onShedPick('rim', 'none'); P.tabBtns.feel.click();
+    assert.ok(kids(P.airSeg).every((b) => /No rim/.test(b.getAttribute('aria-label'))), kids(P.airSeg).map((b) => b.getAttribute('aria-label')).join());
+  } finally { dom.uninstall(); }
+});
+
+test('Phase 8 review: the Buy bar follows the dock\'s height when it changes (a turn of the phone), not only when the Shed is drawn', async () => {
+  const seen = [];
+  globalThis.ResizeObserver = class { constructor(cb) { this.cb = cb; seen.push(this); } observe(el) { this.el = el; } disconnect() {} };
+  try {
+    const { dom, P } = await shedRig();
+    try {
+      const ro = seen.find((o) => o.el === P.dock);
+      assert.ok(ro, 'the dock is watched');
+      Object.defineProperty(P.dock, 'offsetHeight', { value: 164, configurable: true });
+      ro.cb([{ target: P.dock }]);
+      assert.equal(P.el.style.getPropertyValue ? P.el.style.getPropertyValue('--dock-h') : P.el.style['--dock-h'], '164px');
+    } finally { dom.uninstall(); }
+  } finally { delete globalThis.ResizeObserver; }
+});

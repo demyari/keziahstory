@@ -20,6 +20,8 @@ import { BADGE_ART } from './art.js';
 
 const cssHex = (hex) => '#' + (hex >>> 0).toString(16).padStart(6, '0').slice(-6);
 const nz = (n) => Math.round(n || 0).toLocaleString('en-NZ');
+/** The Lug-Nut count on its pill: whole up to 9,999, then 12k (the whole number is in its aria-label), so the top bar fits a 360 px phone. */
+const coinShort = (n) => { const v = Math.max(0, Math.round(n || 0)); return v < 10000 ? nz(v) : `${Math.floor(v / 1000)}k`; };
 
 /** The little picture of a look on its swatch: its colour where it goes on a tyre, or the colours of an effect. */
 export function paintSwatch(node, c) {
@@ -105,6 +107,19 @@ export class ShedPanel {
     this.panel = this.dock;                    // (shell.js: shedCard)
     this.el = el('div.sh-garage', { hidden: true }, this.titlePill, this.lugBtn, this.buyBar, this.dock);
     this.tab = '';
+    // the Buy bar sits on the dock: follow the dock's height whenever it changes (a turn of the phone, bigger text)
+    if (typeof ResizeObserver !== 'undefined') { this._ro = new ResizeObserver(() => this._dockH()); this._ro.observe(this.dock); }
+  }
+
+  _dockH() { const h = this.dock.offsetHeight; if (h > 0) this.el.style.setProperty('--dock-h', `${h}px`); }
+
+  /** Shown (shell.js, as the Shed comes up): the tyre, rim or slot that is on is brought into the strip's view. */
+  shown() {
+    const m = this.model;
+    if (!m || this.el.hidden) return;
+    const box = m.tab === 'shop' ? this.slotStrip : this.strips[m.tab];
+    if (box) this._reveal(box);
+    this._dockH();
   }
 
   /** The next size (wrapping round), from the tier over the wheel. */
@@ -165,8 +180,9 @@ export class ShedPanel {
     this.sizeBtn.disabled = m.sizes.length < 2;
     this.sizeBtn.title = m.sizeLabel;
     this.sizeBtn.setAttribute('aria-label', m.sizes.length < 2 ? `Size ${m.sizeShort} (${m.sizeLabel}): the only size` : `Size ${m.sizeShort} (${m.sizeLabel}): tap for the next size`);
-    this.coinNum.textContent = nz(m.shop.coins);
+    this.coinNum.textContent = coinShort(m.shop.coins);
     this.lugBtn.hidden = !!m.mp;
+    this.backBtn.hidden = !!m.mp;          // (two players: Done says the next step; the phone's Back still works)
     this.lugBtn.setAttribute('aria-label', `${nz(m.shop.coins)} Lug-Nuts: open Paint`);
     // the head: sizes and Done
     this._sync(this.sizeRow, m.sizes.map((s) => `${s.i}:${s.short}:${s.label}`).join('|'), () => m.sizes.map((s) => this._btn('sh-shd-sz', el('span', { text: s.short }),
@@ -185,7 +201,7 @@ export class ShedPanel {
     const airOff = !!m.offReason;
     this._sync(this.airSeg, 'air', () => m.airStops.map((a) => this._btn('sh-shd-stop', el('span', { text: a.label }), () => this._pick('airStop', a.id),
       { role: 'radio', 'aria-checked': 'false', 'data-id': a.id })), m.airStops);
-    for (const b of Array.from(this.airSeg.children)) b.setAttribute('aria-disabled', String(airOff));
+    for (const b of Array.from(this.airSeg.children)) { b.setAttribute('aria-disabled', String(airOff)); b.setAttribute('aria-label', airOff ? `${b.textContent}: locked (${m.offReason}: no air)` : b.textContent); }
     this.airSeg.classList.toggle('is-off', airOff);
     this.airTag.hidden = !airOff;
     this.airTag.textContent = m.offReason || '';
@@ -195,7 +211,7 @@ export class ShedPanel {
     const sh = m.shop;
     this.buyBar.hidden = !sh.buy || m.tab !== 'shop';
     if (m.tab === 'shop') this._paint(sh);
-    if (!this.buyBar.hidden) { const h = this.dock.offsetHeight; if (h > 0) this.el.style.setProperty('--dock-h', `${h}px`); }
+    if (!this.buyBar.hidden) this._dockH();
     if (newTab || this._shown !== m.name) {
       this._shown = m.name;
       const box = m.tab === 'shop' ? this.slotStrip : this.strips[m.tab];

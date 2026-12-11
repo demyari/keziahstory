@@ -738,7 +738,8 @@ html, body { overscroll-behavior: none; }
   .sh-shd-tabs { order: 1; }
   .sh-shd-done { order: 2; }
   .sh-shd-sizes { order: 3; }
-  .sh-shd-feel { gap: 6px; }
+  .sh-shd-feel { gap: 2px 6px; flex-wrap: wrap; overflow: visible; }
+  .sh-shed-dock[data-cat="feel"] .sh-shd-sizes { display: none; }       /* (Air and Balance take two lines; the size is the tier up top) */
   .sh-shd-k { padding-left: 6px; font-size: 11px; }
   .sh-shd-stop { min-width: 48px; padding: 0 9px; font-size: 13.5px; }
 }

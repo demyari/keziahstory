@@ -1114,8 +1114,9 @@ function openShed(tab = 'tyre') {
   sfx.whoosh(0.3); haptics.play('ui', 0.3);
   syncShell();
 }
-/** One tap in the Shed (shedBench.js shedApply): kind 'tab' | 'cat' | 'tyre' | 'size' | 'rim' | 'psi' | 'psiDone' |
- *  'usual' | 'weight' | 'amount' | 'slot' | 'item' | 'buy'. Returns what changed, or null when it was refused. */
+/** One tap in the Shed (shedBench.js shedApply): kind 'tab' | 'cat' | 'tyre' | 'size' | 'rim' | 'airStop' |
+ *  'balanceStop' | 'psi' | 'psiDone' | 'usual' | 'weight' | 'amount' | 'slot' | 'item' | 'buy'. Returns what changed,
+ *  or null when it was refused. */
 function shedPick(kind, value) {
   if (state !== 'shed') return null;
   if (kind === 'psiDone') { savePicks(safeStore, picks); guard('sound', () => { sfx.ui('pop'); haptics.play('ui', 0.3); }); return { picks: true }; }
@@ -1140,7 +1141,7 @@ function shedCycle(d) {
   const n = SHED_TYRES.length;
   return shedPick('tyre', SHED_TYRES[((i < 0 ? 0 : i) + (d < 0 ? -1 : 1) + n) % n].id);
 }
-/** Open a bench: 'tyre' | 'rim' | 'air' | 'lead' | 'shop' (and the old 'weights', 'look'). */
+/** Open a bench: 'tyre' | 'rim' | 'feel' | 'shop' (and the old 'air', 'lead', 'weights', 'look', 'paint'). */
 function shedCategory(id) { return shedPick('tab', shedTabId(id)); }
 // The Shed is a studio of its own high in the sky (render/shellProps.js STUDIO): the world below is hidden while it is
 // open, and the camera's near plane is the studio's, so no hill, cutting or prop can ever come between it and the wheel.
@@ -1564,7 +1565,7 @@ function goShortcut() {
   }
   if (params.get('menu') === '1' && state === 'aim') openMenu();
   const sh = params.get('shell') || (go === 'garage' || go === 'shop' ? 'shed' : go === 'sites' ? 'overlook' : '');
-  if (sh === 'shed') openShed(go === 'shop' ? 'shop' : params.get('bench') || 'tyre');      // (?bench=tyre|rim|air|lead|shop)
+  if (sh === 'shed') openShed(go === 'shop' ? 'shop' : params.get('bench') || 'tyre');      // (?bench=tyre|rim|feel|shop, or air|lead|paint)
   else if (sh === 'overlook') openOverlook();
   else if (sh === 'end') { launch({ power: 0.85, aimYaw: 0, loft: 0.05, tilt: 0, yawOffset: 0, spin: 0.6, style: 'roll' }); playOut(); }
   else if (sh === 'gear') openGear('home');
