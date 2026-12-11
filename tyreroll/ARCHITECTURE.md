@@ -575,5 +575,6 @@ Budget for pass 2 additions: grass + tracks ≤ 60k triangles and ≤ 4 draw cal
 - **Ghandruk** gets the per-100 m-square filler Kumano has: at least two things that blow up and eight things in all
   in every square of land (`kits.js`, end of `layoutGhandruk`).
 - **Movable ramp** (`game/rampMove.js`, `input/touchRig.js` `rampHit`): drag the launch ramp along the hillside on the
-  ready screen. The ramp takes the drag before the flick. The ready camera sits 3.6 m up and 4.8 m back, and ducks
+  ready screen, while its handle is shown. The ramp takes the drag before the flick. It never stands in a building, a
+  fence or a live tree; a moved ramp that a new aim would swing into one goes back to the spot's own pad. The ready camera sits 3.6 m up and 4.8 m back, and ducks
   under the Toll Road tunnel's roof.

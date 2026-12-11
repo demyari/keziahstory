@@ -295,7 +295,14 @@ export class Shell {
     if (this.rampChip.hidden === on) this.rampChip.hidden = !on;
     if (!on) return;
     this.rampChip.classList.toggle('is-dragging', !!dragging);
-    place(this.rampChip, Math.round(Math.max(60, Math.min(innerWidth - 60, pos.x))), Math.round(Math.max(80, Math.min(innerHeight - 140, pos.y))));
+    const at = this.rampChipAt(pos.x, pos.y);
+    place(this.rampChip, at.x, at.y);
+  }
+  /** Where the ramp's drag handle is drawn for a ramp at (x, y) on screen (kept off the edges): main.js's rampHit. */
+  rampChipAt(x, y) {
+    const o = this._chipAt || (this._chipAt = { x: 0, y: 0 });
+    o.x = Math.round(Math.max(60, Math.min(innerWidth - 60, x))); o.y = Math.round(Math.max(80, Math.min(innerHeight - 140, y)));
+    return o;
   }
 
   /** The diegetic ramp buttons beside the 3D ramp: pos in CSS px (or null), { tier, jumps } labels. */

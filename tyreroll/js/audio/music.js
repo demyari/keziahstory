@@ -116,6 +116,8 @@ export class Music {
       try { p = this._loadBed(this.bedUrl[song], this.ctx); } catch (e) { p = Promise.reject(e); }
       Promise.resolve(p).then((b) => {
         if (!b || !(b.duration > 1)) throw new Error('empty');
+        // (a lazy bed let go of while it was loading, the game gone elsewhere: not kept, 14 MB of decoded audio)
+        if (LAZY_BEDS.has(song) && !this.bedWant.has(song)) { this.bedState[song] = 0; return; }
         this.bed[song] = b; this.bedState[song] = 2;
         this._bedReady(song);
       }).catch((e) => {

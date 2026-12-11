@@ -29,7 +29,10 @@ test('the ramp never stands in a house, a wall or a fence; a tunnel roof overhea
   assert.ok(rampClear(def, near([{ ...post, x: 12 }]), flat), 'a post well to the side');
   const wire = { type: 'wire', ax: -20, ay: 0.6, az: -7, bx: 20, by: 0.6, bz: -7, r: 0.01 };
   assert.ok(!rampClear(def, near([wire]), flat), 'a fence\'s wires across it');
-  assert.ok(rampClear(def, near([{ kind: 'tree', type: 'cylinder', x: 0, z: -5, y0: 0, y1: 8, r: 0.4 }]), flat), 'a tree is put away, not in the way');
+  // (1.34 review: nothing puts away a tree under a moved launch ramp, so a live tree is in the way; a felled one is not)
+  const tree = { kind: 'tree', type: 'cylinder', x: 0, z: -5, y0: 0, y1: 8, r: 0.4 };
+  assert.ok(!rampClear(def, near([tree]), flat), 'a tree in the middle of it');
+  assert.ok(rampClear(def, near([{ ...tree, broken: true }]), flat), 'a tree already knocked down');
 });
 
 test('a finger on the screen meets the ground where the camera looks', () => {

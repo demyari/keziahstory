@@ -164,8 +164,7 @@ export class Terrain {
       for (const q of near) if (boxDistance(px - q.x, pz - q.z, q.hw, q.hd, q.c, q.s) <= 0) return true;
       return false;
     };
-    // what else is left alone: a road or water beside it or in its margin (not right under it: the ground under a car
-    // parked on the shoulder is level with it),
+    // what else is left alone: a road or water (see kept),
     // and the ground round anything already standing that the props say must not move (padKeep: fence posts)
     const keepOut = this.padKeep || null;
     // (and a launch spot's own ground, 12 m round it: the throw starts on the pad it always had)
@@ -178,8 +177,9 @@ export class Terrain {
     };
     const kept = (k, e) => {
       if (onSpot(k)) return true;
-      // (e is measured from the footprint grown by the margin: a road cell is changed only under the thing itself)
-      if (!o.onRoad && e > -m + 0.5 && (g[k] === sealed || g[k] === gravelI || g[k] === waterI) && !onOld(k)) return true;
+      // (a road or water cell is never changed, under the footprint or beside it, unless the thing stands in the road on
+      // purpose (onRoad: a toll booth); parked things are moved off roads before their bench is cut: roadUnder)
+      if (!o.onRoad && (g[k] === sealed || g[k] === gravelI || g[k] === waterI) && !onOld(k)) return true;
       if (keepOut && keepOut(X0 + (k % N) * CELL, X0 + ((k / N) | 0) * CELL)) return true;
       return onOld(k);
     };

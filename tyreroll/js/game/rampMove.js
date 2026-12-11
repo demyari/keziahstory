@@ -43,11 +43,11 @@ export function rampBlocker(def, blockers, ground) {
   const L = def.L || 0, W = def.W || 0, B = def.B || 0;
   const sx = -def.dz, sz = def.dx;              // (sideways)
   for (let a = -B; a <= L + 1e-9; a += step) {
-    for (const s of [-W / 2, 0, W / 2]) {
-      const x = def.x + def.dx * a + sx * s, z = def.z + def.dz * a + sz * s;
+    for (let k = -1; k <= 1; k++) {
+      const s = k * W / 2, x = def.x + def.dx * a + sx * s, z = def.z + def.dz * a + sz * s;
       const list = blockers(x, z, margin) || [];
       for (const c of list) {
-        if (!c || c.broken || c.kind === 'tree') continue;        // (trees under a ramp are put away: keepOff)
+        if (!c || c.broken) continue;           // (a live tree is in the way too: nothing puts away a tree under a moved launch ramp)
         const r = reach(c, x, z);
         if (!r || r.bottom > ground(x, z) + overhead) continue;
         if (r.d <= margin) return c;
