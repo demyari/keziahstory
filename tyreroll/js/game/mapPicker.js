@@ -12,7 +12,8 @@
 //   previewWorld(site, picks)              { siteId, night, ramps, targets } the 3D world should show for a spot
 //   syncWorld(world, want, have)           calls world.setNight / setRamps / setTargets for what differs; have = applied
 //   spotView(site, opt, eye, look)         where the camera stands to preview a spot: behind and above the pad, looking
-//                                          down its throw, the pad and run-out in the open window, >= 3 m over the ground
+//                                          down its throw, the pad and run-out centred between the glass top bar and
+//                                          the stepper dock (Phase 7), >= 3 m over the ground
 //
 // view (main.js owns it, the panel only shows it): { siteId } — the spot being previewed. Nothing here is ever
 // abbreviated: a spot is always called by its whole name (the old map's 2-letter pin initials are gone for good).
@@ -124,7 +125,7 @@ export function mapModel(ctx) {
     daily: mp ? null : ctx.daily || null,
     versus: !mp,
     turns: mp ? { show: true, on: !!mp.turns, text: mp.turns ? TURNS_TEXT.on : TURNS_TEXT.off } : { show: false, on: false, text: '' },
-    go: { label: mp ? mp.sitesLabel || 'Next: pick tyres' : 'LET’S ROLL!', siteId: site ? site.id : null },
+    go: { label: mp ? mp.sitesLabel || 'Next: pick tyres' : 'Roll →', siteId: site ? site.id : null },
   };
 }
 
@@ -194,16 +195,17 @@ export function syncWorld(world, want, have) {
 // the preview's framing (metres): the camera stands BACK behind the pad, off to one SIDE (a three-quarter view: from
 // straight behind, the launch ramp hid the hill) and UP above it, and looks at a point AHEAD down the throw, so the pad,
 // its launch ramp and the run-out sit in the open window
-// landX/landY, portY: where the subject sits on screen (NDC, -1..1, +y up): landscape, the middle of the left half and a
-// little up (the Spot Detail Card is at the bottom of the window); portrait, in the top 38 % (the panel is under it)
-export const VIEW = Object.freeze({ back: 38, side: 14, up: 26, ahead: 40, clear: 3, minClear: 3, landX: -0.5, landY: 0.42, portY: 0.92 });
+// landX/landY, portY: where the subject sits on screen (NDC, -1..1, +y up). (Phase 7, the Floating Glass Dock) nothing
+// covers half the screen any more: a glass top bar and a glass stepper dock at the bottom, the hill open between them,
+// so the subject sits in the middle across and a little above the middle (clear of the dock) on every screen
+export const VIEW = Object.freeze({ back: 38, side: 14, up: 26, ahead: 40, clear: 3, minClear: 3, landX: 0, landY: 0.15, portY: 0.15 });
 
 /**
  * Where the camera stands to preview a launch spot, and where it looks (written into eye and look, which need only
  * x, y, z: a THREE.Vector3 or a plain object; nothing is allocated). opt: { aspect, fov (the vertical field of view the
- * camera really has, degrees), heightAt(x, z) }. The open window is the left half of a landscape screen (the panel is
- * on the right) and the top 38 % of a portrait one (the panel fills the bottom 62 %): the view is turned so the spot's
- * subject sits in the middle of the window, never behind the panel. The eye is always VIEW.minClear or more above the
+ * camera really has, degrees), heightAt(x, z) }. The open window is the whole screen between the glass top bar and
+ * the glass stepper dock (Phase 7): the view is turned so the spot's subject sits in the middle across, a little above
+ * the middle, on a wide screen and a tall one alike. The eye is always VIEW.minClear or more above the
  * ground under it, and lifted over any rise between it and the pad.
  */
 export function spotView(site, opt, eye, look) {

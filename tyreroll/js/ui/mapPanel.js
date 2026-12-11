@@ -1,20 +1,23 @@
-// Tyre Roll: Awhitu — Maps & Spots (Release Phase 4, after 015ab6c's Launch spot screen): the live 3D preview of a
-// launch spot in an open window (the equipped tyre's badge at the top, the Spot Detail Card at the bottom), and a
-// 9-slice timber panel beside it (landscape) or under it (portrait): a header with Back, the title, the Jumps switch
-// and Daily / 1v1 (or, setting up two players, Take turns); four illustrated region postcards; every launch spot as a
-// card with its whole name, difficulty pips, Night / Ski jump tags and its medal; and a sticky LET'S ROLL! footer.
+// Tyre Roll: Awhitu — Worlds & Spots (Phase 7: the Floating Glass Dock). The live 3D spot fills the screen; over it
+// only two slim frosted-glass rows: a top bar (Back and the four region tabs on the left, the Jumps switch and, setting
+// up two players, Take turns on the right) and a stepper dock at the bottom (‹ previous spot, the spot's whole name with
+// its three medals, where it is in the list and its tags, › next spot, and the amber Roll → button). A tap on the
+// spot's name opens a small glass list of every spot by its whole name above the dock (closed by default, so the hill
+// stays in sight); a sideways swipe over the open hill steps to the next or previous spot.
 // It owns no game state: render(model) draws game/mapPicker.js mapModel(); every tap goes back through
 // on.onMapPick(kind, value) (mapApply in main.js); Back calls on.onMapBack(). No spot name is ever shortened.
 //
-//   const panel = new MapPanel({ on })   panel.el (the whole screen), panel.render(model), panel.previewRect()
+//   const panel = new MapPanel({ on })   panel.el (the whole screen), panel.render(model), panel.step(+1 | -1),
+//                                        panel.openList(on) / closeList() -> bool, panel.previewRect()
 // Lists are built again only when their choices change; picking one only re-marks it. Every control is at least
-// 48 x 48 CSS px (LET'S ROLL! 64); only transform and opacity animate.
+// 48 x 48 CSS px (Roll → 56 or more); only transform and opacity animate.
 
-import { el, scrollBox, artIcon, medalCoin } from './dom.js';
-import { BADGE_ART, MEDAL_ART } from './art.js';
+import { el, medalCoin } from './dom.js';
 import { MEDALS } from '../data/spotMedals.js';
 
 const MEDAL_BY_ID = Object.fromEntries(MEDALS.map((m) => [m.id, m]));
+/** How far a finger must slide sideways over the open hill to step a spot (CSS px). */
+export const SWIPE_PX = 48;
 
 export class MapPanel {
   constructor({ on = {} } = {}) {
@@ -23,40 +26,51 @@ export class MapPanel {
     this._pick = pick;
     const btn = (cls, kids, onClick, attrs = {}) => el(`button.${cls}`, { type: 'button', ...attrs, onclick: (e) => { e.stopPropagation(); onClick(e); } }, ...[].concat(kids).filter((x) => x != null));
     this._btn = btn;
+    this.model = null;
 
-    // ---- the open window over the 3D spot (touches go through it) ----
-    this.badge = el('b.sh-mp-badge');
-    this.cardName = el('b.sh-mp-card-name', { 'aria-live': 'polite' });
-    this.cardAbout = el('p.sh-mp-about');
-    this.cardBest = el('span.sh-mp-best');
-    this.cardNext = el('span.sh-mp-next');
-    this.cardMedals = el('div.sh-mp-medals', { role: 'list', 'aria-label': 'Medals at this spot' });
-    this.cardJumps = el('p.sh-mp-jumpsnote', { hidden: true });
-    this.card = el('div.sh-mp-card', {},
-      this.cardName, this.cardAbout, el('div.sh-mp-score', {}, el('span.sh-mp-bestline', {}, this.cardBest, this.cardNext), this.cardMedals), this.cardJumps);
-    this.preview = el('div.sh-mp-preview', {}, el('div.sh-mp-top', {}, this.badge), this.card);
-
-    // ---- the workshop panel ----
+    // ---- the top bar: Back and the regions (left), the switches (right) ----
     this.backBtn = btn('sh-mp-back', el('span', { text: '←', 'aria-hidden': 'true' }), () => { const f = this.on.onMapBack; if (f) f(); }, { 'aria-label': 'Back' });
-    this.jumpsBtn = btn('sh-mp-switch.sh-mp-jumps', [el('span.sh-mp-switch-k', { text: 'Jumps' }), el('span.sh-mp-track', { 'aria-hidden': 'true' }, el('span.sh-mp-knob'))],
+    this.areaRow = el('div.sh-mp-areas', { role: 'radiogroup', 'aria-label': 'World' });
+    this.left = el('div.sh-glass.sh-mp-left', {}, this.backBtn, this.areaRow);
+    this.jumpsText = el('b.sh-mp-switch-v', { text: 'Off' });
+    this.jumpsBtn = btn('sh-mp-switch.sh-mp-jumps', [el('span.sh-mp-switch-k', { text: 'Jumps' }), this.jumpsText],
       () => pick('jumps'), { role: 'switch', 'aria-checked': 'false', 'aria-label': 'Jumps: ramps and kickers down the hill' });
-    this.dailyBtn = btn('sh-mp-act.sh-mp-daily', [artIcon(BADGE_ART.daily, '.sh-mp-act-ico'), el('span', { text: 'Daily' })], () => { const f = this.on.onMapDaily; if (f) f(); }, { 'aria-label': 'Daily challenge' });
-    this.versusBtn = btn('sh-mp-act.sh-mp-versus', [artIcon(BADGE_ART.versus, '.sh-mp-act-ico'), el('span', { text: '1v1' })], () => { const f = this.on.onMap1v1; if (f) f(); }, { 'aria-label': '1v1: play a mate' });
-    this.turnsText = el('small.sh-mp-turns-v');
-    this.turnsBtn = btn('sh-mp-switch.sh-mp-turns', [el('span.sh-mp-switch-txt', {}, el('span.sh-mp-switch-k', { text: 'Take turns' }), this.turnsText), el('span.sh-mp-track', { 'aria-hidden': 'true' }, el('span.sh-mp-knob'))],
+    this.turnsText = el('b.sh-mp-switch-v', { text: 'Off' });
+    this.turnsBtn = btn('sh-mp-switch.sh-mp-turns', [el('span.sh-mp-switch-k', { text: 'Turns' }), this.turnsText],
       () => pick('turns'), { role: 'switch', 'aria-checked': 'false', hidden: true });
-    this.title = el('h2.sh-mp-title', { text: 'Maps & Spots' });
-    this.head = el('div.sh-mp-head', {}, this.backBtn, this.title, this.jumpsBtn, el('div.sh-mp-acts', {}, this.dailyBtn, this.versusBtn, this.turnsBtn));
+    this.right = el('div.sh-glass.sh-mp-right', {}, this.jumpsBtn, this.turnsBtn);
+    this.top = el('div.sh-mp-topbar', {}, this.left, this.right);
 
-    this.areaRow = el('div.sh-mp-areas', { role: 'radiogroup', 'aria-label': 'Region' });
+    // ---- the open hill: a sideways swipe steps the spot ----
+    this.swipe = el('div.sh-mp-swipe', { 'aria-hidden': 'true' });
+    let sx = 0, sy = 0, down = false;
+    this.swipe.addEventListener('pointerdown', (e) => { down = true; sx = e.clientX; sy = e.clientY; if (this.listOpen) this.closeList(); });
+    this.swipe.addEventListener('pointercancel', () => { down = false; });
+    this.swipe.addEventListener('pointerup', (e) => {
+      if (!down) return;
+      down = false;
+      const dx = e.clientX - sx, dy = e.clientY - sy;
+      if (Math.abs(dx) >= SWIPE_PX && Math.abs(dx) > Math.abs(dy) * 1.5) this.step(dx < 0 ? 1 : -1);
+    });
+
+    // ---- the spot list: a glass popover above the dock, closed by default ----
     this.spotList = el('div.sh-mp-spots', { role: 'radiogroup', 'aria-label': 'Launch spot' });
-    this.page = el('div.sh-gw-page.sh-mp-page', {}, this.areaRow, el('h3.sh-gw-h', { text: 'Launch spots' }), this.spotList);
-    this.box = scrollBox(this.page);
-    this.box.classList.add('sh-gw-body');
+    this.pop = el('div.sh-glass.sh-mp-pop', { hidden: true }, this.spotList);
+    this.listOpen = false;
 
-    this.goBtn = btn('sh-mp-go', el('span', { text: 'LET’S ROLL!' }), () => pick('go'));
-    this.panel = el('section.sh-mp-panel', { 'aria-label': 'Maps and spots' }, this.head, this.box, el('div.sh-gw-foot-bar', {}, this.goBtn));
-    this.el = el('div.sh-mapscreen', { hidden: true }, this.preview, this.panel);
+    // ---- the stepper dock ----
+    this.prevBtn = btn('sh-mp-step.sh-mp-prev', el('span', { text: '‹', 'aria-hidden': 'true' }), () => this.step(-1), { 'aria-label': 'Previous spot' });
+    this.nextBtn = btn('sh-mp-step.sh-mp-next', el('span', { text: '›', 'aria-hidden': 'true' }), () => this.step(1), { 'aria-label': 'Next spot' });
+    this.cardName = el('b.sh-mp-card-name', { 'aria-live': 'polite' });
+    this.cardMedals = el('span.sh-mp-medals', { role: 'list', 'aria-label': 'Medals at this spot' });
+    this.counter = el('span.sh-mp-count');
+    this.tags = el('span.sh-mp-tags');
+    this.card = btn('sh-mp-sum', [this.cardName, el('span.sh-mp-subrow', {}, this.cardMedals, this.counter, this.tags)],
+      () => this.openList(!this.listOpen), { 'aria-expanded': 'false', 'aria-haspopup': 'true' });
+    this.goBtn = btn('sh-mp-go', el('span', { text: 'Roll →' }), () => pick('go'));
+    this.dock = el('div.sh-glass.sh-mp-dock', {}, this.prevBtn, this.card, this.nextBtn, this.goBtn);
+
+    this.el = el('div.sh-mapscreen', { hidden: true }, this.swipe, this.top, this.pop, this.dock);
     this._siteId = null;
   }
 
@@ -71,75 +85,103 @@ export class MapPanel {
     }
   }
 
-  /** The bounds of the open preview window (CSS px). */
-  previewRect() { return this.preview.getBoundingClientRect(); }
+  /** The bounds of the open preview (CSS px): the whole screen; the glass rows float over its top and bottom. */
+  previewRect() { return this.el.getBoundingClientRect(); }
+
+  /** The spot before (-1) or after (+1) the one showing, wrapping round; null when there is no other. */
+  neighbour(dir) {
+    const m = this.model;
+    if (!m || !m.spots || m.spots.length < 2) return null;
+    const n = m.spots.length;
+    const i = Math.max(0, m.spots.findIndex((s) => s.id === m.siteId));
+    return m.spots[(i + (dir < 0 ? n - 1 : 1)) % n].id;
+  }
+  /** Step to the previous or next spot (a preview, never a launch). Returns the spot asked for, or null. */
+  step(dir) {
+    const id = this.neighbour(dir);
+    if (id) this._pick('spot', id);
+    return id;
+  }
+
+  /** Open or close the spot list above the dock. */
+  openList(on = true) {
+    this.listOpen = !!on;
+    this.pop.hidden = !this.listOpen;
+    this.card.setAttribute('aria-expanded', String(this.listOpen));
+    this.card.classList.toggle('is-open', this.listOpen);
+    if (this.listOpen) {
+      const row = this.spotList.querySelector(`[data-id="${this._siteId}"]`);
+      if (row && row.scrollIntoView) try { row.scrollIntoView({ block: 'nearest' }); } catch (_) {}
+    }
+  }
+  /** Close the spot list; true if it was open (Android's Back closes it before leaving the map). */
+  closeList() { const was = this.listOpen; this.openList(false); return was; }
 
   render(m) {
-    // the window: the tyre's badge and the Spot Detail Card
-    this.badge.textContent = m.badge;
-    this.badge.hidden = !m.badge;
+    this.model = m;
     const c = m.card;
-    this.card.hidden = !c;
+    const i = m.spots.findIndex((s) => s.id === m.siteId);
+    const row = i >= 0 ? m.spots[i] : null;
+    // the dock's middle: the whole name, three medals, where it is in the list, its tags
+    this.cardName.textContent = c ? c.name : '';
     if (c) {
-      this.cardName.textContent = c.name;
-      this.cardAbout.textContent = c.description;
-      this.cardBest.textContent = c.bestText;
-      this.cardNext.textContent = c.nextText;
-      this.cardNext.hidden = !c.nextText;
-      this.cardMedals.replaceChildren(...c.medals.map((x) => el('span.sh-mp-medal', { class: `is-${x.id}${x.won ? ' is-won' : ''}`, role: 'listitem', 'aria-label': x.label },
-        medalCoin(MEDAL_BY_ID[x.id], x.won, { 'aria-hidden': 'true' }), el('span.sh-mp-medal-v', { 'aria-hidden': 'true', text: `${x.won ? '✓ ' : ''}${x.atText}` }))));
-      this.cardJumps.hidden = !c.jumpsNote;
-      this.cardJumps.textContent = c.jumpsNote;
-      this.card.classList.toggle('is-jumps', !!c.jumpsNote);
+      this.cardMedals.replaceChildren(...c.medals.map((x) => medalCoin(MEDAL_BY_ID[x.id], x.won, { role: 'listitem', 'aria-label': x.label, title: x.label })));
+      const tags = row ? row.tags.slice() : [];
+      if (c.jumpsNote) tags.push('Jumps on');
+      this.tags.replaceChildren(...tags.map((t) => el('span.sh-mp-tag', { class: t === 'Night' ? 'is-night' : t === 'Jumps on' ? 'is-jumpson' : 'is-jump', text: t })));
+      this.card.title = [c.bestText, c.nextText, c.jumpsNote].filter(Boolean).join(' · ');
+    } else { this.cardMedals.replaceChildren(); this.tags.replaceChildren(); this.card.title = ''; }
+    this.counter.textContent = i >= 0 ? `${i + 1} / ${m.spots.length}` : '';
+    this.card.setAttribute('aria-label', c ? `${c.name}, spot ${i + 1} of ${m.spots.length}. ${c.bestText}${c.nextText ? `. ${c.nextText}` : ''}${c.jumpsNote ? `. ${c.jumpsNote}` : ''}. Show every spot` : 'Show every spot');
+    const lone = m.spots.length < 2;
+    this.prevBtn.disabled = lone; this.nextBtn.disabled = lone;
+    const name = (id) => { const s = m.spots.find((x) => x.id === id); return s ? s.name : ''; };
+    if (!lone) {
+      this.prevBtn.setAttribute('aria-label', `Previous spot: ${name(this.neighbour(-1))}`);
+      this.nextBtn.setAttribute('aria-label', `Next spot: ${name(this.neighbour(1))}`);
     }
-    // the header
-    this.title.textContent = m.title;
+    // the switches
     this.jumpsBtn.setAttribute('aria-checked', String(!!m.jumps.on));
     this.jumpsBtn.classList.toggle('is-on', !!m.jumps.on);
+    this.jumpsText.textContent = m.jumps.on ? 'On' : 'Off';
     this.jumpsBtn.setAttribute('aria-disabled', String(!!m.jumps.locked));     // (still tappable: the refusal is heard)
     this.jumpsBtn.classList.toggle('is-locked', !!m.jumps.locked);
     this.jumpsBtn.title = m.jumps.locked ? 'This spot is all jump: always on' : '';
-    this.dailyBtn.hidden = !m.daily;
-    if (m.daily) this.dailyBtn.setAttribute('aria-label', `${m.daily.label}${m.daily.sub ? `: ${m.daily.sub}` : ''}`);
-    this.versusBtn.hidden = !m.versus;
+    this.jumpsBtn.setAttribute('aria-label', `Jumps: ${m.jumps.on ? 'on' : 'off'}${m.jumps.locked ? ', always on at this spot' : ''}`);
     this.turnsBtn.hidden = !m.turns.show;
     this.turnsBtn.setAttribute('aria-checked', String(!!m.turns.on));
     this.turnsBtn.classList.toggle('is-on', !!m.turns.on);
-    this.turnsText.textContent = m.turns.text;
+    this.turnsText.textContent = m.turns.on ? 'On' : 'Off';
+    this.turnsBtn.title = m.turns.text;
     this.turnsBtn.setAttribute('aria-label', `Take turns: ${m.turns.text}`);
-    // the region postcards
-    this._sync(this.areaRow, m.areas.map((a) => `${a.id}:${a.medalText}`).join(), () => m.areas.map((a) => {
-      const b = this._btn('sh-mp-area', [
-        el('span.sh-mp-area-name', { text: a.name }), el('span.sh-mp-area-place', { text: a.place }),
-        el('span.sh-mp-area-medals', { 'aria-hidden': 'true', class: a.won ? 'is-won' : '' }, el('img.sh-mp-area-coin', { src: MEDAL_ART.gold, alt: '', draggable: 'false' }), el('span', { text: a.medalText }))],
-      () => this._pick('area', a.id), { role: 'radio', 'aria-checked': 'false', 'data-id': a.id, 'aria-label': a.label });
-      if (a.art) b.style.backgroundImage = `url("${a.art}")`;
-      return b;
-    }), m.areas);
-    // the launch spots, each by its whole name
+    // the region tabs: a small picture and the name
+    this._sync(this.areaRow, m.areas.map((a) => a.id).join(), () => m.areas.map((a) => this._btn('sh-mp-area', [
+      a.art ? el('img.sh-mp-area-img', { src: a.art, alt: '', draggable: 'false', decoding: 'async' }) : null,
+      el('span.sh-mp-area-name', { text: a.name })],
+    () => this._pick('area', a.id), { role: 'radio', 'aria-checked': 'false', 'data-id': a.id, 'aria-label': a.label, title: `${a.name}: medals at ${a.medalText} spots` })), m.areas);
+    for (const [k, b] of Array.from(this.areaRow.children).entries()) if (m.areas[k]) b.setAttribute('aria-label', m.areas[k].label);
+    // the spot list, each by its whole name
     this._sync(this.spotList, m.spots.map((s) => `${s.id}:${s.medal || ''}`).join(), () => m.spots.map((s) => this._btn('sh-mp-spot', [
       el('span.sh-mp-spot-name', { text: s.name }),
       el('span.sh-mp-spot-meta', {},
-        el('span.sh-mp-pips', { 'aria-hidden': 'true' }, ...[1, 2, 3, 4, 5].map((i) => el('span.sh-mp-pip', { class: i <= s.difficulty ? 'is-on' : '' }))),
+        el('span.sh-mp-pips', { 'aria-hidden': 'true' }, ...[1, 2, 3, 4, 5].map((k) => el('span.sh-mp-pip', { class: k <= s.difficulty ? 'is-on' : '' }))),
         ...s.tags.map((t) => el('span.sh-mp-tag', { class: t === 'Night' ? 'is-night' : 'is-jump', text: t })),
         s.medal ? medalCoin(MEDAL_BY_ID[s.medal], true, { 'aria-hidden': 'true' }) : null)],
-    () => this._pick('spot', s.id), { role: 'radio', 'aria-checked': 'false', 'data-id': s.id, 'aria-label': s.label })), m.spots);
-    // a newly previewed spot: bring its card into view (a first tap previews it; a second tap on it goes)
-    if (m.siteId !== this._siteId) {
-      this._siteId = m.siteId;
-      const row = this.spotList.querySelector(`[data-id="${m.siteId}"]`);
-      if (row && row.scrollIntoView && !this.el.hidden) try { row.scrollIntoView({ block: 'nearest' }); } catch (_) {}
-    }
-    for (const [i, b] of Array.from(this.spotList.children).entries()) {
-      const on = b.classList.contains('is-on'), s = m.spots[i];
+    () => { this._pick('spot', s.id); this.closeList(); }, { role: 'radio', 'aria-checked': 'false', 'data-id': s.id, 'aria-label': s.label })), m.spots);
+    for (const [k, b] of Array.from(this.spotList.children).entries()) {
+      const on = b.classList.contains('is-on'), s = m.spots[k];
       b.title = on ? 'Tap again to roll from here' : '';
       if (s) b.setAttribute('aria-label', on ? `${s.label}. Showing: activate again to roll from here` : s.label);
     }
-    // the footer
+    if (m.siteId !== this._siteId) {
+      this._siteId = m.siteId;
+      const r = this.spotList.querySelector(`[data-id="${m.siteId}"]`);
+      if (r && r.scrollIntoView && this.listOpen && !this.el.hidden) try { r.scrollIntoView({ block: 'nearest' }); } catch (_) {}
+    }
+    // Roll →
     this.goBtn.firstChild.textContent = m.go.label;
     this.goBtn.disabled = !m.go.siteId;
-    this.goBtn.setAttribute('aria-label', `${m.go.label}${c ? ` from ${c.name}` : ''}`);
-    if (this.page._cue) this.page._cue();
+    this.goBtn.setAttribute('aria-label', `${m.go.label.replace(' →', '')}${c ? ` from ${c.name}` : ''}${m.badge ? ` with ${m.badge}` : ''}`);
   }
 }
 

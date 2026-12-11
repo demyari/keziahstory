@@ -175,38 +175,91 @@ test('Phase 3: the HUD button back to the Main Menu says Home, with a house, not
   } finally { dom.uninstall(); }
 });
 
-test('Phase 3: the Workshop Title Board keeps every data-menu hook, and shows the tyre, spot, place, Lug-Nuts and the daily', async () => {
+test('Phase 7: Floating Glass Home keeps every data-menu hook: the Lug-Nut pill, the sky wordmark, Daily / 1v1 / Settings and the Shed / World / Roll Now dock', async () => {
   const calls = [];
   const ids = ['onMenuPlay', 'onMenuShed', 'onMenuMaps', 'onMenuDaily', 'onMenu1v1', 'onMenuSettings'];
   const { s, dom } = await shellRig(Object.fromEntries(ids.map((id) => [id, () => calls.push(id)])));
   try {
+    const { HOME_SVG } = await import('../js/ui/shell.js');
+    const { TAB_ART, BADGE_ART, AREA_ART } = await import('../js/ui/art.js');
     s.setView('READY_HILLTOP', { menu: true });
     assert.equal(s.mainMenu.hidden, false);
-    const board = s.mainMenu.querySelector('.sh-board');
-    assert.ok(board && board.querySelector('.sh-board-hero') && board.querySelector('.sh-board-cards'));
-    assert.match(board.querySelector('.sh-word-1').textContent, /TYRE ROLL/);
-    assert.ok(board.querySelector('.sh-hazard'), 'the Awhitu hazard plate');
+    assert.equal(all(s.mainMenu).filter((n) => /sh-board|sh-menu-card|sh-hazard|tr-btn-icon/.test(n.className || '')).length, 0, 'no timber board, cards, hazard plate or iron plates');
+    // every hook, each on exactly one button, each calling its own callback
     const buttons = all(s.mainMenu).filter((n) => n.tagName === 'BUTTON');
     for (const id of ids) {
-      const b = buttons.find((n) => n.getAttribute('data-menu') === id);
-      assert.ok(b, `${id} button`);
-      b.click();
+      const hits = buttons.filter((n) => n.getAttribute('data-menu') === id);
+      assert.equal(hits.length, 1, `${id}: one button`);
+      hits[0].click();
     }
     assert.deepEqual(calls, ids);
-    const label = (id) => buttons.find((n) => n.getAttribute('data-menu') === id).textContent;
-    for (const [id, words] of [['onMenuPlay', 'PLAY'], ['onMenuShed', 'TYRE SHED'], ['onMenuMaps', 'MAPS & SPOTS'], ['onMenuDaily', 'DAILY CHALLENGE'], ['onMenu1v1', '1v1 MULTIPLAYER'], ['onMenuSettings', 'SETTINGS']]) assert.match(label(id), new RegExp(words), id);
-    assert.ok(s.menuSettings.classList.contains('tr-btn-icon'), 'Settings is a riveted iron plate');
-    s.setMenuSummary({ tyre: 'Dump Truck', spot: 'Trig Station', area: 'Awhitu', areaId: 'awhitu' });
-    assert.match(s.menuPlay.textContent, /Dump Truck · Trig Station/);
-    assert.match(s.menuMaps.textContent, /Awhitu/);
+    // the dock: Shed, the world, Roll Now (in that order), in one glass capsule
+    assert.ok(s.menuDock.classList.contains('sh-glass') && s.menuDock.classList.contains('sh-home-dock'));
+    assert.deepEqual(s.menuDock.children.map((b) => b.getAttribute('data-menu')), ['onMenuShed', 'onMenuMaps', 'onMenuPlay']);
+    assert.equal(s.menuShed.textContent, 'Shed');
+    assert.equal(s.menuShed.querySelector('img').getAttribute('src'), TAB_ART.tyre);
+    assert.match(s.menuPlay.textContent, /^Roll Now→$/);
+    assert.ok(s.menuPlay.classList.contains('sh-dock-go'));
+    // top right: Daily, 1v1 and the gear, words only (no sentences)
+    assert.ok(s.menuModes.classList.contains('sh-glass'));
+    assert.deepEqual(s.menuModes.children.map((b) => b.getAttribute('data-menu')), ['onMenuDaily', 'onMenu1v1', 'onMenuSettings']);
+    assert.equal(s.menuDaily.textContent, 'Daily'); assert.equal(s.menuDaily.querySelector('img').getAttribute('src'), BADGE_ART.daily);
+    assert.equal(s.menu1v1.textContent, '1v1'); assert.equal(s.menu1v1.querySelector('img').getAttribute('src'), BADGE_ART.versus);
+    assert.equal(s.menuSettings.textContent, '', 'the gear is an icon');
+    assert.equal(s.menuSettings.getAttribute('aria-label'), 'Settings');
+    assert.ok(s.menuSettings.querySelector('.sh-ico'));
+    assert.equal(all(s.mainMenu).filter((n) => n.tagName === 'SMALL' || n.tagName === 'P').length, 0, 'no subtitles anywhere');
+    // the sky wordmark: the place as an amber eyebrow and Tyre Roll, drawn only (no box, no touches: CSS)
+    assert.equal(s.menuWord.getAttribute('aria-hidden'), 'true');
+    assert.equal(s.menuWord.querySelector('.sh-home-title').textContent, 'Tyre Roll');
+    assert.equal(s.menuAreaName.textContent, 'Awhitu');
+    // what is equipped and where: the eyebrow, the world button and Roll Now's label
+    s.setMenuSummary({ tyre: 'Dump Truck', spot: 'Trig Station', area: 'Fuji', areaId: 'kumano' });
+    assert.equal(s.menuAreaName.textContent, 'Fuji');
+    assert.equal(s.menuMaps.textContent, 'Fuji');
+    assert.equal(s.menuAreaImg.src, AREA_ART.kumano, 'the world button shows the place\'s postcard');
+    assert.equal(s.menuMaps.getAttribute('aria-label'), 'Worlds and spots: Fuji');
+    assert.equal(s.menuPlay.getAttribute('aria-label'), 'Roll now: Dump Truck at Trig Station');
+    // the Lug-Nut pill (top left) and its amber dot
     s.setWallet({ coins: 2500, affordable: true });
-    assert.match(s.menuShed.textContent, /2,500 Lug-Nuts/);
+    assert.equal(s.menuLug.textContent, '2,500');
     assert.equal(s.menuShedDot.hidden, false);
+    assert.match(s.menuLug.getAttribute('aria-label'), /2,500 Lug-Nuts .*afford/);
     s.setWallet({ coins: 3, affordable: false });
     assert.equal(s.menuShedDot.hidden, true);
-    s.setMenuDaily({ label: 'Daily', sub: 'Car tyre at Trig Station' });
-    assert.match(s.menuDaily.textContent, /Car tyre at Trig Station/);
-    assert.match(s.menu1v1.textContent, /Play a mate/);
+    const before = calls.length;
+    s.menuLug.click();
+    assert.deepEqual(calls.slice(before), ['onMenuShed'], 'a tap on the pill opens the Shed');
+    // Daily: its line in the label and the tooltip, not on the screen; none today: no button
+    s.setMenuDaily({ label: 'Daily challenge · Fri 11 Dec', sub: 'Car tyre at Trig Station' });
+    assert.equal(s.menuDaily.hidden, false);
+    assert.equal(s.menuDaily.title, 'Car tyre at Trig Station');
+    assert.equal(s.menuDaily.getAttribute('aria-label'), 'Daily challenge: Car tyre at Trig Station');
+    assert.equal(s.menuDaily.textContent, 'Daily');
+    s.setMenuDaily({ label: 'Daily challenge · Fri 11 Dec', sub: '' });
+    assert.equal(s.menuDaily.title, 'Daily challenge · Fri 11 Dec');
+    s.setMenuDaily(null);
+    assert.equal(s.menuDaily.hidden, true);
+    assert.equal(s.menuDaily.click(), false, 'hidden: not tappable');
+    // the house Home button is still on the pad
+    assert.equal(s.menuBtn.querySelector('.sh-ico').innerHTML, HOME_SVG);
+    s.setView('READY_HILLTOP', {});
+    assert.equal(s.mainMenu.hidden, true);
+  } finally { dom.uninstall(); }
+});
+
+test('Phase 7: the pad\'s bottom bar says Tyre Shed, Roll · Lob · Frisbee and Worlds', async () => {
+  const calls = [];
+  const { s, dom } = await shellRig({ onMap: () => calls.push('map'), onShed: () => calls.push('shed') });
+  try {
+    s.setView('READY_HILLTOP', {});
+    assert.equal(s.mapBtn.textContent, 'Worlds');
+    assert.doesNotMatch(s.mapBtn.textContent, /Map · 1v1/);
+    assert.match(s.mapBtn.getAttribute('aria-label'), /^Worlds: maps, launch spots and two players$/);
+    assert.equal(s.shedBtn.textContent, 'Tyre Shed');
+    assert.deepEqual(s.stanceBtns.map((b) => b.textContent), ['Roll', 'Lob', 'Frisbee']);
+    s.mapBtn.click(); s.shedBtn.click();
+    assert.deepEqual(calls, ['map', 'shed']);
   } finally { dom.uninstall(); }
 });
 

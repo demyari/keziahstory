@@ -358,12 +358,12 @@ const PHONE_SIZES = [[915, 412], [780, 360], [960, 432], [1280, 720], [640, 360]
       for (const tag of sizes) {
         const page = await open(tag, `runs=3&site=${opt.site}&tyre=${opt.tyre}&seed=${opt.seed}`);
         await settle(page, 1500);
-        // (Release Phase 3) the Workshop Main Menu: wholly on the screen, nothing cut, no scrolling needed
+        // (Phase 7) the Floating Glass Home: its dock wholly on the screen, nothing cut, no scrolling needed
         await page.evaluate(() => window.__tyre.openMenu());
         await settle(page, 700);
-        const menu = await clipped(page, '.sh-board');
+        const menu = await clipped(page, '.sh-home-dock');
         await shot(page, dir, `${tag}-menu`, JSON.stringify(menu));
-        if (menu.missing) report.errors.push(`cards ${tag}: no Main Menu board`);
+        if (menu.missing) report.errors.push(`cards ${tag}: no Main Menu dock`);
         else { if (menu.clipped.length) report.errors.push(`cards ${tag} menu: cut off: ${menu.clipped.join('; ')}`); if (!menu.onScreen) report.errors.push(`cards ${tag} menu: runs off the screen`); if (menu.scrolls) report.errors.push(`cards ${tag} menu: has to scroll (${menu.h} px)`); }
         await checkTargets(page, `cards menu ${tag}`);
         await page.evaluate(() => window.__tyre.closeMenu(false));

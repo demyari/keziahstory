@@ -1,6 +1,7 @@
-// Release Phase 4: Maps & Spots. The model (game/mapPicker.js) and its view (ui/mapPanel.js, in the fake DOM): every
-// spot by its whole name and never a 2-letter pin, the four region postcards, the Spot Detail Card's medals, the
-// preview's sky / ramps / hoops put back on Back, and the preview camera's framing on every spot of every area.
+// Worlds & Spots (Release Phase 4, made the Floating Glass Dock in Phase 7). The model (game/mapPicker.js) and its view
+// (ui/mapPanel.js, in the fake DOM): every spot by its whole name and never a 2-letter pin, the four region tabs, the
+// stepper dock's medals, ‹ / › and the spot list, the preview's sky / ramps / hoops put back on Back, and the preview
+// camera's framing, centred on the open screen, on every spot of every area.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { AREAS, siteName } from '../js/world/areas.js';
@@ -18,12 +19,13 @@ const all = (n, out = []) => { out.push(n); for (const c of n.children || []) al
 const ctxFor = (areaId, over = {}) => ({ sites: sitesOf(areaId), areaId, view: { siteId: null }, picks: { ramps: false }, byCombo: {},
   tyre: { name: 'Tractor Tyre', size: '20.8R38', rim: 'Tractor steel' }, mp: null, daily: { label: 'Daily challenge · Fri 11 Dec', sub: '' }, ...over });
 
-async function panelRig() {
+async function panelRig(ctx = null) {
   const { install } = await import('./lib/fakeDom.mjs');
   const dom = install();
   const { MapPanel } = await import('../js/ui/mapPanel.js?' + Math.random());
   const calls = [];
-  const p = new MapPanel({ on: { onMapPick: (k, v) => calls.push([k, v]), onMapBack: () => calls.push(['back']) } });
+  // (with a ctx, every tap goes through mapApply and the panel is drawn again, as main.js does)
+  const p = new MapPanel({ on: { onMapPick: (k, v) => { calls.push([k, v]); if (ctx) { mapApply(ctx, k, v); p.render(mapModel(ctx)); } }, onMapBack: () => calls.push(['back']) } });
   document.body.appendChild(p.el);
   p.el.hidden = false;                                         // (the shell shows it in RIDGE_OVERLOOK)
   return { p, dom, calls };
@@ -79,7 +81,7 @@ test('the shell has no map pins left: no placePins, no pin layer, no 2-letter in
   } finally { dom.uninstall(); }
 });
 
-test('the region postcards: all four areas in order, each with its illustration, and the medals won there', async () => {
+test('the region tabs: all four areas in order, each with its picture and name, and the medals won there', async () => {
   // gold at Trig, bronze at Possum Run, nothing at the Gully (too low), silver at the Kenepuru saddle
   const byCombo = { 'car|trig': 32000, 'tractor|possumRun': 6300, 'car|gully': 100, 'bike|msSaddle': 17000 };
   const cards = areaCards('kenepuru', byCombo);
@@ -98,7 +100,9 @@ test('the region postcards: all four areas in order, each with its illustration,
     const kids = p.areaRow.children;
     assert.equal(kids.length, 4);
     for (const [i, b] of kids.entries()) {
-      assert.equal(b.style.backgroundImage, `url("${AREA_ART[cards[i].id]}")`, 'its illustration behind it');
+      assert.equal(b.querySelector('.sh-mp-area-img').getAttribute('src'), AREA_ART[cards[i].id], 'its picture');
+      assert.equal(b.querySelector('.sh-mp-area-name').textContent, cards[i].name, 'and its name');
+      assert.equal(b.getAttribute('role'), 'radio'); assert.equal(b.getAttribute('data-id'), cards[i].id);
       assert.equal(b.getAttribute('aria-checked'), String(cards[i].id === 'kenepuru'));
       assert.match(b.textContent, new RegExp(cards[i].name));
     }
@@ -145,33 +149,142 @@ test('the Spot Detail Card: medal thresholds, the ones won, what the next one ne
   assert.equal(rows.find((r) => r.id === 'teHihi').difficulty, 5);
 });
 
-test('the panel draws the card, the medal chips with their letters, the tyre badge and the header for one and two players', async () => {
+test('Phase 7: the stepper dock draws the whole name, three medals, where it is and its tags; the top bar the switches, for one and two players', async () => {
   const { p, dom, calls } = await panelRig();
   try {
+    const sites = sitesOf('awhitu');
     const ctx = ctxFor('awhitu', { view: { siteId: 'trig' }, picks: { ramps: true }, byCombo: { 'car|trig': 13500 } });
     p.render(mapModel(ctx));
-    assert.equal(p.badge.textContent, 'Tractor Tyre · 20.8R38 · Tractor steel');
-    assert.equal(p.cardName.textContent, sitesOf('awhitu')[0].name);
+    const trig = sites.find((x) => x.id === 'trig');
+    assert.equal(p.cardName.textContent, trig.name, 'the whole name');
     assert.equal(p.cardMedals.children.length, 3);
-    assert.deepEqual(p.cardMedals.children.map((c) => c.textContent), ['B✓ 6k', 'S✓ 13k', 'G32k']);
-    assert.equal(p.cardJumps.hidden, false);
-    assert.equal(p.cardJumps.textContent, JUMPS_NOTE);
+    assert.deepEqual(p.cardMedals.children.map((c) => c.classList.contains('is-won')), [true, true, false], 'bronze and silver won, gold dim');
+    assert.deepEqual(p.cardMedals.children.map((c) => c.textContent), ['B', 'S', 'G'], 'each with its letter, never the colour alone');
+    assert.match(p.cardMedals.children[1].getAttribute('aria-label'), /Silver: 13,000 points, won/);
+    assert.equal(p.counter.textContent, `${sites.indexOf(trig) + 1} / ${sites.length}`);
+    assert.deepEqual(p.tags.children.map((t) => t.textContent), ['Jumps on'], 'Jumps on at an ordinary spot: the badge');
+    assert.match(p.card.getAttribute('aria-label'), /Best 13,500/);
+    assert.match(p.card.title, new RegExp(JUMPS_NOTE));
     assert.equal(p.jumpsBtn.getAttribute('role'), 'switch');
     assert.equal(p.jumpsBtn.getAttribute('aria-checked'), 'true');
-    assert.equal(p.dailyBtn.hidden, false); assert.equal(p.versusBtn.hidden, false); assert.equal(p.turnsBtn.hidden, true);
-    assert.equal(p.goBtn.textContent, 'LET’S ROLL!');
-    p.spotList.children[1].click(); p.goBtn.click(); p.jumpsBtn.click(); p.backBtn.click();
-    assert.deepEqual(calls, [['spot', p.spotList.children[1].getAttribute('data-id')], ['go', undefined], ['jumps', undefined], ['back']]);
-    // two players, host setting up: no Daily or 1v1; Take turns instead; the CTA says what comes next
-    const mp = mapModel(ctxFor('awhitu', { mp: { sitesLabel: 'Next: pick tyres', turns: true } }));
-    p.render(mp);
-    assert.equal(p.dailyBtn.hidden, true); assert.equal(p.versusBtn.hidden, true); assert.equal(p.turnsBtn.hidden, false);
-    assert.equal(p.turnsText.textContent, TURNS_TEXT.on);
+    assert.equal(p.jumpsText.textContent, 'On');
+    assert.equal(p.turnsBtn.hidden, true, 'one player: no Turns');
+    assert.equal(p.goBtn.textContent, 'Roll →');
+    assert.match(p.goBtn.getAttribute('aria-label'), new RegExp(`Roll from ${trig.name} with Tractor Tyre`));
+    for (const gone of ['dailyBtn', 'versusBtn', 'badge', 'panel', 'preview']) assert.equal(p[gone], undefined, `${gone}: not on the glass map`);
+    // Possum Run: the Night tag; Big Air: Ski jump, and Jumps locked on (its switch says so)
+    p.render(mapModel(ctxFor('awhitu', { view: { siteId: 'possumRun' } })));
+    assert.deepEqual(p.tags.children.map((t) => t.textContent), ['Night']);
+    assert.equal(p.jumpsText.textContent, 'Off');
+    p.render(mapModel(ctxFor('awhitu', { view: { siteId: 'bigAir' } })));
+    assert.deepEqual(p.tags.children.map((t) => t.textContent), ['Ski jump']);
+    assert.equal(p.jumpsBtn.getAttribute('aria-disabled'), 'true'); assert.ok(p.jumpsBtn.classList.contains('is-locked'));
+    assert.match(p.jumpsBtn.getAttribute('aria-label'), /always on/);
+    p.goBtn.click(); p.jumpsBtn.click(); p.backBtn.click();
+    assert.deepEqual(calls, [['go', undefined], ['jumps', undefined], ['back']]);
+    // two players, host setting up: Turns shows (On / Off, its meaning for a screen reader); the CTA says what comes next
+    p.render(mapModel(ctxFor('awhitu', { mp: { sitesLabel: 'Next: pick tyres', turns: true } })));
+    assert.equal(p.turnsBtn.hidden, false);
+    assert.equal(p.turnsBtn.getAttribute('role'), 'switch');
+    assert.equal(p.turnsText.textContent, 'On');
+    assert.equal(p.turnsBtn.getAttribute('aria-label'), `Take turns: ${TURNS_TEXT.on}`);
     assert.equal(p.goBtn.textContent, 'Next: pick tyres');
     p.render(mapModel(ctxFor('awhitu', { mp: { sitesLabel: 'Next: pick tyres', turns: false } })));
-    assert.equal(p.turnsText.textContent, 'Both throw together');
-    p.render(mapModel(ctxFor('awhitu', { daily: null })));
-    assert.equal(p.dailyBtn.hidden, true, 'no daily today: no Daily button');
+    assert.equal(p.turnsText.textContent, 'Off');
+    assert.equal(p.turnsBtn.getAttribute('aria-label'), 'Take turns: Both throw together');
+    p.turnsBtn.click();
+    assert.deepEqual(calls.at(-1), ['turns', undefined]);
+    p.render(mapModel(ctxFor('awhitu', { mp: { sitesLabel: '', turns: false } })));
+    assert.equal(p.goBtn.textContent, 'Next: pick tyres', 'no label from the session: the default');
+  } finally { dom.uninstall(); }
+});
+
+test('Phase 7: ‹ and › step through every spot and wrap round; a swipe over the open hill steps too; neither ever launches', async () => {
+  for (const a of AREAS) {
+    const ctx = ctxFor(a.id);
+    const { p, dom, calls } = await panelRig(ctx);
+    try {
+      const ids = sitesOf(a.id).map((s) => s.id);
+      p.render(mapModel(ctx));
+      assert.equal(mapModel(ctx).siteId, ids[0]);
+      const seen = [];
+      for (let i = 0; i < ids.length; i++) { p.nextBtn.click(); seen.push(ctx.view.siteId); }
+      assert.deepEqual(seen, [...ids.slice(1), ids[0]], `${a.id}: › visits every spot and wraps to the first`);
+      p.prevBtn.click();
+      assert.equal(ctx.view.siteId, ids.at(-1), `${a.id}: ‹ from the first wraps to the last`);
+      assert.equal(p.counter.textContent, `${ids.length} / ${ids.length}`);
+      assert.equal(p.cardName.textContent, sitesOf(a.id).at(-1).name);
+      assert.ok(calls.every(([k]) => k === 'spot'), 'only previews');
+      assert.equal(p.nextBtn.getAttribute('aria-label'), `Next spot: ${sitesOf(a.id)[0].name}`);
+      // a swipe: left = next, right = previous; short or up-and-down = nothing
+      const swipe = (x0, x1, y0 = 400, y1 = 400) => { p.swipe.dispatchEvent(new dom.Event('pointerdown', { clientX: x0, clientY: y0 })); p.swipe.dispatchEvent(new dom.Event('pointerup', { clientX: x1, clientY: y1 })); };
+      swipe(300, 120);
+      assert.equal(ctx.view.siteId, ids[0], `${a.id}: a swipe left steps on`);
+      swipe(100, 280);
+      assert.equal(ctx.view.siteId, ids.at(-1), 'a swipe right steps back');
+      const n = calls.length;
+      swipe(200, 220); swipe(200, 260, 100, 500);
+      assert.equal(calls.length, n, 'a short slide or an up-and-down drag steps nothing');
+    } finally { dom.uninstall(); }
+  }
+  // one spot only: the arrows do nothing (a "step" to the spot showing would have launched it)
+  const one = ctxFor('awhitu');
+  one.sites = one.sites.slice(0, 1);
+  const { p, dom, calls } = await panelRig(one);
+  try {
+    p.render(mapModel(one));
+    assert.equal(p.nextBtn.disabled, true);
+    assert.equal(p.step(1), null);
+    assert.deepEqual(calls, []);
+  } finally { dom.uninstall(); }
+});
+
+test('Phase 7: the spot list is closed by default, opens from the spot\'s name, lists every spot by its whole name, and any spot is one tap away', async () => {
+  const ctx = ctxFor('kumano');
+  const { p, dom, calls } = await panelRig(ctx);
+  try {
+    p.render(mapModel(ctx));
+    assert.equal(p.pop.hidden, true, 'closed by default: the hill in sight');
+    assert.equal(p.card.getAttribute('aria-expanded'), 'false');
+    p.card.click();
+    assert.equal(p.pop.hidden, false);
+    assert.equal(p.card.getAttribute('aria-expanded'), 'true');
+    const sites = sitesOf('kumano');
+    assert.deepEqual(p.spotList.children.map((b) => b.querySelector('.sh-mp-spot-name').textContent), sites.map((x) => x.name));
+    const last = p.spotList.children.at(-1);
+    last.click();
+    assert.equal(ctx.view.siteId, sites.at(-1).id, 'one tap: that spot');
+    assert.equal(p.pop.hidden, true, 'and the list closes');
+    assert.equal(p.spotList.children.at(-1).getAttribute('aria-checked'), 'true');
+    p.openList(true); p.spotList.children.at(-1).click();
+    assert.deepEqual(calls.at(-1), ['spot', sites.at(-1).id], 'a second tap on the spot showing: roll from it (mapApply launches)');
+    // Back (Android) closes the list before the map
+    p.openList(true);
+    assert.equal(p.closeList(), true); assert.equal(p.closeList(), false);
+    // a touch on the open hill closes it too
+    p.openList(true);
+    p.swipe.dispatchEvent(new dom.Event('pointerdown', { clientX: 10, clientY: 10 }));
+    assert.equal(p.pop.hidden, true);
+  } finally { dom.uninstall(); }
+});
+
+test('Phase 7: the shell closes the spot list when the map is shown again, and Back closes it first', async () => {
+  const { install } = await import('./lib/fakeDom.mjs');
+  const dom = install();
+  try {
+    const { Shell } = await import('../js/ui/shell.js?' + Math.random());
+    const root = document.createElement('div');
+    document.body.appendChild(root);
+    const s = new Shell({ root, art: {}, on: {} });
+    s.setOverlook(mapModel(ctxFor('awhitu')));
+    s.setView('RIDGE_OVERLOOK', {});
+    s.mapPanel.openList(true);
+    assert.equal(s.handleBack(), true, 'Back: the list');
+    assert.equal(s.mapPanel.pop.hidden, true);
+    assert.equal(s.handleBack(), false, 'then Back is the game\'s (leave the map)');
+    s.mapPanel.openList(true);
+    s.setView('READY_HILLTOP', {}); s.setView('RIDGE_OVERLOOK', {});
+    assert.equal(s.mapPanel.pop.hidden, true, 'shown again: closed');
   } finally { dom.uninstall(); }
 });
 
@@ -238,13 +351,12 @@ function screenOf(eye, look, P, fov, aspect) {
   return { x: ((vx * rx + vz * rz) / (z * t * aspect) + 1) / 2, y: (1 - (vx * ux + vy * uy + vz * uz) / (z * t)) / 2, z };
 }
 
-test('the preview camera: over every spot in all four areas, >= 3 m above the ground, the pad and run-out in the open window', () => {
+test('the preview camera: over every spot in all four areas, >= 3 m above the ground, the pad and run-out centred in the open screen', () => {
   let n = 0;
   for (const a of AREAS) {
     const T = terrains.get(a.id) || (sitesOf(a.id), terrains.get(a.id));
     const heightAt = (x, z) => T.heightAt(x, z);
     for (const s of T.launchSites) {
-      const looks = {};
       for (const aspect of [2.2, 0.46]) {
         const fov = viewFov(55, aspect), eye = { x: 0, y: 0, z: 0 }, look = { x: 0, y: 0, z: 0 };
         spotView(s, { aspect, fov, heightAt }, eye, look);
@@ -256,22 +368,17 @@ test('the preview camera: over every spot in all four areas, >= 3 m above the gr
         for (const [what, P] of [['pad', pad], ['run-out', ahead]]) {
           const q = screenOf(eye, look, P, fov, aspect);
           assert.ok(q.z > 0, `${s.id}: the ${what} is in front of the camera`);
-          if (aspect > 1) {
-            // landscape: the open window is the left half (the panel is on the right); the card is at its bottom
-            assert.ok(q.x > 0.05 && q.x < 0.47, `${a.id}/${s.id} landscape: ${what} at x ${q.x.toFixed(2)}`);
-            assert.ok(q.y > 0.12 && q.y < 0.64, `${a.id}/${s.id} landscape: ${what} at y ${q.y.toFixed(2)}`);
-          } else {
-            // portrait: the open window is the top 38 % (the panel fills the rest); the pad between the tyre badge at the
-            // top and the Spot Detail Card at its bottom, the run-out on the screen above it
-            assert.ok(q.x > 0.2 && q.x < 0.8, `${a.id}/${s.id} portrait: ${what} at x ${q.x.toFixed(2)}`);
-            if (what === 'pad') assert.ok(q.y > 0.09 && q.y < 0.25, `${a.id}/${s.id} portrait: pad at y ${q.y.toFixed(2)}`);
-            else assert.ok(q.y > 0.02 && q.y < 0.25, `${a.id}/${s.id} portrait: run-out at y ${q.y.toFixed(2)}`);
-          }
+          // (Phase 7) nothing covers half the screen: the pad and run-out sit in the middle across, between the glass top
+          // bar and the stepper dock, on a wide screen and a tall one alike
+          const shape = aspect > 1 ? 'landscape' : 'portrait';
+          assert.ok(q.x > 0.25 && q.x < 0.75, `${a.id}/${s.id} ${shape}: ${what} at x ${q.x.toFixed(2)}`);
+          assert.ok(q.y > 0.18 && q.y < 0.76, `${a.id}/${s.id} ${shape}: ${what} at y ${q.y.toFixed(2)}`);
         }
-        looks[aspect] = { ...look };
+        if (aspect > 1) {
+          const q = screenOf(eye, look, ahead, fov, aspect);
+          assert.ok(Math.abs(q.x - 0.5) < 0.05, `${s.id}: the run-out is centred across (${q.x.toFixed(3)})`);
+        }
       }
-      // the view is turned for the panel: not the same point looked at on a tall screen as on a wide one
-      assert.ok(Math.hypot(looks[2.2].x - looks[0.46].x, looks[2.2].y - looks[0.46].y, looks[2.2].z - looks[0.46].z) > 1, `${s.id}: shifted for the panel`);
       n++;
     }
   }
@@ -288,4 +395,12 @@ test('spotView reuses what it is given: the same objects, filled in place', () =
   // behind: the throw goes away from the eye
   const fx = -Math.sin(s.heading), fz = -Math.cos(s.heading);
   assert.ok((s.position.x - eye.x) * fx + (s.position.z - eye.z) * fz > 0);
+});
+
+test('Phase 7 review: the panels never call array methods on .children (a real browser\'s HTMLCollection has none; the fake DOM\'s arrays hid it)', async () => {
+  const { readFileSync } = await import('node:fs');
+  for (const f of ['mapPanel.js', 'shell.js', 'shedPanel.js']) {
+    const src = readFileSync(new URL(`../js/ui/${f}`, import.meta.url), 'utf8').replace(/\/\/[^\n]*/g, '');
+    assert.doesNotMatch(src, /(?<!Array\.from\()[\w.]+\.children\.(entries|map|forEach|filter|find|some|every|reduce|at)\(/, f);
+  }
 });

@@ -12,15 +12,15 @@
 //   shell.openGear(mode) / closeGear()     mode: 'home' | 'pause'
 //   shell.exitSettings(reason) / forceCloseSettings()   the ways out: ✕, backdrop, Escape, Back (ui/settingsModal.js)
 //   shell.showShed(model)                  the Tyre Shed's workshop (ui/shedPanel.js; model: game/shedBench.js shedModel)
-//   shell.setOverlook(model)              Maps & Spots (ui/mapPanel.js; model: game/mapPicker.js mapModel): the live spot
-//                                          preview, region postcards and every spot by its whole name (no map pins)
+//   shell.setOverlook(model)              Worlds & Spots (ui/mapPanel.js; model: game/mapPicker.js mapModel): the live
+//                                          spot full-screen, a glass top bar and a glass spot stepper (no map pins)
 //   shell.setRampButton(pos | null, model) / setFinger(pos | null)
 //   shell.banner(text, sub)                a 1.5 s banner
 //   shell.handleBack() -> bool
 //   (1.35) the Main Menu over the live hill: setView(state, { menu: true }); buttons call onMenuPlay, onMenuShed,
 //   onMenuMaps, onMenuDaily, onMenu1v1, onMenuSettings; the HUD's Home button (house icon) calls onMenu
-//   (Release Phase 3) the Main Menu is the Workshop Title Board: setMenuSummary({ tyre, spot, area, areaId }) fills
-//   PLAY's line and the Maps card; setWallet fills the Tyre Shed card's Lug-Nuts and amber dot
+//   (Phase 7) the Main Menu is the Floating Glass Home: setMenuSummary({ tyre, spot, area, areaId }) fills the sky
+//   wordmark's place, the dock's world button and Roll Now's label; setWallet fills the Lug-Nut pill and its amber dot
 // Every control is at least 48 x 48 CSS px, touch-action: manipulation, inside the safe-area insets. No tables, no
 // range inputs. Only transform and opacity animate.
 
@@ -67,33 +67,34 @@ export class Shell {
     this.shedBtn = press('sh-pill.sh-btnpill.sh-shed', [el('img.sh-pill-img', { src: art.tyre || '', alt: '', draggable: 'false' }), el('span', { text: 'Tyre Shed' }), this.shedDot], call('onShed'), { aria: 'Tyre Shed: tyres, rims, air and weights' });
     this.stanceBtns = ['roll', 'lob', 'frisbee'].map((id) => press('sh-stance-opt', el('span', { text: id === 'roll' ? 'Roll' : id === 'lob' ? 'Lob' : 'Frisbee' }), () => { this.setStance(id); call('onStance', id)(); }, { 'aria-pressed': 'false', 'data-id': id }));
     this.stance = el('div.sh-stance', { role: 'group', 'aria-label': 'How to throw it' }, ...this.stanceBtns);
-    this.mapBtn = press('sh-pill.sh-btnpill.sh-map', [svg(MAP_SVG), el('span', { text: 'Map · 1v1' })], call('onMap'), { aria: 'Map and two players' });
+    this.mapBtn = press('sh-pill.sh-btnpill.sh-map', [svg(MAP_SVG), el('span', { text: 'Worlds' })], call('onMap'), { aria: 'Worlds: maps, launch spots and two players' });
     this.bottom = el('div.sh-bottom', {}, this.shedBtn, this.stance, this.mapBtn);
     // (1.35) the way back to the Main Menu, beside the gear
     this.menuBtn = press('sh-pill.sh-btnpill.sh-menubtn', [svg(HOME_SVG), el('span', { text: 'Home' })], call('onMenu'), { aria: 'Home — Main menu' });
 
-    // ---- the Main Menu (Release Phase 3): the Workshop Title Board over the live hill, the camera circling it ----
-    // (a timber-framed board: the wordmark, the Awhitu hazard plate and PLAY on one side; a card for each other place
-    // to go on the other; one board top to bottom on a phone held upright)
-    this.menuSummary = el('small.sh-menu-summary');
-    this.menuPlay = press('sh-menu-play', [el('b', { text: 'PLAY' }), this.menuSummary], call('onMenuPlay'), { 'data-menu': 'onMenuPlay' });
-    const card = (id, icon, label, sub, extra = null) => press('sh-menu-card', [icon, el('span.sh-menu-card-txt', {}, el('b', { text: label }), sub), extra], call(id), { 'data-menu': id });
-    this.menuCoins = el('b', { text: '0' });
+    // ---- the Main Menu (Phase 7: Floating Glass Home): the live hill fills the screen, the camera circling it; over it
+    // only a few frosted-glass clusters: the Lug-Nut pill (top left) with the wordmark under it in the sky, Daily / 1v1 /
+    // Settings (top right), and the dock at the bottom: Shed, the world the next throw is in, and the amber Roll Now →
+    this.menuCoins = el('b.sh-coin-num', { text: '0' });
     this.menuShedDot = el('span.sh-dot.sh-menu-dot', { hidden: true, 'aria-hidden': 'true' });
-    this.menuShed = card('onMenuShed', artIcon(art.tyre || TAB_ART.tyre, '.sh-menu-ico'), 'TYRE SHED',
-      el('small.sh-menu-lug', {}, el('img.sh-coin-img', { src: art.lugnut || BADGE_ART.lugnut, alt: '', draggable: 'false' }), this.menuCoins, el('span', { text: ' Lug-Nuts' })), this.menuShedDot);
-    this.menuAreaImg = el('img.sh-menu-ico.sh-menu-postcard', { src: AREA_ART.awhitu, alt: '', draggable: 'false', decoding: 'async' });
-    this.menuAreaName = el('small', { text: 'Awhitu' });
-    this.menuMaps = card('onMenuMaps', this.menuAreaImg, 'MAPS & SPOTS', this.menuAreaName);
-    this.menuDaily = card('onMenuDaily', artIcon(BADGE_ART.daily, '.sh-menu-ico'), 'DAILY CHALLENGE', el('small', { text: 'One spot, one tyre, a new one every day' }));
-    this.menu1v1 = card('onMenu1v1', artIcon(BADGE_ART.versus, '.sh-menu-ico'), '1v1 MULTIPLAYER', el('small', { text: 'Play a mate' }));
-    this.menuSettings = press('sh-menu-settings.tr-btn-icon', [svg(GEAR_SVG), el('b', { text: 'SETTINGS' })], call('onMenuSettings'), { 'data-menu': 'onMenuSettings', aria: 'Settings' });
+    this.menuLug = press('sh-glass.sh-home-lug', [el('span.sh-coin', {}, el('img.sh-coin-img', { src: art.lugnut || BADGE_ART.lugnut, alt: '', draggable: 'false' }), this.menuCoins), this.menuShedDot],
+      call('onMenuShed'), { aria: 'Lug-Nuts — open the Tyre Shed' });
+    this.menuAreaName = el('span.sh-home-eyebrow', { text: 'Awhitu' });
+    this.menuWord = el('div.sh-home-word', { 'aria-hidden': 'true' }, this.menuAreaName, el('b.sh-home-title', { text: 'Tyre Roll' }));
+    const mode = (id, icon, label, aria) => press('sh-home-mode', [icon, label ? el('span', { text: label }) : null], call(id), { 'data-menu': id, aria });
+    this.menuDaily = mode('onMenuDaily', artIcon(BADGE_ART.daily, '.sh-home-ico'), 'Daily', 'Daily challenge');
+    this.menu1v1 = mode('onMenu1v1', artIcon(BADGE_ART.versus, '.sh-home-ico'), '1v1', '1v1: play a mate');
+    this.menuSettings = mode('onMenuSettings', svg(GEAR_SVG), null, 'Settings');
+    this.menuSettings.classList.add('sh-home-gear');
+    this.menuModes = el('div.sh-glass.sh-home-modes', { role: 'group', 'aria-label': 'Modes and settings' }, this.menuDaily, this.menu1v1, this.menuSettings);
+    this.menuShed = press('sh-dock-btn.sh-dock-shed', [artIcon(TAB_ART.tyre, '.sh-dock-ico'), el('span', { text: 'Shed' })], call('onMenuShed'), { 'data-menu': 'onMenuShed', aria: 'Tyre Shed' });
+    this.menuAreaImg = el('img.sh-dock-thumb', { src: AREA_ART.awhitu, alt: '', draggable: 'false', decoding: 'async' });
+    this.menuWorldName = el('span', { text: 'Awhitu' });
+    this.menuMaps = press('sh-dock-btn.sh-dock-world', [this.menuAreaImg, this.menuWorldName], call('onMenuMaps'), { 'data-menu': 'onMenuMaps', aria: 'Worlds and spots: Awhitu' });
+    this.menuPlay = press('sh-dock-go', [el('b', { text: 'Roll Now' }), el('span', { text: '→', 'aria-hidden': 'true' })], call('onMenuPlay'), { 'data-menu': 'onMenuPlay', aria: 'Roll now' });
+    this.menuDock = el('div.sh-glass.sh-home-dock', {}, this.menuShed, this.menuMaps, this.menuPlay);
     this.mainMenu = el('section.sh-mainmenu', { role: 'dialog', 'aria-label': 'Main menu', hidden: true },
-      el('div.sh-board', {},
-        el('div.sh-board-hero', {},
-          el('div.sh-menu-word', { 'aria-hidden': 'true' }, el('span.sh-word-1', { text: 'TYRE ROLL' }), el('span.sh-word-2.sh-hazard', { text: 'Awhitu' })),
-          this.menuPlay),
-        el('div.sh-board-cards', {}, this.menuShed, this.menuMaps, this.menuDaily, this.menu1v1, this.menuSettings)));
+      el('div.sh-home-tl', {}, this.menuLug, this.menuWord), this.menuModes, this.menuDock);
 
     // ---- one-state things ----
     this.wordmark = el('div.sh-wordmark', { 'aria-hidden': 'true' }, el('span.sh-word-1', { text: 'TYRE ROLL' }), el('span.sh-word-2', { text: 'Awhitu' }));
@@ -184,7 +185,7 @@ export class Shell {
     show(this.dist, h.distance);
     this.pops.hidden = !h.distance;
     this.garage.hidden = !h.shedCard;
-    if (h.mapPanel && this.mapScreen.hidden) this.mapPanel._siteId = null;    // (shown again: bring the spot's card into view)
+    if (h.mapPanel && this.mapScreen.hidden) { this.mapPanel._siteId = null; this.mapPanel.closeList(); }   // (shown again: the spot list closed, the hill in sight)
     this.mapScreen.hidden = !h.mapPanel;
     if (!h.endCard) this.endCard.hidden = true;
     if (!h.rampButton) { this.rampBtn.hidden = true; this.rampsToggle.hidden = true; }
@@ -204,16 +205,18 @@ export class Shell {
     this.shedBtn.classList.toggle('is-afford', !!affordable);
     this.menuCoins.textContent = fmt(coins);
     this.menuShedDot.hidden = !affordable;
+    this.menuLug.setAttribute('aria-label', `${fmt(coins)} Lug-Nuts — open the Tyre Shed${affordable ? ': a look you can afford' : ''}`);
     this.menuShed.setAttribute('aria-label', `Tyre Shed: ${fmt(coins)} Lug-Nuts${affordable ? ', a look you can afford' : ''}`);
   }
 
-  /** The Main Menu's PLAY line and Maps card: { tyre, spot, area, areaId } (main.js: what is equipped, and where). */
+  /** The Home screen's world button and Roll Now: { tyre, spot, area, areaId } (main.js: what is equipped, and where). */
   setMenuSummary({ tyre = '', spot = '', area = '', areaId = '' } = {}) {
-    this.menuSummary.textContent = [tyre, spot].filter(Boolean).join(' · ');
     this.menuAreaName.textContent = area || '';
+    this.menuWorldName.textContent = area || '';
     if (AREA_ART[areaId] && this.menuAreaImg.getAttribute('src') !== AREA_ART[areaId]) this.menuAreaImg.src = AREA_ART[areaId];
-    this.menuPlay.setAttribute('aria-label', `Play${tyre ? `: ${tyre}` : ''}${spot ? ` at ${spot}` : ''}`);
-    this.menuMaps.setAttribute('aria-label', `Maps and spots${area ? `: ${area}` : ''}`);
+    this.menuPlay.setAttribute('aria-label', `Roll now${tyre ? `: ${tyre}` : ''}${spot ? ` at ${spot}` : ''}`);
+    this.menuPlay.title = [tyre, spot].filter(Boolean).join(' · ');
+    this.menuMaps.setAttribute('aria-label', `Worlds and spots${area ? `: ${area}` : ''}`);
   }
 
   setStance(id) {
@@ -357,8 +360,9 @@ export class Shell {
   /** The Main Menu's daily row: today's spot and tyre (or best today), from main's dailyButton(); null hides it. */
   setMenuDaily(d) {
     this.menuDaily.hidden = !d;
-    const small = this.menuDaily.querySelector && this.menuDaily.querySelector('small');
-    if (d && small) small.textContent = d.sub || d.label || '';
+    const say = d ? d.sub || d.label || '' : '';
+    this.menuDaily.title = say;
+    this.menuDaily.setAttribute('aria-label', say ? `Daily challenge: ${say}` : 'Daily challenge');
   }
   /** The Tyre Shed's workshop: a game/shedBench.js shedModel(). */
   showShed(m) { this.shedPanel.render(m); }
@@ -369,6 +373,7 @@ export class Shell {
   /** Android's Back: close what is open, innermost first. Returns true when it did something. */
   handleBack() {
     if (this.gearMode) return this.exitSettings('back');
+    if (!this.mapScreen.hidden && this.mapPanel.closeList()) return true;     // (the spot list first, then the map itself)
     return false;
   }
 }
