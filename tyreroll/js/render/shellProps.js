@@ -208,24 +208,24 @@ export class Workbench {
   }
 
   /**
-   * Where the camera stands to look at the wheel, and where it looks (world). The wheel sits in the Shed's open
-   * preview window: the left half of a landscape screen (the workshop panel is on the right), the top of a portrait
-   * one (the panel fills the bottom 58 %), in the band between the wheel's name (9 % down) and the spec sheet (31 %
-   * down). fov: the vertical field of view the camera really has, in degrees: the rig widens it on a tall screen, so
-   * main.js passes viewFov(48, aspect).
+   * Where the camera stands to look at the wheel, and where it looks (world). (Phase 8, the Floating Glass Shed) no
+   * panel covers half the screen any more: a slim glass bar at the top and the glass dock at the bottom, the woolshed
+   * open between them, so the wheel sits in the middle across, a little above the middle (VIEW_Y of the height seen),
+   * its top under the top bar and its bottom over the dock. fov: the vertical field of view the camera really has, in
+   * degrees: the rig widens it on a tall screen, so main.js passes viewFov(48, aspect).
    */
   view(eye, look, aspect = 1, fov = 48) {
     const R = this.R || 0.35;
     const t = Math.tan((fov * Math.PI) / 360);
     const land = aspect >= 1;
     const need = 2 * R * 1.08 + 0.1;                       // the wheel, with a little room round it
-    // h: how tall the view is at the wheel; the wheel takes the share of it the window has room for
-    const h = land ? Math.max(1.3, need / Math.min(0.56, 0.5 * aspect * 0.8)) : Math.max(1.6, need / Math.min(0.17, aspect * 0.6));
-    const D = Math.min(h / (2 * t), 6 * R + 1.4);           // (a giant wheel on a tall screen: held in, it may reach the sheet)
+    // h: how tall the view is at the wheel: the wheel takes the share of the open band between the glass (the band is
+    // shorter on a phone on its side), and on a tall screen no more than most of its width
+    const h = land ? Math.max(1.3, need / 0.44) : Math.max(1.6, need / 0.52, need / (0.8 * aspect));
+    const D = Math.min(h / (2 * t), 6 * R + 1.4);           // (a giant wheel: held in, so the shed stays round it)
     const hh = 2 * t * D;                                   // (the height actually seen, when D is held in)
-    // where the wheel's centre sits on screen, from the middle (world units at its distance): landscape, a quarter of the
-    // width left and a little up; portrait, near the top
-    const x0 = land ? -0.25 * aspect * hh : 0, y0 = land ? 0.05 * hh : 0.3 * hh;
+    // where the wheel's centre sits on screen, from the middle (world units at its distance): centred across, a little up
+    const x0 = 0, y0 = (land ? 0.09 : 0.07) * hh;
     _dir.set(0.3, 0.1, 1).normalize();
     eye.copy(this.hubLocal).addScaledVector(_dir, D);
     _right.set(_dir.z, 0, -_dir.x).normalize();             // (the camera's right: forward x up)

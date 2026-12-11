@@ -9,8 +9,11 @@
 //   hillOMeter(spec) / telemetry(spec)            the 7-bar spec sheet: Bounce, Size, Roll, Width, Heft, Weight, Air
 //   shownLook(walletLook, shedTyre, trying)       the look on the Shed wheel: what is worn, the tyre's own, a try-on
 //   shedModel(ctx) -> the panel's model           ctx: { prog, picks, view, wallet, specFor, mp }
-//   shedApply(ctx, kind, value) -> what changed   'tab' | 'cat' | 'tyre' | 'size' | 'rim' | 'psi' | 'usual' | 'weight'
-//                                                 | 'amount' | 'slot' | 'item' | 'buy'
+//   shedApply(ctx, kind, value) -> what changed   'tab' | 'cat' | 'tyre' | 'size' | 'rim' | 'psi' | 'usual' | 'airStop'
+//                                                 | 'weight' | 'amount' | 'balanceStop' | 'slot' | 'item' | 'buy'
+//   (Phase 8) sizeTierLabel(i, n), AIR_STOPS / BALANCE_STOPS, airStopOf / balanceStopOf; shedModel adds allTyres (all
+//   19 in kind order), sizeShort and sizes[].short (S/M/L/XL, the tyre code only for a screen reader), meters (Speed,
+//   Bounce, Smash, 0..1), airStops / offReason (Solid or No rim, when there is no air), balanceStops, and done ('Done →', or two players' next step)
 //
 // view (main.js owns it, the panel only shows it): { tab, cat, slot, trying }. A look tried on in the Shop is shown on
 // the Shed wheel only: throwSelection() reads the wallet's look, never view.trying, and closing the Shed clears it.
@@ -20,15 +23,41 @@ import { shedSizeIndex, PSI_MIN, PSI_MAX } from './selection.js';
 import { TYRES, RIMS, rimsFor } from '../data/tyres.js';
 import { SLOTS, TIERS, itemsFor, cosmeticById, priceOf } from '../data/cosmetics.js';
 
+// (Phase 8, the Floating Glass Shed) four benches in the dock: Tyre, Rim, Feel (the air and the balance together) and
+// Paint (the looks for Lug-Nuts)
 export const SHED_TABS = Object.freeze([
-  { id: 'tyre', label: 'Tyre' }, { id: 'rim', label: 'Rim' }, { id: 'air', label: 'Air' }, { id: 'lead', label: 'Lead' }, { id: 'shop', label: 'Shop' },
+  { id: 'tyre', label: 'Tyre' }, { id: 'rim', label: 'Rim' }, { id: 'feel', label: 'Feel' }, { id: 'shop', label: 'Paint' },
 ]);
-/** Older names for the benches (the Lug-Nut pill opened 'look'; 1.35 called Lead 'weights'). */
+/** Older names for the benches: Air and Lead (and 1.35's 'weights') are Feel now; the Lug-Nut pill's 'look' is Paint. */
 export function shedTabId(id) {
-  if (id === 'weights') return 'lead';
-  if (id === 'look' || id === 'looks') return 'shop';
+  if (id === 'air' || id === 'lead' || id === 'weights' || id === 'feel') return 'feel';
+  if (id === 'look' || id === 'looks' || id === 'paint' || id === 'shop') return 'shop';
   return SHED_TABS.some((t) => t.id === id) ? id : 'tyre';
 }
+
+/** A size as an arcade tier, never its tyre code: one size is M; two S, L; ... five XS .. XL; more S1, S2, ... */
+export function sizeTierLabel(i, count) {
+  if (count === 1) return 'M';
+  if (count === 2) return ['S', 'L'][i];
+  if (count === 3) return ['S', 'M', 'L'][i];
+  if (count === 4) return ['S', 'M', 'L', 'XL'][i];
+  if (count === 5) return ['XS', 'S', 'M', 'L', 'XL'][i];
+  return 'S' + (i + 1);
+}
+
+/** The three Air stops (a share of the tyre's usual pressure) and the three Balance stops (the lead on it). */
+export const AIR_STOPS = Object.freeze([{ id: 'soft', label: 'Soft', psi: 0.6 }, { id: 'stock', label: 'Stock', psi: 1.0 }, { id: 'hard', label: 'Hard', psi: 1.4 }]);
+export const BALANCE_STOPS = Object.freeze([
+  { id: 'true', label: 'True', kind: 'none', amount: 0.2 }, { id: 'lumpy', label: 'Lumpy', kind: 'lopsided', amount: 0.2 }, { id: 'wild', label: 'Wild', kind: 'wobble', amount: 0.5 },
+]);
+/** The Air stop nearest a pressure share. */
+export function airStopOf(psi) {
+  let best = AIR_STOPS[1], d = Infinity;
+  for (const a of AIR_STOPS) { const e = Math.abs(a.psi - (Number.isFinite(psi) ? psi : 1)); if (e < d - 1e-9) { d = e; best = a; } }
+  return best.id;
+}
+/** The Balance stop a lead pick shows as: none is True, two lumps (wobble) Wild, anything else Lumpy. */
+export const balanceStopOf = (kind) => (!kind || kind === 'none' ? 'true' : kind === 'wobble' ? 'wild' : 'lumpy');
 
 export const SHED_CATEGORIES = Object.freeze([
   { id: 'bike', label: 'Bike' },
@@ -192,13 +221,23 @@ export function shedModel(ctx) {
   const buy = tc ? { id: tc.id, name: tc.name, price: priceOf(tc), short: Math.max(0, priceOf(tc) - coins),
     info: `${(TIERS[tc.tier] || {}).name || ''} · ${priceOf(tc) > coins ? `${(priceOf(tc) - coins).toLocaleString('en-NZ')} more needed` : `you have ${coins.toLocaleString('en-NZ')}`}` } : null;
   const air = range ? psi.read : spec && spec.solid ? 'Solid' : 'No air';
+  const fun = spec ? hillOMeter(spec, (spec.airPressureKPa || 0) > 0 || !!spec.solid) : { roll: 0, bounce: 0, heft: 0 };
+  const airOn = airStopOf(picks.psi), balOn = balanceStopOf(picks.weightKind);
+  const order = SHED_CATEGORIES.map((c) => c.id);
+  const allTyres = SHED_TYRES.map((x, k) => ({ x, k, c: order.indexOf(shedCategoryOf(x)) })).sort((a, b) => a.c - b.c || a.k - b.k)
+    .map(({ x }) => ({ id: x.id, name: x.name, cat: shedCategoryOf(x), icon: iconFor(x), on: x.id === t.id }));
   return {
-    tab: view.tab, name: t.name, sizeLabel: size ? size.label : '', perk: t.perk || '', telemetry: telemetry(spec), spec, selection: sel,
-    tabs: SHED_TABS.map((x) => ({ ...x, value: x.id === 'tyre' ? t.name : x.id === 'rim' ? (rim ? rim.name : 'None') : x.id === 'air' ? air
-      : x.id === 'lead' ? (kind.id === 'none' ? 'None' : `${kind.label} · ${(WEIGHT_AMOUNTS.find((a) => a.v === picks.weightAmount) || WEIGHT_AMOUNTS[1]).label}`) : `${coins.toLocaleString('en-NZ')} Lug-Nuts` })),
+    tab: view.tab, name: t.name, sizeLabel: size ? size.label : '', sizeShort: size ? sizeTierLabel(size.i, sizes.length) : '', perk: t.perk || '', telemetry: telemetry(spec), spec, selection: sel,
+    tabs: SHED_TABS.map((x) => ({ ...x, on: x.id === view.tab, value: x.id === 'tyre' ? t.name : x.id === 'rim' ? (rim ? rim.name : 'None')
+      : x.id === 'feel' ? `${air} · ${(BALANCE_STOPS.find((b) => b.id === balOn) || BALANCE_STOPS[0]).label}` : `${coins.toLocaleString('en-NZ')} Lug-Nuts` })),
+    allTyres,
+    meters: [{ id: 'speed', label: 'Speed', f: fun.roll }, { id: 'bounce', label: 'Bounce', f: fun.bounce }, { id: 'smash', label: 'Smash', f: fun.heft }],
+    airStops: AIR_STOPS.map((a) => ({ id: a.id, label: a.label, psi: a.psi, on: !!psi.on && a.id === airOn })),
+    offReason: psi.on ? '' : !rim || rim.id === 'none' ? 'No rim' : 'Solid',          // (a solid tyre, or a wooden wheel: Solid)
+    balanceStops: BALANCE_STOPS.map((b) => ({ id: b.id, label: b.label, on: b.id === balOn })),
     cats: shedCategories().map((c) => ({ ...c, on: c.id === view.cat })),
     tyres: shedTyresIn(view.cat).map((x) => ({ id: x.id, name: x.name, icon: iconFor(x), on: x.id === t.id })),
-    sizes: sizes.map((s) => ({ ...s, on: s.i === sel.sizeIndex })),
+    sizes: sizes.map((s) => ({ ...s, short: sizeTierLabel(s.i, sizes.length), on: s.i === sel.sizeIndex })),
     rims: rims.map((r) => ({ ...r, on: r.id === sel.rimId })),
     psi,
     weights: WEIGHT_KINDS.map((k) => ({ ...k, on: k.id === kind.id })),
@@ -206,6 +245,7 @@ export function shedModel(ctx) {
     shop: { coins, owned: wallet ? wallet.owned : 0, forSale: wallet ? wallet.forSale : 0, slot: slot.id, blurb: slot.blurb,
       slots: SLOTS.map((s) => ({ id: s.id, name: s.name, on: s.id === slot.id })), items, buy },
     back: ctx.mp ? ctx.mp.garageLabel || 'Pick a launch spot' : '← Back to Hill',
+    done: ctx.mp ? ctx.mp.garageLabel || 'Pick a launch spot' : 'Done →', mp: !!ctx.mp,
   };
 }
 
@@ -253,6 +293,20 @@ export function shedApply(ctx, kind, value) {
       break;
     }
     case 'usual': picks.psi = 1; out.picks = true; break;
+    case 'airStop': {
+      const a = AIR_STOPS.find((x) => x.id === value);
+      if (!a) return null;
+      const sp = (() => { try { return ctx.specFor ? ctx.specFor(shedSelection(prog, picks, view, wallet ? wallet.look : null)) : null; } catch (_) { return null; } })();
+      if (sp && !sp.pressureRange) return null;                // (a solid tyre or no rim: no air to set)
+      picks.psi = a.psi; out.picks = true;
+      break;
+    }
+    case 'balanceStop': {
+      const b = BALANCE_STOPS.find((x) => x.id === value);
+      if (!b) return null;
+      picks.weightKind = b.kind; picks.weightAmount = b.amount; out.picks = out.wheel = true;
+      break;
+    }
     case 'weight': {
       if (!WEIGHT_KINDS.some((k) => k.id === value)) return null;
       picks.weightKind = value; out.picks = out.wheel = true;

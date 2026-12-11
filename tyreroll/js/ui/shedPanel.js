@@ -1,21 +1,27 @@
-// Tyre Roll: Awhitu — the Tyre Shed's workshop (Release Phase 3, after 015ab6c's Garage): the 3D wheel on its stand in
-// an open preview window, its name, size and 7-bar spec sheet over it; and a 9-slice timber panel with five benches:
-// Tyre (kinds, tyre cards, sizes), Rim ("No rim" and the rims that fit), Air (a pressure slider), Lead (weights) and
-// Shop (nine look slots, swatches, a try-on on the wheel, and Buy). It owns no game state: render(model) draws
-// game/shedBench.js shedModel(); every tap goes back through on.onShedPick(kind, value) (shedApply in main.js).
+// Tyre Roll: Awhitu — the Tyre Shed (Phase 8: the Floating Glass Shed). The 3D wheel turns on its stand in the middle of
+// the woolshed; over it only frosted-glass capsules, the same as Home and Worlds & Spots:
+//   top left    ← Back, the tyre's name over three little bars (Speed, Bounce, Smash: no numbers), and its size as a
+//               tier (S / M / L / XL) that a tap steps to the next size
+//   top right   the Lug-Nut pill (a tap opens Paint; not in two-player)
+//   bottom      the dock: the four benches (Tyre, Rim, Feel, Paint), the size tiers and the amber Done →, over one row
+//               for the open bench: every tyre in one strip; the rims; Air Soft / Stock / Hard and Balance True / Lumpy
+//               / Wild; or the look slots (in the head, in the sizes' place) and their swatches. A look tried on and not owned gets a Buy bar above
+//               the dock.
+// No tyre code (205/55R16) is ever button text: it is in the size's aria-label and title only. It owns no game state:
+// render(model) draws game/shedBench.js shedModel(); every tap goes back through on.onShedPick(kind, value) (shedApply
+// in main.js); Back and Done call on.onShedClose(). Touches on the open woolshed go through to the wheel (it spins).
 //
 //   const panel = new ShedPanel({ on })   panel.el (the whole screen), panel.render(model), panel.previewRect()
 // Lists are built again only when their choices change; picking one only re-marks it. Every control is at least
-// 48 x 48 CSS px; the slider is a role=slider of our own (no <input type=range>). Only transform and opacity animate.
+// 48 x 48 CSS px (Done → and Buy 56); only transform and opacity animate.
 
-import { el, tyreIcon, scrollBox, artIcon } from './dom.js';
-import { TAB_ART, BADGE_ART, RARITY_ART } from './art.js';
+import { el, tyreIcon } from './dom.js';
+import { BADGE_ART } from './art.js';
 
-const TAB_ICON = { tyre: TAB_ART.tyre, rim: TAB_ART.rim, air: TAB_ART.air, lead: TAB_ART.lead, shop: BADGE_ART.lugnut };
-const RARITY_OF_TIER = { common: 'common', uncommon: 'rare', rare: 'epic', epic: 'legendary', legendary: 'mythic' };
 const cssHex = (hex) => '#' + (hex >>> 0).toString(16).padStart(6, '0').slice(-6);
+const nz = (n) => Math.round(n || 0).toLocaleString('en-NZ');
 
-/** The little picture of a look on its card: its colour where it goes on a tyre, or the colours of an effect. */
+/** The little picture of a look on its swatch: its colour where it goes on a tyre, or the colours of an effect. */
 export function paintSwatch(node, c) {
   node.dataset.slot = c.slot;
   if (c.slot === 'words') { node.textContent = 'Aa'; return; }
@@ -33,102 +39,82 @@ export class ShedPanel {
   constructor({ on = {} } = {}) {
     this.on = on;
     const pick = (kind, value) => { const f = this.on.onShedPick; if (f) { try { f(kind, value); } catch (e) { console.error(e); } } };
+    const close = () => { const f = this.on.onShedClose; if (f) { try { f(); } catch (e) { console.error(e); } } };
     this._pick = pick;
     const btn = (cls, kids, onClick, attrs = {}) => el(`button.${cls}`, { type: 'button', ...attrs, onclick: (e) => { e.stopPropagation(); onClick(e); } }, ...[].concat(kids).filter((x) => x != null));
     this._btn = btn;
+    this.model = null;
 
-    // ---- the preview window over the 3D wheel (touches go through it to the wheel) ----
-    this.nameEl = el('b.sh-gw-name');
-    this.sizeEl = el('span.sh-gw-size');
-    this.perkEl = el('span.sh-gw-perk');
-    this.specs = {};
-    const spec = (id, label, fun) => {
-      const fill = el('span.sh-spec-fill'), v = el('span.sh-spec-v');
-      this.specs[id] = { fill, v, row: null };
-      const row = el('div.sh-spec', { class: fun ? 'is-fun' : '', role: 'img' }, el('span.sh-spec-k', { text: label }), el('span.sh-spec-bar', { 'aria-hidden': 'true' }, fill), v);
-      this.specs[id].row = row;
+    // ---- top left: Back, the name over its three bars, the size tier ----
+    this.backBtn = btn('sh-shd-back', el('span', { text: '←', 'aria-hidden': 'true' }), close, { 'aria-label': 'Back' });
+    this.nameEl = el('b.sh-shd-name');
+    this.meters = {};
+    const meter = (id, label) => {
+      const fill = el('span.sh-meter-fill');
+      const row = el('span.sh-meter', { class: `is-${id}`, role: 'img', 'aria-label': label }, el('span.sh-meter-k', { text: label }), el('span.sh-meter-bar', { 'aria-hidden': 'true' }, fill));
+      this.meters[id] = { fill, row, label };
       return row;
     };
-    this.specSheet = el('div.sh-specsheet', { 'aria-label': 'Spec sheet' },
-      spec('bounce', 'Bounce', true), spec('size', 'Size'), spec('roll', 'Roll', true), spec('width', 'Width'),
-      spec('heft', 'Heft', true), spec('mass', 'Weight'), spec('air', 'Air'));
-    this.preview = el('div.sh-gw-preview', {},
-      el('div.sh-gw-label', {}, this.nameEl, this.sizeEl, this.perkEl),
-      el('div.sh-gw-foot', {}, this.specSheet));
+    this.meterRow = el('span.sh-meters', {}, meter('speed', 'Speed'), meter('bounce', 'Bounce'), meter('smash', 'Smash'));
+    this.sizeBtn = btn('sh-shd-size', el('span.sh-shd-tier'), () => this._nextSize(), { 'aria-label': 'Size' });
+    this.titlePill = el('div.sh-glass.sh-shd-title', {}, this.backBtn, el('span.sh-shd-col', {}, this.nameEl, this.meterRow), this.sizeBtn);
 
-    // ---- the five benches ----
-    this.tabBtns = {}; this.tabVals = {}; this.pages = {}; this.boxes = {};
-    this.tabBar = el('div.sh-gw-tabs', { role: 'tablist', 'aria-label': 'Tyre Shed benches' });
-    for (const [id, label] of [['tyre', 'Tyre'], ['rim', 'Rim'], ['air', 'Air'], ['lead', 'Lead'], ['shop', 'Shop']]) {
-      this.tabVals[id] = el('span.sh-gw-tab-v');
-      this.tabBtns[id] = btn('sh-gw-tab', [artIcon(TAB_ICON[id], '.sh-gw-tab-ico'), el('span.sh-gw-tab-txt', {}, el('span.sh-gw-tab-k', { text: label }), this.tabVals[id])],
-        () => pick('tab', id), { role: 'tab', 'aria-selected': 'false', 'data-tab': id });
+    // ---- top right: the Lug-Nuts ----
+    this.coinNum = el('b.sh-coin-num', { text: '0' });
+    this.lugBtn = btn('sh-glass.sh-shd-lug', [el('img.sh-coin-img', { src: BADGE_ART.lugnut, alt: '', draggable: 'false' }), this.coinNum], () => pick('tab', 'shop'), { 'aria-label': 'Lug-Nuts: open Paint' });
+
+    // ---- the dock: its head (benches, sizes, Done) and one strip for the open bench ----
+    this.tabBtns = {};
+    this.tabBar = el('div.sh-shd-tabs', { role: 'tablist', 'aria-label': 'Tyre Shed benches' });
+    for (const [id, label] of [['tyre', 'Tyre'], ['rim', 'Rim'], ['feel', 'Feel'], ['shop', 'Paint']]) {
+      this.tabBtns[id] = btn('sh-shd-tab', el('span', { text: label }), () => pick('tab', id), { role: 'tab', 'aria-selected': 'false', 'data-tab': id, 'aria-controls': `sh-shd-${id}` });
       this.tabBar.appendChild(this.tabBtns[id]);
     }
-    const head = (text) => el('h3.sh-gw-h', { text });
-    // Tyre: kinds, cards, sizes
-    this.catRow = el('div.sh-chips.sh-gw-cats', { role: 'radiogroup', 'aria-label': 'Kind of tyre' });
-    this.cardGrid = el('div.sh-gw-cards', { role: 'radiogroup', 'aria-label': 'Tyre' });
-    this.sizeRow = el('div.sh-chips.sh-gw-sizes', { role: 'radiogroup', 'aria-label': 'Size' });
-    this.pages.tyre = el('div.sh-gw-page', {}, this.catRow, this.cardGrid, head('Size'), this.sizeRow);
-    // Rim
-    this.rimRow = el('div.sh-chips.sh-gw-rims', { role: 'radiogroup', 'aria-label': 'Rim' });
-    this.pages.rim = el('div.sh-gw-page', {}, head('Rim'), this.rimRow);
-    // Air: a slider of our own (pointer drag, a tap on the track, arrow keys), snapping to the usual pressure
-    this.psiRead = el('b.sh-psi-read');
-    this.psiUsual = btn('sh-chip.sh-psi-usual', 'Usual', () => pick('usual'), { 'aria-pressed': 'false' });
-    this.psiFill = el('span.sh-slider-fill');
-    this.psiKnob = el('span.sh-slider-knob');
-    this.psiSlider = el('div.sh-slider', { role: 'slider', tabindex: '0', 'aria-label': 'Tyre pressure', 'aria-valuemin': '33', 'aria-valuemax': '160' },
-      el('span.sh-slider-track', {}, this.psiFill), this.psiKnob);
-    this._bindSlider();
-    this.psiField = el('div.sh-gw-psi', {},
-      el('div.sh-gw-row', {}, this.psiRead, this.psiUsual), this.psiSlider,
-      el('div.sh-slider-ends', {}, el('span', { text: 'Grip' }), el('span', { text: 'Bounce' })));
-    this.pages.air = el('div.sh-gw-page', {}, head('Air pressure'), this.psiField);
-    // Lead
-    this.weightRow = el('div.sh-chips.sh-gw-weights', { role: 'radiogroup', 'aria-label': 'Wheel weights' });
-    this.weightTip = el('p.sh-gw-note');
-    this.amountRow = el('div.sh-chips.sh-gw-amounts', { role: 'radiogroup', 'aria-label': 'How much lead' });
-    this.pages.lead = el('div.sh-gw-page', {}, head('Lead weights'), this.weightRow, this.weightTip, head('How much'), this.amountRow);
-    // Shop
-    this.coinRead = el('span.sh-gw-coins');
-    this.ownRead = el('span.sh-gw-owned');
-    this.slotRow = el('div.sh-chips.sh-gw-slots', { role: 'radiogroup', 'aria-label': 'What to change' });
-    this.slotBlurb = el('p.sh-gw-note');
-    this.itemGrid = el('div.sh-gw-swatches', { role: 'radiogroup', 'aria-label': 'Looks' });
-    this.buyName = el('b.sh-buy-name'); this.buyInfo = el('span.sh-buy-info');
-    this.buyBtn = btn('sh-btn.sh-buy-btn', 'Buy', () => pick('buy'));
-    this.buyBar = el('div.sh-buybar', { hidden: true }, el('span.sh-buy-txt', {}, this.buyName, this.buyInfo), this.buyBtn);
-    this.pages.shop = el('div.sh-gw-page', {}, el('div.sh-gw-row', {}, this.coinRead, this.ownRead), this.slotRow, this.slotBlurb, this.itemGrid);
-    for (const [id, page] of Object.entries(this.pages)) {
-      const box = scrollBox(page);
-      box.classList.add('sh-gw-body');
-      box.setAttribute('role', 'tabpanel');
-      this.boxes[id] = box;
-    }
+    this.sizeRow = el('div.sh-shd-sizes', { role: 'radiogroup', 'aria-label': 'Size' });
+    this.doneBtn = btn('sh-shd-done', el('span', { text: 'Done →' }), close);
+    // Paint's slots (Rubber, Sidewall, ...) take the sizes' place in the head while Paint is open
+    this.slotStrip = el('div.sh-shd-strip.sh-shd-slots', { role: 'radiogroup', 'aria-label': 'What to paint', hidden: true });
+    this.head = el('div.sh-shd-head', {}, this.tabBar, this.sizeRow, this.slotStrip, this.doneBtn);
 
-    this.backBtn = btn('sh-btn.sh-shed-back', el('span', { text: '← Back to Hill' }), () => { const f = this.on.onShedClose; if (f) f(); });
-    this.panel = el('section.sh-shedcard.sh-gw-panel', { 'aria-label': 'Tyre Shed' },
-      this.tabBar, ...Object.values(this.boxes), this.buyBar, el('div.sh-gw-foot-bar', {}, this.backBtn));
-    this.el = el('div.sh-garage', { hidden: true }, this.preview, this.panel);
+    this.strips = {};
+    // Tyre: all nineteen in one strip
+    this.tyreStrip = el('div.sh-shd-strip.sh-shd-tyres', { role: 'radiogroup', 'aria-label': 'Tyre' });
+    // Rim
+    this.rimStrip = el('div.sh-shd-strip.sh-shd-rims', { role: 'radiogroup', 'aria-label': 'Rim' });
+    // Feel: Air and Balance, three stops each
+    this.airSeg = el('div.sh-shd-seg', { role: 'radiogroup', 'aria-label': 'Air' });
+    this.airTag = el('span.sh-shd-offtag', { hidden: true });
+    this.balSeg = el('div.sh-shd-seg', { role: 'radiogroup', 'aria-label': 'Balance' });
+    this.feelRow = el('div.sh-shd-strip.sh-shd-feel', {},
+      el('span.sh-shd-group', {}, el('span.sh-shd-k', { text: 'Air' }), this.airSeg, this.airTag),
+      el('span.sh-shd-group', {}, el('span.sh-shd-k', { text: 'Balance' }), this.balSeg));
+    // Paint: the swatches of the slot open (the slots are in the head)
+    this.swatchStrip = el('div.sh-shd-strip.sh-shd-swatches', { role: 'radiogroup', 'aria-label': 'Looks' });
+    this.paintBox = el('div.sh-shd-paint', {}, this.swatchStrip);
+    for (const [id, node] of [['tyre', this.tyreStrip], ['rim', this.rimStrip], ['feel', this.feelRow], ['shop', this.paintBox]]) {
+      node.setAttribute('id', `sh-shd-${id}`); node.setAttribute('role', node.getAttribute('role') || 'tabpanel');
+      this.strips[id] = node;
+    }
+    this.dock = el('div.sh-glass.sh-shed-dock', {}, this.head, ...Object.values(this.strips));
+
+    // ---- the Buy bar, above the dock, for a look tried on ----
+    this.buyName = el('b.sh-buy-name'); this.buyInfo = el('span.sh-buy-info');
+    this.buyBtn = btn('sh-shd-buy', 'Buy', () => pick('buy'));
+    this.buyBar = el('div.sh-glass.sh-buybar', { hidden: true }, el('span.sh-buy-txt', {}, this.buyName, this.buyInfo), this.buyBtn);
+
+    this.panel = this.dock;                    // (shell.js: shedCard)
+    this.el = el('div.sh-garage', { hidden: true }, this.titlePill, this.lugBtn, this.buyBar, this.dock);
     this.tab = '';
   }
 
-  _bindSlider() {
-    const s = this.psiSlider;
-    let dragging = false;
-    const valueAt = (x) => { const r = s.getBoundingClientRect(); const u = r.width > 0 ? (x - r.left - 20) / Math.max(1, r.width - 40) : 0.5; return Math.round(33 + Math.max(0, Math.min(1, u)) * 127); };
-    s.addEventListener('pointerdown', (e) => { if (s.getAttribute('aria-disabled') === 'true') return; dragging = true; try { s.setPointerCapture(e.pointerId); } catch (_) {} this._pick('psi', valueAt(e.clientX) / 100); e.preventDefault(); });
-    s.addEventListener('pointermove', (e) => { if (dragging) this._pick('psi', valueAt(e.clientX) / 100); });
-    const up = () => { if (dragging) { dragging = false; this._pick('psiDone'); } };
-    s.addEventListener('pointerup', up); s.addEventListener('pointercancel', up);
-    s.addEventListener('keydown', (e) => {
-      if (s.getAttribute('aria-disabled') === 'true') return;
-      const v = Number(s.getAttribute('aria-valuenow')) || 100;
-      const d = e.key === 'ArrowLeft' || e.key === 'ArrowDown' ? -5 : e.key === 'ArrowRight' || e.key === 'ArrowUp' ? 5 : 0;
-      if (d) { e.preventDefault(); this._pick('psi', (v + d) / 100); this._pick('psiDone'); }
-    });
+  /** The next size (wrapping round), from the tier over the wheel. */
+  _nextSize() {
+    const m = this.model;
+    if (!m || m.sizes.length < 2) return null;
+    const cur = Math.max(0, m.sizes.findIndex((s) => s.on));
+    const next = (cur + 1) % m.sizes.length;
+    this._pick('size', m.sizes[next].i);
+    return next;
   }
 
   /** (Re)fill a list only when its choices changed, then mark the one that is on. */
@@ -141,109 +127,104 @@ export class ShedPanel {
       kids[i].setAttribute('aria-checked', String(on));
     }
   }
-  _chips(box, kind, list, labelOf = (x) => x.label || x.name, valueOf = (x) => x.id) {
-    this._sync(box, list.map((x) => `${valueOf(x)}:${labelOf(x)}`).join('|'),
-      () => list.map((x) => this._btn('sh-chip', labelOf(x), () => this._pick(kind, valueOf(x)), { role: 'radio', 'aria-checked': 'false', 'data-id': String(valueOf(x)), title: x.tip || null })), list);
+  /** Bring the chosen one of a strip into view (a new tab, or a new pick). */
+  _reveal(box) {
+    if (this.el.hidden) return;
+    const kids = box.children;
+    for (let i = 0; i < kids.length; i++) if (kids[i].classList.contains('is-on')) { if (kids[i].scrollIntoView) try { kids[i].scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (_) {} return; }
   }
 
-  /** The bounds of the open preview window (CSS px), for the camera to frame the wheel in. */
-  previewRect() { return this.preview.getBoundingClientRect(); }
+  /** The whole screen: the glass floats over its top and bottom, the wheel in the open middle. */
+  previewRect() { return this.el.getBoundingClientRect(); }
 
   render(m) {
-    // the benches
-    if (this.tab !== m.tab) {
+    this.model = m;
+    const newTab = this.tab !== m.tab;
+    if (newTab) {
       this.tab = m.tab;
-      for (const [id, box] of Object.entries(this.boxes)) {
+      for (const [id, node] of Object.entries(this.strips)) {
         const on = id === m.tab;
-        box.hidden = !on;
+        node.hidden = !on;
         this.tabBtns[id].classList.toggle('is-on', on);
         this.tabBtns[id].setAttribute('aria-selected', String(on));
       }
-      this.panel.dataset.cat = m.tab;
-      const page = this.pages[m.tab];
-      if (page && page.scrollTo) try { page.scrollTo(0, 0); } catch (_) {}
+      this.dock.dataset.cat = m.tab;
+      this.slotStrip.hidden = m.tab !== 'shop';
     }
-    for (const t of m.tabs) this.tabVals[t.id].textContent = t.value;
-    // the preview window
+    for (const t of m.tabs) if (this.tabBtns[t.id]) this.tabBtns[t.id].setAttribute('aria-label', `${t.label}: ${t.value}`);
+    // the top: name, bars, size tier, Lug-Nuts
     this.nameEl.textContent = m.name;
-    this.sizeEl.textContent = m.sizeLabel; this.sizeEl.hidden = !m.sizeLabel;
-    this.perkEl.textContent = m.perk;
-    for (const row of m.telemetry) {
-      const sp = this.specs[row.id];
-      if (!sp) continue;
-      sp.fill.style.transform = `scaleX(${Math.max(0, Math.min(1, row.f)).toFixed(3)})`;
-      const mm = /^(\S+) (\S+)$/.exec(row.value);
-      sp.v.replaceChildren(...(mm ? [mm[1], el('small', { text: mm[2] })] : [row.value]));
-      sp.row.setAttribute('aria-label', `${row.label} ${row.value}`);
+    for (const x of m.meters) {
+      const mt = this.meters[x.id];
+      if (!mt) continue;
+      const f = Math.max(0, Math.min(1, Number(x.f) || 0));
+      mt.fill.style.transform = `scaleX(${f.toFixed(3)})`;
+      mt.row.setAttribute('aria-label', `${x.label}: ${Math.round(f * 10)} of 10`);
     }
-    // Tyre
-    this._chips(this.catRow, 'cat', m.cats);
-    this._sync(this.cardGrid, m.tyres.map((t) => t.id).join(), () => m.tyres.map((t) => this._btn('sh-gw-card',
-      [el('span.sh-gw-card-icon', { html: tyreIcon(t.icon) }), el('span.sh-gw-card-name', { text: t.name })], () => this._pick('tyre', t.id),
-      { role: 'radio', 'aria-checked': 'false', 'data-id': t.id })), m.tyres);
-    this.cardGrid.dataset.n = String(m.tyres.length);
-    this._chips(this.sizeRow, 'size', m.sizes, (s) => s.label, (s) => s.i);
+    this.sizeBtn.firstChild.textContent = m.sizeShort;
+    this.sizeBtn.disabled = m.sizes.length < 2;
+    this.sizeBtn.title = m.sizeLabel;
+    this.sizeBtn.setAttribute('aria-label', m.sizes.length < 2 ? `Size ${m.sizeShort} (${m.sizeLabel}): the only size` : `Size ${m.sizeShort} (${m.sizeLabel}): tap for the next size`);
+    this.coinNum.textContent = nz(m.shop.coins);
+    this.lugBtn.hidden = !!m.mp;
+    this.lugBtn.setAttribute('aria-label', `${nz(m.shop.coins)} Lug-Nuts: open Paint`);
+    // the head: sizes and Done
+    this._sync(this.sizeRow, m.sizes.map((s) => `${s.i}:${s.short}:${s.label}`).join('|'), () => m.sizes.map((s) => this._btn('sh-shd-sz', el('span', { text: s.short }),
+      () => this._pick('size', s.i), { role: 'radio', 'aria-checked': 'false', 'data-id': String(s.i), 'aria-label': `Size ${s.short} (${s.label})`, title: s.label })), m.sizes);
+    this.sizeRow.hidden = m.sizes.length < 2 || m.tab === 'shop';     // (in Paint the size is still the tier button up top)
+    this.doneBtn.firstChild.textContent = m.done;
+    this.doneBtn.setAttribute('aria-label', m.done.replace(' →', ''));
+    // Tyre: every tyre
+    this._sync(this.tyreStrip, m.allTyres.map((t) => t.id).join(), () => m.allTyres.map((t) => this._btn('sh-shd-item.sh-shd-tyre',
+      [el('span.sh-shd-ico', { html: tyreIcon(t.icon) }), el('span', { text: t.name })], () => this._pick('tyre', t.id),
+      { role: 'radio', 'aria-checked': 'false', 'data-id': t.id, 'data-cat': t.cat })), m.allTyres);
     // Rim
-    this._chips(this.rimRow, 'rim', m.rims, (r) => r.name);
-    // Air
-    const p = m.psi;
-    this.psiField.classList.toggle('is-off', !p.on);
-    this.psiSlider.setAttribute('aria-disabled', String(!p.on));
-    this.psiSlider.tabIndex = p.on ? 0 : -1;
-    this.psiSlider.setAttribute('aria-valuenow', String(p.value));
-    this.psiSlider.setAttribute('aria-valuetext', p.read);
-    const u = (Math.max(33, Math.min(160, p.value)) - 33) / 127;
-    this.psiSlider.style.setProperty('--u', u.toFixed(4));
-    this.psiFill.style.transform = `scaleX(${u.toFixed(4)})`;
-    this.psiRead.textContent = p.read;
-    this.psiUsual.hidden = !p.on;
-    this.psiUsual.textContent = p.usual;
-    this.psiUsual.classList.toggle('is-on', !!p.atUsual);
-    this.psiUsual.setAttribute('aria-pressed', String(!!p.atUsual));
-    // Lead
-    this._chips(this.weightRow, 'weight', m.weights);
-    const wk = m.weights.find((w) => w.on);
-    this.weightTip.textContent = wk ? wk.tip : '';
-    this._chips(this.amountRow, 'amount', m.amounts, (a) => a.label, (a) => a.v);
-    for (const b of this.amountRow.children) b.disabled = !!(m.amounts[0] && m.amounts[0].off);
-    this.amountRow.classList.toggle('is-off', !!(m.amounts[0] && m.amounts[0].off));
-    // Shop (only while it is the open bench: a tab change renders again, and a drag of the Air slider rebuilds nothing here)
+    this._sync(this.rimStrip, m.rims.map((r) => r.id).join(), () => m.rims.map((r) => this._btn('sh-shd-item.sh-shd-rim', el('span', { text: r.name }),
+      () => this._pick('rim', r.id), { role: 'radio', 'aria-checked': 'false', 'data-id': r.id })), m.rims);
+    // Feel
+    const airOff = !!m.offReason;
+    this._sync(this.airSeg, 'air', () => m.airStops.map((a) => this._btn('sh-shd-stop', el('span', { text: a.label }), () => this._pick('airStop', a.id),
+      { role: 'radio', 'aria-checked': 'false', 'data-id': a.id })), m.airStops);
+    for (const b of Array.from(this.airSeg.children)) b.setAttribute('aria-disabled', String(airOff));
+    this.airSeg.classList.toggle('is-off', airOff);
+    this.airTag.hidden = !airOff;
+    this.airTag.textContent = m.offReason || '';
+    this._sync(this.balSeg, 'bal', () => m.balanceStops.map((b) => this._btn('sh-shd-stop', el('span', { text: b.label }), () => this._pick('balanceStop', b.id),
+      { role: 'radio', 'aria-checked': 'false', 'data-id': b.id })), m.balanceStops);
+    // Paint (only while it is the open bench)
     const sh = m.shop;
     this.buyBar.hidden = !sh.buy || m.tab !== 'shop';
-    if (m.tab === 'shop') this._shop(sh);
-    this.backBtn.firstChild.textContent = m.back;
-    for (const box of Object.values(this.boxes)) if (box.firstChild && box.firstChild._cue) box.firstChild._cue();
+    if (m.tab === 'shop') this._paint(sh);
+    if (!this.buyBar.hidden) { const h = this.dock.offsetHeight; if (h > 0) this.el.style.setProperty('--dock-h', `${h}px`); }
+    if (newTab || this._shown !== m.name) {
+      this._shown = m.name;
+      const box = m.tab === 'shop' ? this.slotStrip : this.strips[m.tab];
+      if (box) this._reveal(box);
+    }
   }
 
-  _shop(sh) {
-    this.coinRead.replaceChildren(el('img.sh-coin-img', { src: BADGE_ART.lugnut, alt: '', draggable: 'false' }), el('b', { text: `${sh.coins.toLocaleString('en-NZ')} Lug-Nuts` }));
-    this.ownRead.textContent = `${sh.owned} of ${sh.forSale} owned`;
-    this._chips(this.slotRow, 'slot', sh.slots, (s) => s.name);
-    this.slotBlurb.textContent = sh.blurb;
-    this._sync(this.itemGrid, sh.slot, () => sh.items.map((c) => {
+  _paint(sh) {
+    this._sync(this.slotStrip, sh.slots.map((s) => s.id).join(), () => sh.slots.map((s) => this._btn('sh-shd-item.sh-shd-slot', el('span', { text: s.name }),
+      () => this._pick('slot', s.id), { role: 'radio', 'aria-checked': 'false', 'data-id': s.id })), sh.slots);
+    this._sync(this.swatchStrip, sh.slot, () => sh.items.map((c) => {
       const sw = el('span.sh-swatch', { 'aria-hidden': 'true' });
       paintSwatch(sw, c.swatch);
-      const stamp = c.tier && RARITY_ART[RARITY_OF_TIER[c.tier]] ? el('img.sh-rarity', { src: RARITY_ART[RARITY_OF_TIER[c.tier]], alt: '', draggable: 'false' }) : null;
-      return this._btn('sh-swatchcard', [sw, el('span.sh-swatch-txt', {}, el('span.sh-swatch-name', { text: c.name }),
-        el('span.sh-swatch-meta', {}, stamp, el('span.sh-swatch-tier', { text: c.tierName }), el('span.sh-swatch-price')))],
-      () => this._pick('item', c.id), { role: 'radio', 'aria-checked': 'false', 'data-id': c.id });
+      return this._btn('sh-shd-swatch', [sw, el('span.sh-shd-price')], () => this._pick('item', c.id), { role: 'radio', 'aria-checked': 'false', 'data-id': c.id });
     }), sh.items.map((c) => ({ on: c.on || c.trying })));
-    for (let i = 0; i < this.itemGrid.children.length && i < sh.items.length; i++) {
-      const b = this.itemGrid.children[i], c = sh.items[i];
-      const price = b.querySelector('.sh-swatch-price');
-      if (price) {
-        if (c.on) price.replaceChildren('On');
-        else if (c.own) price.replaceChildren('Owned');
-        else price.replaceChildren(el('img.sh-coin-img', { src: BADGE_ART.lugnut, alt: '', draggable: 'false' }), c.price.toLocaleString('en-NZ'));
-      }
+    const kids = this.swatchStrip.children;
+    for (let i = 0; i < kids.length && i < sh.items.length; i++) {
+      const b = kids[i], c = sh.items[i];
+      const price = b.querySelector('.sh-shd-price');
+      if (price) price.replaceChildren(...(c.on ? [el('span.sh-shd-check', { text: '✓' })] : c.own ? [] : [el('img.sh-coin-img', { src: BADGE_ART.lugnut, alt: '', draggable: 'false' }), nz(c.price)]));
       b.classList.toggle('is-owned', c.own); b.classList.toggle('is-worn', c.on); b.classList.toggle('is-trying', c.trying); b.classList.toggle('is-poor', c.poor);
+      b.title = c.name;
       b.setAttribute('aria-label', `${c.name}, ${c.tierName}. ${c.on ? 'On your tyre.' : c.own ? 'Owned: tap to put it on.' : `${c.price} Lug-Nuts: tap to try it on.`}`);
     }
     const buy = sh.buy;
     if (buy) {
       this.buyName.textContent = buy.name;
       this.buyInfo.textContent = buy.info;
-      this.buyBtn.replaceChildren(el('img.sh-coin-img', { src: BADGE_ART.lugnut, alt: '', draggable: 'false' }), el('span', { text: `Buy ${buy.price.toLocaleString('en-NZ')}` }));
+      this.buyBtn.replaceChildren(el('img.sh-coin-img', { src: BADGE_ART.lugnut, alt: '', draggable: 'false' }), el('span', { text: `Buy ${nz(buy.price)}` }));
       this.buyBtn.disabled = buy.short > 0;
     }
   }

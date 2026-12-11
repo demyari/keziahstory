@@ -168,25 +168,21 @@ const PHONE_SIZES = [[915, 412], [780, 360], [960, 432], [1280, 720], [640, 360]
       await shot(page, dir, '1-ready-lugnuts', JSON.stringify(pill)); await checkTargets(page, 'ready');
       await page.click('.sh-lugpill');
       await settle(page, 1200);
-      const looks = await page.evaluate(() => ({ state: window.__tyre.state, cat: document.querySelector('.sh-shedcard').dataset.cat, cards: document.querySelectorAll('.sh-swatchcard').length }));
+      const looks = await page.evaluate(() => ({ state: window.__tyre.state, cat: document.querySelector('.sh-shed-dock').dataset.cat, cards: document.querySelectorAll('.sh-shd-swatch').length }));
       if (looks.state !== 'shed' || looks.cat !== 'shop' || !looks.cards) report.errors.push('career: the Lug-Nut pill did not open the Shed on its looks: ' + JSON.stringify(looks));
       await shot(page, dir, '2-shed-looks', JSON.stringify(looks)); await checkTargets(page, 'shed looks');
       // every tyre and every rim on it: free, nothing locked
       const shed = await page.evaluate(() => {
-        // (Release Phase 3: a tap on a card or a rim chip fits it, free; every kind chip, card and rim chip is tried)
+        // (Phase 8: a tap on a tyre in the strip or a rim fits it, free; every tyre and rim is tried)
         const T = window.__tyre, out = { tyres: 0, rims: 0, bad: [] };
         T.shedCategory('tyre');
-        const kinds = document.querySelectorAll('.sh-gw-cats .sh-chip').length;
-        for (let k = 0; k < kinds; k++) {
-          document.querySelectorAll('.sh-gw-cats .sh-chip')[k].click();
-          const cards = document.querySelectorAll('.sh-gw-card').length;
-          for (let i = 0; i < cards; i++) {
-            const c = document.querySelectorAll('.sh-gw-card')[i]; c.click();
-            if (T.prog.equipped !== c.dataset.id || c.disabled) out.bad.push('tyre:' + c.textContent); else out.tyres++;
-          }
+        const cards = document.querySelectorAll('.sh-shd-tyre').length;
+        for (let i = 0; i < cards; i++) {
+          const c = document.querySelectorAll('.sh-shd-tyre')[i]; c.click();
+          if (T.prog.equipped !== c.dataset.id || c.disabled) out.bad.push('tyre:' + c.textContent); else out.tyres++;
         }
         T.shedPick('tyre', 'roadRadial'); T.shedCategory('rim');
-        for (const c of document.querySelectorAll('.sh-gw-rims .sh-chip')) { c.click(); if ((T.prog.rims.roadRadial || '') !== c.dataset.id || c.disabled) out.bad.push('rim:' + c.textContent); else out.rims++; }
+        for (const c of document.querySelectorAll('.sh-shd-rim')) { c.click(); if ((T.prog.rims.roadRadial || '') !== c.dataset.id || c.disabled) out.bad.push('rim:' + c.textContent); else out.rims++; }
         T.closeShed(); return out;
       });
       if (shed.tyres < 19 || shed.bad.length) report.errors.push('career: a Shed tyre or rim is locked or for sale: ' + JSON.stringify(shed));
@@ -255,7 +251,7 @@ const PHONE_SIZES = [[915, 412], [780, 360], [960, 432], [1280, 720], [640, 360]
       const dir = outDir('panels'); let page = await open(opt.size, `runs=3&site=${opt.site}&tyre=${opt.tyre}&seed=${opt.seed}`);
       await settle(page, 2000);
       await page.evaluate(() => window.__tyre.openShed());
-      for (const cat of ['tyre', 'rim', 'air', 'lead', 'shop']) {
+      for (const cat of ['tyre', 'rim', 'feel', 'shop']) {
         await page.evaluate((c) => window.__tyre.shedCategory(c), cat);
         await settle(page, 600); await shot(page, dir, `1-shed-${cat}`); await checkTargets(page, `shed ${cat}`);
       }
@@ -370,24 +366,24 @@ const PHONE_SIZES = [[915, 412], [780, 360], [960, 432], [1280, 720], [640, 360]
         await settle(page, 400);
         await page.evaluate(() => window.__tyre.openShed());
         await settle(page, 900);
-        for (const cat of ['tyre', 'rim', 'air', 'lead', 'shop']) {
+        for (const cat of ['tyre', 'rim', 'feel', 'shop']) {
           await page.evaluate((c) => window.__tyre.shedCategory(c), cat);
           await settle(page, 350);
-          const c = await clipped(page, '.sh-shedcard');
+          const c = await clipped(page, '.sh-shed-dock');
           await shot(page, dir, `${tag}-shed-${cat}`, JSON.stringify(c));
           if (c.missing) report.errors.push(`cards ${tag} shed ${cat}: no shed card`);
           else { if (c.clipped.length) report.errors.push(`cards ${tag} shed ${cat}: cut off: ${c.clipped.join('; ')}`); if (!c.onScreen) report.errors.push(`cards ${tag} shed ${cat}: the card runs off the screen`); }
         }
-        // (the Shop with a look tried on: the Buy bar takes room from the swatches, never from Back to Hill)
+        // (the Shop with a look tried on: the Buy bar takes room from the swatches, a glass bar over the dock)
         await page.evaluate(() => { window.__tyre.shedCategory('shop'); window.__tyre.shedPick('item', 'tread.hotpink'); });
         await settle(page, 350);
-        const buy = await clipped(page, '.sh-shedcard');
+        const buy = await clipped(page, '.sh-buybar');
         await shot(page, dir, `${tag}-shed-buy`, JSON.stringify(buy));
         if (buy.clipped && buy.clipped.length) report.errors.push(`cards ${tag} shop try-on: cut off: ${buy.clipped.join('; ')}`);
-        // (the spec sheet over the wheel: on the screen, nothing cut)
-        const sheet = await clipped(page, '.sh-gw-preview');
-        if (sheet.clipped && sheet.clipped.length) report.errors.push(`cards ${tag} spec sheet: cut off: ${sheet.clipped.join('; ')}`);
-        if (!sheet.onScreen) report.errors.push(`cards ${tag} spec sheet: off the screen`);
+        // (the name, the three bars and the size tier over the wheel: on the screen, nothing cut)
+        const sheet = await clipped(page, '.sh-shd-title');
+        if (sheet.clipped && sheet.clipped.length) report.errors.push(`cards ${tag} title pill: cut off: ${sheet.clipped.join('; ')}`);
+        if (!sheet.onScreen) report.errors.push(`cards ${tag} title pill: off the screen`);
         await checkTargets(page, `cards shed ${tag}`);
         await page.evaluate(() => window.__tyre.closeShed());
         await settle(page, 600);

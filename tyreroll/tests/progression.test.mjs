@@ -278,7 +278,9 @@ test('Shed review: the Air slider never rebuilds the wheel; a wooden rim is not 
   assert.equal(m.psi.on, false);
   assert.doesNotMatch(m.psi.read, /No rim/, `the wooden wheel is called "${m.psi.read}"`);
   assert.match(m.psi.read, /Wooden/);
-  assert.notEqual(m.tabs.find((x) => x.id === 'air').value, 'None');
+  assert.notEqual(m.tabs.find((x) => x.id === 'feel').value, 'None');
+  // (Phase 8) the Feel bench's lock tag: a wooden wheel is Solid, never "No rim"
+  assert.equal(m.offReason, 'Solid', `the wooden wheel's Air is locked as "${m.offReason}"`);
   // 3. 0.96 and 1.04 are within 0.04 of the usual pressure: they snap
   ctx.prog = freshProgress();
   for (const v of [0.96, 1.04]) { B.shedApply(ctx, 'psi', v); assert.equal(ctx.picks.psi, 1, `${v} did not snap`); }

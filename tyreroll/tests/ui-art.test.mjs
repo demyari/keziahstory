@@ -37,36 +37,13 @@ test('every feat tier has a rarity stamp; only the rarest legendary feats are my
   assert.equal(rarityFor('veryrare', 0.5), 'epic');
 });
 
-test('Release Phase 3: the 9-slice insets in game.css are the manifest\'s, and the Shed panel, Buy and Back to Hill still use them (until Phase 8)', () => {
-  const ins = (k, fill = false) => { const n = manifest.ui.chrome[k].nine_slice_px; return `${n.top} ${n.right} ${n.bottom} ${n.left}${fill ? ' fill' : ''}`; };
-  const v = (name) => { const m = new RegExp(`--${name}:\\s*([^;]+);`).exec(css); return m ? m[1].trim() : null; };
-  assert.equal(v('sh-slice-panel'), ins('panel_frame'));
-  assert.equal(v('sh-slice-primary'), ins('btn_primary', true));
-  assert.equal(v('sh-slice-secondary'), ins('btn_secondary', true));
-  assert.deepEqual([ins('panel_frame'), ins('btn_primary', true), ins('btn_secondary', true)], ['98 121 98 121', '62 81 70 81 fill', '60 122 64 122 fill']);
-  const rule = (sel) => { const i = css.indexOf(`\n${sel} {`); assert.ok(i >= 0, `${sel} is styled`); return css.slice(i, css.indexOf('}', i)); };
-  for (const sel of ['.sh-gw-panel']) {
-    const r = rule(sel);
-    assert.match(r, /panel_frame\.webp/, `${sel}: the timber frame`); assert.match(r, /border-image-slice: var\(--sh-slice-panel\)/);
-  }
-  for (const sel of ['.sh-buy-btn, .sh-shed-back']) {
-    const r = rule(sel);
-    assert.match(r, /btn_primary\.webp/, `${sel}: the enamel plate`); assert.match(r, /border-image-slice: var\(--sh-slice-primary\)/);
-  }
-  // (Rule 21: nothing in the new Workshop styles animates anything but transform and opacity)
-  const phase3 = css.slice(css.indexOf('Release Phase 3: the Workshop'));
-  for (const m of phase3.matchAll(/transition:\s*([^;]+);/g)) for (const part of m[1].replace(/\([^)]*\)/g, '').split(',')) assert.match(part.trim(), /^(transform|opacity|none)\b/, `transition: ${m[1]}`);
-  for (const m of phase3.matchAll(/@keyframes\s+([\w-]+)\s*\{([^@]*?)\}\s*\}/g)) assert.doesNotMatch(m[2].replace(/transform|opacity/g, ''), /[a-z-]+\s*:/, `@keyframes ${m[1]}`);
-});
-
-test('Release Phase 3: every control in the Shed\'s workshop styles is at least 48 px, the primary ones 64 or more', () => {
-  const minH = (sel) => { const i = css.indexOf(`\n${sel} {`); assert.ok(i >= 0, sel); const m = /min-height:\s*(\d+)px/.exec(css.slice(i, css.indexOf('}', i))); return m ? +m[1] : 0; };
-  for (const sel of ['.sh-chip', '.sh-gw-tab', '.sh-swatchcard', '.sh-gw-card']) assert.ok(minH(sel) >= 48, `${sel}: ${minH(sel)}`);
-  for (const sel of ['.sh-shed-back', '.sh-buy-btn']) assert.ok(minH(sel) >= 56, `${sel}: ${minH(sel)}`);
-  // and no media query takes them under that
-  for (const m of css.matchAll(/(\.sh-(?:chip|gw-tab|gw-card|swatchcard|shed-back|buy-btn))\s*\{[^}]*min-height:\s*(\d+)px/g)) assert.ok(+m[2] >= 48, `${m[1]} ${m[2]}`);
-  // (the primary actions, Buy and Back to Hill, at 64 or more in every rule, phone-on-its-side ones too: CLAUDE.md 20)
-  for (const m of css.matchAll(/(\.sh-(?:shed-back|buy-btn))\s*\{[^}]*min-height:\s*(\d+)px/g)) assert.ok(+m[2] >= 64, `${m[1]} ${m[2]}`);
+test('Phase 8: the timber is gone: no active style uses the panel frame, the enamel plates, the slider track or knob, or a 9-slice inset', () => {
+  const live = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.doesNotMatch(live, /panel_frame|btn_primary|btn_secondary|slider_track|slider_knob/, 'a timber picture in the CSS');
+  assert.doesNotMatch(live, /--sh-slice-|border-image/, 'a 9-slice border image in the CSS');
+  assert.doesNotMatch(live, /\.sh-gw-|\.sh-specsheet|\.sh-slider/, 'the old workshop panel, spec sheet or slider');
+  // (the manifest still lists the pictures, for the art they came from)
+  assert.ok(manifest.ui.chrome.panel_frame, 'the manifest keeps its record');
 });
 
 // ---- Phase 7: the Floating Glass Dock (Home, the pad, the run end, Worlds & Spots) ----
@@ -114,4 +91,40 @@ test('Phase 7 (rule 21): the glass styles animate only transform and opacity', (
   let k = 0;
   for (const m of phase7.matchAll(/@keyframes\s+([\w-]+)\s*\{([^@]*?)\}\s*\}/g)) { k++; assert.doesNotMatch(m[2].replace(/transform|opacity/g, ''), /[a-z-]+\s*:/, `@keyframes ${m[1]}`); }
   assert.ok(n >= 10 && k >= 3, `the scan saw the section (${n} transitions, ${k} keyframes)`);
+});
+
+// ---- Phase 8: the Floating Glass Shed ----
+const phase8 = css.slice(css.indexOf('(Phase 8) the Tyre Shed'));
+const rule8 = (sel) => { const i = phase8.indexOf(`\n${sel} {`); assert.ok(i >= 0, `${sel} is styled in the Phase 8 section`); return phase8.slice(i, phase8.indexOf('}', i)); };
+
+test('Phase 8: the Shed is the same glass: the dock, the title and the Lug-Nut pill are .sh-glass; Done and Buy are the amber pill', async () => {
+  const src = readFileSync(new URL('../js/ui/shedPanel.js', import.meta.url), 'utf8');
+  for (const cls of ['sh-glass.sh-shd-title', 'sh-glass.sh-shd-lug', 'sh-glass.sh-shed-dock', 'sh-glass.sh-buybar']) assert.ok(src.includes(cls), cls);
+  for (const sel of ['.sh-shd-done', '.sh-shd-buy']) { const r = rule8(sel); assert.match(r, /background: var\(--gl-cta\)/, sel); assert.match(r, /color: var\(--gl-cta-ink\)/, sel); }
+  assert.match(rule8('.sh-garage'), /pointer-events: none/, 'the open middle lets the wheel be spun');
+  const dom = readFileSync(new URL('../js/ui/dom.js', import.meta.url), 'utf8');
+  for (const c of ['.sh-shd-back', '.sh-shd-tab', '.sh-shd-sz', '.sh-shd-done', '.sh-shd-item', '.sh-shd-stop', '.sh-shd-swatch', '.sh-shd-buy']) assert.ok(dom.includes(c), `${c} presses`);
+});
+
+test('Phase 8: every Shed control is at least 48 x 48, Done and Buy 56 or more, in every rule (phone upright too)', () => {
+  const px = (r, p) => { const m = new RegExp(`(?:^|[^-])${p}:\\s*(\\d+)px`).exec(r); return m ? +m[1] : 0; };
+  for (const sel of ['.sh-shd-back', '.sh-shd-size', '.sh-shd-swatch']) { const r = rule8(sel); assert.ok(px(r, 'width') >= 48 && px(r, 'height') >= 48, `${sel}: ${px(r, 'width')} x ${px(r, 'height')}`); }
+  for (const sel of ['.sh-shd-lug', '.sh-shd-tab', '.sh-shd-sz', '.sh-shd-item', '.sh-shd-stop']) { const r = rule8(sel); assert.ok(px(r, 'min-height') >= 48 && px(r, 'min-width') >= 48, `${sel}: ${px(r, 'min-height')} x ${px(r, 'min-width')}`); }
+  for (const sel of ['.sh-shd-done', '.sh-shd-buy']) assert.ok(px(rule8(sel), 'min-height') >= 56, `${sel}: ${px(rule8(sel), 'min-height')}`);
+  let n = 0;
+  for (const m of phase8.matchAll(/(\.sh-shd-[\w-]+)\s*\{([^}]*)\}/g)) {
+    for (const h of m[2].matchAll(/(?:^|[\s;])(min-height|min-width|height|width):\s*(\d+)px/g)) {
+      if (!/^\.sh-shd-(back|size|lug|tab|sz|done|item|stop|swatch|buy)$/.test(m[1])) continue;
+      n++; assert.ok(+h[2] >= (/done|buy/.test(m[1]) && h[1] === 'min-height' ? 56 : 48), `${m[1]} ${h[1]} ${h[2]}`);
+    }
+  }
+  assert.ok(n >= 15, `the scan saw the rules (${n})`);
+});
+
+test('Phase 8 (rule 21): the Shed glass animates only transform and opacity', () => {
+  let n = 0;
+  for (const m of phase8.matchAll(/transition:\s*([^;]+);/g)) { n++; for (const part of m[1].replace(/\([^)]*\)/g, '').split(',')) assert.match(part.trim(), /^(transform|opacity|none)\b/, `transition: ${m[1]}`); }
+  for (const m of phase8.matchAll(/animation:\s*([\w-]+)/g)) if (m[1] !== 'none') { const k = new RegExp(`@keyframes\\s+${m[1]}\\s*\\{([^@]*?)\\}\\s*\\}`).exec(css); assert.ok(k, `@keyframes ${m[1]}`); assert.doesNotMatch(k[1].replace(/transform|opacity/g, ''), /[a-z-]+\s*:/, `@keyframes ${m[1]}`); }
+  assert.ok(n >= 10, `the scan saw the section (${n} transitions)`);
+  assert.match(rule8('.sh-meter-fill'), /transform: scaleX\(0\)/, 'the bars fill by scaleX');
 });

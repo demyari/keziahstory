@@ -133,7 +133,7 @@ export function artIcon(src, cls = '') {
  * Press feedback for every chunky button under root: a press-down class while held (CSS moves it 2 px, rule 21:
  * transform only) and a light tick on the phone (onPress, given by main.js from js/game/haptics.js).
  */
-const PRESSABLE = '.tr-btn, .sh-btn, .sh-pill, .sh-round, .sh-seg-opt, .sh-stance-opt, .tr-chat-q, .sh-chip, .sh-gw-tab, .sh-gw-card, .sh-swatchcard, .sh-menu-card, .sh-menu-play, .sh-menu-settings, .sh-mp-back, .sh-mp-switch, .sh-mp-act, .sh-mp-area, .sh-mp-spot, .sh-mp-go, .sh-home-lug, .sh-home-mode, .sh-dock-btn, .sh-dock-go, .sh-mp-step, .sh-mp-sum';
+const PRESSABLE = '.tr-btn, .sh-btn, .sh-pill, .sh-round, .sh-seg-opt, .sh-stance-opt, .tr-chat-q, .sh-mp-back, .sh-mp-switch, .sh-mp-area, .sh-mp-spot, .sh-mp-go, .sh-home-lug, .sh-home-mode, .sh-dock-btn, .sh-dock-go, .sh-mp-step, .sh-mp-sum, .sh-shd-back, .sh-shd-size, .sh-shd-lug, .sh-shd-tab, .sh-shd-sz, .sh-shd-done, .sh-shd-item, .sh-shd-stop, .sh-shd-swatch, .sh-shd-buy';
 export function bindPressFeedback(root, onPress = null) {
   let held = null;
   const up = () => { if (held) { held.classList.remove('is-pressed'); held = null; } };

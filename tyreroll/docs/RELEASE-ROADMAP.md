@@ -31,6 +31,10 @@ These do not change between phases. A phase that would break one stops and asks 
 - [x] Phase 4: Illustrated Map & Spot Selector Overhaul (Zero 2-Letter Pins + Live Spot Preview)
 - [x] Phase 5: Connected Tree Canopies/Boughs & Bevelled 3D Prop Silhouettes
 - [x] Phase 6: Full Regression Suite, Prop Placement Audit & Android APK Sync
+- [x] Phase 7: Floating Glass Dock (Home, the pad, the run end, Worlds & Spots)
+- [x] Phase 8: Floating Glass Tyre Shed, then release 1.38 (build 44)
+
+Phases 7 and 8 are complete in **1.38 (build 44)**.
 
 ### Phase 1 result (measured in Node on Awhitu, Props seed 42; 1.36 = commit 42ec692)
 
@@ -257,3 +261,32 @@ say "version 1.37 (build 43)"):
    road bike (not capped) on the same grass: say if the difference feels wrong.
 6. Home button, Settings (shake, flashes, vibration, music, effects), and sound comes back after the phone sleeps.
 7. Buttons clear of the notch and of the back-gesture edges, upright and on its side.
+
+### Phases 7 and 8 result (2026-12-11): release 1.38, build 44
+
+- **Phase 7, the Floating Glass Dock** (commits 37b53da, e0491c2): Home, the pad, the run-end card and Worlds & Spots
+  in dark frosted-glass capsules (`.sh-glass`) with one amber-to-orange call to action.
+- **Phase 8, the Floating Glass Shed.** The old half-screen timber panel, the 7-row spec sheet, the PSI slider and the
+  tyre codes on buttons are gone.
+  - The wheel stands in the middle of the woolshed (`Workbench.view`: x0 = 0, lifted a little above centre).
+  - Top left: a glass pill with Back, the name, three bars (Speed, Bounce, Smash; no numbers) and the size as a tier
+    (S / M / L / XL); a tap steps to the next size. Top right: the Lug-Nut pill, which opens Paint.
+  - Bottom dock: Tyre / Rim / Feel / Paint, the size pills and Done →.
+    - Tyre: all 19 tyres in one strip.
+    - Rim: the rims.
+    - Feel: Air Soft / Stock / Hard (locked, tagged Solid or No rim, when there is no air) and Balance
+      True / Lumpy / Wild.
+    - Paint: the slots, in the size pills' place, and round swatches; a glass Buy bar sits above the dock for a look
+      tried on.
+  - The tyre codes are in the size pills' `aria-label` and `title` only.
+  - `shedBench.js` adds `SHED_TABS`, `sizeTierLabel`, `AIR_STOPS`, `BALANCE_STOPS`, `allTyres`, `meters`,
+    `offReason`, `done`, and the `airStop` / `balanceStop` picks; `psi`, `usual`, `weight` and `amount` still work.
+- **Version** 1.38 / build 44 in `js/version.js` and `tyreroll-android/build.gradle.kts`.
+
+**On the Nothing Phone (3a)** (About should say "version 1.38 (build 44)"):
+
+1. The Shed: the wheel in the middle, clear of the glass, upright and on its side; a drag on the open woolshed still
+   spins it.
+2. Scroll the tyre strip with a thumb; tap S / M / L / XL and the tier up top; Hard and Wild, then throw.
+3. Paint: try a look on, see the Buy bar, and check that the look is not on the throw until it is bought.
+4. All the buttons are easy to hit, and none sits under the notch or the back-gesture edges.
