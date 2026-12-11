@@ -180,7 +180,7 @@ function tinnyGeo() {
 function launchGeo() {
   const g = new GeoBuilder();
   hull(g, 0.45, 0.4, 8.9, 2.8, 1.2, 0xf4f4f0);
-  hull(g, 0.45, -0.1, 8.95, 2.84, 0.2, 0x2a4a8a);                                             // the waterline stripe
+  hull(g, 0.45, 0.9, 8.95, 2.84, 0.16, 0x2a4a8a);                                             // a stripe along the sheer (up where the hull is full beam)
   g.add(new THREE.BoxGeometry(2.6, 1.4, 2.2), mat(0.8, 1.6, 0), 0xf4f4f0);                    // wheelhouse
   g.add(new THREE.BoxGeometry(2.62, 0.5, 2.24), mat(0.8, 1.8, 0), 0x26323c);
   g.add(new THREE.CylinderGeometry(0.06, 0.06, 2.2, 5), mat(0.4, 3.3, 0), 0xd8d8d0);          // aerial

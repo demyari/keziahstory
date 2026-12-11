@@ -327,7 +327,7 @@ export const AREA_STUFF = {
   },
   konbini: {
     name: 'Konbini', body: ['box', 3.4, 1.6, 2.6], smash: { J: 700, bits: [22, [0xbfe3ea, WHITE, 0x1e8a4a, 0x2a62c8, 0xe8c21a], 0.22, 4] }, fx: 'glass', flam: 9, snd: 'glass',
-    parts: [X('rboxs', 0xf2f2ee, 0, 1.6, 0, 6.8, 3.2, 5.2), B(0x2a62c8, 0, 3.0, 0, 6.9, 0.3, 5.3), B(0x1e8a4a, 0, 2.75, 0, 6.9, 0.2, 5.3), B(0xbfe3ea, 0, 1.3, 2.62, 5.4, 2.1, 0.04),
+    parts: [X('rboxs', 0xf2f2ee, 0, 1.6, 0, 6.8, 3.2, 5.2), X('rboxs', 0x2a62c8, 0, 3.0, 0, 6.9, 0.3, 5.3), X('rboxs', 0x1e8a4a, 0, 2.75, 0, 6.9, 0.2, 5.3), B(0xbfe3ea, 0, 1.3, 2.62, 5.4, 2.1, 0.04),
       B(WHITE, 2.4, 0.5, 2.9, 0.8, 1.0, 0.5), B(0x2a62c8, -2.6, 0.6, 2.85, 0.9, 1.2, 0.4), B(0xe8c21a, 0, 3.25, 2.66, 3.0, 0.35, 0.04)],
     award: aw('konbini', 500, 'Through the konbini! Onigiri everywhere', 'Konbini demolished', true), awards: { clang: aw('konbiniKnock', 40, 'Rattled the konbini', 'Konbini rattled') },
   },

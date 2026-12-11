@@ -7,20 +7,23 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { canopyGeo, insideBlob, TRUNK_TOP, TREE_SPECIES, trunkGeo } from '../js/world/props/flora.js';
 import { sceneryModel, sceneryParts } from '../js/render/scenery3d.js';
-import { SHAPES, stuffGeo } from '../js/world/props/stuff.js';
+import { SHAPES, stuffGeo, LEVELLED } from '../js/world/props/stuff.js';
+import { ROAM_POOL, FILL_POOL } from '../js/world/props/roam.js';
+import { ROAM_KITS } from '../js/world/props/kits.js';
 import { STUFF } from '../js/world/props/stuffData.js';
 
 const lerp = (a, b, t) => a + (b - a) * t;
 const at = (w, t) => [lerp(w.a[0], w.b[0], t), lerp(w.a[1], w.b[1], t), lerp(w.a[2], w.b[2], t)];
 
 /** Is (x, y, z) inside foliage part f (canopy units: xz in H*w, y in H)? */
-function inside(f, [x, y, z]) {
+function inside(f, [x, y, z], s = 1) {
   const dx = x - f.c?.[0], dz = z - f.c?.[2];
   switch (f.kind) {
-    case 'blob': return insideBlob(f, x, y, z);
+    case 'blob': return insideBlob(f, x, y, z, s);
     case 'whorl': {
       // a cone from the rim (at y, at least 0.72 r out) up to the tip at y + h; closed, its underside rises to y + 0.22 h
-      const q = Math.hypot(dx, dz) / (0.72 * f.r);
+      // (conservative: a rim point is at least 0.72 r out, and a 4-point rim's sides come in to cos 45° of that)
+      const q = Math.hypot(dx, dz) / (0.51 * f.r);
       if (q > 1) return false;
       const lo = f.c[1] + (f.closed ? 0.22 * f.h * (1 - q) : -0.25 * f.h), hi = f.c[1] + f.h * (1 - q);
       return y >= lo && y <= hi;
@@ -30,7 +33,7 @@ function inside(f, [x, y, z]) {
       if (y < R[0][0] - 0.03 || y > f.top) return false;
       for (let k = 0; k < R.length; k++) {
         const [y1, r1] = R[k], [y2, r2] = R[k + 1] || [f.top, 0];
-        if (y <= y2) return d <= 0.78 * (y <= y1 ? r1 : lerp(r1, r2, (y - y1) / (y2 - y1)));
+        if (y <= y2) return d <= 0.63 * (y <= y1 ? r1 : lerp(r1, r2, (y - y1) / (y2 - y1)));   // (0.78 r at least, and 5 sides)
       }
       return false;
     }
@@ -38,7 +41,7 @@ function inside(f, [x, y, z]) {
       const R = [[f.apex, 0], ...f.rings], d = Math.hypot(x, z);
       for (let k = 0; k < R.length - 1; k++) {
         const [y1, r1] = R[k], [y2, r2] = R[k + 1];
-        if (y <= y1 && y >= y2) return d <= lerp(r1, r2, (y1 - y) / (y1 - y2));
+        if (y <= y1 && y >= y2) return d <= 0.85 * lerp(r1, r2, (y1 - y) / (y1 - y2));
       }
       return false;
     }
@@ -76,7 +79,8 @@ function checkTree(name, wood, foliage, inFol, reach) {
   }
   assert.ok(len >= reach, `${name}: only ${len.toFixed(3)} of wood inside the foliage (want ${reach})`);
   foliage.forEach((f, i) => {
-    const ok = on.some((w) => { for (let s = 0; s <= 20; s++) if (inFol(f, at(w, s / 20))) return true; return false; });
+    // (into the lump, not grazing it: a lump is lumpy, 0.85 of its radius is inside its skin)
+    const ok = on.some((w) => { for (let s = 0; s <= 20; s++) if (inFol(f, at(w, s / 20), 0.85)) return true; return false; });
     assert.ok(ok, `${name}: foliage ${i} (${f.kind || 'puff'} at ${JSON.stringify(f.c)}) has no wood in it: it floats`);
   });
 }
@@ -94,15 +98,60 @@ test('every tree: the trunk and limbs reach into the crown, and no lump of folia
     const top = TRUNK_TOP[sp] ?? S.trunkFrac;
     const trunk = { a: [0, 0, 0], b: [0, top, 0], r0: rt * 1.4, r1: rt };
     checkTree(sp, [trunk, ...wood], foliage, inside, 0.08);
-    // the trunk (or a limb joined to it) starts low enough: wood from at or below trunkFrac - 0.06 (the trunk from 0)
+    // (the bridge: the trunk is wood from the ground, so from below trunkFrac - 0.06, up past trunkFrac into the leaves)
     assert.ok(top >= S.trunkFrac, `${sp}: the drawn trunk stops below its solid part`);
     g.dispose();
   }
 });
 
-test('the trunk: six sides, flared at the root, rings at 0, 0.35 and 1, no more than 24 triangles', () => {
+test('every tree is wound outward (bark and leaves are drawn one-sided): limbs, lumps and whorls', () => {
+  for (const sp of Object.keys(TREE_SPECIES)) {
+    const g = canopyGeo(sp), p = g.attributes.position, { wood, foliage } = g.userData;
+    const face = (t) => {
+      const i = t * 3, a = [p.getX(i), p.getY(i), p.getZ(i)], b = [p.getX(i + 1), p.getY(i + 1), p.getZ(i + 1)], c = [p.getX(i + 2), p.getY(i + 2), p.getZ(i + 2)];
+      const e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+      return { m: [(a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3], top: Math.max(a[1], b[1], c[1]),
+        w: [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]] };
+    };
+    for (const w of wood) for (let t = w.t0; t < w.t1; t++) {
+      // out from the limb's axis
+      const { m, w: n } = face(t), ab = [w.b[0] - w.a[0], w.b[1] - w.a[1], w.b[2] - w.a[2]], L2 = ab[0] ** 2 + ab[1] ** 2 + ab[2] ** 2;
+      const s = ((m[0] - w.a[0]) * ab[0] + (m[1] - w.a[1]) * ab[1] + (m[2] - w.a[2]) * ab[2]) / L2, q = at(w, s);
+      assert.ok(n[0] * (m[0] - q[0]) + n[1] * (m[1] - q[1]) + n[2] * (m[2] - q[2]) > 0, `${sp}: a limb face is wound inward`);
+    }
+    for (const f of foliage) {
+      if (f.t1 == null) continue;
+      for (let t = f.t0; t < f.t1; t++) {
+        const { m, w: n, top } = face(t);
+        if (f.kind === 'blob') assert.ok(n[0] * (m[0] - f.c[0]) + n[1] * (m[1] - f.c[1]) + n[2] * (m[2] - f.c[2]) > 0, `${sp}: a lump face is wound inward`);
+        // a whorl: the faces up to its tip look up, the closed underneath looks down
+        else assert.ok(Math.abs(top - (f.c[1] + f.h)) < 0.02 ? n[1] > 0 : n[1] < 0, `${sp}: a whorl face is wound the wrong way`);
+      }
+    }
+    g.dispose();
+  }
+});
+
+test('no trunk ends open in the air: its top (it has no cap) is inside the leaves, or under a cap of bark', () => {
+  const bad = [];
+  for (const sp of Object.keys(TREE_SPECIES).filter((k) => !TREE_SPECIES[k].bush)) {
+    const S = TREE_SPECIES[sp], g = canopyGeo(sp), { foliage, wood, caps = [] } = g.userData;
+    const wide = S.w || 1, Hm = (S.h[0] + S.h[1]) / 2, rt = 0.68 * S.trunkR / (Hm * wide), top = TRUNK_TOP[sp] ?? S.trunkFrac;
+    const pts = [[0, top, 0]];
+    for (let i = 0; i < 6; i++) pts.push([Math.cos(i / 6 * 6.283) * rt, top, Math.sin(i / 6 * 6.283) * rt]);
+    // (a fan of fronds is flat leaves out from a hub: it covers nothing, so it does not count here)
+    const covered = (p) => foliage.some((f) => f.kind !== 'fan' && inside(f, [p[0], p[1] + 0.01, p[2]])) || caps.some((c) => Math.abs(c.y - top) < 0.01 && c.r >= rt)
+      || wood.some((w) => gap(w, p) < -1e-4);   // (inside a wider piece of wood: a nīkau's crownshaft)
+    const open = pts.filter((p) => !covered(p)).length;
+    if (open) bad.push(`${sp} (${open} of 7 points, top ${top})`);
+    g.dispose();
+  }
+  assert.deepEqual(bad, [], `trunk tops open in the air: ${bad.join(', ')}`);
+});
+
+test('the trunk: six-sided and flared at the root, rings at 0, 0.35 and 1 (three points at the top), 21 triangles', () => {
   const g = trunkGeo(), p = g.attributes.position, ys = new Set();
-  assert.ok(p.count / 3 <= 24, String(p.count / 3));
+  assert.equal(p.count / 3, 21);
   let rBot = 0, rTop = 0;
   for (let i = 0; i < p.count; i++) {
     const y = +p.getY(i).toFixed(3), r = Math.hypot(p.getX(i), p.getZ(i));
@@ -132,9 +181,9 @@ test('the pine-like trees are closed whorls with a spire; the crowns grow from t
 });
 
 test('scenery trees (scenery3d): boughs reach every puff; within 300 triangles; 1 m tall', () => {
-  const puff = (f, [x, y, z]) => {
+  const puff = (f, [x, y, z], s = 1) => {
     const r = Array.isArray(f.r) ? f.r : [f.r, f.r, f.r];
-    return ((x - f.c[0]) / r[0]) ** 2 + ((y - f.c[1]) / r[1]) ** 2 + ((z - f.c[2]) / r[2]) ** 2 < 0.6 ** 2;
+    return ((x - f.c[0]) / r[0]) ** 2 + ((y - f.c[1]) / r[1]) ** 2 + ((z - f.c[2]) / r[2]) ** 2 < (0.6 * s) ** 2;
   };
   for (const id of ['pohutukawa', 'cabbageTree', 'punga']) {
     const parts = sceneryParts(id);
@@ -212,7 +261,7 @@ test('the tub (a bathtub, a barrow tray) has ends: looking out of it along z or 
   g.dispose();
 });
 
-test('the upgraded props: built from bevelled shapes, sound, and no bigger than they were', () => {
+test('the upgraded props: built from bevelled shapes, sound and outward, within 400 triangles', () => {
   const UP = ['caravan', 'iceCreamVan', 'vintageTractor', 'tankerCab', 'keiTruck', 'snowmobile', 'dinghy', 'wheelieBin', 'bbq', 'kennel',
     'chickenCoop', 'beehive', 'gardenShed', 'wheelbarrow', 'piano', 'portaloo', 'chillyBin', 'hayBale', 'woolBale', 'container', 'fridge',
     'tv', 'bathtub', 'couch', 'mattress', 'futonPile', 'petrolPump', 'vendingMachine', 'konbini', 'tollBooth', 'vinylHouse'];
@@ -222,22 +271,33 @@ test('the upgraded props: built from bevelled shapes, sound, and no bigger than 
     assert.ok(T, k);
     assert.ok(T.parts.some((p) => BEVEL.has(p[0])), `${k} has no bevelled part`);
     const g = stuffGeo(T);
-    sound(k, g);
+    assert.ok(sound(k, g) > 0, `${k}: inside out`);
     assert.ok(g.attributes.position.count / 3 <= 400, `${k}: ${g.attributes.position.count / 3} triangles`);
     g.dispose();
   }
 });
 
-test('stuffGeo hides only what is inside: a box in a box goes, a sticker on a side stays, the base of a still thing goes', () => {
+test('stuffGeo hides only what is inside: a box in a box goes, a sticker on a side stays, every base stays', () => {
   const tris = (parts, extra = {}) => { const g = stuffGeo({ parts, ...extra }); const n = g.attributes.position.count / 3; g.dispose(); return n; };
   const big = ['box', 0x888888, 0, 0.5, 0, 1, 1, 1];
-  // still: 12 - 2 on the ground; a box wholly inside adds nothing
-  assert.equal(tris([big]), 10);
-  assert.equal(tris([big, ['box', 0x444444, 0, 0.5, 0, 0.5, 0.5, 0.5]]), 10);
+  // a box wholly inside adds nothing; the base stays (on a slope it shows)
+  assert.equal(tris([big]), 12);
+  assert.equal(tris([big, ['box', 0x444444, 0, 0.5, 0, 0.5, 0.5, 0.5]]), 12);
   // a thin panel standing on the +x side faces out (it is seen): all of it but the two triangles against the side
-  assert.equal(tris([big, ['box', 0x444444, 0.505, 0.5, 0, 0.01, 0.4, 0.4]]), 10 + 10);
-  // a thing that moves shows its underside
-  assert.equal(tris([big], { mass: 50 }), 12);
+  assert.equal(tris([big, ['box', 0x444444, 0.505, 0.5, 0, 0.01, 0.4, 0.4]]), 12 + 10);
   // a bevelled part sticking out of a box keeps what is outside it
-  assert.ok(tris([big, ['rbox', 0x444444, 0, 1.2, 0, 0.6, 0.6, 0.6]]) > 10);
+  assert.ok(tris([big, ['rbox', 0x444444, 0, 1.2, 0, 0.6, 0.6, 0.6]]) > 12);
+  // the base goes only for a kind that always stands on a level bench
+  const lev = (parts) => { const g = stuffGeo({ parts }, true); const n = g.attributes.position.count / 3; g.dispose(); return n; };
+  assert.equal(lev([big]), 10);
+});
+
+test('the kinds whose base is left out always stand on a level bench: a box body, and never dealt out loose', () => {
+  const loose = new Set([...Object.keys(ROAM_POOL), ...Object.keys(FILL_POOL)]);
+  for (const k of Object.values(ROAM_KITS)) for (const p of [k.pool, k.fill]) for (const t of Object.keys(p || {})) loose.add(t);
+  for (const t of LEVELLED) {
+    assert.ok(STUFF[t], t);
+    assert.equal(STUFF[t].body && STUFF[t].body[0], 'box', `${t}: a bench needs a box body`);
+    assert.ok(!loose.has(t), `${t} is dealt out loose, on the slope: its base shows`);
+  }
 });

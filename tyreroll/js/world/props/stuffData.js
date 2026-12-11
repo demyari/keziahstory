@@ -65,12 +65,12 @@ export const STUFF = {
   },
   bbq: {
     name: 'Barbecue', mass: 35, body: ['box', 0.5, 0.5, 0.3], fire: [0.5, 0.7, 0.8], snd: 'clang',
-    parts: [X('archBox', 0x2a2a2e, 0, 0.78, 0, 0.55, 0.36, 0.9, 0, Math.PI / 2, 0), B(STEEL, 0, 0.62, 0, 0.8, 0.04, 0.45), B(0x2a2a2e, -0.4, 0.3, 0, 0.05, 0.6, 0.5), B(0x2a2a2e, 0.4, 0.3, 0, 0.05, 0.6, 0.5), C(0x8a3a2a, 0.15, 0.96, 0, 0.03, 0.14, 0, 0, 1.57), C(0x8a3a2a, -0.1, 0.96, 0.08, 0.03, 0.14, 0, 0, 1.57)],
+    parts: [X('rbox', 0x2a2a2e, 0, 0.75, 0, 0.9, 0.3, 0.55), B(STEEL, 0, 0.92, 0, 0.8, 0.04, 0.45), B(0x2a2a2e, -0.4, 0.3, 0, 0.05, 0.6, 0.5), B(0x2a2a2e, 0.4, 0.3, 0, 0.05, 0.6, 0.5), C(0x8a3a2a, 0.15, 0.96, 0, 0.03, 0.14, 0, 0, 1.57), C(0x8a3a2a, -0.1, 0.96, 0.08, 0.03, 0.14, 0, 0, 1.57)],
     spill: [6, [0x8a3a2a, 0x6a2a1a], 0.1, 4], award: aw('bbq', 140, 'Wrecked the barbie!', 'Barbies wrecked', true),
   },
   kennel: {
     name: 'Dog kennel', body: ['box', 0.5, 0.5, 0.6], smash: { J: 250, bits: PLANKS }, snd: 'wood',
-    parts: [X('rbox', 0xa83a2a, 0, 0.35, 0, 0.9, 0.7, 1.1), P(0x4a4a50, 0, 0.9, 0, 1.0, 0.45, 1.2), B(BLACK, 0, 0.25, 0.56, 0.35, 0.45, 0.02)],
+    parts: [X('rbox', 0xa83a2a, 0, 0.35, 0, 0.9, 0.7, 1.1), P(0x4a4a50, 0, 0.9, 0, 1.0, 0.45, 1.2), B(BLACK, 0, 0.3, 0.56, 0.35, 0.4, 0.02)],
     award: aw('kennel', 150, 'Kennel flattened!', 'Kennels flattened', true),
   },
   chickenCoop: {
@@ -142,12 +142,12 @@ export const STUFF = {
   },
   caravan: {
     name: 'Caravan', body: ['box', 1.1, 1.25, 2.6], smash: { J: 5000, bits: [24, [WHITE, 0xe8dcc0, STEEL, 0x5ab0c8], 0.4, 4] }, snd: 'tin', lift: 0.35,
-    parts: [X('caravanBody', 0xf0ead8, 0, 1.3, 0, 2.2, 1.9, 5.0), B(0x5ab0c8, 0, 1.0, 0, 2.24, 0.25, 4.9), B(0x3a4a5a, 1.11, 1.6, 0.8, 0.02, 0.6, 1.2), B(0x3a4a5a, -1.11, 1.6, -0.6, 0.02, 0.6, 1.2), W(BLACK, 0, 0.35, 0.3, 0.35, 2.3), B(STEEL, 0, 0.45, -3.0, 0.08, 0.08, 1.1)],
+    parts: [X('caravanBody', 0xf0ead8, 0, 1.3, 0, 2.2, 1.9, 5.0, 0, Math.PI, 0), B(0x5ab0c8, 0, 1.0, 0, 2.24, 0.25, 4.4), B(0x3a4a5a, 1.11, 1.6, 0.8, 0.02, 0.6, 1.2), B(0x3a4a5a, -1.11, 1.6, -0.6, 0.02, 0.6, 1.2), W(BLACK, 0, 0.35, 0.3, 0.35, 2.3), B(STEEL, 0, 0.45, -3.0, 0.08, 0.08, 1.1)],
     award: aw('caravan', 500, 'Caravan destroyed!!', 'Caravans destroyed', true), awards: { clang: aw('caravanRock', 60, 'Rocked the caravan', 'Caravans rocked') },
   },
   portaloo: {
     name: 'Portaloo', mass: 90, body: ['box', 0.55, 1.1, 0.55], fx: 'splat', fxColor: 0x3a8ae8, snd: 'plastic', pop: 4,
-    parts: [X('rbar', 0x2a7ac8, 0, 1.1, 0, 1.1, 1.1, 2.2, Math.PI / 2, 0, 0), B(WHITE, 0, 2.25, 0, 1.2, 0.1, 1.2), B(0x1a5a9a, 0, 1.0, 0.56, 0.8, 1.8, 0.02)],
+    parts: [X('rbar', 0x2a7ac8, 0, 1.1, 0, 1.1, 1.1, 2.2, Math.PI / 2, 0, 0), B(WHITE, 0, 2.25, 0, 1.2, 0.1, 1.2), B(0x1a5a9a, 0, 1.0, 0.56, 0.72, 1.8, 0.02)],
     spill: [8, [0x3a8ae8, WHITE], 0.12, 3], award: aw('portaloo', 250, 'Portaloo down!!', 'Portaloos tipped', true),
   },
   picnicTable: {
@@ -251,7 +251,7 @@ export const STUFF = {
   },
   iceCreamVan: {
     name: 'Ice-cream van', body: ['box', 1.0, 1.15, 2.3], smash: { J: 7000, bits: [24, [WHITE, PINK, 0xf2e0b0, STEEL], 0.4, 4] }, snd: 'jingle', lift: 0.3,
-    parts: [X('archBox', WHITE, 0, 1.25, 0.3, 2.0, 1.9, 3.6), X('rbar', PINK, 0, 0.75, 0, 2.04, 0.3, 4.4), X('vanBody', WHITE, 0, 0.95, -1.9, 2.0, 1.1, 0.9, 0, Math.PI, 0), B(0x3a4a5a, 0, 1.55, -1.52, 1.8, 0.6, 0.05), W(BLACK, 0, 0.33, 1.3, 0.33, 2.1), W(BLACK, 0, 0.33, -1.4, 0.33, 2.1), K(0xf2d090, 0, 2.5, 0.3, 0.25, 0.6, 3.14), S(PINK, 0, 2.85, 0.3, 0.28)],
+    parts: [X('archBox', WHITE, 0, 1.25, 0.3, 2.0, 1.9, 3.6), X('rbar', PINK, 0, 0.75, 0, 2.04, 0.3, 4.4), X('vanBody', WHITE, 0, 0.95, -1.9, 2.0, 1.1, 0.9, 0, Math.PI, 0), B(0x3a4a5a, 0, 1.55, -1.52, 1.3, 0.6, 0.05), W(BLACK, 0, 0.33, 1.3, 0.33, 2.1), W(BLACK, 0, 0.33, -1.4, 0.33, 2.1), K(0xf2d090, 0, 2.5, 0.3, 0.25, 0.6, 3.14), S(PINK, 0, 2.85, 0.3, 0.28)],
     award: aw('iceCreamVan', 500, 'Mr Whippy is no more', 'Ice-cream vans destroyed', true), awards: { clang: aw('vanJingle', 120, 'Rocked the ice-cream van', 'Ice-cream vans rocked') },
   },
   teddy: {
@@ -363,7 +363,7 @@ export const STUFF = {
   },
   tv: {
     name: 'Old telly', body: ['box', 0.35, 0.3, 0.3], smash: { J: 0, bits: [10, [BLACK, GLASS, 0x3a3a3a], 0.14, 3] }, fx: 'sparks', snd: 'glass', mat: { stiffness: 3e4 },
-    parts: [X('rbar', 0x3a3a3a, 0, 0.3, 0, 0.7, 0.6, 0.6, Math.PI / 2, 0, 0), B(0x7a9aa8, 0, 0.32, 0.305, 0.52, 0.42, 0.01), B(STEEL, 0.12, 0.75, 0, 0.02, 0.4, 0.02, 0, 0, 0.4), B(STEEL, -0.12, 0.75, 0, 0.02, 0.4, 0.02, 0, 0, -0.4)],   // (rabbit ears: a rod 2 cm thick needs no round section)
+    parts: [X('rbar', 0x3a3a3a, 0, 0.3, 0, 0.7, 0.6, 0.6, Math.PI / 2, 0, 0), B(0x7a9aa8, 0, 0.32, 0.305, 0.46, 0.42, 0.01), B(STEEL, 0.12, 0.75, 0, 0.02, 0.4, 0.02, 0, 0, 0.4), B(STEEL, -0.12, 0.75, 0, 0.02, 0.4, 0.02, 0, 0, -0.4)],   // (rabbit ears: a rod 2 cm thick needs no round section)
     award: aw('tv', 110, 'Smashed a telly', 'Tellies smashed', true),
   },
   toilet: {
@@ -383,7 +383,7 @@ export const STUFF = {
   },
   mattress: {
     name: 'Mattress', body: ['box', 0.75, 0.16, 1.0], soft: true, bounce: 9, flam: 7, snd: 'boing', burnDown: true,
-    parts: [X('rbar', 0xe8e0d0, 0, 0.16, 0, 1.5, 0.32, 2.0), B(0x9ab0c8, 0, 0.16, 0, 1.46, 0.06, 2.02)],
+    parts: [X('rbar', 0xe8e0d0, 0, 0.16, 0, 1.5, 0.32, 2.0), B(0x9ab0c8, 0, 0.16, 0, 1.54, 0.06, 2.02)],
     award: aw('mattress', 150, 'Mattress bounce!', 'Mattress bounces'),
   },
   // ------------------------------------------------------------------ out on the farm

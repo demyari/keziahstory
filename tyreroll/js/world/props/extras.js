@@ -222,8 +222,8 @@ export class ExtrasSystem {
       g.add(new THREE.CylinderGeometry(0.5, 0.6, 1.2, 6, 1, false).rotateX(Math.PI / 2), mat(0, 0.0, 3.3, 0, 0, Math.PI / 6), 0xd8d8d0);         // cowling
       g.add(new THREE.ConeGeometry(0.24, 0.5, 6, 1, true).rotateX(Math.PI / 2), mat(0, -0.05, 4.1), D);                                         // spinner
       g.add(new THREE.BoxGeometry(11.5, 0.14, 1.7), mat(0, -0.45, 0.6), Y);                          // low wing
-      g.add(new THREE.SphereGeometry(0.5, 6, 3, 0, Math.PI * 2, 0, Math.PI / 2), mat(0, 0.5, 0.4, 0, 0, 0, 0.9, 0.85, 1.6), 0x9ac8e0);         // bubble canopy
-      g.add(new THREE.BoxGeometry(1.0, 0.5, 1.3), mat(0, 0.6, 1.8), Y);                              // the hopper in front of it
+      g.add(new THREE.SphereGeometry(0.5, 6, 3, 0, Math.PI * 2, 0, Math.PI / 2), mat(0, 0.3, 0.4, 0, 0, 0, 0.6, 0.85, 1.6), 0x9ac8e0);         // bubble canopy (its rim inside the fuselage)
+      g.add(new THREE.BoxGeometry(0.8, 0.5, 1.3), mat(0, 0.45, 1.8), Y);                             // the hopper in front of it (sat in the fuselage)
       g.add(new THREE.BoxGeometry(3.8, 0.1, 1.0), mat(0, 0.15, -3.1), Y);                            // tailplane
       const fin = new THREE.ExtrudeGeometry(new THREE.Shape([[-0.55, 0], [0.75, 0], [-0.15, 1.5], [-0.75, 1.5]].map(([z, y]) => new THREE.Vector2(z, y))), { depth: 0.1, bevelEnabled: false });
       g.add(fin.translate(0, 0, -0.05).rotateY(-Math.PI / 2), mat(0, 0.15, -3.3), Y);               // swept fin (its leading edge raked back)

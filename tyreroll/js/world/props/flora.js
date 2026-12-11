@@ -57,8 +57,8 @@ export const TREE_SPECIES = {
  */
 export const TRUNK_TOP = {
   pine: 0.98, macrocarpa: 0.76, pohutukawa: 0.66, totara: 0.86, poplar: 0.8, willow: 0.85, nikau: 0.86, kowhai: 0.9,
-  apple: 0.74, manuka: 0.76, ponga: 0.89, sugi: 0.97, bamboo: 0.9, momiji: 0.74, kaki: 0.76, rhododendron: 0.74,
-  deodar: 0.97, alder: 0.84, beech: 0.76, kanuka: 0.8,
+  apple: 0.74, manuka: 0.76, ponga: 0.88, sugi: 0.92, bamboo: 0.9, momiji: 0.74, kaki: 0.76, rhododendron: 0.74,
+  deodar: 0.94, alder: 0.84, beech: 0.76, kanuka: 0.8,
 };
 
 const WOODY = { mu: 0.6, restitution: 0.2, stiffness: 8.0e5, damping: 6.0e3 };
@@ -167,7 +167,7 @@ class Leafy {
   constructor() {
     this.pos = []; this.col = []; this.nor = []; this.flw = []; this.freq = [30, 30, 30];
     // what the tree is made of, kept for the tests (flora-visuals.test.mjs): wood [{ a, b, r0, r1 }], foliage [{ kind, c, ... }]
-    this.wood = []; this.foliage = [];
+    this.wood = []; this.foliage = []; this.caps = [];
   }
   tri(a, b, c, ca, cb, cc, na, nb, nc, fa = NOFLOWER, fb = NOFLOWER, fc = NOFLOWER) {
     this.pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
@@ -193,7 +193,7 @@ class Leafy {
       g.setAttribute('aSpeck', new THREE.Float32BufferAttribute(sp, 3));
     }
     g.computeBoundingSphere();
-    g.userData.wood = this.wood; g.userData.foliage = this.foliage;
+    g.userData.wood = this.wood; g.userData.foliage = this.foliage; g.userData.caps = this.caps;
     return g;
   }
 }
@@ -258,7 +258,8 @@ function crown(L, K) {
     /** a lumpy ball: centre, radii, 0 (20 faces), 0.5 (32) or 1 (60), how lumpy, how flat underneath, yaw, how tufty (0..1) */
     blob(cx, cy, cz, rx, ry, rz, d = 0, jit = 0.13, flat = 0.35, yaw = rng.range(0, 6.283), spike = 0) {
       const dirs = icoDirs(d), seen = new Map(), cs = Math.cos(yaw), sn = Math.sin(yaw), pts = [];
-      L.foliage.push({ kind: 'blob', c: [cx, cy, cz], r: [rx, ry, rz], flat });
+      const rec = { kind: 'blob', c: [cx, cy, cz], r: [rx, ry, rz], flat, t0: L.triangles };
+      L.foliage.push(rec);
       for (const q of dirs) {
         const key = `${Math.round(q[0] * 50)},${Math.round(q[1] * 50)},${Math.round(q[2] * 50)}`;
         let v = seen.get(key);
@@ -271,17 +272,20 @@ function crown(L, K) {
         pts.push({ p: [cx + x * v.k * rx, cy + y * v.k * ry, cz + z * v.k * rz], fw: v.fw, t: clamp01(0.5 + q[1] * 0.6) });
       }
       for (let i = 0; i < pts.length; i += 3) face(pts[i], pts[i + 1], pts[i + 2]);
+      rec.t1 = L.triangles;
     },
     /** one whorl of a conifer: a ragged skirt hanging from a point, closed underneath */
     whorl(cx, y, cz, r, h, n = 6, droop = 0.25, closed = true) {
       const a0 = rng.range(0, 6.283), rim = [];
-      L.foliage.push({ kind: 'whorl', c: [cx, y, cz], r, h, closed });
+      const rec = { kind: 'whorl', c: [cx, y, cz], r, h, closed, t0: L.triangles };
+      L.foliage.push(rec);
       for (let i = 0; i < n; i++) {
         const a = a0 + (i + rng.range(-0.25, 0.25)) / n * 6.283, k = r * rng.range(0.72, 1.18);
         rim.push({ p: [cx + Math.cos(a) * k, y - h * droop * rng.next(), cz + Math.sin(a) * k], t: 0.25 });
       }
       const top = { p: [cx, y + h, cz], t: 1 }, under = { p: [cx, y + h * 0.22, cz], t: 0 };
       for (let i = 0; i < n; i++) { const p = rim[i], q = rim[(i + 1) % n]; face(top, q, p); if (closed) face(under, p, q); }
+      rec.t1 = L.triangles;
     },
     /** a spindle (a Lombardy poplar): rings [y, r] from the bottom up, then a point */
     spindle(rings, top, n = 6) {
@@ -351,16 +355,19 @@ function crown(L, K) {
 
 /** A limb from a to b, r0 thick at a and r1 at b (bark: round, lit as wood; five-sided unless told otherwise). */
 function limb(L, a, b, r0, r1, col, n = 5) {
-  L.wood.push({ a, b, r0, r1 });
+  const rec = { a, b, r0, r1, t0: L.triangles };
+  L.wood.push(rec);
   const ax = vnorm(vsub(b, a)), ref = Math.abs(ax[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
   const u = vnorm(vcross(ax, ref)), v = vcross(ax, u);
   const ring = (c, r) => { const o = []; for (let i = 0; i < n; i++) { const t = i / n * 6.283, d = [u[0] * Math.cos(t) + v[0] * Math.sin(t), u[1] * Math.cos(t) + v[1] * Math.sin(t), u[2] * Math.cos(t) + v[2] * Math.sin(t)]; o.push({ p: [c[0] + d[0] * r, c[1] + d[1] * r, c[2] + d[2] * r], n: d }); } return o; };
   const A = ring(a, r0), B = ring(b, r1), c0 = vmul(col, 0.8), c1 = col;
   for (let i = 0; i < n; i++) {
     const j = (i + 1) % n;
-    L.tri(A[i].p, B[i].p, B[j].p, c0, c1, c1, A[i].n, B[i].n, B[j].n);
-    L.tri(A[i].p, B[j].p, A[j].p, c0, c1, c0, A[i].n, B[j].n, A[j].n);
-  }
+    // (wound so that the outside is the front: the bark is drawn one-sided, and a limb wound the other way showed its
+    // far inside walls, Phase 5 review)
+    L.tri(A[i].p, B[j].p, B[i].p, c0, c1, c1, A[i].n, B[j].n, B[i].n);
+    L.tri(A[i].p, A[j].p, B[j].p, c0, c0, c1, A[i].n, A[j].n, B[j].n);
+  }  rec.t1 = L.triangles;
 }
 
 /**
@@ -420,6 +427,20 @@ export function canopyGeo(species) {
   const rt = S.trunkR ? 0.68 * S.trunkR / (((S.h[0] + S.h[1]) / 2) * wide) : 0.01;
   // a fork off the trunk (drawn up into the crown, TRUNK_TOP) out to a blob the trunk does not reach
   const fork = (y0, tip, r0 = rt * 0.75, r1 = rt * 0.35) => limb(L, [0, y0, 0], tip, r0, r1, bark, 3);
+  // a cap of bark on a trunk whose top is out in the air (the trunk is an open tube, trunkGeo): a low three-sided
+  // pyramid whose base takes in the whole top of the trunk (4 triangles, drawn only on the kinds that need it)
+  const cap = (y) => {
+    const R = 2.1 * rt, b = [0, 1, 2].map((i) => [Math.cos(i / 3 * 6.283 + 0.5) * R, y - 0.004, Math.sin(i / 3 * 6.283 + 0.5) * R]);
+    const apex = [0, y + 0.012, 0], c0 = vmul(bark, 0.8);
+    const put = (p, q, r, out) => {
+      const n = vnorm(vcross(vsub(q, p), vsub(r, p)));
+      if (n[0] * out[0] + n[1] * out[1] + n[2] * out[2] >= 0) L.tri(p, q, r, c0, c0, bark, n, n, n);
+      else L.tri(p, r, q, c0, bark, c0, vmul(n, -1), vmul(n, -1), vmul(n, -1));
+    };
+    for (let i = 0; i < 3; i++) { const p = b[i], q = b[(i + 1) % 3]; put(p, q, apex, [p[0] + q[0], 0.2, p[2] + q[2]]); }
+    put(b[0], b[1], b[2], [0, -1, 0]);
+    L.caps.push({ y, r: R / 2 });
+  };
   // speckle: how big a clump of leaf (and a flower) is, as a fraction of the tree's height
   const speckle = (size) => { L.freq = [wide / size, 1 / size, wide / size]; };
   speckle(0.03);
@@ -532,7 +553,8 @@ export function canopyGeo(species) {
       // scrubby and upright on a few thin stems, tufty, dusted with white flower
       const c = C({ col: 0x36462a, hi: 0x74864c, y0: 0.34, y1: 1.02, C: [0, 0.45, 0], kf: 0.42, fleck: [0xf6f2e6, 0.7, 0.34] });
       speckle(0.022);
-      // (stems from the foot, Phase 5: the trunk up the middle into the head, and a second out into the side clump)
+      // (several stems from the foot, Phase 5: the trunk up the middle, and two more out into the head and the side clump)
+      limb(L, [0.012, 0.0, 0], [0.07, 0.62, 0.03], 0.014, 0.007, bark, 3);
       limb(L, [-0.012, 0.0, 0], [-0.1, 0.5, -0.07], 0.014, 0.008, bark, 3);
       c.blob(0.02, 0.7, 0, 0.19, 0.28, 0.18, 0.5, 0.12, 0.2, 0.4, 0.35);
       c.blob(-0.1, 0.52, -0.07, 0.15, 0.14, 0.14, 0, 0.13, 0.3, 1.1, 0.25);
@@ -547,6 +569,7 @@ export function canopyGeo(species) {
           [0.03, 0.13, 0.11, 0], [-sa, 0, ca], f0, f1, 0.4);
       }
       L.foliage.push({ kind: 'fan', c: [0, 0.85, 0], R: 0.45 });      // (down to tf - 0.03: the trunk runs up into it, TRUNK_TOP)
+      cap(TRUNK_TOP.ponga);                                        // (the trunk's top stands up among the fronds)
       for (let i = 0; i < 5; i++) {
         const a = i * 1.26 + 0.5, ca = Math.cos(a), sa = Math.sin(a);
         blade(L, [[ca * 0.02, 0.85, sa * 0.02], [ca * 0.07, 0.66 + rng.range(-0.04, 0.04), sa * 0.07]], [0.07, 0], [-sa, 0, ca], dead, vmul(dead, 0.75), 0.15);
@@ -556,6 +579,7 @@ export function canopyGeo(species) {
     case 'deadTree': {
       // a grey snag: what is left of the limbs, and a broken top
       const g = bark, br = (a, b, r0, r1) => limb(L, a, b, r0, r1, g, 3);
+      cap(S.trunkFrac);                                            // (the snag's broken-off top)
       br([0, 0.76, 0], [0.03, 1.0, -0.06], 0.024, 0.005);
       br([0, 0.52, 0], [0.17, 0.82, 0.03], 0.02, 0.007);
       br([0.1, 0.7, 0.02], [0.25, 0.75, -0.06], 0.01, 0.003);
@@ -619,11 +643,13 @@ export function canopyGeo(species) {
       const c = C({ col: 0x1e3624, hi: 0x4e6e3e, y0: 0.3, y1: 1.0, C: [0, 0.62, 0], kf: 0.42 });
       // (lean: a forest is two thousand of these)
       c.spindle([[0.3, 0.02], [0.42, 0.09], [0.6, 0.1], [0.8, 0.06], [0.95, 0.02]], 1.02, 5);
+      cap(TRUNK_TOP.sugi);                                         // (the spire is thinner than the trunk up there)
       break;
     }
     case 'bamboo': {
       // a clump of culms leaning out, feathery leaf at the tops
       const f0 = hexc(0x4e7a2a), f1 = hexc(0xa8c060), cane = hexc(0x8aa04a);
+      cap(TRUNK_TOP.bamboo);                                       // (the middle cane's top: no leaves over it)
       for (let i = 0; i < 7; i++) {
         const a = i / 7 * TAU + rng.range(-0.3, 0.3), lean = rng.range(0.04, 0.12), top = rng.range(0.82, 1.0);
         const b = [Math.cos(a) * 0.04, 0, Math.sin(a) * 0.04], t = [Math.cos(a) * (0.04 + lean), top, Math.sin(a) * (0.04 + lean)];
@@ -661,6 +687,7 @@ export function canopyGeo(species) {
       const c = C({ col: 0x1c3220, hi: 0x4c6a38, y0: 0.4, y1: 1.0, C: [0.1, 0.65, 0], kf: 0.45 });
       // (Phase 5: the leaning leader runs on up into the top pad and out along it; each lower pad has its own limb,
       // ending inside the pad)
+      cap(S.trunkFrac);                                            // (the trunk ends under the pads, in the open)
       limb(L, [0, 0.4, 0], [0.18, 0.865, 0.04], 0.03, 0.018, bark);
       limb(L, [0.18, 0.865, 0.04], [0.33, 0.87, 0.06], 0.018, 0.008, bark, 4);
       limb(L, [0, 0.5, 0], [-0.31, 0.665, -0.05], 0.022, 0.012, bark);
@@ -695,6 +722,7 @@ export function canopyGeo(species) {
       // an open, upright crown of mid green on a pale trunk
       const c = C({ col: 0x34522a, hi: 0x7a9a48, y0: 0.4, y1: 1.0, C: [0, 0.65, 0], kf: 0.38 });
       fork(0.76, [0.1, 0.89, 0.035]);
+      fork(0.46, [-0.13, 0.585, -0.055]);                          // (into the low side lump: the trunk only grazed it)
       c.blob(0, 0.7, 0, 0.26, 0.26, 0.25, 1, 0.16, 0.3);
       c.blob(0.12, 0.9, 0.04, 0.16, 0.12, 0.15, 0, 0.16, 0.4);
       c.blob(-0.14, 0.58, -0.06, 0.18, 0.13, 0.17, 0, 0.16, 0.4);
@@ -714,7 +742,8 @@ export function canopyGeo(species) {
       // kānuka: a thin, many-stemmed tree with a soft grey-green head
       const c = C({ col: 0x3a4a2c, hi: 0x7a8a5a, y0: 0.45, y1: 1.02, C: [0, 0.65, 0], kf: 0.42, fleck: [0xf2efe2, 0.3, 0.3] });
       speckle(0.022);
-      // (stems from the foot, Phase 5: the trunk up the middle into the head, and a second ending inside the side clump)
+      // (several stems from the foot, Phase 5: the trunk up the middle, two more ending inside the head and the side clump)
+      limb(L, [0.01, 0.0, 0], [0.06, 0.74, 0.02], 0.012, 0.006, bark, 3);
       limb(L, [-0.01, 0.0, 0], [-0.1, 0.62, -0.05], 0.012, 0.007, bark, 3);
       c.blob(0.02, 0.76, 0, 0.22, 0.22, 0.21, 0.5, 0.15, 0.2);
       c.blob(-0.1, 0.64, -0.05, 0.15, 0.12, 0.14, 0, 0.15, 0.3);
@@ -734,12 +763,20 @@ export function canopyGeo(species) {
 // the trunk: one unit tall, six-sided, flared at the root and tapering to 0.34 across at the top (Phase 5: three rings,
 // at 0, 0.35 and 1). No cap: its top is always inside the crown or the wood carried on up out of it (canopyGeo lead).
 export function trunkGeo() {
-  const L = new Leafy(), n = 6, rings = [[0, 0.62, 0.72], [0.35, 0.45, 0.9], [1, 0.34, 1.0]];
-  const P = rings.map(([y, r, k], ri) => { const o = []; for (let i = 0; i < n; i++) { const a = (i + (ri === 1 ? 0.15 : 0)) / n * 6.283, q = k * (i % 2 ? 0.93 : 1); o.push({ p: [Math.cos(a) * r, y, Math.sin(a) * r], n: vnorm([Math.cos(a), ri === 0 ? 0.45 : 0.2, Math.sin(a)]), c: [q, q, q] }); } return o; });
-  for (let k = 0; k < P.length - 1; k++) for (let i = 0; i < n; i++) {
-    const j = (i + 1) % n, a = P[k][i], b = P[k][j], c = P[k + 1][i], d = P[k + 1][j];
-    L.tri(a.p, c.p, d.p, a.c, c.c, d.c, a.n, c.n, d.n);
-    L.tri(a.p, d.p, b.p, a.c, d.c, b.c, a.n, d.n, b.n);
+  // 6-sided from the flared root (y 0) up to the waist (0.35); the top ring (1.0, up inside the crown, or under a cap) has
+  // 3 points, so the band above the waist is 9 triangles, not 12 (21 in all: Kenepuru's 2,779 trunks have no room for
+  // more, Phase 5)
+  const L = new Leafy(), rings = [[0, 0.62, 0.72, 6], [0.35, 0.45, 0.9, 6], [1, 0.34, 1.0, 3]];
+  const P = rings.map(([y, r, k, n], ri) => { const o = []; for (let i = 0; i < n; i++) { const a = (i + (ri === 1 ? 0.15 : 0)) / n * 6.283, q = k * (n === 6 && i % 2 ? 0.93 : 1); o.push({ a, p: [Math.cos(a) * r, y, Math.sin(a) * r], n: vnorm([Math.cos(a), ri === 0 ? 0.45 : 0.2, Math.sin(a)]), c: [q, q, q] }); } return o; });
+  const quad = (a, b, c, d) => { L.tri(a.p, c.p, d.p, a.c, c.c, d.c, a.n, c.n, d.n); L.tri(a.p, d.p, b.p, a.c, d.c, b.c, a.n, d.n, b.n); };
+  for (let i = 0; i < 6; i++) quad(P[0][i], P[0][(i + 1) % 6], P[1][i], P[1][(i + 1) % 6]);
+  // the waist (6) to the top (3): walk both rings round by angle, a triangle at each step (6 + 3 = 9)
+  const A = P[1], B = P[2], ang = (v) => (v.a + 6.283) % 6.283;
+  let i = 0, j = 0;
+  while (i < 6 || j < 3) {
+    const a = A[i % 6], b = B[j % 3], na = ang(A[(i + 1) % 6]) + (i + 1 >= 6 ? 6.283 : 0), nb = ang(B[(j + 1) % 3]) + (j + 1 >= 3 ? 6.283 : 0);
+    if (j >= 3 || (i < 6 && na <= nb)) { const a2 = A[(i + 1) % 6]; L.tri(a.p, b.p, a2.p, a.c, b.c, a2.c, a.n, b.n, a2.n); i++; }
+    else { const b2 = B[(j + 1) % 3]; L.tri(a.p, b.p, b2.p, a.c, b.c, b2.c, a.n, b.n, b2.n); j++; }
   }
   return L.build();
 }
@@ -878,7 +915,9 @@ export class TreeSystem {
     _q.multiply(_q2.setFromAxisAngle(_up, t.rot));
     const w = t.H * (S.w || 1), burnt = t.charred ? 0.8 : 1;
     _p.set(t.x, t.gy - (S.bush ? 0.15 : 0), t.z);
-    _s.set(w * burnt, t.H * (S.bush ? 0.9 : 1) * burnt, w * burnt);
+    // (a burnt tree's crown shrinks sideways, not down: shrunk down, it left the top of the trunk standing out of it,
+    // and the trunk cannot shrink with it, for its collider does not, Phase 5 review)
+    _s.set(w * burnt, t.H * (S.bush ? 0.9 * burnt : 1), w * burnt);
     t.mesh.setMatrixAt(t.inst, _m.compose(_p, _q, _s));
     t.mesh.instanceMatrix.needsUpdate = true;
     if (t.trunkMesh) {

@@ -34,6 +34,12 @@ import { modelGeometry, geoBox } from './modelGeo.js';
 const PARKED = new Set(['caravan', 'vintageTractor', 'iceCreamVan', 'carWreck', 'keiTruck', 'tankerCab', 'tankerTrailer', 'snowmobile']);
 const SHEDS = new Set(['gardenShed', 'glasshouse', 'chickenCoop', 'kennel', 'servoShop', 'konbini', 'container', 'tollBooth', 'vinylHouse',
   'portaloo', 'longDrop', 'lifeguardTower', 'marquee', 'viewTower', 'yatai', 'foodStall', 'bouncyCastle']);
+/**
+ * The kinds that always stand on a level bench of their own (a parked vehicle, a shed), and so never show their base:
+ * stuffGeo leaves it out. Not one that is also dealt out loose each roll, which stands on the slope (flora-visuals.test
+ * checks that none of these is in a roam kit).
+ */
+export const LEVELLED = new Set([...PARKED, ...SHEDS].filter((t) => t !== 'carWreck' && t !== 'keiTruck'));
 // (stood in the road on purpose: their benches level the road under them)
 const ROADSIDE = new Set(['tollBooth']);
 // (the ways a parked thing is nudged off a road: along its sides, then corner-wise)
@@ -219,7 +225,7 @@ function chamferBar(c, top = false) {
 export const STUFF_MODELS = Object.freeze({ roadCone: 'road_cone' });
 /** A type's mesh: its glTF model if it has one and that has loaded, otherwise built from its parts list. */
 export function stuffMesh(type, T) {
-  const own = stuffGeo(T);
+  const own = stuffGeo(T, LEVELLED.has(type));
   const id = STUFF_MODELS[type];
   // (its own proportions, as tall as the built-in one)
   const g = id ? modelGeometry(id, geoBox(own), { copy: { x: 'y', z: 'y' } }) : null;
@@ -231,10 +237,10 @@ export function stuffMesh(type, T) {
 /**
  * Build a type's mesh from its parts list: [shape, colour, x, y, z, sx, sy, sz, rx, ry, rz] (feet on y = 0).
  * Faces nobody can see are left out (Phase 5: they pay for the bevels): a face wholly inside a solid box part, or lying
- * on one of its sides facing into it; and, on a thing that never moves (no mass, never topples), a face flat on the
- * ground facing down.
+ * on one of its sides facing into it; and, on a kind that always stands on a level bench (levelled, LEVELLED), a face
+ * flat on the ground facing down.
  */
-export function stuffGeo(T) {
+export function stuffGeo(T, levelled = false) {
   const g = new GeoBuilder(), solid = [], owner = [];
   for (const p of T.parts) {
     const [shape, col, x = 0, y = 0, z = 0, sx = 1, sy = 1, sz = 1, rx = 0, ry = 0, rz = 0] = p;
@@ -245,18 +251,19 @@ export function stuffGeo(T) {
     // (a box is solid: what is inside it is hidden. Not a paper-thin one: a stripe on a door)
     solid.push(shape === 'box' && sx > 0.02 && sy > 0.02 && sz > 0.02 ? m.clone().invert() : null);
   }
-  hideUnseen(g, solid, owner, !T.mass && !T.topple);
+  // (the base only of a kind that always stands on a level bench: anything else stands on the slope, and its base shows)
+  hideUnseen(g, solid, owner, levelled);
   return g.build();
 }
 
 const _h = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()], _hn = new THREE.Vector3(), _he = new THREE.Vector3(), _hf = new THREE.Vector3();
 /** Take out of builder g the faces nobody can see (stuffGeo). solid[i]: part i's inverse matrix if it is a solid box. */
-function hideUnseen(g, solid, owner, still) {
+function hideUnseen(g, solid, owner, levelled) {
   const P = g.pos, keep = [], e = 1e-3, AX = ['x', 'y', 'z'];
   for (let t = 0; t < owner.length; t++) {
     const i = t * 9;
     let hid = false;
-    if (still && P[i + 1] < 0.02 && P[i + 4] < 0.02 && P[i + 7] < 0.02) {
+    if (levelled && P[i + 1] < 0.02 && P[i + 4] < 0.02 && P[i + 7] < 0.02) {
       // (the face's normal, from its winding, as GeoBuilder.build works it out)
       _h[0].set(P[i + 3] - P[i], P[i + 4] - P[i + 1], P[i + 5] - P[i + 2]); _h[1].set(P[i + 6] - P[i], P[i + 7] - P[i + 1], P[i + 8] - P[i + 2]);
       hid = _hn.crossVectors(_h[0], _h[1]).normalize().y < -0.5;

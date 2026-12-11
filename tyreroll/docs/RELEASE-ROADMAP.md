@@ -132,52 +132,68 @@ no farm fill; the fill and the draw calls at the worst eye; `TRI_BUDGET` 440,000
 
 | Area | Triangles before | after | Fill before | after | Draw calls before | after |
 |---|---|---|---|---|---|---|
-| Awhitu | 428,842 | 434,489 | 21,488 | 19,938 | 432 | 432 |
-| Kumano | 1,679,328 | 1,579,732 | 21,616 | 20,457 | 745 | 745 |
-| Ghandruk | 1,077,670 | 975,198 | 19,008 | 18,012 | 340 | 340 |
-| Kenepuru | 419,651 | 439,345 | 20,093 | 18,852 | 229 | 229 |
+| Awhitu | 428,842 | 435,655 | 21,488 | 20,588 | 432 | 432 |
+| Kumano | 1,679,328 | 1,663,933 | 21,616 | 21,133 | 745 | 745 |
+| Ghandruk | 1,077,670 | 988,491 | 19,008 | 18,741 | 340 | 340 |
+| Kenepuru | 419,651 | 439,751 | 20,093 | 19,352 | 229 | 229 |
 
-(Kumano and Ghandruk were over 440,000 before this phase and still are: the test enforces the budget on Awhitu only.)
-No new draw calls anywhere.
+(Kumano and Ghandruk were over 440,000 before this phase and still are, a little less: the test enforces the budget on
+Awhitu only.) No new draw calls anywhere. Kenepuru has 249 triangles to spare: almost all of its rise (+30.6k before
+other savings) is the new trunk on its 2,779 trees.
 
-- **Trees (flora.js).** The drawn trunk (`trunkGeo`: 6 sides, flared at the root, rings at 0, 0.35 and 1; 24 triangles,
-  was 13) now goes up into the crown: `TRUNK_TOP` per species (the collider still stops at `trunkFrac`, unchanged).
-  Boughs run from the trunk into every side lump: pōhutukawa, macrocarpa, kōwhai (a fork and an upper-centre lump),
-  apple, momiji, kaki, rhododendron, alder, beech, tōtara; black pine (leader into the top pad, a limb into the
-  [0.36, 0.62, 0.12] pad, the low limb ends inside its pad); cabbage tree (5-sided arms to each tuft and a collar under
-  the leaves); mānuka and kānuka (a second stem from the foot into the side clump); ponga and nīkau (the crown starts
-  below the trunk top). Pine and deodar: every tier closed underneath, tiers overlapping, a slender spire as the top
-  tier. Crowns sit lower or are less flat underneath. Big crowns use a 60-face ball (was an 80-face one) so that the
-  bridges cost nothing: canopy triangles per tree went e.g. pōhutukawa 138 → 118, macrocarpa 132 → 112, beech 132 →
-  120, black pine 84 → 110, kōwhai 78 → 98, cabbage 54 → 70, pine 46 → 46. Small trees' boughs are 3-sided.
+- **Trees (flora.js).** The drawn trunk (`trunkGeo`: 6-sided and flared at the root, rings at 0, 0.35 and 1; the top
+  ring, up inside the crown, has 3 points; 21 triangles, was 13) goes up into the crown: `TRUNK_TOP` per species (the
+  collider still stops at `trunkFrac`, unchanged). Boughs run from the trunk into every side lump: pōhutukawa,
+  macrocarpa, kōwhai (a fork and an upper-centre lump), apple, momiji, kaki, rhododendron, alder (into both side
+  lumps), beech, tōtara; black pine (leader into the top pad, a limb into the [0.36, 0.62, 0.12] pad, the low limb ends
+  inside its pad); cabbage tree (5-sided arms to each tuft and a collar under the leaves); mānuka and kānuka (three
+  stems from the foot: the trunk and two more); ponga and nīkau (the crown starts below the trunk top). Pine and
+  deodar: every tier closed underneath, tiers overlapping, a slender spire as the top tier. Where a trunk's top is out
+  in the open (dead tree, black pine, bamboo, ponga, sugi) a 4-triangle cap of bark closes it. Limbs are now wound
+  outward (they always were wound inward and, the bark being one-sided, showed their far inside walls). A burnt tree's
+  crown now shrinks sideways only: shrunk down, it left the trunk standing out of it. Canopy triangles per tree, e.g.
+  pōhutukawa 138 → 118, macrocarpa 132 → 112, beech 132 → 120, black pine 84 → 114, kōwhai 78 → 98, cabbage 54 → 70,
+  alder 120 → 112, pine 46 → 46 (big crowns use a 60-face ball, was 80; small trees' boughs are 3-sided).
 - **Scenery trees (scenery3d.js).** The pōhutukawa has four crooked 5-sided boughs (two pieces each) into the -X, +Z,
-  -Z and top puffs (142 → 222 triangles, 1 m tall). The cabbage tree's forks and the ponga's trunk were checked and
-  already reach their bursts; all three now record their wood and leaves (`sceneryParts`) for the test.
+  -Z and top puffs (142 → 222 triangles, 1 m tall). The cabbage tree's forks and the ponga's trunk already reached
+  their bursts; all three now record their wood and leaves (`sceneryParts`) for the test.
 - **Shapes (stuff.js `SHAPES`).** New: `rbox`/`rboxs` (chamfered box, 44), `rbar` (octagonal bar, 28), `rtop` (20),
   `sleeve` (8), `vanBody` (44), `caravanBody` (52), `boatHull` (pointed bow, V keel, 52), `trough` (an open tub: tapered
-  sides, rim, well and floor, 28), `archBox` (52), `cyl5`. `carBody`/`carCabin` keep one bevel segment (44/28).
-  `stuffGeo` drops faces nobody can see: ones inside another solid box part, and the base of a thing that never moves.
-- **Props.** Caravan, ice-cream van, vintage tractor, tanker cab, kei truck, snowmobile, dinghy; wheelie bin, BBQ (arched
-  hood), kennel, chicken coop, beehive, garden shed, wheelbarrow and bathtub (tubs), piano, portaloo, chilly bin, hay
-  and wool bales, container, fridge, TV, couch, mattress, futon pile, petrol pump, vending machine, konbini, toll booth,
-  vinyl house (one arched tunnel). Letterbox: arched, with a newspaper tube and a flag. Quad: bevelled chassis and
-  fenders, a tapered tank and saddle, a headlamp. Plane: tapered fuselage, cowling and spinner, bubble canopy, swept
-  fin. Turbine nacelle and balloon basket bevelled. Moored boat, feed barge, tinny, launch and yacht: pointed hulls.
-- **To stay in budget**, some things were made cheaper than the first draft: the pine's tiers have one point fewer
-  each (the closed undersides then cost what the open ones did); mānuka and kānuka have two stems from the foot, not
-  three (the trunk is one of them); wool bale and fridge are upright octagonal bars; the TV's rabbit ears are thin
-  boxes, not 7-sided rods; bathtub feet and sandcastle turrets are 5-sided. Before these, Kenepuru measured 452,373.
+  sides, rim, well and floor, 28), `archBox` (52), `cyl5`. `carBody`/`carCabin` keep one bevel segment (44/28), which
+  also changes the car wrecks. `stuffGeo` leaves out faces inside another solid box part, and the base of the kinds
+  that always stand on a level bench (`LEVELLED`: parked vehicles and sheds that are never dealt out loose).
+- **Props.** Caravan (its rounded nose to the towbar), ice-cream van, vintage tractor, tanker cab, kei truck,
+  snowmobile, dinghy; wheelie bin, BBQ, kennel, chicken coop, beehive, garden shed, wheelbarrow and bathtub (tubs),
+  piano, portaloo, chilly bin, hay and wool bales, container, fridge, TV, couch, mattress, futon pile, petrol pump,
+  vending machine, konbini, toll booth, vinyl house (one arched tunnel). Letterbox: arched, on a newspaper tube, with a
+  flag. Quad: bevelled chassis and fenders, a tank and saddle stepping up to the bars, a headlamp. Plane: tapered
+  fuselage, cowling and spinner, a bubble canopy and hopper sat in the fuselage, a swept fin. Turbine nacelle and
+  balloon basket bevelled. Moored boat, feed barge, tinny, launch (a stripe along the sheer) and yacht: pointed hulls.
+- **To stay in budget**, some things are cheaper than the first draft: the pine's tiers have a point fewer each (the
+  closed undersides then cost what the open ones did); the trunk's top ring has 3 points; wool bale and fridge are
+  upright octagonal bars; the TV's rabbit ears are thin boxes, not 7-sided rods; bathtub feet and sandcastle turrets
+  are 5-sided.
 
-Tests: new `tests/flora-visuals.test.mjs` (8): every tree's wood is joined to the trunk, at least 0.08 of it is inside
-the leaves, and every lump of leaves has wood in it (fails with `TRUNK_TOP` emptied: "pine: foliage 4 (whorl) has no
-wood in it"); the scenery boughs reach every puff (fails with the pōhutukawa boughs cut short); the trunk's rings and
-flare; pine/deodar tiers; ponga/nīkau overlap; every new shape is finite, outward and inside its unit box; the tub has
-end walls (fails on the first-draft U-shaped trough, which had none: a bathtub with open ends, seen in a picture);
-the upgraded props use bevelled parts; `stuffGeo` hides only what is inside.
+Review fixes (a separate reviewer, given the code): the letterbox's newspaper tube was scaled on the wrong axes (a
+slab through the post's shelf); limbs were wound inside out (test added, fails on the old winding); trunk tops open to
+the sky on the dead tree, black pine, bamboo, ponga and sugi, and burnt trees' trunks standing out of their crowns
+(test added, fails listing them); the plane's canopy floated over the fuselage; the ice-cream van's windscreen
+corners stood above its roof; the mattress stripe was buried, the caravan stripe stuck out past the bevels, the
+konbini's bands were square on a chamfered body; the BBQ grill was shut inside its hood; the caravan was back to
+front; the quad's saddle faced the wrong way and overlapped the rack; the launch's waterline stripe stuck out under
+the hull; TV screen, portaloo door and kennel door overhung their bodies; the bases of things standing on a slope had
+been left out; mānuka and kānuka were down to two stems; the alder's low lump had no fork; and the test was too
+lenient (leaf shapes now conservative, wood must reach 0.85 of a lump's radius, props must be outward).
 
-Checked: the eight test files named for this phase, 77 of 77 pass. `npm test`: 1102 of 1105 pass; the same 3 fail as
-before this phase (two in `feel.test.mjs`, one in `propsync.test.mjs`). Pictures looked at: every tree species and
-the three scenery trees side by side with the old build, the vehicles, props and big props in a model gallery, and
-in the game the letterbox, quad, plane, turbine and the three boats (0 console errors); `tools/capture.cjs closeups`
-0 errors, 0 warnings. Not checked: frame rate on the Nothing Phone (3a). Walk Kenepuru's bush (the most trees) and
-Kumano's town (the most props), and look for any drop below 60 fps or a hitch when the farm fill packs in.
+Tests: new `tests/flora-visuals.test.mjs` (11): every tree's wood is joined to the trunk, at least 0.08 of it is inside
+the leaves, every lump has wood well inside it; every tree is wound outward; no trunk top is open to the sky; the
+trunk's rings; pine/deodar tiers; ponga/nīkau overlap; the scenery boughs reach every puff; every new shape is finite,
+outward and inside its unit box; the tub has end walls (fails on the first draft's U-shaped trough); the upgraded props
+use bevelled parts and are outward; `stuffGeo` hides only what is inside, and the base only of the levelled kinds,
+none of which is ever dealt out loose.
+
+Checked: see the commit's message for the test counts. Pictures looked at: every tree species and the three scenery
+trees beside the old build, the vehicles, props and big props in a model gallery, and in the game the letterbox, quad,
+plane, turbine and the three boats (0 console errors); `tools/capture.cjs closeups` 0 errors, 0 warnings (before the
+review fixes). Not checked: frame rate on the Nothing Phone (3a). Walk Kenepuru's bush (the most trees) and Kumano's
+town (the most props), and look for any drop below 60 fps or a hitch when the farm fill packs in.
