@@ -18,6 +18,8 @@
 //   shell.setRampButton(pos | null, model) / setFinger(pos | null)
 //   shell.banner(text, sub)                the 1.5 s rank-up banner
 //   shell.handleBack() -> bool
+//   (1.35) the Main Menu over the live hill: setView(state, { menu: true }); buttons call onMenuPlay, onMenuShed,
+//   onMenuMaps, onMenuDaily, onMenu1v1, onMenuSettings; the HUD's Menu button calls onMenu
 // Every control is at least 48 x 48 CSS px, touch-action: manipulation, inside the safe-area insets. No tables, no
 // range inputs. Only transform and opacity animate.
 
@@ -33,6 +35,7 @@ const MAP_SVG = '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="tr
 const SHARE_SVG = '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M18 16a3 3 0 0 0-2.4 1.2L8.9 13.5a3 3 0 0 0 0-3l6.7-3.7A3 3 0 1 0 15 5a3 3 0 0 0 .1.8L8.4 9.5a3 3 0 1 0 0 5l6.7 3.7A3 3 0 1 0 18 16z"/></svg>';
 const REPLAY_SVG = '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M12 5V2L7 6l5 4V7a5 5 0 1 1-5 5H5a7 7 0 1 0 7-7z"/></svg>';
 const WRENCH_SVG = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M21 6.5a5 5 0 0 1-6.6 4.7l-8 8a2 2 0 0 1-2.8-2.8l8-8A5 5 0 0 1 17.5 3l-3 3 .5 3 3 .5z"/></svg>';
+const MENU_SVG = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="4" y="5" width="16" height="2.6" rx="1.3" fill="currentColor"/><rect x="4" y="10.7" width="16" height="2.6" rx="1.3" fill="currentColor"/><rect x="4" y="16.4" width="16" height="2.6" rx="1.3" fill="currentColor"/></svg>';
 const FINGER_SVG = '<svg viewBox="0 0 120 170" width="120" height="170" aria-hidden="true"><path class="sh-finger-arc" d="M60 150 C 60 110, 62 70, 60 20" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-dasharray="2 12"/><path d="M52 26 L60 10 L68 26" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><g class="sh-finger-hand"><path d="M54 120 v-34 a6 6 0 0 1 12 0 v22 l14 3 a9 9 0 0 1 7 10 l-3 20 a14 14 0 0 1-14 12 h-10 a14 14 0 0 1-11-6 l-12-17 a6 6 0 0 1 9-8 z" fill="#FFF8EA" stroke="#2A2118" stroke-width="3.5" stroke-linejoin="round"/></g></svg>';
 
 const press = (cls, label, onClick, attrs = {}) => el(`button.${cls}`, { type: 'button', 'aria-label': attrs.aria || null, ...attrs, aria: undefined, onclick: (e) => { e.stopPropagation(); onClick(e); } }, ...[].concat(label).filter((x) => x != null));
@@ -90,11 +93,26 @@ export class Shell {
     this.nextCard = press('sh-next', [this.nextHead, this.nextBar, this.nextList], call('onRankRoad'), { aria: 'Next unlock and missions: open the Rank Road' });
     this.gearBtn = press('sh-round.sh-gear', [svg(GEAR_SVG)], call('onGear'), { aria: 'Settings and missions' });
     this.shedDot = el('span.sh-dot', { hidden: true, 'aria-hidden': 'true' });
-    this.shedBtn = press('sh-pill.sh-btnpill.sh-shed', [el('img.sh-pill-img', { src: art.tyre || '', alt: '', draggable: 'false' }), el('span', { text: 'Shed' }), this.shedDot], call('onShed'), { aria: 'Shed: tyres and rims' });
+    this.shedBtn = press('sh-pill.sh-btnpill.sh-shed', [el('img.sh-pill-img', { src: art.tyre || '', alt: '', draggable: 'false' }), el('span', { text: 'Tyre Shed' }), this.shedDot], call('onShed'), { aria: 'Tyre Shed: tyres, rims, air and weights' });
     this.stanceBtns = ['roll', 'lob', 'frisbee'].map((id) => press('sh-stance-opt', el('span', { text: id === 'roll' ? 'Roll' : id === 'lob' ? 'Lob' : 'Frisbee' }), () => { this.setStance(id); call('onStance', id)(); }, { 'aria-pressed': 'false', 'data-id': id }));
     this.stance = el('div.sh-stance', { role: 'group', 'aria-label': 'How to throw it' }, ...this.stanceBtns);
     this.mapBtn = press('sh-pill.sh-btnpill.sh-map', [svg(MAP_SVG), el('span', { text: 'Map · 1v1' })], call('onMap'), { aria: 'Map and two players' });
     this.bottom = el('div.sh-bottom', {}, this.shedBtn, this.stance, this.mapBtn);
+    // (1.35) the way back to the Main Menu, beside the gear
+    this.menuBtn = press('sh-pill.sh-btnpill.sh-menubtn', [svg(MENU_SVG), el('span', { text: 'Menu' })], call('onMenu'), { aria: 'Main menu' });
+
+    // ---- the Main Menu (1.35): over the live hill, the camera circling it ----
+    const item = (id, label, sub, cls = '') => press(`sh-menu-item${cls}`, [el('b', { text: label }), sub ? el('small', { text: sub }) : null], call(id), { 'data-menu': id });
+    this.menuDaily = item('onMenuDaily', 'DAILY CHALLENGE', 'One spot, one tyre, a new one every day');
+    this.mainMenu = el('section.sh-mainmenu', { role: 'dialog', 'aria-label': 'Main menu', hidden: true },
+      el('div.sh-menu-word', { 'aria-hidden': 'true' }, el('span.sh-word-1', { text: 'TYRE ROLL' }), el('span.sh-word-2', { text: 'Awhitu' })),
+      el('div.sh-menu-list', {},
+        item('onMenuPlay', 'PLAY', 'To the launch pad: aim, drag the ramp, flick', '.is-play'),
+        item('onMenuShed', 'TYRE SHED', 'Tyres, rims, air and weights'),
+        item('onMenuMaps', 'MAPS & SPOTS', 'Awhitu, Kenepuru, Kumano, Ghandruk'),
+        this.menuDaily,
+        item('onMenu1v1', '1v1 MULTIPLAYER', 'Room code or quick match with a mate'),
+        item('onMenuSettings', 'SETTINGS', 'Sound, voice, haptics, graphics, career')));
 
     // ---- one-state things ----
     this.wordmark = el('div.sh-wordmark', { 'aria-hidden': 'true' }, el('span.sh-word-1', { text: 'TYRE ROLL' }), el('span.sh-word-2', { text: 'Awhitu' }));
@@ -153,12 +171,14 @@ export class Shell {
     this.tuneBox.append(this.dials.pressure.el, this.dials.balance.el);
     this.shedCount = el('span.sh-shed-count');
     this.shedCard = el('section.sh-card.sh-shedcard', { hidden: true, 'aria-label': 'Shed' },
-      el('div.sh-shed-top', {}, press('sh-round.sh-back', '←', call('onShedClose'), { aria: 'Back to the pad' }), this.shedCats, this.shedTuneBtn),
+      el('div.sh-shed-top', {}, this.shedCats, this.shedTuneBtn),
       el('div.sh-shed-main', {},
         press('sh-round.sh-arrow', '‹', call('onShedCycle', -1), { aria: 'Previous' }),
         el('div.sh-shed-info', {}, el('div.sh-shed-name', {}, this.shedTitle, this.shedCount), this.shedPerk, this.shedStats),
         press('sh-round.sh-arrow', '›', call('onShedCycle', 1), { aria: 'Next' })),
-      this.tuneBox, this.shedCta);
+      this.tuneBox,
+      // (1.35: the way out, beside the main button, always: the tabs get the top row to themselves)
+      el('div.sh-shed-foot', {}, press('sh-pill.sh-btnpill.sh-shed-back', [el('span', { text: '← Back to Hill' })], call('onShedClose'), { aria: 'Back to the hill' }), this.shedCta));
 
     // ---- the ridge overlook: a top bar, and the labels of the signposts ----
     this.biomes = el('div.sh-seg.sh-biomes', { role: 'tablist', 'aria-label': 'Places' });
@@ -181,7 +201,7 @@ export class Shell {
     this.endIcons = el('div.sh-end-icons', {},
       press('sh-round', [svg(SHARE_SVG)], call('onShare'), { aria: 'Share a postcard' }),
       press('sh-round', [svg(REPLAY_SVG)], call('onReplay'), { aria: 'Watch the best bit again' }),
-      press('sh-round.sh-end-shed', [el('img.sh-pill-img', { src: art.tyre || '', alt: '', draggable: 'false' })], call('onEndShed'), { aria: 'Shed' }));
+      press('sh-pill.sh-btnpill.sh-end-shed', [el('img.sh-pill-img', { src: art.tyre || '', alt: '', draggable: 'false' }), el('span', { text: 'Tyre Shed' })], call('onEndShed'), { aria: 'Tyre Shed' }));
     this.endShedBtn = this.endIcons.lastChild;
     this.endButtons = el('div.sh-end-buttons', {}, this.endIcons, this.againBtn);
     this.endCard = el('section.sh-card.sh-endcard', { hidden: true, 'aria-label': 'Run over' },
@@ -197,8 +217,8 @@ export class Shell {
     this.roadScrim.style.pointerEvents = 'none';
     this.roadOpen = false;
 
-    this.root.append(this.rampChip, this.wordmark, this.finger, this.rankPill, this.nextCard, this.gearBtn, this.dist, this.pops, this.bottom, this.rampBtn, this.rampsToggle,
-      this.overBar, this.overHint, this.pinLayer, this.shedCard, this.endCard, this.toastEl, this.bannerEl, this.roadScrim, this.roadCard, this.gearScrim, this.gearCard);
+    this.root.append(this.rampChip, this.wordmark, this.finger, this.rankPill, this.nextCard, this.gearBtn, this.menuBtn, this.dist, this.pops, this.bottom, this.rampBtn, this.rampsToggle,
+      this.overBar, this.overHint, this.pinLayer, this.shedCard, this.endCard, this.mainMenu, this.toastEl, this.bannerEl, this.roadScrim, this.roadCard, this.gearScrim, this.gearCard);
     this.setView(SHELL.READY_HILLTOP, {});
   }
 
@@ -213,6 +233,9 @@ export class Shell {
     if (this.root.classList) this.root.classList.toggle('has-next', !!h.nextCard);
     if (!h.nextCard && !h.shedCard && !h.overBar && this.roadOpen) this.closeRoad('state');
     show(this.gearBtn, h.gear);
+    show(this.menuBtn, !!h.menu);
+    this.mainMenu.hidden = !h.mainMenu;
+    if (this.root.classList) this.root.classList.toggle('has-menu', !!h.mainMenu);
     this.shedBtn.hidden = !h.shed; this.stance.hidden = !h.stance; this.mapBtn.hidden = !h.map;
     show(this.bottom, h.shed || h.stance || h.map);
     this.wordmark.classList.toggle('is-off', !h.wordmark);
@@ -445,6 +468,12 @@ export class Shell {
    * model: { cats: [{ id, label }], cat, title, perk, index, count, stats: [{ label, value 1..10 }], cta: { label, kind: 'equip'|'buy'|'locked'|'on', price },
    *          tune: { show, pressure, balance } }
    */
+  /** The Main Menu's daily row: today's spot and tyre (or best today), from main's dailyButton(); null hides it. */
+  setMenuDaily(d) {
+    this.menuDaily.hidden = !d;
+    const small = this.menuDaily.querySelector && this.menuDaily.querySelector('small');
+    if (d && small) small.textContent = d.sub || d.label || '';
+  }
   showShed(m) {
     this.shedCats.replaceChildren(...m.cats.map((c) => press(`sh-seg-opt${c.id === m.cat ? '.is-on' : ''}`, c.label, this._call('onShedCategory', c.id), { role: 'tab', 'aria-selected': String(c.id === m.cat) })));
     this.shedTitle.textContent = m.title;
@@ -460,8 +489,13 @@ export class Shell {
     this.shedCta.disabled = c.kind === 'poor' || c.kind === 'award';
     this.shedCta.className = `sh-btn sh-shed-cta ${c.kind === 'buy' ? 'sh-btn-buy' : c.kind === 'locked' ? 'sh-btn-quiet is-locked' : c.kind === 'poor' || c.kind === 'award' ? 'sh-btn-quiet' : 'sh-btn-go'}`;
     const tune = m.tune || {};
-    this.shedTuneBtn.hidden = !tune.show;
-    if (!tune.show) { this.tuneBox.hidden = true; this.shedCard.classList.remove('is-tuning'); }
+    // (1.35: Air and Weights are tabs of their own; the card shows that one dial)
+    this.shedTuneBtn.hidden = true;
+    const dialOn = m.dial === 'pressure' || m.dial === 'balance';
+    this.tuneBox.hidden = !dialOn;
+    this.dials.pressure.el.hidden = m.dial !== 'pressure'; this.dials.balance.el.hidden = m.dial !== 'balance';
+    this.shedCard.classList.toggle('is-tuning', dialOn);
+    this.shedCard.dataset.cat = m.cat || '';
     if (Number.isFinite(tune.pressure)) this.dials.pressure.set(tune.pressure);
     if (Number.isFinite(tune.balance)) this.dials.balance.set(tune.balance);
   }

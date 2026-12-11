@@ -28,22 +28,24 @@ export const ACTIVE = 3;
 export const STARTER_COINS = 40;
 export const RANK_BANNER_MS = 1500;
 
-/** What each rank opens up (the spec's table, plus the places in between). */
+/**
+ * What each rank opens up. (1.35, the owner's rule: every screen and control (the Shed, Roll / Lob / Frisbee, the
+ * launch ramp, aiming at a spot, 1v1, the daily, Air and Weights) is there from Rank 1, run 0. Ranks only open places
+ * and the better tyres, rims and looks inside the Shed, which show in the lists with "Unlocks at Rank N".)
+ */
 export const UNLOCKS = Object.freeze({
   flick: 1, skyAim: 1, 'area:awhitu': 1,
-  shed: 2, stance: 2,
-  ramps: 3, tapSpot: 3,
-  'area:kenepuru': 4, '1v1': 4,
-  proTune: 5,
+  shed: 1, stance: 1, ramps: 1, tapSpot: 1, '1v1': 1, proTune: 1,
+  'area:kenepuru': 4,
   'area:kumano': 7,
   'area:ghandruk': 10, legendary: 10,
 });
 /** A rank's one-line news for the banner. */
 export const RANK_NEWS = Object.freeze({
-  2: 'The Shed is open · Roll / Lob / Frisbee',
-  3: 'Launch ramps · tap the hill to aim at a spot',
-  4: 'Kenepuru Sound · 1v1 with a mate',
-  5: 'Pro Tune: air pressure and wheel balance',
+  2: 'Tractor Tyre, free in the Shed',
+  3: 'BMX Knobbly, free in the Shed',
+  4: 'Kenepuru Sound',
+  5: 'Whitewall Cruiser, free in the Shed',
   7: 'Kumano Kodō, Japan',
   10: 'Ghandruk, Nepal · gold legendary looks',
 });
@@ -94,11 +96,12 @@ export const MISSIONS = Object.freeze([
   // rank 1: learn the flick
   { id: 'roll100', tier: 1, reward: 10, text: 'Roll 100 m in one throw', ...over('distance', 100, U.m) },
   { id: 'score500', tier: 1, reward: 10, text: 'Score 500 in one throw', ...over('total', 500, U.pts) },
-  { id: 'fence1', tier: 1, reward: 10, text: 'Smash a fence', ...hitsOver(RE.fence, 1) },
   { id: 'throws3', tier: 1, reward: 10, text: 'Throw 3 times', add: () => 1, goal: 3 },
   { id: 'air1', tier: 1, reward: 10, text: 'Get 1 second of air', ...over('air', 1, U.s) },
   { id: 'sheep1', tier: 1, reward: 12, text: 'Bowl over a sheep', ...hitsOver(RE.sheep, 1) },
   { id: 'snap1', tier: 1, reward: 12, text: 'Send it: a full-power snap flick', met: (r) => !!r.snap },
+  // (1.35: not a Rank 1 goal: the map that teaches you has no fences, so it could never be done there)
+  { id: 'fence1', tier: 4, reward: 20, text: 'Smash a fence', ...hitsOver(RE.fence, 1) },
   // rank 2-3: the shed and stances
   { id: 'lob1', tier: 2, reward: 15, text: 'Lob a throw and score 800', met: (r) => r.style === 'lob' && n(r.total) >= 800 },
   { id: 'frisbee1', tier: 2, reward: 15, text: 'Frisbee a tyre 60 m', met: (r) => r.style === 'frisbee' && n(r.distance) >= 60 },
@@ -173,7 +176,11 @@ export function cleanProgress(o) {
   p.sandbox = !!o.sandbox;
   p.oldAreas = !!o.oldAreas;
   p.done = strList(o.done, 200).filter((id) => MISSION.has(id));
-  p.active = strList(o.active, ACTIVE).filter((id) => MISSION.has(id) && !p.done.includes(id));
+  // (a goal saved from before 1.35 that the rank cannot reach yet, "Smash a fence" at Rank 1, is put back in the pool:
+  // fill() draws a goal that can be done in its place)
+  const done = strList(o.doneNow, ACTIVE);
+  const early = (id) => id === 'fence1' && p.rank < MISSION.get(id).tier && !done.includes(id);   // (one already done keeps counting)
+  p.active = strList(o.active, ACTIVE).filter((id) => MISSION.has(id) && !p.done.includes(id) && !early(id));
   p.doneNow = strList(o.doneNow, ACTIVE).filter((id) => p.active.includes(id));
   for (const id of p.active) {
     const c = o.count && o.count[id];
@@ -253,7 +260,7 @@ export function saveProgress(store, p) {
 export function rankFor(what) { return UNLOCKS[what] || 1; }
 /** Is it open? Sandbox opens everything. */
 export function unlocked(p, what) { return !!p && (p.sandbox || p.rank >= rankFor(what) || (p.oldAreas && /^area:/.test(what))); }
-/** First-time flow: before the first throw is over, the screen has no buttons at all. */
+/** First-time flow: before the first throw is over, the flick prompt shows (every button stays: 1.35). */
 export function ftue(p) { return !!p && p.runs === 0 && !p.sandbox; }
 
 function progressText(p, m, done = false) {

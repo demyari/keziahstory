@@ -578,3 +578,23 @@ Budget for pass 2 additions: grass + tracks ≤ 60k triangles and ≤ 4 draw cal
   ready screen, while its handle is shown. The ramp takes the drag before the flick. It never stands in a building, a
   fence or a live tree; a moved ramp that a new aim would swing into one goes back to the spot's own pad. The ready camera sits 3.6 m up and 4.8 m back, and ducks
   under the Toll Road tunnel's roof.
+
+## The Main Menu, nothing behind a rank, and the Shed's four tabs (1.35)
+
+- **Rank never hides a screen or a button.** `UNLOCKS` in `game/progression.js` opens the Shed, the stance chips, the
+  launch ramp, aiming at a spot, 1v1, the daily challenge and Air / Weights at Rank 1, run 0. Ranks open only the later
+  places (Kenepuru 4, Kumano 7, Ghandruk 10) and the better tyres, rims and looks inside the Shed, which show in its
+  lists with "Unlocks at Rank N". `hudFor()` (`ui/shellState.js`) shows rank, gear, Menu, Tyre Shed, stances and Map
+  on the pad from the first run (`HUD_CEILING` 6); the first-run finger prompt shows with them.
+- **No Rank 1 goal needs a fence.** The teaching map has none, so "Smash a fence" is a Rank 4 goal; a career saved
+  before 1.35 with it among its Rank 1 goals has it swapped for one that can be done (`cleanProgress`).
+- **The Main Menu** (`shell.mainMenu`, `section.sh-mainmenu`) is a view over the pad, not a game state: `menuOpen` in
+  `main.js`, flag 256 in `syncShell()`. It opens on a plain launch (not with `?go`, `?shell`, `?daily` or `?menu=0`)
+  and from the HUD's Menu button on the pad or a result card; the touches are off under it and the camera circles the
+  spot. PLAY closes it; TYRE SHED, MAPS & SPOTS, DAILY CHALLENGE and 1v1 close it and open their screen; SETTINGS opens
+  over it. Android Back on the pad opens it; Back on it closes it.
+- **The Shed's tabs**: Tyre, Rim, Air, Weights (and Looks). Air and Weights show the equipped tyre with the pressure or
+  balance dial; Back to Hill sits beside the main button on every tab.
+- **`tools/ui-smoke.cjs`** is the click-through: a cold boot with empty storage to the menu, then the Shed and its tabs,
+  the map and a spot, the pad's buttons, Settings in and out, and a throw to the result card, all with real clicks and a
+  check that each button is on the screen and not covered. It exits 1 on any failure or any page or console error.

@@ -41,8 +41,10 @@ test('exactly three missions are active, always, from a fresh start or any store
 test('completing all three raises the rank by one (to 20 at most) and draws three new ones', () => {
   let p = start();
   const first = [...p.active];
-  const r = recordRun(p, bigRun);
-  assert.deepEqual(r.done.map((d) => d.id).sort(), first.slice().sort());
+  // (Rank 1's goals are roll 100 m, score 500 and throw 3 times: the third throw finishes them)
+  const r1 = recordRun(p, bigRun), r2 = recordRun(r1.p, bigRun), r = recordRun(r2.p, bigRun);
+  assert.equal(r1.rankUp, null); assert.equal(r2.rankUp, null);
+  assert.deepEqual([...r1.done, ...r2.done, ...r.done].map((d) => d.id).sort(), first.slice().sort());
   assert.deepEqual(r.rankUp && [r.rankUp.from, r.rankUp.to], [1, 2]);
   assert.equal(r.p.rank, 2);
   assert.equal(r.p.active.length, ACTIVE);
@@ -91,15 +93,19 @@ test('missions that add up over throws keep count, and say how far along they ar
   assert.ok(recordRun(q, { tyreId: 'b' }).done.some((d) => d.id === 'tyres2'));
 });
 
-test('the unlock table: Shed and stances at 2, ramps and tap-spot at 3, Kenepuru and 1v1 at 4, Pro Tune at 5, Kumano at 7, Ghandruk and legendary at 10', () => {
+test('the unlock table: every screen and control at Rank 1; Kenepuru at 4, Kumano at 7, Ghandruk and legendary at 10', () => {
   const at = (rank, what) => unlocked(cleanProgress({ rank }), what);
-  for (const [what, rank] of [['shed', 2], ['stance', 2], ['ramps', 3], ['tapSpot', 3], ['area:kenepuru', 4], ['1v1', 4], ['proTune', 5], ['area:kumano', 7], ['area:ghandruk', 10], ['legendary', 10]]) {
+  for (const what of ['shed', 'stance', 'ramps', 'tapSpot', '1v1', 'proTune']) {
+    assert.equal(rankFor(what), 1, what);
+    assert.equal(unlocked(cleanProgress({ rank: 1, runs: 0 }), what), true, `${what} open at Rank 1, run 0`);
+  }
+  for (const [what, rank] of [['area:kenepuru', 4], ['area:kumano', 7], ['area:ghandruk', 10], ['legendary', 10]]) {
     assert.equal(rankFor(what), rank, what);
     assert.equal(at(rank - 1, what), false, `${what} locked at ${rank - 1}`);
     assert.equal(at(rank, what), true, `${what} open at ${rank}`);
   }
   assert.equal(at(1, 'flick'), true); assert.equal(at(1, 'skyAim'), true); assert.equal(at(1, 'area:awhitu'), true);
-  assert.equal(UNLOCKS.shed, 2);
+  assert.equal(UNLOCKS.shed, 1);
   assert.equal(unlocked(cleanProgress({ rank: 1, sandbox: true }), 'area:ghandruk'), true, 'Sandbox: unlock all');
 });
 
@@ -134,12 +140,12 @@ test('buying: locked or too dear is refused; a buy keeps the change and costs th
   assert.equal(ownsItem(cleanProgress({ sandbox: true }), mudder), true, 'sandbox owns everything');
 });
 
-test('first-time flow: no buttons at all until the first run is over', () => {
+test('first-time flow: the finger prompt shows, and every button stays (1.35)', () => {
   const p = start();
   assert.equal(ftue(p), true);
   const h = hudFor(SHELL.READY_HILLTOP, { ftue: true, shed: true, stance: true, coldBoot: true });
-  assert.deepEqual([h.rank, h.gear, h.shed, h.stance, h.map, h.rampButton], [false, false, false, false, false, false]);
-  assert.equal(h.finger, true, 'only the finger prompt');
+  assert.deepEqual([h.rank, h.gear, h.menu, h.shed, h.stance, h.map, h.rampButton], [true, true, true, true, true, true, true]);
+  assert.equal(h.finger, true, 'and the finger prompt');
   const after = recordRun(p, { total: 1 }).p;
   assert.equal(ftue(after), false);
   assert.equal(ftue(cleanProgress({ sandbox: true })), false);
@@ -159,9 +165,9 @@ test('stored and read back, cleaned; and part of the progress a code carries and
 
 test('the throw selection: the equipped tyre, its rim, the spot, and Pro Tune only once it is open', () => {
   const picks = cleanPicks({ siteId: 'trig', pressure: 0, balance: 4, ramps: true });
-  const lo = throwSelection(cleanProgress({ rank: 4, equipped: 'roadRadial' }), picks, 'x');
-  assert.deepEqual([lo.tyreId, lo.rimId, lo.siteId, lo.ramps, lo.psi, lo.weights], ['car', 'alloy', 'trig', true, 1, undefined], 'before rank 5: stock air, no lead');
-  const hi = throwSelection(cleanProgress({ rank: 5, equipped: 'roadRadial' }), picks, 'x');
+  // (1.35: Air and Weights are in the Shed from Rank 1)
+  const hi = throwSelection(cleanProgress({ rank: 1, equipped: 'roadRadial' }), picks, 'x');
+  assert.deepEqual([hi.tyreId, hi.rimId, hi.siteId, hi.ramps], ['car', 'alloy', 'trig', true]);
   assert.equal(hi.psi, PRESSURE_PSI[0]);
   assert.deepEqual(hi.weights, { ...BALANCE[4] });
   const ww = throwSelection(cleanProgress({ rank: 5, sandbox: true, equipped: 'whitewall', owned: ['tyre:whitewall'] }), cleanPicks({}), 'x', { tread: 'tread.stock' });
@@ -197,7 +203,8 @@ test('a career starts at Rank 1 under tyreroll_career_v3, whatever the phone did
     assert.equal(old.doneNow.length, 0, '0/3 goals');
     assert.equal(old.equipped, 'roadRadial');
     assert.equal(old.oldAreas, false);
-    for (const a of ['area:kenepuru', 'area:kumano', 'area:ghandruk', 'shed', 'legendary']) assert.ok(!unlocked(old, a), `${a} is not open at Rank 1`);
+    for (const a of ['area:kenepuru', 'area:kumano', 'area:ghandruk', 'legendary']) assert.ok(!unlocked(old, a), `${a} is not open at Rank 1`);
+    assert.ok(unlocked(old, 'shed'), 'the Shed is open at Rank 1');
     assert.equal(old.runs, throws, 'old throws only spare the first-time screen');
     assert.equal(ftue(old), throws === 0);
     if (throws) assert.equal(recordRun(old, { distance: 5 }).starter, 0, 'the starter coins are not paid twice');
@@ -222,7 +229,7 @@ test('rank-up gives the rank its signature tyre free; signature tyres are never 
   assert.equal(ownsItem(p, tractor), false);
   assert.equal(buyItem(p, tractor, 9999), null, 'not for sale');
   assert.ok(isSignature(tractor));
-  const r = recordRun(p, bigRun);
+  const r = recordRun(recordRun(recordRun(p, bigRun).p, bigRun).p, bigRun);
   assert.deepEqual(r.rankUp.award, { id: 'tractorLug', name: 'Tractor Tyre' });
   assert.ok(r.p.owned.includes('tyre:tractorLug'));
   assert.ok(ownsItem(r.p, tractor));
@@ -291,4 +298,22 @@ test('a mission that is done shows its full count, never 0/100 (on the card and 
   assert.equal(missionDoneText('roll100'), '100/100 m');
   assert.equal(missionDoneText('score500'), '500/500');
   assert.equal(missionDoneText('no-such-mission'), '');
+});
+
+// (1.35, the owner: the map that teaches you has no fences, so a Rank 1 goal of smashing one can never be done and the
+// career never gets past Rank 1. No first-rank goal needs a fence, and a career already holding that goal loses it.)
+test('no Rank 1 goal needs a fence: a new career, and one saved with "Smash a fence" in its goals', () => {
+  const fresh = fill(freshProgress());
+  assert.ok(!fresh.active.some((id) => /fence/.test(id)), `a new career's goals: ${fresh.active.join(', ')}`);
+  assert.ok(MISSIONS.filter((m) => m.tier === 1).every((m) => !/fence/i.test(m.id + m.text)), 'no fence goal is drawn at Rank 1');
+  const stuck = cleanProgress({ rank: 1, runs: 12, active: ['roll100', 'score500', 'fence1'], doneNow: ['roll100', 'score500'] });
+  assert.ok(!stuck.active.includes('fence1'), `a saved Rank 1 career: ${stuck.active.join(', ')}`);
+  assert.equal(stuck.active.length, ACTIVE);
+  assert.deepEqual(stuck.doneNow, ['roll100', 'score500'], 'the two goals already done stay done');
+});
+
+test('a saved Rank 1 "Smash a fence" that was already done keeps counting (review 1.35)', () => {
+  const p = cleanProgress({ rank: 1, runs: 5, active: ['roll100', 'fence1', 'score500'], doneNow: ['roll100', 'fence1'] });
+  assert.ok(p.active.includes('fence1'), 'a done goal stays');
+  assert.deepEqual(p.doneNow.slice().sort(), ['fence1', 'roll100'], 'still 2/3');
 });

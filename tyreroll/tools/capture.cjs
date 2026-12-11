@@ -89,7 +89,9 @@ const PHONE_SIZES = [[915, 412], [780, 360], [960, 432], [1280, 720], [640, 360]
     const t0 = Date.now();
     // (autores=0: software drawing here is slow, and the automatic resolution would blur every picture; a query that
     // names autores itself wins)
-    const ar = /(^|&)autores=/.test(query + '&' + (opt.extra || '')) ? '' : '&autores=0';
+    const ar = (/(^|&)autores=/.test(query + '&' + (opt.extra || '')) ? '' : '&autores=0')
+      // (1.35: a plain launch opens on the Main Menu; the scenarios here start on the pad unless they ask for the menu)
+      + (/(^|&)menu=/.test(query + '&' + (opt.extra || '')) ? '' : '&menu=0');
     await page.goto(`${base}/index.html?gfx=${opt.gfx}${ar}${/(^|&)shake=/.test(query) ? '' : '&shake=' + opt.shake}${query ? '&' + query : ''}${opt.extra ? '&' + opt.extra : ''}`);
     await page.waitForFunction(() => window.__tyre && ['title', 'aim', 'run'].includes(window.__tyre.state), null, { timeout: 300000 });
     report.loadMsSoftware = Date.now() - t0;

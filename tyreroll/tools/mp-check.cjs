@@ -185,7 +185,7 @@ const p95 = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s
     const page = await ctx.newPage();
     page.on('pageerror', (e) => errs.push(`${name}: ${e.message}`));
     page.on('console', (m) => { if (m.type() === 'error') errs.push(`${name}: ${m.text()}`); });
-    await page.goto(`${url}/?mp=tab&mpmode=${opt.mode}&gfx=2&lowres${opt.shots ? '' : '&nodraw'}`);
+    await page.goto(`${url}/?mp=tab&mpmode=${opt.mode}&gfx=2&lowres&menu=0${opt.shots ? '' : '&nodraw'}`);
     await page.waitForFunction(() => window.__tyre && window.__tyre.state === 'title', null, { timeout: 90000 });
     return page;
   };

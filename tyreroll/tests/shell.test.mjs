@@ -21,23 +21,35 @@ test('the machine refuses moves that are not allowed', () => {
   assert.equal(m.go(SHELL.READY_HILLTOP), true);          // ROLL AGAIN
   assert.deepEqual(seen, ['READY_HILLTOP>SHED_WORKBENCH', 'SHED_WORKBENCH>READY_HILLTOP', 'READY_HILLTOP>ROLLING_CHASE', 'ROLLING_CHASE>RUN_END_ORBIT', 'RUN_END_ORBIT>READY_HILLTOP']);
 });
-test('never more than five HUD elements, in any state, with everything unlocked', () => {
+test('never more than six HUD elements, in any state (1.35: rank, gear, menu, shed, stance, map)', () => {
   const all = { shed: true, stance: true, overlook: true, coldBoot: true, rampButton: true };
   for (const s of SHELL_STATES) assert.ok(hudCount(hudFor(s, all)) <= HUD_CEILING, s);
-  assert.equal(hudCount(hudFor(SHELL.READY_HILLTOP, all)), 5);
+  assert.equal(HUD_CEILING, 6);
+  assert.equal(hudCount(hudFor(SHELL.READY_HILLTOP, all)), 6);
 });
-test('first-time player: zero buttons, only the finger prompt', () => {
+test('first-time player (1.35): every button is there from run 0, and the finger prompt with them', () => {
   const h = hudFor(SHELL.READY_HILLTOP, { ftue: true, shed: true, stance: true, coldBoot: true });
+  assert.equal(hudCount(h), 6);
+  for (const k of ['rank', 'gear', 'menu', 'shed', 'stance', 'map', 'rampButton', 'nextCard', 'finger']) assert.equal(h[k], true, k);
+});
+test('the Main Menu (1.35): its own buttons over the hill, nothing of the HUD under it; a sheet over it hides it', () => {
+  const h = hudFor(SHELL.READY_HILLTOP, { menu: true, coldBoot: true, ftue: true });
+  assert.equal(h.mainMenu, true);
   assert.equal(hudCount(h), 0);
-  assert.equal(h.finger, true);
-  assert.equal(h.rampButton, false);
+  assert.equal(h.rampButton, false); assert.equal(h.finger, false); assert.equal(h.wordmark, false);
+  assert.equal(hudFor(SHELL.READY_HILLTOP, { menu: true, modal: true }).mainMenu, false);
+  assert.equal(hudFor(SHELL.READY_HILLTOP, {}).mainMenu, false);
+  // the Menu button: on the pad and on a result card, never in two-player
+  assert.equal(hudFor(SHELL.READY_HILLTOP, {}).menu, true);
+  assert.equal(hudFor(SHELL.RUN_END_ORBIT, {}).menu, true);
+  assert.equal(hudFor(SHELL.READY_HILLTOP, { twoPlayer: true }).menu, false);
 });
 test('rolling: only distance and the pause button', () => {
   const h = hudFor(SHELL.ROLLING_CHASE, { shed: true, stance: true });
   assert.deepEqual(Object.keys(h).filter((k) => h[k]).sort(), ['distance', 'gear']);
 });
-test('stance chip only when unlocked; shed and map hidden in two-player', () => {
-  assert.equal(hudFor(SHELL.READY_HILLTOP, { stance: false }).stance, false);
+test('stance chip always on the pad (1.35); shed and map hidden in two-player', () => {
+  assert.equal(hudFor(SHELL.READY_HILLTOP, { stance: false }).stance, true);
   const mp = hudFor(SHELL.READY_HILLTOP, { shed: true, twoPlayer: true });
   assert.equal(mp.shed, false); assert.equal(mp.map, false);
 });

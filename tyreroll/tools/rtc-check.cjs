@@ -51,7 +51,7 @@ function serve() {
     const page = await ctx.newPage();
     page.on('pageerror', (e) => errs.push(`${name}: ${e.message}`));
     page.on('console', (m) => { if (m.type() === 'error' && !/WebSocket|ERR_|Failed to load resource/.test(m.text())) errs.push(`${name}: ${m.text()}`); });
-    await page.goto(`${url}/?brokers=ws://127.0.0.1:${broker.port}&noip&nodraw&gfx=2&lowres`);
+    await page.goto(`${url}/?brokers=ws://127.0.0.1:${broker.port}&noip&nodraw&gfx=2&lowres&menu=0`);
     await page.waitForFunction(() => window.__tyre && window.__tyre.state === 'title', null, { timeout: 90000 });
     return page;
   };

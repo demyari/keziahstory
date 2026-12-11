@@ -25,25 +25,28 @@ export const TRANSITIONS = Object.freeze({
   RUN_END_ORBIT: ['READY_HILLTOP', 'SHED_WORKBENCH', 'ROLLING_CHASE', 'RIDGE_OVERLOOK'],
 });
 
-/** The most floating controls READY_HILLTOP may ever show (spec: a strict 5-element HUD ceiling). */
-export const HUD_CEILING = 5;
+/** The most floating controls READY_HILLTOP may ever show: rank, gear, Menu, Shed, stance and map (1.35: Menu added). */
+export const HUD_CEILING = 6;
 
 /**
  * Which overlay elements show, for a state and what the player has unlocked.
- * f: { ftue (first run, nothing but the finger prompt), shed, stance, overlook, coldBoot (wordmark still up), twoPlayer,
- *      watching (two-player: their go) }
- * The five HUD slots are rank, gear, shed, stance and map; everything else is a card or a label that belongs to one
- * state only.
+ * f: { ftue (first run: the finger prompt shows too), overlook, coldBoot (wordmark still up), twoPlayer, watching
+ *      (two-player: their go), rampButton (false: no launch-ramp controls in this mode: two-player, the daily),
+ *      modal (the 1v1 lobby is up), menu (the Main Menu is up) }
+ * The six HUD slots are rank, gear, menu, shed, stance and map; everything else is a card or a label that belongs to
+ * one state only. (1.35, the owner's rule: no navigation is ever hidden by the first run or by rank; the shed and stance
+ * flags of older callers are ignored.)
  */
 export function hudFor(state, f = {}) {
   const ready = state === SHELL.READY_HILLTOP;
   const ftue = !!f.ftue;
   const out = {
-    rank: ready && !ftue,
-    gear: !ftue && state !== SHELL.SHED_WORKBENCH && state !== SHELL.RIDGE_OVERLOOK,
-    shed: ready && !ftue && !!f.shed && !f.twoPlayer,
-    stance: ready && !ftue && !!f.stance,
-    map: ready && !ftue && f.overlook !== false && !f.twoPlayer,
+    rank: ready,
+    gear: state !== SHELL.SHED_WORKBENCH && state !== SHELL.RIDGE_OVERLOOK,
+    menu: (ready || state === SHELL.RUN_END_ORBIT) && !f.twoPlayer,
+    shed: ready && !f.twoPlayer,
+    stance: ready,
+    map: ready && f.overlook !== false && !f.twoPlayer,
     wordmark: ready && !!f.coldBoot,
     finger: ready && ftue,
     distance: state === SHELL.ROLLING_CHASE || !!f.watching,
@@ -51,19 +54,21 @@ export function hudFor(state, f = {}) {
     overBar: state === SHELL.RIDGE_OVERLOOK,
     pins: state === SHELL.RIDGE_OVERLOOK,
     endCard: state === SHELL.RUN_END_ORBIT,
-    rampButton: ready && !ftue && !!f.rampButton,
+    rampButton: ready && f.rampButton !== false,
     // (1.33: the next-unlock card under the rank pill: always up on the pad, first run included; not a HUD slot, gone
     // the moment the tyre is away)
     nextCard: ready && !f.watching,
   };
   // (a sheet of its own over the pad, the 1v1 lobby: nothing of the shell under it can be tapped, review 1.31)
-  if (f.modal) for (const k of ['rank', 'gear', 'shed', 'stance', 'map', 'wordmark', 'finger', 'rampButton', 'nextCard']) out[k] = false;
+  // (the Main Menu over the hill, 1.35: its own buttons only; Settings opens over it)
+  if (f.modal || f.menu) for (const k of ['rank', 'gear', 'menu', 'shed', 'stance', 'map', 'wordmark', 'finger', 'rampButton', 'nextCard']) out[k] = false;
+  out.mainMenu = !!f.menu && !f.modal;
   return out;
 }
 
-/** How many of the five HUD slots a hudFor() answer uses (never more than HUD_CEILING). */
+/** How many of the six HUD slots a hudFor() answer uses (never more than HUD_CEILING). */
 export function hudCount(h) {
-  return ['rank', 'gear', 'shed', 'stance', 'map'].reduce((n, k) => n + (h[k] ? 1 : 0), 0);
+  return ['rank', 'gear', 'menu', 'shed', 'stance', 'map'].reduce((n, k) => n + (h[k] ? 1 : 0), 0);
 }
 
 export class ShellMachine {
