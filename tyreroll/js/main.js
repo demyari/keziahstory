@@ -37,7 +37,7 @@ import { Workbench, SpotPins, studioHide, studioShow } from './render/shellProps
 import { SettingsModal, returnStateOf, inputModeFor, guard } from './ui/settingsModal.js';
 import { recordRun, spotMedal } from './game/records.js';
 import { loadProgress, saveProgress, checkParams, recordThrow, unlocked, ftue, canAffordCosmetic, shedTyre, SHED_TYRES } from './game/progression.js';
-import { shedModel, shedApply, shedTabId, freshShedView } from './game/shedBench.js';
+import { shedModel, shedApply, shedTabId, freshShedView, benchKey } from './game/shedBench.js';
 import { loadPicks, savePicks, throwSelection } from './game/selection.js';
 import { AboutSection } from './ui/aboutSection.js';
 import { throwsFromText, LEARN_THROWS } from './game/learning.js';
@@ -1085,7 +1085,7 @@ function shedShow(sound = true) {
   // the wheel on the axle: built again only when it is another wheel
   const spec = m.spec;
   if (spec) {
-    const key = `${spec.name}|${spec.sizeIndex}|${spec.rimId}|${JSON.stringify(spec.visual && [spec.visual.tyreColor, spec.visual.sidewallColor, spec.visual.brand, spec.visual.rimPaint, spec.visual.treadArt])}|${JSON.stringify(m.selection.look)}|${spec.mass.toFixed(2)}|${JSON.stringify(spec.model)}|${modelIds().length}`;   // (and again once late models arrive)
+    const key = benchKey(spec, m.selection.look, modelIds().length);   // (not on an Air slider drag; again once late models arrive)
     if (key !== shedView.key) {
       shedView.key = key;
       const old = bench.mount(buildWheelMesh(spec), spec.outerRadius);
@@ -1158,6 +1158,7 @@ function leaveStudio() {
 function closeShed() {
   if (state !== 'shed') return;
   shedView.trying = null;         // (a look tried on and not bought never goes onto the hill)
+  savePicks(safeStore, picks);    // (an Air slider dragged and let go after the Shed shut: the pressure thrown is the one kept)
   leaveStudio();
   if (mpFlow) { const f = mpFlow; f.onGarageNext(throwSelection(prog, picks, (site || terrain.launchSites[0]).id, wallet.look)); return; }
   goReady(false);       // (a cut back to the pad, as the way in was a cut: no flight down from the studio)

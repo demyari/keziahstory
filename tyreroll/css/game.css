@@ -671,10 +671,10 @@ html, body { overscroll-behavior: none; }
   border-image-source: url("../assets/ui/btn_primary.webp"); border-image-slice: var(--sh-slice-primary);
   border-image-width: 14px 18px 16px 18px; border-image-repeat: stretch;
   color: #2a1a00; text-shadow: 0 1px 0 rgba(255, 246, 200, 0.6); letter-spacing: 0.02em; }
-.sh-buy-btn { min-height: 56px; padding: 0 6px; font-size: 16px; gap: 4px; }
+.sh-buy-btn { min-height: 64px; padding: 0 6px; font-size: 16px; gap: 4px; }
 .sh-buy-btn .sh-coin-img { width: 20px; height: 20px; }
 .sh-gw-foot-bar { flex: 0 0 auto; padding-top: 6px; border-top: 1.5px dashed rgba(35, 39, 42, 0.25); }
-.sh-shed-back { width: 100%; min-height: 60px; padding: 0 8px; font-size: 18px; font-weight: 900; white-space: normal; line-height: 1.1; text-align: center; }
+.sh-shed-back { width: 100%; min-height: 64px; padding: 0 8px; font-size: 18px; font-weight: 900; white-space: normal; line-height: 1.1; text-align: center; }
 .sh-gw-tab:active, .sh-gw-tab.is-pressed, .sh-chip:active, .sh-chip.is-pressed, .sh-gw-card:active, .sh-gw-card.is-pressed, .sh-swatchcard:active, .sh-swatchcard.is-pressed { transform: translateY(2px); }
 /* a phone held upright: the window over the top, the panel filling the rest */
 @media (orientation: portrait) {
@@ -689,7 +689,7 @@ html, body { overscroll-behavior: none; }
   .sh-gw-tab { min-height: 52px; }
   .sh-gw-tab-ico { width: 22px; height: 22px; }
   .sh-gw-tab-k { font-size: 12.5px; }
-  .sh-shed-back { min-height: 56px; font-size: 17px; }
+  .sh-shed-back { min-height: 64px; font-size: 17px; }
   .sh-gw-foot-bar { padding-top: 4px; }
   .sh-gw-name { font-size: 16px; padding: 4px 10px; }
   .sh-gw-perk { display: none; }

@@ -247,3 +247,40 @@ test('Phase 3: the Shed bench catalogue: every Shed tyre filed under a kind, the
   assert.equal(telemetry(buildWheelSpec('forklift', 'steel', 0))[6].value, 'Solid');
   assert.equal(telemetry(null)[0].value, '—');
 });
+
+// Review of Release Phase 3 (2026-12-11): three things the first build got wrong.
+test('Shed review: the Air slider never rebuilds the wheel; a wooden rim is not called "No rim"; the snap to 1 is inclusive', async () => {
+  const B = await import('../js/game/shedBench.js');
+  const { cleanPicks } = await import('../js/game/selection.js');
+  const { freshProgress } = await import('../js/game/progression.js');
+  const specFor = (sel) => {
+    const fam = buildWheelSpec(sel.tyreId, sel.rimId, sel.sizeIndex, {});
+    return buildWheelSpec(sel.tyreId, sel.rimId, sel.sizeIndex, { pressureKPa: fam.ratedPressureKPa ? fam.ratedPressureKPa * sel.psi : undefined, weights: sel.weights });
+  };
+  const ctx = { prog: freshProgress(), picks: cleanPicks({}), view: null, wallet: null, specFor, mp: null };
+  ctx.view = B.freshShedView(ctx.prog, 'air');
+  // 1. one drag of the slider, end to end: the wheel on the axle (the key that rebuilds it) never changes
+  const keys = new Set();
+  for (let p = 33; p <= 160; p += 3) { assert.ok(B.shedApply(ctx, 'psi', p / 100)); keys.add(B.benchKey(B.shedModel(ctx).spec, null)); }
+  assert.equal(keys.size, 1, `the slider rebuilt the wheel ${keys.size} times`);
+  // ... while another size, rim, look or lead does
+  const k0 = B.benchKey(specFor({ tyreId: 'car', rimId: 'alloy', sizeIndex: 0, psi: 1 }), null);
+  assert.notEqual(B.benchKey(specFor({ tyreId: 'car', rimId: 'alloy', sizeIndex: 1, psi: 1 }), null), k0);
+  assert.notEqual(B.benchKey(specFor({ tyreId: 'car', rimId: 'steel', sizeIndex: 0, psi: 1 }), null), k0);
+  assert.notEqual(B.benchKey(specFor({ tyreId: 'car', rimId: 'alloy', sizeIndex: 0, psi: 1, weights: { kind: 'wobble', amount: 0.5 } }), null), k0);
+  assert.notEqual(B.benchKey(specFor({ tyreId: 'car', rimId: 'alloy', sizeIndex: 0, psi: 1 }), { tread: 'x' }), k0);
+  // 2. the wheelbarrow on the wooden cart wheel: no air, and the Air bench says why in the wheel's own words
+  const barrow = SHED_TYRES.find((t) => t.tyreId === 'wheelbarrow');
+  assert.ok(barrow, 'the wheelbarrow is a Shed tyre');
+  ctx.prog = { ...ctx.prog, equipped: barrow.id, rims: { ...(ctx.prog.rims || {}), [barrow.id]: 'wood' } };
+  const m = B.shedModel(ctx);
+  assert.equal(m.spec.rimId, 'wood', 'the wooden wheel is on');
+  assert.equal(m.psi.on, false);
+  assert.doesNotMatch(m.psi.read, /No rim/, `the wooden wheel is called "${m.psi.read}"`);
+  assert.match(m.psi.read, /Wooden/);
+  assert.notEqual(m.tabs.find((x) => x.id === 'air').value, 'None');
+  // 3. 0.96 and 1.04 are within 0.04 of the usual pressure: they snap
+  ctx.prog = freshProgress();
+  for (const v of [0.96, 1.04]) { B.shedApply(ctx, 'psi', v); assert.equal(ctx.picks.psi, 1, `${v} did not snap`); }
+  B.shedApply(ctx, 'psi', 1.06); assert.equal(ctx.picks.psi, 1.06);
+});

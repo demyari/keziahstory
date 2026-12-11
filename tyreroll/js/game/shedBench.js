@@ -155,6 +155,15 @@ export function shedSelection(prog, picks, view, walletLook) {
 /**
  * Everything the panel draws. ctx: { prog, picks, view, wallet, specFor(selection) -> spec, mp: { garageLabel } | null }.
  */
+/** What the wheel on the axle looks like, as a string: the Shed builds the mesh again only when this changes. Only
+ *  what the mesh is drawn from (tyre, size, rim, look, lead, glTF model); never the name or the air pressure, so a drag
+ *  of the Air slider never rebuilds the wheel (review, 2026-12-11). */
+export function benchKey(spec, look, extra = '') {
+  if (!spec) return '';
+  const v = spec.visual || {};
+  return `${spec.tyreId}|${spec.sizeIndex}|${spec.rimId}|${JSON.stringify([v.tyreColor, v.sidewallColor, v.brand, v.rimPaint, v.treadArt])}|${JSON.stringify(look || null)}|${JSON.stringify(spec.weights || null)}|${JSON.stringify(spec.model || null)}|${extra}`;
+}
+
 export function shedModel(ctx) {
   const { prog, picks, view, wallet } = ctx;
   const t = shedTyre(prog.equipped);
@@ -167,7 +176,9 @@ export function shedModel(ctx) {
   const psi = range ? {
     on: true, value: Math.round(picks.psi * 100), read: `${Math.round(spec.airPressureKPa * KPA_TO_PSI)} psi`,
     usual: `Usual: ${Math.round(range.rated * KPA_TO_PSI)}`, atUsual: Math.abs(picks.psi - 1) < 0.02,
-  } : { on: false, value: Math.round(picks.psi * 100), read: spec && spec.solid ? 'Solid: no air' : 'No rim: no air', usual: '', atUsual: false };
+  } : { on: false, value: Math.round(picks.psi * 100), usual: '', atUsual: false,
+    // (no air: a solid tyre, no rim at all, or a rim that holds none, as the wooden cart wheel)
+    read: spec && spec.solid ? 'Solid: no air' : !rim || rim.id === 'none' ? 'No rim: no air' : `${rim.name}: no air` };
   const kind = WEIGHT_KINDS.find((k) => k.id === picks.weightKind) || WEIGHT_KINDS[0];
   // the Shop: the slot's looks, what each costs or that it is owned or on, and the Buy bar for a try-on
   const slot = SLOTS.find((s) => s.id === view.slot) || SLOTS[0];
@@ -180,7 +191,7 @@ export function shedModel(ctx) {
   const tc = cosmeticById(view.trying);
   const buy = tc ? { id: tc.id, name: tc.name, price: priceOf(tc), short: Math.max(0, priceOf(tc) - coins),
     info: `${(TIERS[tc.tier] || {}).name || ''} · ${priceOf(tc) > coins ? `${(priceOf(tc) - coins).toLocaleString('en-NZ')} more needed` : `you have ${coins.toLocaleString('en-NZ')}`}` } : null;
-  const air = range ? psi.read : spec && spec.solid ? 'Solid' : 'None';
+  const air = range ? psi.read : spec && spec.solid ? 'Solid' : 'No air';
   return {
     tab: view.tab, name: t.name, sizeLabel: size ? size.label : '', perk: t.perk || '', telemetry: telemetry(spec), spec, selection: sel,
     tabs: SHED_TABS.map((x) => ({ ...x, value: x.id === 'tyre' ? t.name : x.id === 'rim' ? (rim ? rim.name : 'None') : x.id === 'air' ? air
@@ -237,7 +248,7 @@ export function shedApply(ctx, kind, value) {
       let v = Number(value);
       if (!Number.isFinite(v)) return null;
       v = clamp(v, PSI_MIN, PSI_MAX);
-      if (Math.abs(v - 1) < 0.04) v = 1;                  // (snaps to the usual pressure)
+      if (Math.abs(v - 1) <= 0.04 + 1e-9) v = 1;         // (snaps to the usual pressure, 0.96 and 1.04 included)
       picks.psi = Math.round(v * 100) / 100; out.picks = true;
       break;
     }

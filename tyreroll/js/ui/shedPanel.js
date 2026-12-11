@@ -108,7 +108,7 @@ export class ShedPanel {
       this.boxes[id] = box;
     }
 
-    this.backBtn = btn('sh-btn.sh-shed-back', el('span', { text: '← Back to Hill' }), () => { const f = this.on.onShedClose; if (f) f(); }, { 'aria-label': 'Back to the hill' });
+    this.backBtn = btn('sh-btn.sh-shed-back', el('span', { text: '← Back to Hill' }), () => { const f = this.on.onShedClose; if (f) f(); });
     this.panel = el('section.sh-shedcard.sh-gw-panel', { 'aria-label': 'Tyre Shed' },
       this.tabBar, ...Object.values(this.boxes), this.buyBar, el('div.sh-gw-foot-bar', {}, this.backBtn));
     this.el = el('div.sh-garage', { hidden: true }, this.preview, this.panel);
@@ -207,8 +207,15 @@ export class ShedPanel {
     this._chips(this.amountRow, 'amount', m.amounts, (a) => a.label, (a) => a.v);
     for (const b of this.amountRow.children) b.disabled = !!(m.amounts[0] && m.amounts[0].off);
     this.amountRow.classList.toggle('is-off', !!(m.amounts[0] && m.amounts[0].off));
-    // Shop
+    // Shop (only while it is the open bench: a tab change renders again, and a drag of the Air slider rebuilds nothing here)
     const sh = m.shop;
+    this.buyBar.hidden = !sh.buy || m.tab !== 'shop';
+    if (m.tab === 'shop') this._shop(sh);
+    this.backBtn.firstChild.textContent = m.back;
+    for (const box of Object.values(this.boxes)) if (box.firstChild && box.firstChild._cue) box.firstChild._cue();
+  }
+
+  _shop(sh) {
     this.coinRead.replaceChildren(el('img.sh-coin-img', { src: BADGE_ART.lugnut, alt: '', draggable: 'false' }), el('b', { text: `${sh.coins.toLocaleString('en-NZ')} Lug-Nuts` }));
     this.ownRead.textContent = `${sh.owned} of ${sh.forSale} owned`;
     this._chips(this.slotRow, 'slot', sh.slots, (s) => s.name);
@@ -233,15 +240,12 @@ export class ShedPanel {
       b.setAttribute('aria-label', `${c.name}, ${c.tierName}. ${c.on ? 'On your tyre.' : c.own ? 'Owned: tap to put it on.' : `${c.price} Lug-Nuts: tap to try it on.`}`);
     }
     const buy = sh.buy;
-    this.buyBar.hidden = !buy || m.tab !== 'shop';
     if (buy) {
       this.buyName.textContent = buy.name;
       this.buyInfo.textContent = buy.info;
       this.buyBtn.replaceChildren(el('img.sh-coin-img', { src: BADGE_ART.lugnut, alt: '', draggable: 'false' }), el('span', { text: `Buy ${buy.price.toLocaleString('en-NZ')}` }));
       this.buyBtn.disabled = buy.short > 0;
     }
-    this.backBtn.firstChild.textContent = m.back;
-    for (const box of Object.values(this.boxes)) if (box.firstChild && box.firstChild._cue) box.firstChild._cue();
   }
 }
 

@@ -66,4 +66,6 @@ test('Release Phase 3: every control in the Workshop styles is at least 48 px, t
   assert.ok(minH('.sh-menu-play') >= 64, 'PLAY is a primary button');
   // and no media query takes them under that
   for (const m of css.matchAll(/(\.sh-(?:chip|menu-card|menu-settings|gw-tab|gw-card|swatchcard|menu-play|shed-back|buy-btn))\s*\{[^}]*min-height:\s*(\d+)px/g)) assert.ok(+m[2] >= 48, `${m[1]} ${m[2]}`);
+  // (the primary actions, PLAY, Buy and Back to Hill, at 64 or more in every rule, phone-on-its-side ones too: CLAUDE.md 20)
+  for (const m of css.matchAll(/(\.sh-(?:menu-play|shed-back|buy-btn))\s*\{[^}]*min-height:\s*(\d+)px/g)) assert.ok(+m[2] >= 64, `${m[1]} ${m[2]}`);
 });

@@ -27,7 +27,7 @@ These do not change between phases. A phase that would break one stops and asks 
 
 - [x] Phase 1: Heavy-Tyre Momentum, Fence Substep Break, Soil Drag & Tyre Sizes
 - [x] Phase 2: Remove Rank/Mission Gates — Unlock All Gameplay + Cosmetics-Only Economy
-- [ ] Phase 3: Tactile Workshop Main Menu, Home Button & Full 5-Bench Tyre Shed Restoration
+- [x] Phase 3: Tactile Workshop Main Menu, Home Button & Full 5-Bench Tyre Shed Restoration
 - [ ] Phase 4: Illustrated Map & Spot Selector Overhaul (Zero 2-Letter Pins + Live Spot Preview)
 - [ ] Phase 5: Connected Tree Canopies/Boughs & Bevelled 3D Prop Silhouettes
 - [ ] Phase 6: Full Regression Suite, Prop Placement Audit & Android APK Sync
@@ -62,3 +62,36 @@ order (smash, then topple). Left as asked: the 0.035 turf cap also applies to sm
 
 Not checked in Phase 1: the game in a browser (no screenshot was taken), and feel or frame rate on the phone.
 Heavier Shed tyres may look bigger in the Shed and on the pad; check that in Phase 3.
+
+### Phase 3 result (2026-12-11)
+
+- **Main Menu.** A Title Board on `panel_frame.webp` (9-slice `98 121 98 121`): the TYRE ROLL wordmark, the tilted
+  hazard Awhitu plate, PLAY on `btn_primary` (80 px) with the tyre and spot it will throw, and the TYRE SHED, MAPS &
+  SPOTS, DAILY CHALLENGE, 1v1 MULTIPLAYER and SETTINGS cards. Every `data-menu` hook is kept. Two columns at 915x412,
+  one board at 390x844.
+- **Home.** The pad's Menu button is now Home, with a house icon (`aria-label` "Home — Main menu").
+- **Shed.** Five benches (`game/shedBench.js` is the model, `ui/shedPanel.js` the view), the 7-bar spec sheet and a
+  sticky Back to Hill. Air is a slider 33..160 psi that snaps to the usual within ±4; Lead is 4 kinds × 3 amounts;
+  Shop is 9 slots with try-on and Buy. `picks.psi` and `picks.weightKind`/`weightAmount` replace `pressure` and
+  `balance`: old saves are migrated, and old balance stops round to the nearest new amount (stop 2 0.12 → 0.05,
+  stop 3 0.3 → 0.2, stop 4 0.35 → 0.5), so a returning player's lead is a little different.
+- **Woolshed.** `Workbench` gains floorboards, a gable wall with a sunlit window, a half-wall, rafters, a pegboard
+  of spanners, two spare tyres and a red compressor with its hose: about 13.8k triangles. `view()` takes the fov the
+  rig really uses (`viewFov`): before that, on a tall screen the wheel sat behind the spec sheet.
+- **Sizes.** `TYRES` holds 18 families with 53 sizes between them, not the 47 the brief gave. The tests count them
+  from `TYRES`, and every size is reachable from a chip.
+- **Heavier tyres (from Phase 1).** In the Shed the wheel takes its size from the spec: Ute Radial R 0.32 m,
+  earthmover R 0.94 m, both inside the preview window at 390x844, 360x800, 412x915 and 915x412. The pad was looked at
+  with the Ute Radial only.
+
+Review fixes (a separate reviewer, given the code): a drag of the Air slider rebuilt the wheel about 42 times,
+because the rebuild key held the name with its psi in it; now `benchKey()` has only what the mesh is drawn from, and
+a whole sweep rebuilds it 0 times. The Shop page is redrawn only while it is open. A wooden cart wheel was called
+"No rim". The snap to the usual pressure left out 0.96 and 1.04. Buy and Back to Hill were 56–60 px, now 64. A
+pressure set while the Shed shut mid-drag was not saved; closing the Shed now saves the picks (checked in the
+browser: set, closed, reloaded, kept).
+
+Checked: `npm test` 1086 of 1089 pass. The 3 that fail (two in `feel.test.mjs`, one in `propsync.test.mjs`) fail the
+same way on 4e56311, before this phase. `tools/ui-smoke.cjs` at 915x412 and 390x844: 0 errors, 0 failed checks;
+the pictures were looked at. Not checked: feel, touch and frame rate on the Nothing Phone (3a); dragging the Air
+slider and opening the Shed are the things to try there.

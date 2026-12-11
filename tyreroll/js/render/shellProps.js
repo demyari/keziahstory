@@ -210,11 +210,10 @@ export class Workbench {
   /**
    * Where the camera stands to look at the wheel, and where it looks (world). The wheel sits in the Shed's open
    * preview window: the left half of a landscape screen (the workshop panel is on the right), the top of a portrait
-   * one (the panel fills the bottom 58 %), between the wheel's name above it and the spec sheet under it. fov: the
-   * camera's vertical field of view in degrees (main.js rig.shell uses 48 in the Shed).
+   * one (the panel fills the bottom 58 %), in the band between the wheel's name (9 % down) and the spec sheet (31 %
+   * down). fov: the vertical field of view the camera really has, in degrees: the rig widens it on a tall screen, so
+   * main.js passes viewFov(48, aspect).
    */
-  /** fov: the vertical fov the camera really has (the rig widens it on a tall screen: pass viewFov(48, aspect)).
-   *  Portrait: the wheel sits in the band between the name (9 % down) and the spec sheet (31 % down). */
   view(eye, look, aspect = 1, fov = 48) {
     const R = this.R || 0.35;
     const t = Math.tan((fov * Math.PI) / 360);
