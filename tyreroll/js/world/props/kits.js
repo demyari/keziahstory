@@ -828,6 +828,31 @@ function layoutGhandruk(P, feats, K, B) {
     if (tree(hh > 300 ? 'rhododendron' : hh > 120 ? (rng.chance(0.5) ? 'alder' : 'deodar') : 'bamboo', x, z, 'hillside', 3, 1.2)) n++;
   }
   for (const h of houses) if (rng.chance(0.4)) { const a = rng.range(0, TAU), d = rng.range(h.w, h.w * 1.6); tree(rng.chance(0.5) ? 'bamboo' : 'alder', h.x + Math.cos(a) * d, h.z + Math.sin(a) * d, 'garden', 2.5); }
+
+  // ---------- last: every 100 m square of land gets at least two things that blow up and eight things in all (CLAUDE.md
+  // 22b and 22c, checked per square: the gorge, the river shingle and the high scrub too). By the ground: drums of fuel and
+  // gas cylinders wherever porters and lodges would leave them, fireworks for the festival on the grass, doko and water drums.
+  const bangs = new Map(), any = new Map(), key = (x, z) => Math.floor((x + 1000) / 100) * 100 + Math.floor((z + 1000) / 100);
+  for (const o of P.stuff.list) {
+    any.set(key(o.x0, o.z0), (any.get(key(o.x0, o.z0)) || 0) + 1);
+    if (o.T.boom || o.T.rocket) bangs.set(key(o.x0, o.z0), (bangs.get(key(o.x0, o.z0)) || 0) + 1);
+  }
+  const BANG_BY = { rock: ['redDrum', 'gasCylinder'], scrub: ['redDrum', 'gasCylinder'], shell: ['redDrum', 'gasCylinder'], sand: ['redDrum', 'gasCylinder'],
+    longGrass: ['redDrum', 'gasCylinder', 'fireworks'], pasture: ['redDrum', 'gasCylinder', 'fireworks'], gravelRoad: ['redDrum'] };
+  const EVERY_BY = {};
+  for (const g of Object.keys(BANG_BY)) EVERY_BY[g] = [...BANG_BY[g], 'waterDrum', 'oilDrum', 'doko', ...(g === 'pasture' ? ['pumpkin', 'milletStack'] : g === 'gravelRoad' ? [] : ['trekkerPack'])];
+  for (let i = 0; i < 20; i++) for (let j = 0; j < 20; j++) {
+    const x0 = -1000 + i * 100, z0 = -1000 + j * 100, k = i * 100 + j;
+    for (const [m, BY, want] of [[bangs, BANG_BY, 2], [any, EVERY_BY, 8]]) {
+      for (let t = 0; t < 160 && (m.get(k) || 0) < want; t++) {
+        const x = x0 + 4 + rng.next() * 92, z = z0 + 4 + rng.next() * 92;
+        if (T.heightAt(x, z) < 0.6) continue;
+        const menu = BY[groundId(x, z)];
+        if (!menu || !menu.length) continue;
+        if (put(rng.pick(menu), x, z, rng.range(0, TAU), { r: 0.6, maxSlope: 1.2 })) { m.set(k, (m.get(k) || 0) + 1); if (m !== any) any.set(k, (any.get(k) || 0) + 1); }
+      }
+    }
+  }
 }
 
 const LAYOUTS = { kumano: layoutKumano, ghandruk: layoutGhandruk };

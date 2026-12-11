@@ -542,3 +542,38 @@ Budget for pass 2 additions: grass + tracks ≤ 60k triangles and ≤ 4 draw cal
       0.45 s, then fades.
   - Kumano and Ghandruk have their own synthesised chase tunes ("Kumano Dash", "Ghandruk Gallop"). They are made
     only when the game goes there, ahead of anything else waiting.
+
+## Plumb-level props, the movable ramp and the country beds (1.34)
+
+- **Benches** (`world/terrain/bench.js`, `Terrain.gradePad`):
+  - Every building, shed and parked vehicle stands level (pitch and roll 0) on a cut-and-fill bench graded into the
+    2 m height grid before the terrain mesh is built. `main.js` builds the props first for this reason.
+  - The bench is the footprint plus 3 m, then a 2.5–4 m quintic apron easing into a bank no steeper than the cap
+    (0.7, or 1.5 × the hill's own slope on steep ground), for at most 26 m.
+  - Left alone: roads and water (except right under the thing), launch spots (12 m), planted trees (`padKeep`) and
+    earlier benches. Within 4 m of anything kept the ground does not move; past that the cut grows by at most the cap
+    per metre, so nothing is left on a ridge or under a step.
+  - Parked things whose bench would reach a road are moved off it, a metre at a time, up to 8 m (`roadUnder`). Toll
+    booths stand in the road on purpose.
+  - The bench is gravel with the micro-relief taken off; its apron is tinted toward clay (`padAt`, `surface.js`).
+  - `ungrade()` puts the hill back, so a second set of props built on the same terrain (the tests' two phones) starts
+    from the same ground.
+- **Footings** (`world/props/footing.js`): timber buildings stand on stilts to 0.35 m below the ground, X-braced where
+  a stilt is over 1.1 m; stone ones on a plinth to 0.5 m below the lowest ground under them; steps and sheep ramps
+  reach the ground. Each records itself in `props.placements`.
+- **Traffic** follows the road's pitch only (roll 0) and no bumper dips into the road. Where a road falls across a
+  bend, the downhill wheels stand off it by that fall. A box coming down over a tyre (normal up) never counts as the
+  tyre hitting it.
+- **Fences**: posts plumb, sunk `EMBED` 0.25 m, re-seated after every bench is cut; wires follow the slope.
+- **Checking it**: `node tools/check-prop-placement.mjs` builds every area and checks:
+  - everything placed is plumb;
+  - no floor is below the highest ground under it, nothing floats, stilts and plinths reach into the ground;
+  - traffic is never leant over or buried;
+  - every launch spot's ground is as the terrain build left it.
+
+  `tests/placement.test.mjs` runs it for each area.
+- **Ghandruk** gets the per-100 m-square filler Kumano has: at least two things that blow up and eight things in all
+  in every square of land (`kits.js`, end of `layoutGhandruk`).
+- **Movable ramp** (`game/rampMove.js`, `input/touchRig.js` `rampHit`): drag the launch ramp along the hillside on the
+  ready screen. The ramp takes the drag before the flick. The ready camera sits 3.6 m up and 4.8 m back, and ducks
+  under the Toll Road tunnel's roof.
