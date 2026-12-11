@@ -216,6 +216,12 @@ town (the most props), and look for any drop below 60 fps or a hitch when the fa
   job copies the same list. `main.js`: no `/boost/i`, every `localStorage` read guarded, no debug flag on.
   `cosmetics.test.mjs` still says "boost" 9 times: that is the test that checks the boosts are gone, left alone.
 
+Review (a separate reviewer, given the code): no bug found. Raised: turf drag now steps at R = 0.35 m (the old
+rule was continuous there), so two near-identical wheels on either side, e.g. a van tyre at 0.349 m and 0.364 m, or a
+road bike (ploughs) and a mountain bike at 0.355 m (capped), roll differently on grass; the size of the step was not
+measured. Left as the brief asked; check it on the phone (item 5 below). The propsync aim at -0.2 already failed
+before this change (Phase 1 moved it), and the test's assertions are all unchanged.
+
 Checked (OBSERVED, in this container):
 
 - `npm test`: **1109 pass, 0 fail** (104 test files; the brief said 114).
@@ -247,6 +253,7 @@ say "version 1.37 (build 43)"):
 3. Tyre Shed: all five benches; drag the Air slider (no stutter); try a Shop look on and buy it.
 4. Maps & Spots: tap through spots quickly, open Possum Run (night comes in), Back puts the pad's day back.
 5. Feel: an earthmover from Trig Hill carries on through the fences and over the paddocks; a car tyre and a road
-   bike on long grass slow as they did in 1.35 (not further than in 1.36).
+   bike on long grass slow as they did in 1.35 (not further than in 1.36); a mountain bike (capped) and a
+   road bike (not capped) on the same grass: say if the difference feels wrong.
 6. Home button, Settings (shake, flashes, vibration, music, effects), and sound comes back after the phone sleeps.
 7. Buttons clear of the notch and of the back-gesture edges, upright and on its side.
