@@ -25,7 +25,7 @@ export const TRANSITIONS = Object.freeze({
   RUN_END_ORBIT: ['READY_HILLTOP', 'SHED_WORKBENCH', 'ROLLING_CHASE', 'RIDGE_OVERLOOK'],
 });
 
-/** The most floating controls READY_HILLTOP may ever show: rank, gear, Menu, Shed, stance and map (1.35: Menu added). */
+/** The most floating controls READY_HILLTOP may ever show: the Lug-Nut pill ('rank'), gear, Menu, Shed, stance and map. */
 export const HUD_CEILING = 6;
 
 /**
@@ -33,7 +33,7 @@ export const HUD_CEILING = 6;
  * f: { ftue (first run: the finger prompt shows too), overlook, coldBoot (wordmark still up), twoPlayer, watching
  *      (two-player: their go), rampButton (false: no launch-ramp controls in this mode: two-player, the daily),
  *      modal (the 1v1 lobby is up), menu (the Main Menu is up) }
- * The six HUD slots are rank, gear, menu, shed, stance and map; everything else is a card or a label that belongs to
+ * The six HUD slots are rank (since Release Phase 2 the Lug-Nut pill: no ranks), gear, menu, shed, stance and map; everything else is a card or a label that belongs to
  * one state only. (1.35, the owner's rule: no navigation is ever hidden by the first run or by rank; the shed and stance
  * flags of older callers are ignored.)
  */
@@ -55,9 +55,8 @@ export function hudFor(state, f = {}) {
     pins: state === SHELL.RIDGE_OVERLOOK,
     endCard: state === SHELL.RUN_END_ORBIT,
     rampButton: ready && f.rampButton !== false,
-    // (1.33: the next-unlock card under the rank pill: always up on the pad, first run included; not a HUD slot, gone
-    // the moment the tyre is away)
-    nextCard: ready && !f.watching,
+    // (Release Phase 2: no missions, so no next-unlock card under the Lug-Nut pill, ever)
+    nextCard: false,
   };
   // (a sheet of its own over the pad, the 1v1 lobby: nothing of the shell under it can be tapped, review 1.31)
   // (the Main Menu over the hill, 1.35: its own buttons only; Settings opens over it)

@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { install } from './lib/fakeDom.mjs';
 import { SettingsModal, SETTINGS_EXITS, RETURN_STATES, returnStateOf, inputModeFor, guard } from '../js/ui/settingsModal.js';
 
-const SETTINGS = ['music', 'voice', 'vibration', 'slingshot', 'graphics', 'sandbox', 'careerReset', 'sfx', 'ambience', 'shake', 'flashes', 'motion', 'textSize', 'turns', 'ramp'];
+const SETTINGS = ['music', 'voice', 'vibration', 'slingshot', 'graphics', 'sfx', 'ambience', 'shake', 'flashes', 'motion', 'textSize', 'turns', 'ramp'];
 
 /** A modal wired to a fake game that records what it did. */
 function rig({ throwOn = null, hideThrows = false, restoreThrows = false } = {}) {
@@ -90,7 +90,7 @@ async function shellRig(on = {}) {
   const s = new Shell({ root, art: {}, on: { onSettingsExit: (mode, why) => calls.push(why), ...on } });
   return { s, dom, calls };
 }
-const model = { missions: [], quick: [{ key: 'music', label: 'Music', options: [['Off', 0], ['On', 1]], value: 1 }], more: [] };
+const model = { quick: [{ key: 'music', label: 'Music', options: [['Off', 0], ['On', 1]], value: 1 }], more: [] };
 
 for (const exit of SETTINGS_EXITS) {
   for (const mode of ['home', 'pause']) {

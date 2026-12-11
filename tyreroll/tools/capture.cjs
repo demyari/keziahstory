@@ -16,8 +16,9 @@
 //   rampaim    drags on the launch ramp and the sky turn the aim; the pad never moves (each steepness level)
 //   cards      the Tyre Shed (each tab, Pro Tune) and the run-end card at portrait and landscape sizes: clipping, ROLL AGAIN
 //   restore    the WebGL context lost and given back: the baked shadows and reflections must come back
-//   career     1.33: Rank 1 with its next-unlock card, the Shed Rank Road, Settings open (Reset Career, Sandbox) and
-//              closed by a tap on the backdrop, and the Shed opened from Kumano's Toll Road (the sky studio)
+//   career     Release Phase 2: the Lug-Nut pill (no rank, no mission card), a tap on it opens the Shed's looks, every
+//              tyre, rim and area open, Settings with no career rows closed by a tap on the backdrop, and the Shed
+//              opened from Kumano's Toll Road (the sky studio)
 //   look=x,y,z,tx,ty,tz   one picture from a camera at x,y,z looking at tx,ty,tz
 //
 // Options
@@ -132,9 +133,9 @@ const PHONE_SIZES = [[915, 412], [780, 360], [960, 432], [1280, 720], [640, 360]
 
   const scenario = {
     async screens() {
-      // the 3D shell (Clean-Slate M1): a returning player at Rank 6 (?rank, ?runs: shown, not stored). Each view
+      // the 3D shell (Clean-Slate M1): a returning player (?runs: shown, not stored). Each view
       // is opened by its own hook, not by clicking through
-      const dir = outDir('screens'), page = await open(opt.size, `rank=6&runs=3&site=${opt.site}&tyre=${opt.tyre}&seed=${opt.seed}`);
+      const dir = outDir('screens'), page = await open(opt.size, `runs=3&site=${opt.site}&tyre=${opt.tyre}&seed=${opt.seed}`);
       await settle(page, 2000); await shot(page, dir, '1-ready'); await checkTargets(page, 'ready');
       await page.evaluate(() => window.__tyre.openShed());
       await settle(page, 1200); await shot(page, dir, '2-shed'); await checkTargets(page, 'shed');
@@ -158,30 +159,53 @@ const PHONE_SIZES = [[915, 412], [780, 360], [960, 432], [1280, 720], [640, 360]
       const dir = outDir('career');
       let page = await open(opt.size, 'runs=4');
       await settle(page, 2500);
-      const card = await page.evaluate(() => { const c = document.querySelector('.sh-next'); return { text: c.innerText, rank: window.__tyre.prog.rank, off: c.classList.contains('is-off') }; });
-      if (card.rank !== 1 || card.off || !/RANK 1 → NEXT: Tractor Tyre \(0\/3 Goals\)/.test(card.text)) report.errors.push('career: the Rank 1 card is not right: ' + JSON.stringify(card));
-      await shot(page, dir, '1-ready-rank1', card.text.split('\n')[0]); await checkTargets(page, 'ready rank 1');
-      await page.evaluate(() => window.__tyre.openRankRoad());
-      await settle(page, 900); await shot(page, dir, '2-rank-road'); await checkTargets(page, 'rank road');
-      await page.evaluate(() => window.__tyre.closeRankRoad());
+      const pill = await page.evaluate(() => { const c = document.querySelector('.sh-lugpill'); return { text: c.innerText.trim(), aria: c.getAttribute('aria-label'), next: !!document.querySelector('.sh-next'), road: !!document.querySelector('.sh-roadcard'), coins: window.__tyre.wallet.credits }; });
+      if (/rank/i.test(pill.text) || pill.aria !== 'Lug-Nuts — open Shed cosmetics' || pill.next || pill.road || pill.text.replace(/,/g, '') !== String(pill.coins)) report.errors.push('career: the Lug-Nut pill is not right: ' + JSON.stringify(pill));
+      await shot(page, dir, '1-ready-lugnuts', JSON.stringify(pill)); await checkTargets(page, 'ready');
+      await page.click('.sh-lugpill');
+      await settle(page, 1200);
+      const looks = await page.evaluate(() => ({ state: window.__tyre.state, cat: document.querySelector('.sh-shedcard').dataset.cat, cta: document.querySelector('.sh-shed-cta').textContent }));
+      if (looks.state !== 'shed' || looks.cat !== 'look') report.errors.push('career: the Lug-Nut pill did not open the Shed on its looks: ' + JSON.stringify(looks));
+      await shot(page, dir, '2-shed-looks', JSON.stringify(looks)); await checkTargets(page, 'shed looks');
+      // every tyre and every rim on it: free, nothing locked
+      const shed = await page.evaluate(() => {
+        const T = window.__tyre, out = { tyres: 0, rims: 0, bad: [] };
+        for (const cat of ['tyre', 'rim']) {
+          T.shedCategory(cat);
+          const n = +((document.querySelector('.sh-shed-count') || {}).textContent || '1/1').split('/')[1] || 1;
+          for (let i = 0; i < n; i++) { const c = document.querySelector('.sh-shed-cta'); if (/RANK|LOCK|BUY/i.test(c.textContent) || c.disabled) out.bad.push(cat + ':' + c.textContent); out[cat + 's']++; T.shedCycle(1); }
+        }
+        T.closeShed(); return out;
+      });
+      if (shed.tyres < 19 || shed.bad.length) report.errors.push('career: a Shed tyre or rim is locked or for sale: ' + JSON.stringify(shed));
+      console.log(`  shed: ${shed.tyres} tyres, ${shed.rims} rims on the Ute Radial, ${shed.bad.length} locked`);
+      await settle(page, 900);
+      await page.evaluate(() => window.__tyre.openOverlook());
+      await settle(page, 1500);
+      const areas = await page.evaluate(() => [...document.querySelectorAll('.sh-biome')].map((b) => ({ name: b.innerText, locked: b.classList.contains('is-locked') })));
+      if (areas.length !== 4 || areas.some((a) => a.locked)) report.errors.push('career: an area is locked: ' + JSON.stringify(areas));
+      await shot(page, dir, '3-overlook-areas', JSON.stringify(areas)); await checkTargets(page, 'overlook');
+      await page.evaluate(() => window.__tyre.closeOverlook());
+      await settle(page, 1500);
       await page.evaluate(() => window.__tyre.openGear('home'));
-      await settle(page, 900); await shot(page, dir, '3-settings-open'); await checkTargets(page, 'settings');
-      const rows = await page.evaluate(() => [...document.querySelectorAll('.sh-gearcard .sh-set-l > span')].map((e) => e.textContent));
-      for (const want of ['Reset Career to Rank 1', 'Sandbox: Unlock Everything']) if (!rows.includes(want)) report.errors.push(`career: Settings has no "${want}" row`);
+      await settle(page, 900); await shot(page, dir, '4-settings-open'); await checkTargets(page, 'settings');
+      const rows = await page.evaluate(() => ({ rows: [...document.querySelectorAll('.sh-gearcard .sh-set-l > span')].map((e) => e.textContent), text: document.querySelector('.sh-gearcard').innerText }));
+      for (const gone of ['Reset Career to Rank 1', 'Sandbox: Unlock Everything']) if (rows.rows.includes(gone)) report.errors.push(`career: Settings still has "${gone}"`);
+      if (/Active missions/i.test(rows.text)) report.errors.push('career: Settings still lists missions');
       // a tap on the backdrop, at its top-left corner (outside the card): closed, and the pad takes touches again
       await page.mouse.click(6, page.viewportSize().height - 6);
       await settle(page, 700);
       const after = await page.evaluate(() => ({ open: !!window.__tyre.shell.gearMode, touch: window.__tyre.touch.mode, scrim: getComputedStyle(document.querySelector('.sh-scrim')).pointerEvents }));
       if (after.open || after.touch !== 'aim') report.errors.push('career: the backdrop did not close Settings: ' + JSON.stringify(after));
-      await shot(page, dir, '4-settings-closed', JSON.stringify(after));
+      await shot(page, dir, '5-settings-closed', JSON.stringify(after));
       await page.close();
-      page = await open(opt.size, 'rank=7&runs=4&site=kmHighway');
+      page = await open(opt.size, 'runs=4&site=kmHighway');
       await settle(page, 2500);
       await page.evaluate(() => window.__tyre.openShed());
       await settle(page, 1500);
       const cam = await page.evaluate(() => { const c = window.__tyre.rig.camera; return { y: +c.position.y.toFixed(1), near: c.near, area: window.__tyre.area }; });
       if (cam.y < 590 || cam.near > 0.08) report.errors.push('career: the Shed camera is not in the sky studio: ' + JSON.stringify(cam));
-      await shot(page, dir, '5-shed-toll-road', JSON.stringify(cam)); await checkTargets(page, 'shed toll road');
+      await shot(page, dir, '6-shed-toll-road', JSON.stringify(cam)); await checkTargets(page, 'shed toll road');
       await page.close();
     },
     // the share picture (the polaroid) after an ordinary run: written as 1-share.png from the game's own canvas
@@ -211,9 +235,9 @@ const PHONE_SIZES = [[915, 412], [780, 360], [960, 432], [1280, 720], [640, 360]
       await page.close();
     },
     // the views 'screens' does not reach: the shed's three categories, the gear card from the run (pause), the
-    // two-player lobby, and a brand-new player's first look (Rank 1: nothing but the tyre)
+    // two-player lobby, and a brand-new player's first look
     async panels() {
-      const dir = outDir('panels'); let page = await open(opt.size, `rank=6&runs=3&site=${opt.site}&tyre=${opt.tyre}&seed=${opt.seed}`);
+      const dir = outDir('panels'); let page = await open(opt.size, `runs=3&site=${opt.site}&tyre=${opt.tyre}&seed=${opt.seed}`);
       await settle(page, 2000);
       await page.evaluate(() => window.__tyre.openShed());
       for (const cat of ['tyre', 'rim', 'look']) {
@@ -226,12 +250,12 @@ const PHONE_SIZES = [[915, 412], [780, 360], [960, 432], [1280, 720], [640, 360]
       await page.evaluate(() => { const t = window.__tyre; t.hold(true); t.launch({ power: 0.6, aimYaw: 0, loft: 0.1, tilt: 0, yawOffset: 0, spin: 0.3 }); t.fastForward(1); t.pause(); });
       await settle(page, 600); await shot(page, dir, '2-pause'); await checkTargets(page, 'pause');
       await page.close();
-      page = await open(opt.size, `rank=6&runs=3&site=${opt.site}&tyre=${opt.tyre}&seed=${opt.seed}`);
+      page = await open(opt.size, `runs=3&site=${opt.site}&tyre=${opt.tyre}&seed=${opt.seed}`);
       await settle(page, 2000);
       await page.evaluate(() => { window.__tyre.openOverlook(); window.__tyre.shell.on.onMate(); });
       await settle(page, 600); await shot(page, dir, '3-lobby'); await checkTargets(page, 'lobby');
       await page.close();
-      page = await open(opt.size, 'rank=1&runs=0');
+      page = await open(opt.size, 'runs=0');
       await settle(page, 2500); await shot(page, dir, '4-first-look'); await checkTargets(page, 'first look');
       await page.close();
     },
@@ -266,7 +290,7 @@ const PHONE_SIZES = [[915, 412], [780, 360], [960, 432], [1280, 720], [640, 360]
       const dir = outDir('sizes');
       for (const [w, h] of PHONE_SIZES) {
         const tag = `${w}x${h}`;
-        const page = await open(tag, `rank=6&runs=3&site=${opt.site}&tyre=${opt.tyre}&seed=${opt.seed}`);
+        const page = await open(tag, `runs=3&site=${opt.site}&tyre=${opt.tyre}&seed=${opt.seed}`);
         await settle(page, 2000); await shot(page, dir, `${tag}-ready`); await checkTargets(page, `ready ${tag}`);
         await page.evaluate(() => window.__tyre.openShed());
         await settle(page, 1000); await shot(page, dir, `${tag}-shed`); await checkTargets(page, `shed ${tag}`);
@@ -317,7 +341,7 @@ const PHONE_SIZES = [[915, 412], [780, 360], [960, 432], [1280, 720], [640, 360]
         return { clipped: out, onScreen, scrolls: card.scrollHeight > card.clientHeight + 1, h: Math.round(r.height), w: Math.round(r.width) };
       }, sel);
       for (const tag of sizes) {
-        const page = await open(tag, `rank=6&runs=3&site=${opt.site}&tyre=${opt.tyre}&seed=${opt.seed}`);
+        const page = await open(tag, `runs=3&site=${opt.site}&tyre=${opt.tyre}&seed=${opt.seed}`);
         await settle(page, 1500);
         await page.evaluate(() => window.__tyre.openShed());
         await settle(page, 900);

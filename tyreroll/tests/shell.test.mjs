@@ -30,7 +30,10 @@ test('never more than six HUD elements, in any state (1.35: rank, gear, menu, sh
 test('first-time player (1.35): every button is there from run 0, and the finger prompt with them', () => {
   const h = hudFor(SHELL.READY_HILLTOP, { ftue: true, shed: true, stance: true, coldBoot: true });
   assert.equal(hudCount(h), 6);
-  for (const k of ['rank', 'gear', 'menu', 'shed', 'stance', 'map', 'rampButton', 'nextCard', 'finger']) assert.equal(h[k], true, k);
+  for (const k of ['rank', 'gear', 'menu', 'shed', 'stance', 'map', 'rampButton', 'finger']) assert.equal(h[k], true, k);
+});
+test('Release Phase 2: no mission card on the pad, in any state, first run or not', () => {
+  for (const s of SHELL_STATES) for (const f of [{}, { ftue: true, coldBoot: true }, { watching: true }]) assert.equal(hudFor(s, f).nextCard, false, s);
 });
 test('the Main Menu (1.35): its own buttons over the hill, nothing of the HUD under it; a sheet over it hides it', () => {
   const h = hudFor(SHELL.READY_HILLTOP, { menu: true, coldBoot: true, ftue: true });
@@ -89,4 +92,53 @@ test('the gear card opened without a mode still closes (capture 1.31: it stayed 
   assert.equal(s.gearCard.hidden, false);
   assert.equal(Shell.prototype.closeGear.call(s), true);
   assert.equal(s.gearCard.hidden, true);
+});
+
+// ---- Release Phase 2: the real overlay in a fake DOM: the Lug-Nut pill, no mission card, no Rank Road ----
+async function shellRig(on = {}) {
+  const { install } = await import('./lib/fakeDom.mjs');
+  const dom = install();
+  const { Shell } = await import('../js/ui/shell.js?' + Math.random());
+  const root = document.createElement('div');
+  document.body.appendChild(root);
+  return { s: new Shell({ root, art: {}, on }), dom, root };
+}
+const all = (n, out = []) => { out.push(n); for (const c of n.children || []) all(c, out); return out; };
+
+test('the top-left pill shows only the Lug-Nut count and opens the Shed on its looks', async () => {
+  const calls = [];
+  const { s, dom, root } = await shellRig({ onLugNuts: () => calls.push('lug'), onRankRoad: () => calls.push('road') });
+  try {
+    s.setWallet({ coins: 1234, affordable: true });
+    assert.equal(s.rankPill.textContent.trim(), '1,234');
+    assert.doesNotMatch(s.rankPill.textContent, /rank/i);
+    assert.equal(s.rankPill.getAttribute('aria-label'), 'Lug-Nuts — open Shed cosmetics');
+    assert.equal(s.shedDot.hidden, false);
+    s.rankPill.click();
+    assert.deepEqual(calls, ['lug']);
+    for (const gone of ['nextCard', 'roadCard', 'roadScrim', 'openRoad', 'closeRoad', 'setNext', 'endMissions', 'missionList', 'rankBadge']) assert.equal(s[gone], undefined, `${gone} is gone`);
+    assert.equal(all(root).filter((n) => /sh-next|sh-road|sh-missions/.test(n.className || '')).length, 0, 'nothing of the missions or the Rank Road in the DOM');
+    assert.equal(s.handleBack(), false);
+  } finally { dom.uninstall(); }
+});
+
+test('the run-end card says the Lug-Nuts earned, with no mission rows', async () => {
+  const { s, dom } = await shellRig();
+  try {
+    s.showEnd({ distance: 180, total: 1250, headline: 'Sweet as', medal: { id: 'gold', name: 'Gold' }, medalArt: '', coins: 21, missions: [{ text: 'old', done: true }] });
+    assert.match(s.endCoins.textContent, /\+21 Lug-Nuts/);
+    assert.match(s.endScore.textContent, /1,250 pts/);
+    assert.equal(all(s.endCard).filter((n) => /sh-mission/.test(n.className || '')).length, 0);
+    s.showEnd({ distance: 3, total: 0, coins: 0 });
+    assert.match(s.endCoins.textContent, /No Lug-Nuts this time/);
+  } finally { dom.uninstall(); }
+});
+
+test('Settings has no Active missions heading', async () => {
+  const { s, dom } = await shellRig();
+  try {
+    s.openGear('home', { quick: [], more: [] });
+    assert.doesNotMatch(s.gearCard.textContent, /mission/i);
+    assert.doesNotMatch(s.gearBtn.getAttribute('aria-label'), /mission/i);
+  } finally { dom.uninstall(); }
 });

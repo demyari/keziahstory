@@ -6,7 +6,7 @@
 //   wallet.earn(n)                       a finished run's pay (creditsFor)
 //   wallet.owns(id) / canBuy(id) / buy(id)
 //   wallet.wear(id) / wearing(slot) / look   what the tyre has on; look is { slot: id } for every slot
-//   creditsFor(total, { personalBest, won })
+//   creditsFor(total, { personalBest, won, medal, daily })
 //
 // 1.16 and before sold boosts (one-shot helpers fired during a run). They are gone: a player who still had some is
 // paid back what they cost, once, when this wallet first reads their file.
@@ -18,10 +18,18 @@ export const START_CREDITS = 6;
 /** What the boosts cost, to pay back the ones still in hand. */
 export const OLD_BOOST_PRICES = { shove: 2, hop: 2, standup: 2, spring: 3, feather: 3, magnet: 3, gold: 3, rocket: 4 };
 
-/** Credits for a finished run: one per 300 points (20 at most), two more for a personal best, two for beating the other player. */
-export function creditsFor(total, { personalBest = false, won = false } = {}) {
+/** Lug-Nuts on top for the medal a throw won, and for a Daily Challenge throw (Release Phase 2). */
+export const MEDAL_BONUS = Object.freeze({ bronze: 4, silver: 8, gold: 15 });
+export const DAILY_BONUS = 10;
+
+/**
+ * Credits for a finished run: one per 300 points (20 at most), two more for a personal best, two for beating the other
+ * player; and, for a throw that scored, the medal's bonus (MEDAL_BONUS) and DAILY_BONUS for the daily.
+ */
+export function creditsFor(total, { personalBest = false, won = false, medal = null, daily = false } = {}) {
   const t = Number.isFinite(total) ? Math.max(0, total) : 0;
-  return Math.min(20, Math.floor(t / 300)) + (personalBest && t > 0 ? 2 : 0) + (won ? 2 : 0);
+  const extra = t > 0 ? (Object.hasOwn(MEDAL_BONUS, medal) ? MEDAL_BONUS[medal] : 0) + (daily === true ? DAILY_BONUS : 0) : 0;
+  return Math.min(20, Math.floor(t / 300)) + (personalBest && t > 0 ? 2 : 0) + (won ? 2 : 0) + extra;
 }
 
 const KEY = 'tyreroll.wallet.v1';

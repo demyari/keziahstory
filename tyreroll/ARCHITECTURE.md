@@ -518,18 +518,13 @@ Budget for pass 2 additions: grass + tracks ≤ 60k triangles and ≤ 4 draw cal
   - The Shed's workbench and camera move to (0, 600, 0) with `camera.near` 0.08, above every map.
   - The world's props are hidden while it is open, so no hill or wall can come between the camera and the tyre.
   - `leaveStudio` puts everything back. The `career` capture checks it from Toll Road.
-- **Career v3** (`game/progression.js`):
-  - Saved under `tyreroll_career_v3`; a career starts at Rank 1, whatever older saves say. Old throws only skip
-    the first-time screen.
-  - Each rank's signature tyre is given on the rank-up and never sold.
-  - The rest of the career code:
-
-    | Function | What it does |
-    |---|---|
-    | `resetCareer` | Settings' reset back to Rank 1 |
-    | `nextHeader`, `missionCard` | the ready-screen card and its live counters |
-    | `rankRoad` | Ranks 1–12 |
-    | `lockLabel` | "UNLOCKS AT RANK N (k more goals)" |
+- **Progression** (`game/progression.js`, Release Phase 2): no ranks, missions, Rank Road or sandbox. Every area,
+  spot, tyre family (`SHED_TYRES`: all 18 plus the whitewall preset), size and rim (the bare tyre included) is free and
+  open from the first boot; `unlocked()` is always true. Saved under `tyreroll_career_v3`: the equipped tyre and rims,
+  throws, bests, the best score at each spot and medal counts (`recordThrow`). An old v1 career keeps its tyre, rims
+  and throw count. Lug-Nuts buy looks only: `canAffordCosmetic(wallet)` lights the Shed's dot, and the top-left pill
+  is the Lug-Nut count (a tap opens the Shed on Looks). `creditsFor` pays a medal bonus (4 / 8 / 15) and 10 for a
+  daily throw on top of the throw's own pay.
 - **Chase music** (`audio/musicDirector.js`, `audio/music.js`, `audio/songs.js`, `audio/musicScene.js`):
   - On the pad: the roll tune plays low-passed at 550 Hz and half volume (the tiptoe).
   - Rolling:
@@ -576,13 +571,9 @@ Budget for pass 2 additions: grass + tracks ≤ 60k triangles and ≤ 4 draw cal
   in every square of land (`kits.js`, end of `layoutGhandruk`).
 - **Movable ramp** (1.34, taken out in 1.36): see 1.36 below. The ready camera sits 3.6 m up and 4.8 m back, and
   ducks under the Toll Road tunnel's roof.
-- **Rank never hides a screen or a button.** `UNLOCKS` in `game/progression.js` opens the Shed, the stance chips, the
-  launch ramp, aiming at a spot, 1v1, the daily challenge and Air / Weights at Rank 1, run 0. Ranks open only the later
-  places (Kenepuru 4, Kumano 7, Ghandruk 10) and the better tyres, rims and looks inside the Shed, which show in its
-  lists with "Unlocks at Rank N". `hudFor()` (`ui/shellState.js`) shows rank, gear, Menu, Tyre Shed, stances and Map
-  on the pad from the first run (`HUD_CEILING` 6); the first-run finger prompt shows with them.
-- **No Rank 1 goal needs a fence.** The teaching map has none, so "Smash a fence" is a Rank 4 goal; a career saved
-  before 1.35 with it among its Rank 1 goals has it swapped for one that can be done (`cleanProgress`).
+- **Nothing is locked** (Release Phase 2; 1.35 had ranks open only later places and Shed items). `hudFor()`
+  (`ui/shellState.js`) shows the Lug-Nut pill, gear, Menu, Tyre Shed, stances and Map on the pad from the first run
+  (`HUD_CEILING` 6); the first-run finger prompt shows with them. `nextCard` is always false.
 - **The Main Menu** (`shell.mainMenu`, `section.sh-mainmenu`) is a view over the pad, not a game state: `menuOpen` in
   `main.js`, flag 256 in `syncShell()`. It opens on a plain launch (not with `?go`, `?shell`, `?daily` or `?menu=0`)
   and from the HUD's Menu button on the pad or a result card; the touches are off under it and the camera circles the

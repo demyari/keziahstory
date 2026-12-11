@@ -26,7 +26,7 @@ These do not change between phases. A phase that would break one stops and asks 
 ## Phases
 
 - [x] Phase 1: Heavy-Tyre Momentum, Fence Substep Break, Soil Drag & Tyre Sizes
-- [ ] Phase 2: Remove Rank/Mission Gates — Unlock All Gameplay + Cosmetics-Only Economy
+- [x] Phase 2: Remove Rank/Mission Gates — Unlock All Gameplay + Cosmetics-Only Economy
 - [ ] Phase 3: Tactile Workshop Main Menu, Home Button & Full 5-Bench Tyre Shed Restoration
 - [ ] Phase 4: Illustrated Map & Spot Selector Overhaul (Zero 2-Letter Pins + Live Spot Preview)
 - [ ] Phase 5: Connected Tree Canopies/Boughs & Bevelled 3D Prop Silhouettes

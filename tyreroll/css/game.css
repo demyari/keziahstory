@@ -62,7 +62,6 @@ html, body { overscroll-behavior: none; }
 
 /* ---------- the five HUD slots ---------- */
 .sh-rank { position: absolute; top: var(--sh-sat); left: var(--sh-sal); padding: 0 14px 0 6px; gap: 10px; transition: opacity 0.25s ease, transform 0.25s ease; }
-.sh-rank-badge { display: inline-grid; place-items: center; min-height: 36px; padding: 0 12px; border-radius: 999px; background: var(--sh-amber); color: var(--sh-ink); font-weight: 900; font-size: 15px; }
 .sh-coin { display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
 .sh-coin-img { width: 26px; height: 26px; object-fit: contain; }
 .sh-coin-num { font-size: 18px; font-weight: 900; }
@@ -157,18 +156,6 @@ html, body { overscroll-behavior: none; }
 .sh-seg-opt { min-height: 48px; min-width: 48px; padding: 0 12px; border-radius: 13px; background: transparent; color: var(--sh-ink); font-weight: 800; font-size: 15px; }
 .sh-seg-opt.is-on { background: var(--sh-ink); color: #fff; }
 
-/* missions */
-.sh-missions { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.sh-mission { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 44px; padding: 6px 10px; border-radius: 14px; background: var(--sh-cream-2); font-weight: 800; font-size: 15px; }
-.sh-mission-text { display: flex; flex-direction: column; min-width: 0; }
-.sh-mission-text small { font-weight: 600; font-size: 12.5px; color: var(--sh-ink-2); }
-.sh-check { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; box-shadow: inset 0 0 0 2.5px var(--sh-ink-2); font-weight: 900; color: #fff; }
-.sh-mission.is-done .sh-check { background: var(--sh-go); box-shadow: none; }
-.sh-mission.is-done .sh-mission-text > span { text-decoration: line-through; text-decoration-thickness: 2px; color: var(--sh-ink-2); }
-.sh-mission.is-fresh .sh-check { animation: sh-check 0.5s cubic-bezier(.2, .9, .3, 1.5) both; animation-delay: inherit; }
-@keyframes sh-check { from { transform: scale(0); opacity: 0; } }
-.sh-mission-pay { font-weight: 900; color: #8A5200; font-variant-numeric: tabular-nums; }
-
 /* about */
 .sh-about { font-size: 14.5px; }
 .sh-about p { margin: 4px 0 8px; }
@@ -255,7 +242,6 @@ html, body { overscroll-behavior: none; }
   .sh-shedcard { left: auto; right: var(--sh-sar); top: var(--sh-sat); bottom: var(--sh-sab); width: min(46vw, 420px); max-height: none; margin: 0; grid-template-rows: auto 1fr auto; align-content: start; }
   .sh-endcard { left: auto; right: var(--sh-sar); width: min(52vw, 470px); margin: 0; max-height: calc(100% - var(--sh-sat) - var(--sh-sab)); overflow-y: auto; gap: 8px; padding: 10px 12px; }
   .sh-end-num { font-size: 38px; }
-  .sh-mission { min-height: 38px; padding: 4px 10px; }
   .sh-wordmark { top: calc(var(--sh-sat) + 2vh); }
   .sh-word-1 { font-size: clamp(40px, 9vh, 70px); }
   .sh-gearcard { width: min(calc(100vw - var(--sh-sal) - var(--sh-sar)), 560px); }
@@ -269,7 +255,7 @@ html, body { overscroll-behavior: none; }
 
 /* ---------- less motion: things appear where they are ---------- */
 @media (prefers-reduced-motion: reduce) {
-  .sh-finger-hand, .sh-dot, .sh-pop, .sh-banner.is-in, .sh-endcard.is-in, .sh-gearcard.is-in, .sh-shedcard, .sh-end-medal.is-stamp, .sh-mission.is-fresh .sh-check { animation-duration: 0.01s !important; animation-iteration-count: 1 !important; }
+  .sh-finger-hand, .sh-dot, .sh-pop, .sh-banner.is-in, .sh-endcard.is-in, .sh-gearcard.is-in, .sh-shedcard, .sh-end-medal.is-stamp { animation-duration: 0.01s !important; animation-iteration-count: 1 !important; }
   .sh-bottom, .sh-rank, .sh-gear, .sh-wordmark { transition: opacity 0.2s ease; }
 }
 .tr-calm .sh-finger-hand, .tr-calm .sh-dot, .tr-calm .sh-banner.is-in, .tr-calm .sh-end-medal.is-stamp { animation-duration: 0.01s !important; animation-iteration-count: 1 !important; }
@@ -484,38 +470,11 @@ html, body { overscroll-behavior: none; }
 .sh-pin:active, .sh-pin.is-pressed, .sh-ramp:active, .sh-ramp.is-pressed, .sh-ramps:active, .sh-ramps.is-pressed { transform: translate(var(--x, 0px), var(--y, 0px)) scale(0.95); }
 .sh-biome small { white-space: normal; max-width: 84px; text-align: center; }
 
-/* ---------- 1.33: the next-unlock card under the rank pill, and the Shed Rank Road ---------- */
+/* ---------- Release Phase 2: the top-left pill is the Lug-Nut count (a tap opens the Shed's looks) ---------- */
 .sh-rank { cursor: pointer; }
-.sh-next { position: absolute; top: calc(var(--sh-sat) + 58px); left: var(--sh-sal); display: flex; flex-direction: column; align-items: stretch; gap: 6px;
-  width: min(300px, calc(100vw - var(--sh-sal) - var(--sh-sar) - 64px)); min-height: 48px; padding: 9px 12px 10px; border-radius: 16px; text-align: left;
-  background: rgba(24, 20, 14, 0.66); color: #fff; box-shadow: var(--sh-shadow); transition: opacity 0.25s ease, transform 0.25s ease; }
-.sh-next.is-solo { top: var(--sh-sat); }
-.sh-next.is-off { opacity: 0; transform: translateY(-8px); pointer-events: none; }
-.sh-next-head { font-size: 12.5px; font-weight: 900; color: #FFE3A3; }
-.sh-next-bar { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
-.sh-next-bar i { height: 7px; border-radius: 4px; background: rgba(255, 255, 255, 0.3); }
-.sh-next-bar i.is-on { background: var(--sh-amber); }
-.sh-next-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: 12.5px; font-weight: 700; line-height: 1.25; }
-.sh-next-list li { display: grid; grid-template-columns: 12px minmax(0, 1fr); gap: 4px; }
-.sh-next-list li.is-done { color: #B9E7C6; }
-.sh-roadcard .sh-road-sub { margin: 0 0 10px; font-size: 14px; font-weight: 700; color: var(--sh-ink-2); }
-.sh-road { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.sh-road-stop { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 10px; align-items: start; padding: 8px 10px; border-radius: 14px; background: var(--sh-cream-2); }
-.sh-road-mark { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; font-weight: 900; background: #fff; color: var(--sh-ink); box-shadow: inset 0 0 0 2px var(--sh-line); }
-.sh-road-stop.is-done .sh-road-mark { background: var(--sh-go); color: #fff; box-shadow: none; }
-.sh-road-stop.is-now { background: #FFE9B8; box-shadow: inset 0 0 0 3px var(--sh-amber); }
-.sh-road-stop.is-now .sh-road-mark { background: var(--sh-amber); box-shadow: none; }
-.sh-road-stop.is-later { opacity: 0.86; }
-.sh-road-rank { display: block; font-size: 15px; font-weight: 900; }
-.sh-road-items { list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-direction: column; gap: 1px; font-size: 14px; font-weight: 700; }
-.sh-road-item { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 4px; }
-.sh-road-ico { color: #8A5200; font-weight: 900; text-align: center; }
+.sh-lugpill { min-width: 64px; padding: 0 16px 0 8px; }
 .sh-shed-cta.is-locked { font-size: 14px; }
 .sh-biome.is-locked small { font-size: 11px; }
-/* (the cold-boot wordmark moves clear of the card) */
-#ui.has-next .sh-wordmark { top: calc(var(--sh-sat) + 215px); }
-@media (max-height: 500px) { #ui.has-next .sh-wordmark { top: calc(var(--sh-sat) + 2vh); left: 34vw; } .sh-next { width: min(260px, 40vw); padding: 6px 10px 7px; } .sh-next-list { font-size: 11.5px; } }
-@media (prefers-reduced-motion: reduce) { .sh-next, .sh-roadcard.is-in { transition: opacity 0.2s ease; animation-duration: 0.01s !important; } }
 
 
 /* ---------- 1.35: the Menu button and the Main Menu over the live hill ---------- */
@@ -601,17 +560,15 @@ html, body { overscroll-behavior: none; }
   .sh-endcard { width: min(58vw, 470px); }
 }
 @media (orientation: landscape) and (max-height: 400px) {
-  .sh-endcard .sh-mission { min-height: 34px; padding: 2px 10px; font-size: 14px; }
   .sh-endcard { gap: 6px; }
   /* the Air / Weights dial: smaller, and the one-line note goes, so the buttons stay on the screen */
   .sh-shedcard.is-tuning .sh-shed-perk, .sh-shedcard.is-tuning .sh-dial-ends { display: none; }
   .sh-shedcard.is-tuning .sh-dial-ring { width: 56px; height: 56px; }
 }
-/* (1.35) on a short screen the result card's buttons never scroll away: the missions list gives up its room first */
+/* (1.35) on a short screen the result card's buttons never scroll away */
 @media (orientation: landscape) and (max-height: 560px) {
   .sh-endcard { overflow: hidden; }
   .sh-endcard > * { flex-shrink: 0; }
-  .sh-endcard > .sh-end-missions { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
 }
 /* (1.36) a long run-end headline wraps rather than being cut short with "..." */
 .sh-end-head { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.15; }

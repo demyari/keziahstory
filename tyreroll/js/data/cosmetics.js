@@ -4,6 +4,7 @@
 //   SLOTS                        the things you can change, in shop order
 //   COSMETICS                    every item: { id, slot, name, price, tier, ... what it looks like }
 //   cosmeticById(id)             the item, or null
+//   priceOf(item | id)           its price in Lug-Nuts (0: stock or unknown)
 //   STOCK                        the free item each slot starts on: { tread:'tread.stock', ... }
 //   cleanLook(look)              any object (a saved file, the other phone) -> a look that only names real items
 //   applyLook(visual, look)      a wheel spec's .visual -> a copy with the look's colours on it (render/wheelMesh.js)
@@ -216,6 +217,11 @@ Object.freeze(STOCK);
 const BY_ID = new Map(COSMETICS.map((c) => [c.id, c]));
 export const cosmeticById = (id) => (typeof id === 'string' && BY_ID.get(id)) || null;
 export const itemsFor = (slot) => COSMETICS.filter((c) => c.slot === slot);
+/** What a look costs in Lug-Nuts (an id or the item; 0 for stock, unknown or bad input). */
+export function priceOf(c) {
+  const x = typeof c === 'string' ? cosmeticById(c) : c;
+  return x && Number.isFinite(x.price) && x.price > 0 ? x.price : 0;
+}
 
 /** Any object -> { slot: id } naming only real items in the right slot; anything else is that slot's stock item. */
 export function cleanLook(look) {

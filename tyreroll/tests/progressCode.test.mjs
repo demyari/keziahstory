@@ -102,3 +102,32 @@ test('a code that cannot all be written (storage full) leaves the old progress e
   assert.throws(() => applyCode(store, { 'tyreroll.throws': '99', 'tyreroll.wallet.v1': '{"c":999}', 'tyreroll.best.v1': '{}' }));
   assert.deepEqual([...m].sort(), [...before].sort());
 });
+
+test('Release Phase 2: a code carries the Lug-Nuts, the looks, the picks and the bests; an old ranked career in it still loads', async () => {
+  const { loadProgress, recordThrow, freshProgress, saveProgress, PROG_KEY } = await import('../js/game/progression.js');
+  const { Wallet } = await import('../js/game/wallet.js');
+  const { loadPicks, PICKS_KEY } = await import('../js/game/selection.js');
+  const wStore = (s) => ({ get: (k) => JSON.parse(s.getItem(k)), set: (k, v) => s.setItem(k, JSON.stringify(v)) });
+  // a new save: Lug-Nuts, a bought look, picks and bests
+  const a = mem();
+  const w = new Wallet(wStore(a)); w.earn(500); assert.ok(w.buy('tread.brick'));
+  a.setItem(PICKS_KEY, JSON.stringify({ siteId: 'trig', pressure: 1, sizes: { roadRadial: 2 } }));
+  const p = recordThrow({ ...freshProgress(), equipped: 'dumpTruck' }, { total: 2000, distance: 400, kmh: 60, siteId: 'trig', medal: 'gold' }).p;
+  saveProgress(a, p);
+  const b = mem();
+  applyCode(b, readCode(makeCode(a)).data);
+  const w2 = new Wallet(wStore(b));
+  assert.equal(w2.credits, w.credits); assert.ok(w2.owns('tread.brick')); assert.equal(w2.wearing('tread'), 'tread.brick');
+  assert.deepEqual(loadPicks(b), loadPicks(a));
+  assert.deepEqual(loadProgress(b), p);
+  // a code made before Phase 2: a Rank 6 career with missions and bought tyres
+  const old = mem({ [PROG_KEY]: JSON.stringify({ v: 1, rank: 6, runs: 31, starter: true, sandbox: false, active: ['roll500', 'air2', 'fast80'], doneNow: ['air2'], done: ['roll100'], owned: ['tyre:roadRadial', 'tyre:semiSlick', 'rim:chrome'], equipped: 'semiSlick', rims: { semiSlick: 'chrome' } }), 'tyreroll.wallet.v1': JSON.stringify({ credits: 77, own: [], wear: {} }) });
+  const c = mem();
+  const r = readCode(makeCode(old));
+  assert.equal(r.ok, true);
+  applyCode(c, r.data);
+  const q = loadProgress(c);
+  assert.deepEqual([q.equipped, q.rims.semiSlick, q.throws], ['semiSlick', 'chrome', 31]);
+  assert.ok(!('rank' in q) && !('active' in q));
+  assert.equal(new Wallet(wStore(c)).credits, 77);
+});
