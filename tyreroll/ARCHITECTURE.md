@@ -651,3 +651,14 @@ Budget for pass 2 additions: grass + tracks ≤ 60k triangles and ≤ 4 draw cal
   over any rise in front. `tests/mapPicker.test.mjs` projects the pad and run-out for every spot of all four areas.
 - **Scripted checks**: `__tyre.openOverlook()`, `closeOverlook()`, `overlookPick(id)`, `overlookBiome(id)`,
   `mapPick(kind, value)`, `mapView`, `mapModel()`; `?shell=overlook`, `?go=sites`.
+
+## The 1.37 release (build 43): end of the release roadmap
+
+1.37 is the six phases of `docs/RELEASE-ROADMAP.md` together: heavy tyres keep their momentum through fences and on
+turf (Phase 1), everything unlocked with Lug-Nuts for looks only (2), the Workshop Main Menu, Home button and
+five-bench Tyre Shed (3), Maps & Spots with the live preview and no pins (4), trees grown into their crowns and
+bevelled props (5). Phase 6 changed one rule: `TUNING.TURF_RR` (turf compaction × sqrt(refR / R), capped at `max`)
+applies only to wheels with `R > refR` (0.35 m), as its comment always said; a car or road-bike wheel keeps the
+pasture and long-grass ploughing it had before Phase 1. `copyGame` (APK) and the `web` job ship `index.html`,
+`privacy.html`, `manifest.webmanifest`, `css/`, `js/`, `vendor/`, `icons/` and `assets/`; never `tests/`, `tools/`
+or `docs/`.

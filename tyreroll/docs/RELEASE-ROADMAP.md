@@ -30,7 +30,7 @@ These do not change between phases. A phase that would break one stops and asks 
 - [x] Phase 3: Tactile Workshop Main Menu, Home Button & Full 5-Bench Tyre Shed Restoration
 - [x] Phase 4: Illustrated Map & Spot Selector Overhaul (Zero 2-Letter Pins + Live Spot Preview)
 - [x] Phase 5: Connected Tree Canopies/Boughs & Bevelled 3D Prop Silhouettes
-- [ ] Phase 6: Full Regression Suite, Prop Placement Audit & Android APK Sync
+- [x] Phase 6: Full Regression Suite, Prop Placement Audit & Android APK Sync
 
 ### Phase 1 result (measured in Node on Awhitu, Props seed 42; 1.36 = commit 42ec692)
 
@@ -197,3 +197,56 @@ trees beside the old build, the vehicles, props and big props in a model gallery
 plane, turbine and the three boats (0 console errors); `tools/capture.cjs closeups` 0 errors, 0 warnings (before the
 review fixes). Not checked: frame rate on the Nothing Phone (3a). Walk Kenepuru's bush (the most trees) and Kumano's
 town (the most props), and look for any drop below 60 fps or a hitch when the farm fill packs in.
+
+### Phase 6 result (2026-12-11): release 1.37, build 43
+
+- **The last 3 failing tests.** `physics/tyreBody.js` `_groundParams`: turf is `TURF_RR.ids.includes(g.id) && this.R
+  > TURF_RR.refR`, so the sqrt(0.35 / R) scale and the 0.035 cap apply only to wheels over 0.35 m (truck, tractor,
+  earthmover, dump truck), as `tuning.js` says. The car (R 0.316) and road bike (R 0.339) plough pasture and long
+  grass as they did before Phase 1: `feel.test.mjs` 5 of 5, and `heavy-momentum.test.mjs` still 8 of 8. This undoes
+  Phase 1's "left as asked: the cap also applies to small wheels". `propsync.test.mjs`: the camp roll at aim -0.2 now
+  rolls past the tents (the earthmover keeps its speed through the fences), so it is thrown at -0.1, which flattens
+  four tents with both hills the same; every assertion in the test is unchanged.
+- **Version** 1.37 / build 43 in `js/version.js` and `tyreroll-android/build.gradle.kts` (`version.test.mjs` passes).
+- **Packaging.** `./gradlew --no-daemon :tyreroll-android:copyGame` ran here: BUILD SUCCESSFUL. The bundle holds
+  `index.html`, `privacy.html`, `manifest.webmanifest`, `css/`, `js/`, `vendor/`, `icons/`, `assets/`, with
+  `shedBench.js`, `shedPanel.js`, `mapPicker.js`, `mapPanel.js`, all 37 `assets/ui/*.webp` and all 10
+  `assets/models/*.glb`; `diff -r` against the source differs only by the excluded `.gitkeep` files; no `tests/`,
+  `tools/` or `docs/`. The 160 modules reachable from `index.html` all resolve inside `js/` or `vendor/`. The `web`
+  job copies the same list. `main.js`: no `/boost/i`, every `localStorage` read guarded, no debug flag on.
+  `cosmetics.test.mjs` still says "boost" 9 times: that is the test that checks the boosts are gone, left alone.
+
+Checked (OBSERVED, in this container):
+
+- `npm test`: **1109 pass, 0 fail** (104 test files; the brief said 114).
+- `node --test tests/placement.test.mjs tests/version.test.mjs`: 11 of 11. `tools/check-prop-placement.mjs`: all four
+  areas ok (nothing tipped, buried or floating).
+- `tools/measure-props.mjs` (unchanged from Phase 5; `TRI_BUDGET` 440,000, `FILL_TRI_BUDGET` 25,000, `CALL_BUDGET`
+  450, enforced on Awhitu):
+
+  | Area | Triangles | Fill | Draw calls |
+  |---|---|---|---|
+  | Awhitu | 435,655 | 20,588 | 432 |
+  | Kumano | 1,663,933 | 21,133 | 745 |
+  | Ghandruk | 988,491 | 18,741 | 340 |
+  | Kenepuru | 439,751 | 19,352 | 229 |
+
+- `tools/ui-smoke.cjs` at 915x412 and at 390x844: 100 checks ok each, 0 failed, 0 console or page errors; the menu,
+  Shed, Maps & Spots, pad and result pictures were looked at. `tools/capture.cjs screens`: 8 pictures, 0 errors,
+  0 warnings, roll again back on the pad in 108 ms (software rendering: not a phone's frame time).
+
+Not checked: anything on the phone. The APK is built and signed by CI on this push, not here.
+
+**On the Nothing Phone (3a)** (install `TyreRoll.apk` from the `tyreroll-latest` release; About in Settings should
+say "version 1.37 (build 43)"):
+
+1. It installs over 1.36 without uninstalling, opens offline (flight mode) to the Main Menu, and keeps settings and
+   Lug-Nuts.
+2. Frame rate: hold a steady 60 fps on Awhitu's pad and through a full run; walk Kenepuru's bush and Kumano's town;
+   watch for a hitch when the farm fill packs in.
+3. Tyre Shed: all five benches; drag the Air slider (no stutter); try a Shop look on and buy it.
+4. Maps & Spots: tap through spots quickly, open Possum Run (night comes in), Back puts the pad's day back.
+5. Feel: an earthmover from Trig Hill carries on through the fences and over the paddocks; a car tyre and a road
+   bike on long grass slow as they did in 1.35 (not further than in 1.36).
+6. Home button, Settings (shake, flashes, vibration, music, effects), and sound comes back after the phone sleeps.
+7. Buttons clear of the notch and of the back-gesture edges, upright and on its side.

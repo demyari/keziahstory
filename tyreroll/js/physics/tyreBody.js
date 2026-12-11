@@ -409,7 +409,7 @@ export class TyreBody {
     this.soil = soil;
     // turf (TUNING.TURF_RR): a big free-rolling wheel bridges the sward instead of ploughing it, so its Bekker
     // compaction resistance is scaled by sqrt(refR / R) and capped. Mud, sand and the rest plough as before.
-    const turf = T.TURF_RR.ids.includes(g.id);
+    const turf = T.TURF_RR.ids.includes(g.id) && this.R > T.TURF_RR.refR;
     this.soilScale = turf ? Math.sqrt(T.TURF_RR.refR / Math.max(T.TURF_RR.refR, this.R)) : 1;
     this.soilMax = turf ? T.TURF_RR.max : 0.5;
     this.hard = !soil;

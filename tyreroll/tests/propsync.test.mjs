@@ -56,7 +56,9 @@ function tellOne(c, how, frames = 20, { outcomes = true, puppet = true } = {}) {
 const ROLLS = [
   ['trig', 'earthmover', 'tractorSteel', 3, -0.4],       // wires, posts, a crate (aimed left since tyres turn down side slopes, 1.22)
   ['homestead', 'earthmover', 'tractorSteel', 33, 0.25], // crates smashed, gas bottles, fire, the bull
-  ['campChaos', 'earthmover', 'tractorSteel', 7, -0.2], // tents flattened (1.34: the caravans' benches moved the camp's ground; was aim 0.3)
+  ['campChaos', 'earthmover', 'tractorSteel', 7, -0.1], // tents flattened (1.34: the caravans' benches moved the camp's ground; was aim 0.3;
+                                                       // 1.37: the earthmover keeps its speed through the fences and rolled past
+                                                       // the tents at -0.2; -0.1 flattens four)
   ['switchback', 'earthmover', 'tractorSteel', 7, 0.64], // a dead tree felled (1.25: in place of a show-day roll that only broke wire)
   ['harbourView', 'earthmover', 'tractorSteel', 3, 0],   // an explosion, a zone
   ['harbourView', 'earthmover', 'tractorSteel', 3, -0.2], // something you roll onto (a zone; 1.25 re-plan: in place of switchback's)
