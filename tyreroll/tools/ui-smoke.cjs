@@ -7,12 +7,15 @@
 //   2. the Main Menu is up over the hill with PLAY, TYRE SHED, MAPS & SPOTS, 1v1 MULTIPLAYER and SETTINGS;
 //   3. TYRE SHED opens the Shed (Release Phase 3): the wheel on the stand, the 7-bar spec sheet, the Tyre, Rim, Air,
 //      Lead and Shop benches each working, a kind chip, a size chip and the Air slider (shed*.png);
-//   4. Back to Hill, the Home button, MAPS & SPOTS, a spot picked: the pad, with the Tyre Shed, Home and Map buttons,
+//   4. Back to Hill, the Home button, MAPS & SPOTS (Release Phase 4: no pins or 2-letter initials, four region
+//      postcards, every spot by its whole name; Possum Run previewed at night, Jumps, Back puts the pad's day back;
+//      the Map button, Woolshed Ridge and LET'S ROLL!): the pad, with the Tyre Shed, Home and Map buttons,
 //      the ramp steepness control and the Lug-Nut pill, and no mission tracker (hilltop.png);
 //   5. Settings opened and closed from the pad, and the pad still takes touches afterwards (a tap on Tyre Shed opens
 //      the Shed again).
 //   6. a throw to the result card: Tyre Shed and Home on it, and Tyre Shed opening the Shed (result.png).
-// Pictures go to tyreroll/.capture/ui-smoke/ (menu.png, shed.png, shed-air.png, hilltop.png, settings.png, result.png).
+// Pictures go to tyreroll/.capture/ui-smoke/ (menu.png, shed.png, shed-air.png, maps.png, maps-night.png, hilltop.png,
+// settings.png, result.png).
 // Exits 1 with the list of what failed.
 'use strict';
 const http = require('http');
@@ -153,11 +156,48 @@ function serve() {
     check(await waitFor(() => window.__tyre.menuOpen, null, 5000), 'the Home button opens the Main Menu');
     await tap('[data-menu="onMenuMaps"]', 'MAPS & SPOTS');
     check(await waitFor(() => window.__tyre.state === 'overlook', null, 10000), 'MAPS & SPOTS opens the map');
-    await waitFor(() => [...document.querySelectorAll('.sh-pin')].some((e) => !e.hidden && e.offsetParent), null, 15000);
-    await page.waitForTimeout(500);
-    const pin = await page.evaluate(() => { const i = [...document.querySelectorAll('.sh-pin')].findIndex((e) => { if (e.hidden || !e.offsetParent) return false; const b = e.getBoundingClientRect(); if (!(b.left > 60 && b.right < innerWidth - 60 && b.top > 40 && b.bottom < innerHeight - 40)) return false; const top = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return !!top && e.contains(top); }); return i; });   // (a pin on top where a finger would land)
-    if (check(pin >= 0, 'a spot pin to tap on the map')) await page.click(`.sh-pin >> nth=${pin}`);
-    check(await waitFor(() => window.__tyre.state === 'aim' && window.__tyre.shellState === 'READY_HILLTOP', null, 60000), 'a spot picked: the pad (READY_HILLTOP)');
+    // (Release Phase 4) Maps & Spots: the live spot preview and the workshop map panel; no pins, no 2-letter initials
+    check(await waitFor(() => !!document.querySelector('.sh-mapscreen:not([hidden]) .sh-mp-spot'), null, 15000), 'the map panel is up');
+    await page.waitForTimeout(1200);         // (the camera flies to the spot)
+    const pinsLeft = await page.evaluate(() => document.querySelectorAll('.sh-pin, .is-compact, .sh-pin-short').length);
+    check(pinsLeft === 0, `no map pins and no 2-letter initials (${pinsLeft})`);
+    const map = await page.evaluate(() => ({
+      areas: [...document.querySelectorAll('.sh-mp-area')].map((b) => ({ id: b.dataset.id, art: /area_/.test(b.style.backgroundImage), name: b.querySelector('.sh-mp-area-name').textContent })),
+      spots: [...document.querySelectorAll('.sh-mp-spot')].map((b) => ({ id: b.dataset.id, name: b.querySelector('.sh-mp-spot-name').textContent })),
+      want: __tyre.terrain.launchSites.map((s) => ({ id: s.id, name: s.name })),
+    }));
+    check(map.areas.length === 4 && map.areas.every((a) => a.art) && map.areas.map((a) => a.id).join() === 'awhitu,kenepuru,kumano,ghandruk', `four region postcards with their pictures (${map.areas.map((a) => a.name).join(', ')})`);
+    check(JSON.stringify(map.spots) === JSON.stringify(map.want), `every spot card has its spot's whole name (${map.spots.length}: ${map.spots.map((x) => x.name).join(', ')})`);
+    check(map.spots.every((x) => x.name.length > 2 && !/^[A-Z]{2}$/.test(x.name)), 'no spot name is two letters');
+    for (const sel of ['.sh-mp-back', '.sh-mp-jumps', '.sh-mp-area[data-id="kumano"]', '.sh-mp-go', '.sh-mp-badge', '.sh-mp-card']) check(await seen(sel), `map: ${sel} on the screen and uncovered`);
+    const sizes = await page.evaluate(() => [...document.querySelectorAll('.sh-mapscreen button')].filter((b) => !b.hidden && b.getClientRects().length).map((b) => { const r = b.getBoundingClientRect(); return { c: b.className, w: Math.round(r.width), h: Math.round(r.height) }; }).filter((r) => r.w < 48 || r.h < 48 || (/sh-mp-go/.test(r.c) && r.h < 64)));
+    check(sizes.length === 0, `every map control 48 px or more, LET'S ROLL! 64 (${JSON.stringify(sizes)})`);
+    await shot('maps');
+    // a night spot: the first tap previews it (its night sky), it does not go
+    await page.evaluate(() => document.querySelector('.sh-mp-spot[data-id="possumRun"]').scrollIntoView({ block: 'center' }));
+    await frames();
+    await tap('.sh-mp-spot[data-id="possumRun"]', 'the Possum Run card');
+    check(await waitFor(() => __tyre.state === 'overlook' && __tyre.mapView.siteId === 'possumRun' && __tyre.night === true && __tyre.targets.site && __tyre.targets.site.id === 'possumRun', null, 10000), 'a first tap previews Possum Run: still on the map, at night, its hoops up');
+    check(await page.evaluate(() => document.querySelector('.sh-mp-card-name').textContent.startsWith('Possum Run')), 'the Spot Detail Card names Possum Run');
+    await tap('.sh-mp-jumps', 'Jumps');
+    check(await waitFor(() => __tyre.picks.ramps === true && __tyre.rampSet && __tyre.rampSet.mesh.children.length > 1, null, 10000), 'Jumps on: the stage ramps in the preview');
+    check(await seen('.sh-mp-jumpsnote'), 'Jumps on: the no-medals note on the card');
+    await page.waitForTimeout(1200);
+    await shot('maps-night');
+    await tap('.sh-mp-jumps', 'Jumps off again');
+    // Back without picking: the pad's own day sky and spot again
+    await tap('.sh-mp-back', 'Back on the map');
+    check(await waitFor(() => __tyre.state === 'aim' && __tyre.night === false && __tyre.picks.siteId !== 'possumRun' && __tyre.targets.site && __tyre.targets.site.id !== 'possumRun', null, 20000), 'Back: the pad again, in daylight, with its own hoops');
+    await page.waitForTimeout(800);
+    await tap('.sh-map', 'the Map button on the pad');
+    check(await waitFor(() => __tyre.state === 'overlook', null, 10000), 'the Map button opens Maps & Spots');
+    await page.waitForTimeout(600);
+    await page.evaluate(() => document.querySelector('.sh-mp-spot[data-id="woolshedRidge"]').scrollIntoView({ block: 'center' }));
+    await frames();
+    await tap('.sh-mp-spot[data-id="woolshedRidge"]', 'the Woolshed Ridge card');
+    check(await waitFor(() => __tyre.mapView.siteId === 'woolshedRidge', null, 5000), 'Woolshed Ridge previewed');
+    await tap('.sh-mp-go', "LET'S ROLL!");
+    check(await waitFor(() => window.__tyre.state === 'aim' && window.__tyre.shellState === 'READY_HILLTOP' && window.__tyre.picks.siteId === 'woolshedRidge', null, 60000), "LET'S ROLL!: the pad at Woolshed Ridge (READY_HILLTOP)");
     await page.waitForTimeout(2500);         // (the camera flies down to the pad)
     check(await seen('.sh-shed'), 'pad: Tyre Shed button');
     check(await seen('.sh-menubtn'), 'pad: Home button');

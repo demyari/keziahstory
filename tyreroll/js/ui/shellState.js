@@ -3,7 +3,7 @@
 // One live 3D scene; the shell only says which view of it is up and which few controls float over it.
 //   READY_HILLTOP   the tyre on its launch pad, ready to flick (the home screen)
 //   SHED_WORKBENCH  the woolshed workbench by the pad: the wheel on its axle stand
-//   RIDGE_OVERLOOK  high over the whole map: a signpost at every launch spot
+//   RIDGE_OVERLOOK  Maps & Spots: a live preview of a launch spot beside the map panel (Release Phase 4: no map pins)
 //   ROLLING_CHASE   the tyre is away
 //   RUN_END_ORBIT   the run is over: the camera circles the tyre where it stopped
 
@@ -51,8 +51,7 @@ export function hudFor(state, f = {}) {
     finger: ready && ftue,
     distance: state === SHELL.ROLLING_CHASE || !!f.watching,
     shedCard: state === SHELL.SHED_WORKBENCH,
-    overBar: state === SHELL.RIDGE_OVERLOOK,
-    pins: state === SHELL.RIDGE_OVERLOOK,
+    mapPanel: state === SHELL.RIDGE_OVERLOOK,      // (Release Phase 4: the map panel; there are no floating map pins)
     endCard: state === SHELL.RUN_END_ORBIT,
     rampButton: ready && f.rampButton !== false,
     // (Release Phase 2: no missions, so no next-unlock card under the Lug-Nut pill, ever)

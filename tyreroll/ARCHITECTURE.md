@@ -632,3 +632,22 @@ Budget for pass 2 additions: grass + tracks ≤ 60k triangles and ≤ 4 draw cal
   tyres, a red compressor with its hose. `view(eye, look, aspect, fov)` sizes the distance so the wheel fills the
   preview window: the left half on its side, the top 42 % upright (a giant wheel on a tall screen is held at
   6 R + 1.4 m and may reach the spec sheet). `tests/shedStudio.test.mjs` projects the wheel and casts rays to it.
+
+## Maps & Spots: the live spot preview and the workshop map panel (Release Phase 4)
+
+- **No map pins.** The screen-projected `.sh-pin` labels (and their 2-letter `.is-compact` initials) are gone, and the
+  3D `SpotPins` signposts are never shown (`__tyre.pins` is kept so a check does not throw). A spot is always called by
+  its whole name.
+- **The model** is `game/mapPicker.js` (pure: Node tests drive it): `mapModel(ctx)` (the tyre badge, the Spot Detail
+  Card from `spotCard`, the four `areaCards` postcards with `AREA_ART` and medals won per area, the `spotRows`, the
+  Jumps switch, Daily / 1v1 or Take turns, the LET'S ROLL! label) and `mapApply(ctx, kind, value)` ('spot': a first
+  tap previews, a second on the same spot goes; 'go'; 'jumps'; 'area'; 'turns'). `previewWorld(site, picks)` and
+  `syncWorld(world, want, have)` say which of `setNight`, `setRamps` and `targets.setSite` to call; `main.js`
+  `mapRestore()` puts the pad's own spot back on Back, Daily or 1v1 from the map.
+- **The view** is `ui/mapPanel.js` (`render(model)`, taps to `onMapPick(kind, value)`): the open preview window (left
+  half on its side, top 38 % upright) and the `panel_frame.webp` panel with the sticky `btn_primary.webp` footer.
+- **The camera** is `spotView(site, { aspect, fov, heightAt }, eye, look)`: back, to one side and above the pad, the
+  view turned until a point down the throw sits in the window's middle; >= 3 m over the ground under it and lifted
+  over any rise in front. `tests/mapPicker.test.mjs` projects the pad and run-out for every spot of all four areas.
+- **Scripted checks**: `__tyre.openOverlook()`, `closeOverlook()`, `overlookPick(id)`, `overlookBiome(id)`,
+  `mapPick(kind, value)`, `mapView`, `mapModel()`; `?shell=overlook`, `?go=sites`.

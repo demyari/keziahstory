@@ -141,6 +141,10 @@ const PHONE_SIZES = [[915, 412], [780, 360], [960, 432], [1280, 720], [640, 360]
       await settle(page, 1200); await shot(page, dir, '2-shed'); await checkTargets(page, 'shed');
       await page.evaluate(() => { window.__tyre.closeShed(); window.__tyre.openOverlook(); });
       await settle(page, 1500); await shot(page, dir, '3-overlook'); await checkTargets(page, 'overlook');
+      // (Release Phase 4) a night spot previewed from the map panel (a first tap shows it; it does not go), then Back
+      const night = await page.evaluate(() => { const T = window.__tyre; const id = (T.terrain.launchSites.find((x) => x.night) || T.terrain.launchSites[1]).id; T.mapPick('spot', id); return { id, compact: document.querySelectorAll('.sh-pin, .is-compact').length }; });
+      if (night.compact) report.errors.push('overlook: map pins or 2-letter initials: ' + night.compact);
+      await settle(page, 1500); await shot(page, dir, '3b-overlook-spot', night.id); await checkTargets(page, 'overlook spot');
       await page.evaluate(() => { window.__tyre.closeOverlook(); window.__tyre.openGear("home"); });
       await settle(page, 800); await shot(page, dir, '4-gear'); await checkTargets(page, 'gear card');
       await page.evaluate(() => window.__tyre.closeGear());
@@ -190,7 +194,10 @@ const PHONE_SIZES = [[915, 412], [780, 360], [960, 432], [1280, 720], [640, 360]
       await settle(page, 900);
       await page.evaluate(() => window.__tyre.openOverlook());
       await settle(page, 1500);
-      const areas = await page.evaluate(() => [...document.querySelectorAll('.sh-biome')].map((b) => ({ name: b.innerText, locked: b.classList.contains('is-locked') })));
+      // (Release Phase 4) the region postcards of the map panel; no map pins, no 2-letter initials
+      const areas = await page.evaluate(() => [...document.querySelectorAll('.sh-mp-area')].map((b) => ({ name: b.querySelector('.sh-mp-area-name').textContent, locked: b.disabled || b.classList.contains('is-locked') })));
+      const pinsLeft = await page.evaluate(() => document.querySelectorAll('.sh-pin, .is-compact').length);
+      if (pinsLeft) report.errors.push('career: map pins or 2-letter initials on the map: ' + pinsLeft);
       if (areas.length !== 4 || areas.some((a) => a.locked)) report.errors.push('career: an area is locked: ' + JSON.stringify(areas));
       await shot(page, dir, '3-overlook-areas', JSON.stringify(areas)); await checkTargets(page, 'overlook');
       await page.evaluate(() => window.__tyre.closeOverlook());

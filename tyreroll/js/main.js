@@ -35,9 +35,11 @@ import { SHELL, SHELL_STATES, ShellMachine, shellOf } from './ui/shellState.js';
 import { TouchRig } from './ui/touchRig.js';
 import { Workbench, SpotPins, studioHide, studioShow } from './render/shellProps.js';
 import { SettingsModal, returnStateOf, inputModeFor, guard } from './ui/settingsModal.js';
-import { recordRun, spotMedal } from './game/records.js';
+import { recordRun, loadBest } from './game/records.js';
 import { loadProgress, saveProgress, checkParams, recordThrow, unlocked, ftue, canAffordCosmetic, shedTyre, SHED_TYRES } from './game/progression.js';
-import { shedModel, shedApply, shedTabId, freshShedView, benchKey } from './game/shedBench.js';
+import { shedModel, shedApply, shedTabId, freshShedView, benchKey, sizesOf, rimOf, rimChoicesFor } from './game/shedBench.js';
+import { mapModel, mapApply, previewWorld, syncWorld, spotView, startPreviewId } from './game/mapPicker.js';
+import { shedSizeIndex } from './game/selection.js';
 import { loadPicks, savePicks, throwSelection } from './game/selection.js';
 import { AboutSection } from './ui/aboutSection.js';
 import { throwsFromText, LEARN_THROWS } from './game/learning.js';
@@ -933,8 +935,8 @@ let stance = 'roll', coldBoot = true, firstTouched = false;
 const tyreScreen = { x: 0, y: 0, r: 40, ok: false };      // the held tyre on screen, CSS px (touchRig.getTyreScreenBounds)
 let mpFlow = null;                 // two players: what the overlook and the shed lead to next (mpToSetup)
 const shedView = { tab: 'tyre', cat: 'car', slot: 'tread', trying: null, key: '' };
-const shellEye = new THREE.Vector3(), shellLook = new THREE.Vector3(), _pinV = new THREE.Vector3();
-let endSpin = 0, shellKey = -1, pinModels = [];
+const shellEye = new THREE.Vector3(), shellLook = new THREE.Vector3();
+let endSpin = 0, shellKey = -1;
 // The Main Menu (1.35): over the live hill on launch, and from the HUD's Menu button. It is a view over the pad, not a
 // game state: the pad stays ready underneath, the touches are off while it is up, and the camera circles the spot.
 let menuOpen = false;
@@ -1163,62 +1165,101 @@ function closeShed() {
   if (mpFlow) { const f = mpFlow; f.onGarageNext(throwSelection(prog, picks, (site || terrain.launchSites[0]).id, wallet.look)); return; }
   goReady(false);       // (a cut back to the pad, as the way in was a cut: no flight down from the studio)
 }
-// ---- the ridge overlook: a diorama of the place, a signpost at each spot ----
-const AREA_ORDER = ['awhitu', 'kenepuru', 'kumano', 'ghandruk'];
-function overlookModel() {
-  // (Release Phase 2: every area and 1v1 open from the first boot)
-  const biomes = AREA_ORDER.map((id) => ({ id, label: areaById(id).name, locked: false, unlocked: true, lockText: '', on: id === areaId }));
-  return { biomes, mate: { show: !mpFlow, locked: false, unlocked: true, text: '1v1 MATE' }, daily: mpFlow ? null : dailyButton() };
+// ---- Maps & Spots (Release Phase 4): game/mapPicker.js is the model, ui/mapPanel.js the view. The 3D camera
+// previews one launch spot at a time (its sky, its ramps, its hoops) in the open window beside the map panel; there
+// are no map pins (the SpotPins signposts stay hidden: __tyre.pins is kept for checks) ----
+const mapView = { siteId: null };            // the spot being previewed
+let mapHave = {};                            // what the 3D world shows now (mapPicker.js syncWorld)
+const mapOpt = { aspect: 1, fov: 55, heightAt: (x, z) => terrain.heightAt(x, z) };   // (reused every frame: rule 10)
+const mapWorld = {
+  setNight: (on) => setNight(on),
+  setRamps: (id, on) => setRamps(id, on, null),
+  setTargets: (id) => { const s = siteById(id); if (targets.site !== s) targets.setSite(s); targets.reset(); },
+};
+/** What the 3D world shows right now (the pad's spot, its ramps and sky, its hoops). */
+function worldNow() {
+  const id = selection && terrain.launchSites.some((x) => x.id === selection.siteId) ? selection.siteId : null;
+  const base = id ? siteById(id) : null;
+  return { night, siteId: id, ramps: base ? !!(selection.ramps || base.alwaysRamps) : null, targets: targets.site ? targets.site.id : null };
+}
+/** The tyre on the preview's badge: "Tractor Tyre · 20.8R38 · Tractor steel". */
+function mapTyre() {
+  const t = shedTyre(prog && prog.equipped);
+  const size = sizesOf(t)[shedSizeIndex(t, picks)];
+  const rim = rimChoicesFor(t).find((r) => r.id === rimOf(prog, t));
+  return { name: t.name, size: size ? size.label : '', rim: rim ? rim.name : 'No rim' };
+}
+function mapCtx() {
+  return { sites: terrain.launchSites, areaId, view: mapView, picks, byCombo: loadBest(safeStore).byCombo, tyre: mapTyre(),
+    mp: mpFlow ? { sitesLabel: mpFlow.sitesLabel, turns: mpTurnsPref() } : null, daily: mpFlow ? null : dailyButton() };
+}
+/** Draw the panel and bring the 3D preview in line with the spot (and the Jumps switch). */
+function mapShow() {
+  shell.setOverlook(mapModel(mapCtx()));
+  const s = siteById(mapView.siteId);
+  focus.copy(s.position);                    // (the grass is planted round the spot being shown)
+  syncWorld(mapWorld, previewWorld(s, picks), mapHave);
+}
+/** Put the pad's own spot back in 3D (its sky, its ramps, its hoops): leaving the map without picking the spot shown. */
+function mapRestore() {
+  const id = selection && terrain.launchSites.some((x) => x.id === selection.siteId) ? selection.siteId : null;
+  if (!id) return;                           // (another place is up: the pad is built afresh there)
+  syncWorld(mapWorld, previewWorld(siteById(id), { ramps: !!selection.ramps }), mapHave);
 }
 function openOverlook() {
   const from = state;
+  menuOpen = false;
   touch.setMode('off');
   if (aimPath) aimPath.hide();
   clearSpot();
   if (wheel && from !== 'result') wheel.visible = false;
   state = 'overlook';
   if (from !== 'aim') rig.shellFromHere();
-  setPins();
-  pins.mesh.visible = true;
-  shell.setOverlook(overlookModel());
+  pins.mesh.visible = false;
+  mapView.siteId = startPreviewId(terrain.launchSites, (selection && selection.siteId) || picks.siteId);
+  mapHave = worldNow();
+  mapShow();
   sfx.whoosh(0.35); haptics.play('ui', 0.3);
   syncShell();
 }
-function setPins() {
-  pins.set(terrain.launchSites.map((s) => ({ id: s.id, name: s.name, position: s.position, medal: spotMedal(safeStore, s.id) })), terrain);
-  pinModels = pins.pins.map((p) => ({ id: p.id, name: p.name, medal: p.medal, medalArt: p.medal ? MEDAL_ART[p.medal] : '', x: 0, y: 0, visible: false }));
-}
-/** Where the overlook camera stands: high above the middle of the place's spots, back from them. */
-function overlookView(eye, look) {
-  const L = terrain.launchSites;
-  let x = 0, z = 0, y = 0, minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity, hx = 0, hz = 0;
-  for (const s of L) { x += s.position.x; z += s.position.z; y += s.position.y; minX = Math.min(minX, s.position.x); maxX = Math.max(maxX, s.position.x); minZ = Math.min(minZ, s.position.z); maxZ = Math.max(maxZ, s.position.z); hx -= Math.sin(s.heading); hz -= Math.cos(s.heading); }
-  x /= L.length; z /= L.length; y /= L.length;
-  const span = Math.max(120, Math.hypot(maxX - minX, maxZ - minZ));
-  const hl = Math.hypot(hx, hz) || 1; hx /= hl; hz /= hl;     // (the way the spots throw, on average: look along it)
-  look.set(x + hx * span * 0.15, y - span * 0.05, z + hz * span * 0.15);
-  const back = span * 0.45 + 50, up = span * 0.75 + 70;
-  eye.set(x - hx * back, 0, z - hz * back);
-  eye.y = Math.max(terrain.heightAt(eye.x, eye.z) + 20, y + up);
+/** One tap in the map panel (mapPicker.js mapApply): 'spot' | 'go' | 'jumps' | 'area' | 'turns'. Returns what changed,
+ *  or null when it was refused. */
+function mapPick(kind, value) {
+  if (state !== 'overlook') return null;
+  const ctx = mapCtx();
+  const r = mapApply(ctx, kind, value);
+  if (!r) { guard('sound', () => { sfx.thud(0.2); haptics.play('ui', 0.2); }); return null; }
+  if (r.picks) savePicks(safeStore, picks);
+  if (r.turns != null) { try { safeStore.setItem(TURNS_KEY, r.turns ? 'true' : 'false'); } catch (_) {} }
+  if (r.launch) { overlookPick(r.launch); return r; }
+  if (r.area) { overlookBiome(r.area); return r; }
+  guard('sound', () => { if (r.sound === 'thud') sfx.thud(0.4); else sfx.ui('pop'); haptics.play('ui', 0.4); });
+  mapShow();
+  return r;
 }
 function overlookPick(id) {
   const s = terrain.launchSites.find((x) => x.id === id);
   if (!s) return;
-  pins.mesh.visible = false;
   sfx.ui('pop'); haptics.play('ui', 0.5);
-  if (mpFlow) { mpFlow.onSitesNext(id); return; }
+  if (mpFlow) { mapView.siteId = id; mapShow(); mpFlow.onSitesNext(id); return; }
   picks.siteId = id; savePicks(safeStore, picks);
   goReady(true);
 }
 function overlookBiome(id) {
   if (id === areaId) return;
-  sfx.ui('pop');
-  pins.mesh.visible = false;
-  loadArea(id).then(() => { if (state === 'overlook') { rig.shellFromHere(); setPins(); pins.mesh.visible = true; shell.setOverlook(overlookModel()); } });
+  sfx.ui('pop'); haptics.play('ui', 0.4);
+  loadArea(id).then(() => {
+    if (state !== 'overlook') return;
+    rig.shellFromHere();
+    // (the old hill's sky, ramps and hoops went with it: show the new one's spot from scratch)
+    mapHave = { night, siteId: null, ramps: null, targets: null };
+    mapView.siteId = startPreviewId(terrain.launchSites, picks.siteId);
+    mapShow();
+  });
 }
 function closeOverlook() {
   if (state !== 'overlook') return;
-  pins.mesh.visible = false;
+  mapRestore();
   if (mpFlow) { mpFlow.onSitesBack(); return; }
   goReady(true);
 }
@@ -1360,11 +1401,11 @@ function setupUi() {
     onShedPick: (k, v) => shedPick(k, v),
     onShedClose: () => closeShed(),
     onOverlookBack: () => closeOverlook(),
-    onBiome: (id) => overlookBiome(id),
-    onPin: (id) => overlookPick(id),
-    onDaily: () => { pins.mesh.visible = false; startDaily(); },
+    onMapPick: (k, v) => mapPick(k, v),
+    onDaily: () => { if (state === 'overlook') mapRestore(); if (!startDaily()) { shell.toast('No daily challenge today', 1600); sfx.thud(0.25); } },
     onMate: () => {
-      pins.mesh.visible = false; state = 'lobby'; syncShell(); lobby.show('choose'); sfx.ui('pop');
+      if (state === 'overlook') mapRestore();
+      state = 'lobby'; syncShell(); lobby.show('choose'); sfx.ui('pop');
     },
     onAgain: () => rollAgain(),
     onShare: () => { if (shareInfo) shareThrow(shareInfo).then((how) => shell.toast(how === 'download' ? 'Postcard saved' : how === 'none' ? 'Could not share' : 'Shared!', 1600)); sfx.ui('pop'); },
@@ -2496,6 +2537,7 @@ function mpToSetup(screen) {
     onGarageBack: () => { if (host) openOverlook(); else mpLeave('You left the game'); },
     onSitesNext: (siteId) => { picks.siteId = siteId; mp.setSite(siteId, !!picks.ramps, mpTurnsPref()); openShed(); },
     onSitesBack: () => mpLeave('You left the game'),
+    sitesLabel: 'Next: pick tyres',
   };
   lobby.status(mpTag(), 'menu');
   if (screen === 'sites') openOverlook(); else openShed();
@@ -3091,21 +3133,14 @@ function frame(now) {
     bench.view(shellEye, shellLook, camera.aspect, viewFov(48, camera.aspect));
     rig.shell(dt, realDt, shellEye, shellLook, 48);
     shadowTarget.copy(bench.mesh.position); focus.copy(bench.mesh.position);
-  } else if (state === 'overlook' && pins) {
-    // RIDGE_OVERLOOK: high over the place, a signpost at every spot
-    overlookView(shellEye, shellLook);
+  } else if (state === 'overlook') {
+    // RIDGE_OVERLOOK (Maps & Spots): behind and above the spot being previewed, looking down its throw, the pad and
+    // run-out in the open window beside (landscape) or above (portrait) the map panel (game/mapPicker.js spotView)
+    const s = siteById(mapView.siteId);
+    mapOpt.aspect = camera.aspect; mapOpt.fov = viewFov(55, camera.aspect);
+    spotView(s, mapOpt, shellEye, shellLook);
     rig.shell(dt, realDt, shellEye, shellLook, 55);
-    camera.updateMatrixWorld();
-    pins.update(camera);
-    for (let i = 0; i < pins.pins.length; i++) {
-      const p = pins.pins[i], m = pinModels[i];
-      if (!m) continue;
-      _pinV.copy(p.top).project(camera);
-      m.visible = _pinV.z < 1 && Math.abs(_pinV.x) < 1.05 && Math.abs(_pinV.y) < 1.05;
-      m.x = (_pinV.x + 1) / 2 * innerWidth; m.y = (1 - _pinV.y) / 2 * innerHeight;
-    }
-    shell.placePins(pinModels);
-    shadowTarget.copy(shellLook); focus.copy(shellLook);
+    shadowTarget.copy(s.position); focus.copy(s.position);
   } else {
     // menus: slow orbit over the chosen (or first) site
     const s = previewSite || (selection && siteById(selection.siteId)) || terrain.launchSites[0];
@@ -3312,7 +3347,7 @@ function demoResult({ records = 2, feat = FEAT_TABLE[0] && FEAT_TABLE[0].id, pb 
     for (const [k, v] of keep) { try { if (v === null) localStorage.removeItem(k); else safeStore.setItem(k, v); } catch (_) {} }
   }
 }
-window.__tyre = { bootMarks, aimAt(x, z) { if (state !== 'aim') return null; setSpot({ x, y: terrain.heightAt(x, z), z }); return spotFinish(); }, get spot() { return spot ? { ...spot, answer: spotAnswer, solving: !!spotJob, marker: spotMarker.state, pending: !!spotPending, swipePower: spotSwipe } : null; }, pickSpot, setAimMode(m) { if (m !== 'spot') clearSpot(); }, get spotLaunchWaiting() { return !!spotLaunch; }, loadArea, buildings() { return props.wrecks ? props.wrecks.list.map((w) => ({ id: w.id, name: w.name, x: w.x, y: w.y, z: w.z, r: w.r, top: w.top, J: w.J, down: w.down })) : []; }, wreck(id, dx = 0, dz = 1) { return props.wrecks ? props.wrecks.force(id, dx, dz) : null; }, failNextBuild() { failNextBuild = true; }, get area() { return areaId; }, get worldBusy() { return worldBusy; }, hill() { return { colliders: props.colliders.length, puppet: props.puppet, broken: brokenOn(props) }; }, get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, get myLook() { return myLook; }, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppetOn; }, setRamps, swivelRamp, setRampLevel, rampHit, setAim(y) { if (state !== 'aim' || !Number.isFinite(y)) return null; aimYaw = y; turnAim(); return aimYaw; }, get rampLevel() { return stands[0] ? stands[0].level : rampChoice; }, get rampChoice() { return rampChoice; }, get stands() { return stands; }, edgeWall() { const W = props.edgeWall; return W ? { ...EDGE_WALL, pieces: W.pieces.length, broken: W.pieces.filter((c) => c.broken).length, gates: W.gates, triangles: W.triangles } : null; }, get rampSet() { return rampSet; }, get rampScreen() { return { ...rampScreen, q: [...rampScreen.q] }; }, ceilingAt, get camDucked() { return rig ? rig.ducked : false; }, get runEnd() { return runEnd; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get shell() { return shell; }, get shellState() { return shellM ? shellM.state : null; }, get shellLog() { return shellM ? shellM.log.slice() : []; }, get touch() { return touch; }, get prog() { return prog; }, setProg(o) { prog = { ...prog, ...o }; saveProg(); refreshWallet(); shellKey = -1; syncShell(); return prog; }, get picks() { return picks; }, openShed, closeShed, openMenu, closeMenu, get menuOpen() { return menuOpen; }, shedCycle, shedCategory, shedPick, get shedView() { return { ...shedView }; }, openOverlook, closeOverlook, overlookPick, overlookBiome, openGear, closeGear, rollAgain, goReady, get bench() { return bench; }, get pins() { return pins; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get settings() { return settings; }, setShake, setMusic, changeSetting, get haptics() { return haptics; }, get timeFx() { return timeFx; }, get speedLines() { return speedLines; }, get throws() { return throwCount(); }, overrideThrows, get music() { return music; }, get voice() { return voice; }, get games() { return games; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get scenery() { return cutouts ? { kinds: cutouts.userData.scenery, triangles: cutouts.userData.triangles } : null; }, sceneryAt(id, i) { return cutouts ? cutouts.userData.at(id, i) : null; }, get tracks() { return tracks; }, get limits() { return limits; }, startAim, startDaily, get daily() { return daily; }, launch, finishRun, pause: () => pauser.request('test'), resume: () => pauser.resume(), get paused() { return pauser.paused; }, get about() { return aboutSec; }, playOut, bestBit: () => startBestBit(), stopBestBit, get bestBitInfo() { return { on: bestBit.on, t: bestBit.t, moment: bestBit.m, taped: tape.n, calm: !!bestBit.calm }; }, snapshot, demoResult, shareThrow, get shareCanvas() { return shareCanvas; }, hold(on = true) { holdSim = !!on; }, get veil() { return veilEl ? veilEl.className : ''; }, get ambience() { return { sea: seaK, wait: sheepCalls.wait, on: !pauser.paused }; }, snapAmbience, get perf() { return perf; }, get particles() { return particles; }, get sfx() { return sfx; }, get wheel() { return wheel; }, get baked() { return baked; }, get contact() { return contact; }, get flashLights() { return flashLights; }, get ribbon() { return ribbon ? { shown: ribbon.shown, visible: ribbon.mesh.visible, color: ribbon.material.color.getHex() } : null; }, get models() { return modelsUsed; }, setNight, get night() { return night; } };
+window.__tyre = { bootMarks, aimAt(x, z) { if (state !== 'aim') return null; setSpot({ x, y: terrain.heightAt(x, z), z }); return spotFinish(); }, get spot() { return spot ? { ...spot, answer: spotAnswer, solving: !!spotJob, marker: spotMarker.state, pending: !!spotPending, swipePower: spotSwipe } : null; }, pickSpot, setAimMode(m) { if (m !== 'spot') clearSpot(); }, get spotLaunchWaiting() { return !!spotLaunch; }, loadArea, buildings() { return props.wrecks ? props.wrecks.list.map((w) => ({ id: w.id, name: w.name, x: w.x, y: w.y, z: w.z, r: w.r, top: w.top, J: w.J, down: w.down })) : []; }, wreck(id, dx = 0, dz = 1) { return props.wrecks ? props.wrecks.force(id, dx, dz) : null; }, failNextBuild() { failNextBuild = true; }, get area() { return areaId; }, get worldBusy() { return worldBusy; }, hill() { return { colliders: props.colliders.length, puppet: props.puppet, broken: brokenOn(props) }; }, get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, get myLook() { return myLook; }, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppetOn; }, setRamps, swivelRamp, setRampLevel, rampHit, setAim(y) { if (state !== 'aim' || !Number.isFinite(y)) return null; aimYaw = y; turnAim(); return aimYaw; }, get rampLevel() { return stands[0] ? stands[0].level : rampChoice; }, get rampChoice() { return rampChoice; }, get stands() { return stands; }, edgeWall() { const W = props.edgeWall; return W ? { ...EDGE_WALL, pieces: W.pieces.length, broken: W.pieces.filter((c) => c.broken).length, gates: W.gates, triangles: W.triangles } : null; }, get rampSet() { return rampSet; }, get rampScreen() { return { ...rampScreen, q: [...rampScreen.q] }; }, ceilingAt, get camDucked() { return rig ? rig.ducked : false; }, get runEnd() { return runEnd; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get shell() { return shell; }, get shellState() { return shellM ? shellM.state : null; }, get shellLog() { return shellM ? shellM.log.slice() : []; }, get touch() { return touch; }, get prog() { return prog; }, setProg(o) { prog = { ...prog, ...o }; saveProg(); refreshWallet(); shellKey = -1; syncShell(); return prog; }, get picks() { return picks; }, openShed, closeShed, openMenu, closeMenu, get menuOpen() { return menuOpen; }, shedCycle, shedCategory, shedPick, get shedView() { return { ...shedView }; }, openOverlook, closeOverlook, overlookPick, overlookBiome, mapPick, get mapView() { return { ...mapView }; }, mapModel: () => (terrain ? mapModel(mapCtx()) : null), openGear, closeGear, rollAgain, goReady, get bench() { return bench; }, get pins() { return pins; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get settings() { return settings; }, setShake, setMusic, changeSetting, get haptics() { return haptics; }, get timeFx() { return timeFx; }, get speedLines() { return speedLines; }, get throws() { return throwCount(); }, overrideThrows, get music() { return music; }, get voice() { return voice; }, get games() { return games; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get scenery() { return cutouts ? { kinds: cutouts.userData.scenery, triangles: cutouts.userData.triangles } : null; }, sceneryAt(id, i) { return cutouts ? cutouts.userData.at(id, i) : null; }, get tracks() { return tracks; }, get limits() { return limits; }, startAim, startDaily, get daily() { return daily; }, launch, finishRun, pause: () => pauser.request('test'), resume: () => pauser.resume(), get paused() { return pauser.paused; }, get about() { return aboutSec; }, playOut, bestBit: () => startBestBit(), stopBestBit, get bestBitInfo() { return { on: bestBit.on, t: bestBit.t, moment: bestBit.m, taped: tape.n, calm: !!bestBit.calm }; }, snapshot, demoResult, shareThrow, get shareCanvas() { return shareCanvas; }, hold(on = true) { holdSim = !!on; }, get veil() { return veilEl ? veilEl.className : ''; }, get ambience() { return { sea: seaK, wait: sheepCalls.wait, on: !pauser.paused }; }, snapAmbience, get perf() { return perf; }, get particles() { return particles; }, get sfx() { return sfx; }, get wheel() { return wheel; }, get baked() { return baked; }, get contact() { return contact; }, get flashLights() { return flashLights; }, get ribbon() { return ribbon ? { shown: ribbon.shown, visible: ribbon.mesh.visible, color: ribbon.material.color.getHex() } : null; }, get models() { return modelsUsed; }, setNight, get night() { return night; } };
 
 boot().catch(err => {
   console.error(err);

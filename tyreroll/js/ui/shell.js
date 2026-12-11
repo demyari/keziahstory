@@ -12,7 +12,8 @@
 //   shell.openGear(mode) / closeGear()     mode: 'home' | 'pause'
 //   shell.exitSettings(reason) / forceCloseSettings()   the ways out: ✕, backdrop, Escape, Back (ui/settingsModal.js)
 //   shell.showShed(model)                  the Tyre Shed's workshop (ui/shedPanel.js; model: game/shedBench.js shedModel)
-//   shell.setOverlook(model) / placePins(list)
+//   shell.setOverlook(model)              Maps & Spots (ui/mapPanel.js; model: game/mapPicker.js mapModel): the live spot
+//                                          preview, region postcards and every spot by its whole name (no map pins)
 //   shell.setRampButton(pos | null, model) / setFinger(pos | null)
 //   shell.banner(text, sub)                a 1.5 s banner
 //   shell.handleBack() -> bool
@@ -27,6 +28,7 @@ import { el, artIcon } from './dom.js';
 import { SHELL, hudFor } from './shellState.js';
 import { TAB_ART, BADGE_ART, AREA_ART } from './art.js';
 import { ShedPanel } from './shedPanel.js';
+import { MapPanel } from './mapPanel.js';
 
 const NUM = new Intl.NumberFormat('en-NZ');
 const fmt = (n) => NUM.format(Math.round(n || 0));
@@ -137,14 +139,10 @@ export class Shell {
     this.garage = this.shedPanel.el;
     this.shedCard = this.shedPanel.panel;
 
-    // ---- the ridge overlook: a top bar, and the labels of the signposts ----
-    this.biomes = el('div.sh-seg.sh-biomes', { role: 'tablist', 'aria-label': 'Places' });
-    this.mateBtn = press('sh-btn.sh-btn-mate', '1v1 MATE', call('onMate'));
-    this.overBar = el('div.sh-overbar', { hidden: true }, press('sh-round.sh-back', '←', call('onOverlookBack'), { aria: 'Back to the pad' }), this.biomes, this.mateBtn);
-    this.dailyBtn = press('sh-pill.sh-btnpill.sh-daily', [el('b', { text: 'Daily challenge' }), el('small')], call('onDaily'), { hidden: true });
-    this.overHint = el('div.sh-overhint', { hidden: true }, el('span', { text: 'Tap a signpost to go there' }), this.dailyBtn);
-    this.pinLayer = el('div.sh-pins', { hidden: true });
-    this.pinEls = new Map();
+    // ---- Maps & Spots (Release Phase 4): the live 3D spot preview and the workshop map panel (ui/mapPanel.js) ----
+    // (no floating pins over the map any more: every spot is a card in the panel, called by its whole name)
+    this.mapPanel = new MapPanel({ on: { onMapPick: (k, v) => call('onMapPick', k, v)(), onMapBack: call('onOverlookBack'), onMapDaily: call('onDaily'), onMap1v1: call('onMate') } });
+    this.mapScreen = this.mapPanel.el;
 
     // ---- the run-end card ----
     this.endDist = el('b.sh-end-num');
@@ -165,7 +163,7 @@ export class Shell {
       this.endNote, this.endButtons);
 
     this.root.append(this.wordmark, this.finger, this.rankPill, this.gearBtn, this.menuBtn, this.dist, this.pops, this.bottom, this.rampBtn, this.rampsToggle,
-      this.overBar, this.overHint, this.pinLayer, this.garage, this.endCard, this.mainMenu, this.toastEl, this.bannerEl, this.gearScrim, this.gearCard);
+      this.mapScreen, this.garage, this.endCard, this.mainMenu, this.toastEl, this.bannerEl, this.gearScrim, this.gearCard);
     this.setView(SHELL.READY_HILLTOP, {});
   }
 
@@ -186,7 +184,7 @@ export class Shell {
     show(this.dist, h.distance);
     this.pops.hidden = !h.distance;
     this.garage.hidden = !h.shedCard;
-    this.overBar.hidden = !h.overBar; this.overHint.hidden = !h.overBar; this.pinLayer.hidden = !h.pins;
+    this.mapScreen.hidden = !h.mapPanel;
     if (!h.endCard) this.endCard.hidden = true;
     if (!h.rampButton) { this.rampBtn.hidden = true; this.rampsToggle.hidden = true; }
     // the gear: a pause button while rolling
@@ -363,59 +361,9 @@ export class Shell {
   }
   /** The Tyre Shed's workshop: a game/shedBench.js shedModel(). */
   showShed(m) { this.shedPanel.render(m); }
-  // ------------------------------------------------------------------ the overlook
-  /** model: { biomes: [{ id, label, locked, lockText, on }], mate: { show, locked, text }, daily: { label, sub } | null } */
-  setOverlook(m) {
-    this.biomes.replaceChildren(...m.biomes.map((b) => press(`sh-seg-opt.sh-biome${b.on ? '.is-on' : ''}${b.locked ? '.is-locked' : ''}`,
-      [el('span', { text: b.label }), b.locked ? el('small', { text: b.lockText }) : null], this._call('onBiome', b.id), { role: 'tab', 'aria-selected': String(!!b.on), 'aria-disabled': String(!!b.locked) })));
-    this.mateBtn.hidden = !(m.mate && m.mate.show);
-    this.mateBtn.classList.toggle('is-locked', !!(m.mate && m.mate.locked));
-    this.mateBtn.textContent = m.mate && m.mate.locked ? m.mate.text : '1v1 MATE';
-    this.dailyBtn.hidden = !m.daily;
-    if (m.daily) { this.dailyBtn.firstChild.textContent = m.daily.label; this.dailyBtn.lastChild.textContent = m.daily.sub || ''; }
-  }
-  /**
-   * list: [{ id, name, medal, medalArt, x, y, visible }] in CSS px; pins kept clear of the screen edges and the top bar.
-   * Where labels would overlap, the lower ones shrink to a 48 px marker (still a button, still named for a screen reader).
-   */
-  placePins(list) {
-    const seen = this._seen || (this._seen = new Set());
-    seen.clear();
-    const W = innerWidth, H = innerHeight;
-    const placed = this._placed || (this._placed = []);
-    placed.length = 0;
-    const order = this._order || (this._order = []);
-    order.length = 0;
-    for (let i = 0; i < list.length; i++) {
-      const p = list[i];
-      seen.add(p.id);
-      let node = this.pinEls.get(p.id);
-      if (!node) {
-        node = press('sh-pin', [el('img.sh-pin-medal', { alt: '', hidden: true }), el('span.sh-pin-short', { 'aria-hidden': 'true' }), el('span.sh-pin-name')], this._call('onPin', p.id));
-        this.pinEls.set(p.id, node); this.pinLayer.appendChild(node);
-      }
-      const img = node.firstChild, name = node.lastChild;
-      if (name.textContent !== p.name) { name.textContent = p.name; node._w = 0; node.children[1].textContent = p.name.split(/[\s(]+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase(); node.setAttribute('aria-label', `${p.name}${p.medal ? `, ${p.medal} medal` : ''}: go there`); }
-      img.hidden = !p.medal; if (p.medal && img.getAttribute('src') !== p.medalArt) { img.src = p.medalArt; img.alt = `${p.medal} medal`; node._w = 0; }
-      node.hidden = !p.visible;
-      if (p.visible) order.push(i);
-    }
-    // nearest the top first (the far ones); each later one that would overlap goes compact
-    order.sort((a, b) => list[a].y - list[b].y);
-    for (const i of order) {
-      const p = list[i], node = this.pinEls.get(p.id);
-      if (!node._w) { node.classList.remove('is-compact'); node._w = node.offsetWidth || 120; }
-      let w = node._w, h = 48;
-      let x = Math.max(12, Math.min(W - w - 12, p.x - w / 2)), y = Math.max(84, Math.min(H - 64, p.y - 56));
-      const hit = (ax, aw) => placed.some((r) => ax < r.x + r.w + 4 && ax + aw + 4 > r.x && y < r.y + r.h + 2 && y + h + 2 > r.y);
-      let compact = hit(x, w);
-      if (compact) { w = 48; x = Math.max(12, Math.min(W - 60, p.x - 24)); }
-      node.classList.toggle('is-compact', compact);
-      placed.push({ x, y, w, h });
-      place(node, x, y);
-    }
-    for (const [id, node] of this.pinEls) if (!seen.has(id)) { node.remove(); this.pinEls.delete(id); }
-  }
+  // ------------------------------------------------------------------ Maps & Spots
+  /** Maps & Spots: a game/mapPicker.js mapModel(). */
+  setOverlook(m) { this.mapPanel.render(m); }
 
   /** Android's Back: close what is open, innermost first. Returns true when it did something. */
   handleBack() {
