@@ -266,6 +266,15 @@ function serve() {
     const mode = await page.evaluate(() => __tyre.touch && __tyre.touch.mode);
     check(mode === 'aim', `the pad takes touches again (touch mode ${mode})`);
     check(await seen('.sh-pushbtn'), 'pad: PUSH after Settings');
+    // (review 1.39) Settings opening over a held PUSH: no throw when the finger lifts
+    { const r = await page.evaluate(() => { const b = document.querySelector('.sh-pushbtn').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; });
+      await page.mouse.move(r.x, r.y); await page.mouse.down(); await page.waitForTimeout(300);
+      await page.evaluate(() => __tyre.openGear('home')); await page.waitForTimeout(700);
+      const pull = await page.evaluate(() => __tyre.rig._pullTo);
+      check(pull === 0, `Settings over a held PUSH: the charge stops (wind-up ${pull})`);
+      await page.mouse.up(); await page.waitForTimeout(600);
+      check(await page.evaluate(() => __tyre.state === 'aim' && !__tyre.shell.push.held && __tyre.rig._pullTo === 0), `Settings over a held PUSH: no throw, no wind-up left (${await page.evaluate(() => __tyre.state)})`);
+      await page.evaluate(() => __tyre.closeGear()); await page.waitForTimeout(600); }
     await tap('.sh-shed', 'Tyre Shed on the pad after Settings');
     check(await waitFor(() => window.__tyre.state === 'shed', null, 10000), 'Tyre Shed opens after Settings: nothing trapped');
 
@@ -279,12 +288,13 @@ function serve() {
     const pb = await page.evaluate(() => { const r = document.querySelector('.sh-pushbtn').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height }; });
     check(pb.w >= 96 && pb.h >= 56, `PUSH is 96 x 56 or more (${Math.round(pb.w)} x ${Math.round(pb.h)})`);
     await page.mouse.move(pb.x, pb.y); await page.mouse.down();
-    await page.waitForTimeout(500);
+    // (software rendering is slow: wait for the bar, up to 5 s, rather than a fixed time)
+    await waitFor(() => parseFloat((document.querySelector('.sh-push-fill').style.transform || 'scaleX(0)').slice(7)) > 0.3, null, 5000);
     const charge = await page.evaluate(() => ({ fill: document.querySelector('.sh-push-fill').style.transform, wind: __tyre.rig._pullTo }));
     check(/^scaleX\(0\.\d+\)$/.test(charge.fill) && parseFloat(charge.fill.slice(7)) > 0.2, `held PUSH charges (${charge.fill})`);
     check(charge.wind > 0.4 && charge.wind < 1, `held PUSH winds the camera up (${charge.wind})`);
     await page.mouse.up();
-    check(await waitFor(() => window.__tyre.state === 'run', null, 5000), 'a held PUSH, let go: the tyre is thrown');
+    check(await waitFor(() => window.__tyre.state === 'run', null, 20000), 'a held PUSH, let go: the tyre is thrown');
     await page.evaluate(() => __tyre.playOut());
     check(await waitFor(() => window.__tyre.state === 'result', null, 120000), 'the held PUSH throw ends on the result card');
     await page.waitForTimeout(1200);
@@ -293,7 +303,7 @@ function serve() {
     await page.waitForTimeout(800);
     check(await seen('.sh-pushbtn'), 'pad: PUSH after ROLL AGAIN');
     await tap('.sh-pushbtn', 'PUSH (a tap)');
-    check(await waitFor(() => window.__tyre.state === 'run', null, 5000), 'a tap on PUSH throws the tyre');
+    check(await waitFor(() => window.__tyre.state === 'run', null, 20000), 'a tap on PUSH throws the tyre');
     check(!(await seen('.sh-pushbtn')), 'PUSH hides while rolling');
     await page.evaluate(() => __tyre.playOut());
     check(await waitFor(() => window.__tyre.state === 'result', null, 120000), 'a throw, to the result card');

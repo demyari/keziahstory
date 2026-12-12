@@ -169,7 +169,7 @@ test('the throw selection: the equipped tyre, its rim, the spot, and Pro Tune on
   assert.equal(ww.look.wall, 'wall.whitewall');
   assert.equal(ww.siteId, 'x', 'no saved spot: the one handed in');
   // (Release Phase 1: picks also carry the sizes picked in the shed, per shed tyre; none here)
-  assert.deepEqual(cleanPicks({ pressure: 99, balance: -4, siteId: 7 }), { siteId: null, ramps: false, psi: PRESSURE_PSI[4], weightKind: 'none', weightAmount: 0.2, sizes: {} });
+  assert.deepEqual(cleanPicks({ pressure: 99, balance: -4, siteId: 7 }), { v: 2, siteId: null, ramps: false, psi: PRESSURE_PSI[4], weightKind: 'none', weightAmount: 0.2, sizes: {} });
   assert.equal(hi.sizeIndex, 1, 'the Ute Radial is thrown at 205/55R16');
 });
 

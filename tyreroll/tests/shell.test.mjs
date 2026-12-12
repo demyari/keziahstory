@@ -694,3 +694,38 @@ test('1.39: PUSH throws along the pose the touch rig holds (aim, lean, stance) a
     assert.equal(rig.push(0.88), false); assert.equal(thrown.length, 2, 'not while the pad is off');
   } finally { dom.uninstall(); }
 });
+
+test('review 1.39: a long press with no click after it (Android) does not eat the next keyboard or TalkBack press of PUSH', async () => {
+  let now = 1000;
+  const raf = globalThis.requestAnimationFrame; delete globalThis.requestAnimationFrame;
+  const got = [];
+  const { s, dom } = await shellRig({ onPush: (x) => got.push(x) });
+  try {
+    s.push._now = () => now;
+    const ev = (type) => s.pushBtn.dispatchEvent(new dom.Event(type, { bubbles: true, pointerId: 3, button: 0 }));
+    ev('pointerdown'); now += 900; ev('pointerup');           // (a full charge: no click follows on Android)
+    assert.equal(got.length, 1);
+    now += 5000;
+    s.pushBtn.dispatchEvent(new dom.Event('click', { bubbles: true, detail: 0 }));     // (Enter, later)
+    assert.equal(got.length, 2, 'the keyboard press throws');
+    assert.equal(got[1].tap, true);
+  } finally { dom.uninstall(); if (raf) globalThis.requestAnimationFrame = raf; }
+});
+
+test('review 1.39: a press of PUSH reaches the page (the sound wakes up on it) and gets the press tick like every button', async () => {
+  const raf = globalThis.requestAnimationFrame; delete globalThis.requestAnimationFrame;
+  const { s, dom } = await shellRig({ onPush: () => {} });
+  try {
+    const seen = [];
+    for (const t of ['pointerdown', 'pointerup', 'click']) document.body.addEventListener(t, () => seen.push(t));
+    for (const t of ['pointerdown', 'pointerup']) s.pushBtn.dispatchEvent(new dom.Event(t, { bubbles: true, pointerId: 1, button: 0 }));
+    assert.deepEqual(seen, ['pointerdown', 'pointerup'], 'not stopped on the way up');
+    const src = (await import('node:fs')).readFileSync(new URL('../js/ui/dom.js', import.meta.url), 'utf8');
+    assert.match(src.match(/const PRESSABLE = '([^']+)'/)[1], /\.sh-pushbtn\b/, 'the press tick and haptic');
+  } finally { dom.uninstall(); if (raf) globalThis.requestAnimationFrame = raf; }
+});
+
+test('review 1.39: PUSH is not shown while it cannot throw (my 1v1 throw is in, a spot throw is lining up)', () => {
+  assert.equal(hudFor(SHELL.READY_HILLTOP, { pushBusy: true }).push, false);
+  assert.equal(hudFor(SHELL.READY_HILLTOP, { pushBusy: false }).push, true);
+});

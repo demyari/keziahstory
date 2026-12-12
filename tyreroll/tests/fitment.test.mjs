@@ -78,3 +78,35 @@ test('there is no Tread look: the slot is gone, the Whitewall is just its whitew
   const n = COSMETICS.filter((c) => c.price > 0).length;
   assert.ok(n >= 100 && n <= 150, `${n} looks for sale`);
 });
+
+test('review 1.39: a size picked before 1.39 stays the same tyre (by its code, else the nearest weight), so a heavy throw stays heavy', async () => {
+  const { cleanPicks, shedSizeIndex } = await import('../js/game/selection.js');
+  const { SHED_TYRES } = await import('../js/game/progression.js');
+  const { TYRES } = await import('../js/data/tyres.js');
+  const sizeOf = (shedId, picks) => { const t = SHED_TYRES.find((x) => x.tyreId === shedId || x.id === shedId); return TYRES.find((f) => f.id === t.tyreId).sizes[shedSizeIndex(t, picks)]; };
+  const shedOf = (tyreId) => SHED_TYRES.find((x) => x.tyreId === tyreId).id;
+  const old = (tyreId, i) => cleanPicks({ sizes: { [shedOf(tyreId)]: i } });       // (a 1.38 save: no version)
+  assert.equal(sizeOf('earthmover', old('earthmover', 1)).code, '29.5R25', 'the 624 kg loader tyre is still the 624 kg loader tyre');
+  assert.equal(sizeOf('earthmover', old('earthmover', 1)).mass, 624);
+  assert.equal(sizeOf('earthmover', old('earthmover', 0)).code, '23.5R25');
+  assert.equal(sizeOf('earthmover', old('earthmover', 2)).code, '29.5R25', 'the haul-truck size is gone: the heaviest left');
+  assert.equal(sizeOf('tractorFront', old('tractorFront', 0)).code, '7.50-16');
+  assert.equal(sizeOf('atv', old('atv', 3)).code, '25x10-12');
+  // a 1.39 save keeps its index as it is, and saving again does not move it twice
+  const now = cleanPicks({ v: 2, sizes: { [shedOf('earthmover')]: 1 } });
+  assert.equal(sizeOf('earthmover', now).code, '23.5R25');
+  const again = cleanPicks(JSON.parse(JSON.stringify(old('earthmover', 1))));
+  assert.equal(sizeOf('earthmover', again).code, '29.5R25');
+});
+
+test('review 1.39: Tread looks bought before 1.39 are paid back in Lug-Nuts, once', async () => {
+  const { Wallet } = await import('../js/game/wallet.js');
+  let file = { credits: 100, own: ['pattern.whitewall', 'pattern.slick', 'tread.hotpink'], wear: { pattern: 'pattern.slick' } };
+  const store = { get: () => file, set: (k, v) => { file = JSON.parse(JSON.stringify(v)); } };
+  const w = new Wallet(store);
+  assert.equal(w.credits, 100 + 2000 + 1000, 'the epic whitewall and the rare slick, at what they cost');
+  assert.ok(w.owns('tread.hotpink'));
+  assert.ok(!file.own.some((id) => id.startsWith('pattern.')), 'gone from the save');
+  const again = new Wallet(store);
+  assert.equal(again.credits, 3100, 'paid back only once');
+});

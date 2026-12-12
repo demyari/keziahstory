@@ -8,7 +8,9 @@
 //   new PushPress(button, fill, { onCharge(power), onPush({ power, snap, tap }), onAbort(), now() })
 //   press.abort()   press.held (bool)   press.tick(now) (the bar; driven by requestAnimationFrame while held)
 
-export const TAP_MS = 180, TAP_POWER = 0.88, HOLD_MIN = 0.25, CHARGE_MS = 850, SNAP_AT = 0.95;
+/** scaleX(0) .. scaleX(1) in 1 % steps, made once: the bar never builds a string while held (rule 10). */
+const SCALE_X = Array.from({ length: 101 }, (_, i) => `scaleX(${i / 100})`);
+export const CLICK_MS = 400, TAP_MS = 180, TAP_POWER = 0.88, HOLD_MIN = 0.25, CHARGE_MS = 850, SNAP_AT = 0.95;
 
 /** The power a press of heldMs gives: a tap is a firm 0.88; a hold ramps 0.25 -> 1 over 0.85 s from the press. */
 export function chargeOf(heldMs) {
@@ -24,12 +26,13 @@ export function pushPower(heldMs) {
 export class PushPress {
   constructor(button, fill, on = {}) {
     this.button = button; this.fill = fill; this.on = on;
-    this.held = false; this._id = -1; this._t0 = 0; this._raf = 0; this._last = -1; this._clickEat = false;
+    this.held = false; this._id = -1; this._t0 = 0; this._raf = 0; this._last = -1; this._upAt = -1e9;
     this._now = on.now || (() => (typeof performance !== 'undefined' ? performance.now() : Date.now()));
     this._frame = () => { this._raf = 0; if (!this.held) return; this.tick(this._now()); this._loop(); };
     button.addEventListener('pointerdown', (e) => {
       if (this.held || (e.button != null && e.button > 0)) return;
-      e.preventDefault(); e.stopPropagation();
+      // (not stopped: the page's own listeners wake the sound on it, rule 17; the touch layer is a sibling, not a parent)
+      e.preventDefault();
       this.held = true; this._id = e.pointerId; this._t0 = this._now(); this._last = -1;
       try { button.setPointerCapture(e.pointerId); } catch (_) { /* (an old WebView) */ }
       if (button.classList) button.classList.add('is-held');
@@ -38,20 +41,20 @@ export class PushPress {
     });
     button.addEventListener('pointerup', (e) => {
       if (!this.held || e.pointerId !== this._id) return;
-      e.stopPropagation();
       const shot = pushPower(this._now() - this._t0);
       this._end();
-      this._clickEat = true;        // (the click the browser sends after this pointerup is this same press)
+      this._upAt = this._now();     // (a click right after this is the same press; none may come at all after a long one)
       if (this.on.onPush) this.on.onPush(shot);
     });
     const cancel = (e) => { if (this.held && (e.pointerId == null || e.pointerId === this._id)) this.abort(); };
     button.addEventListener('pointercancel', cancel);
     button.addEventListener('lostpointercapture', cancel);
-    // the keyboard (Enter / Space) and screen readers send a click with no pointer: a tap
+    // the keyboard (Enter / Space) and screen readers send a click with no pointer (detail 0): a tap. A pointer's own
+    // click comes just after its pointerup, which has thrown already (review 1.39: a flag waiting for that click ate the
+    // next keyboard press whenever none came, as after an Android long press)
     button.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (this._clickEat) { this._clickEat = false; return; }
       if (this.held) return;
+      if (e.detail !== 0 && this._now() - this._upAt < CLICK_MS) return;
       if (this.on.onPush) this.on.onPush(pushPower(0));
     });
   }
@@ -66,7 +69,7 @@ export class PushPress {
     const q = Math.round(p * 100);
     if (q === this._last) return;
     this._last = q;
-    if (this.fill) this.fill.style.transform = `scaleX(${q / 100})`;
+    if (this.fill) this.fill.style.transform = SCALE_X[q];
     if (held >= TAP_MS && this.on.onCharge) this.on.onCharge(chargeOf(held));
   }
 

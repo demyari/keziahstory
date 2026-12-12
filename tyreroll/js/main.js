@@ -1007,7 +1007,8 @@ function syncShell() {
   // (the Shed, the stance chips and the ramp are always there: nothing is ever locked, Release Phase 2)
   if (menuOpen && (state !== 'aim' || mpOn())) menuOpen = false;
   const f = (ftue(prog) && !pushUsed ? 1 : 0) | 2 | 4 | (coldBoot && !firstTouched ? 8 : 0)
-    | (mpOn() ? 16 : 0) | (watching ? 32 : 0) | (!mpOn() && !daily ? 64 : 0) | (state === 'lobby' ? 128 : 0) | (menuOpen ? 256 : 0);
+    | (mpOn() ? 16 : 0) | (watching ? 32 : 0) | (!mpOn() && !daily ? 64 : 0) | (state === 'lobby' ? 128 : 0) | (menuOpen ? 256 : 0)
+    | (state === 'aim' && (mpThrow || spotLaunch) ? 512 : 0);
   // (a number, not a string: this runs every frame and must not allocate, rule 10)
   const key = SHELL_STATES.indexOf(s) * 1024 + f;
   if (key === shellKey) return;
@@ -1015,7 +1016,7 @@ function syncShell() {
   // the strict machine first; a move it does not allow (a hill swap, a two-player round, a reload) is forced and
   // shows as '>>' in __tyre.shellLog, so a check can see that the ordinary flow never needs one
   if (shellM.state !== s && !shellM.go(s)) shellM.force(s);
-  shell.setView(s, { ftue: !!(f & 1), shed: !!(f & 2), stance: !!(f & 4), coldBoot: !!(f & 8), twoPlayer: !!(f & 16), watching: !!(f & 32), rampButton: !!(f & 64), modal: !!(f & 128), menu: !!(f & 256), overlook: true });
+  shell.setView(s, { ftue: !!(f & 1), shed: !!(f & 2), stance: !!(f & 4), coldBoot: !!(f & 8), twoPlayer: !!(f & 16), watching: !!(f & 32), rampButton: !!(f & 64), modal: !!(f & 128), menu: !!(f & 256), pushBusy: !!(f & 512), overlook: true });
   if (state === 'aim' && touch) touch.setTapSpot(unlocked(prog, 'tapSpot'));
 }
 
@@ -1058,6 +1059,7 @@ const settingsModal = new SettingsModal({
 });
 function openGear(mode) {
   if (!shell) return;
+  shell.push.abort();                  // (a held PUSH lets go without a throw: review 1.39)
   settingsModal.open(mode, returnStateOf({ state }));
   if (settingsModal.isOpen) guard('sound', () => { sfx.ui('pop'); haptics.play('ui', 0.3); });   // (no card, no sound)
 }

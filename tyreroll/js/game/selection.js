@@ -34,12 +34,38 @@ const sizeCount = (tyreId) => { const f = TYRES.find((t) => t.id === tyreId); re
 function cleanSize(t, v) {
   return t && Number.isInteger(v) && v >= 0 && v < sizeCount(t.tyreId) ? v : null;
 }
+/** The sizes families had before 1.39 (code and kg), for the families whose size lists changed then: a size index
+ * saved by 1.38 or earlier is moved to the same code, or else to the size nearest its weight (review 1.39: an old
+ * Earthmover pick of 29.5R25 must stay the 624 kg tyre, not become the 410 kg one at the same index). */
+const SIZES_138 = Object.freeze({
+  atv: [['15x6.00-6', 1.8], ['18x8.50-8', 3.2], ['25x8-12', 7], ['25x10-12', 8.6]],
+  car: [['175/65R14', 6.7], ['205/55R16', 8.6], ['265/70R17', 23.5]],
+  tractorFront: [['7.50-16', 18], ['11.2R24', 45], ['380/70R24', 70]],
+  earthmover: [['23.5R25', 410], ['29.5R25', 624], ['40.00R57', 3900]],
+  dragSlick: [['26x4.5-15', 4.6], ['28x10.5-15', 9.8], ['33x16-15', 17], ['36x17.5-16', 23]],
+});
+export const PICKS_VERSION = 2;
+function sizeFrom138(tyreId, v) {
+  const was = SIZES_138[tyreId] && Number.isInteger(v) ? SIZES_138[tyreId][v] : null;
+  const f = TYRES.find((t) => t.id === tyreId);
+  if (!was || !f) return v;
+  const same = f.sizes.findIndex((s) => s.code === was[0]);
+  if (same >= 0) return same;
+  let best = 0;
+  for (let i = 1; i < f.sizes.length; i++) if (Math.abs(Math.log(f.sizes[i].mass / was[1])) < Math.abs(Math.log(f.sizes[best].mass / was[1]))) best = i;
+  return best;
+}
 export function cleanPicks(o) {
   const x = o && typeof o === 'object' && !Array.isArray(o) ? o : {};
+  const old = x.v !== PICKS_VERSION;      // (a save from before 1.39: its size indexes are moved to the new lists)
   // (sizes picked in the shed, per shed tyre: only known tyres and sizes their family has)
   const sizes = {};
   if (x.sizes && typeof x.sizes === 'object' && !Array.isArray(x.sizes)) {
-    for (const t of SHED_TYRES) { const s = Object.hasOwn(x.sizes, t.id) ? cleanSize(t, x.sizes[t.id]) : null; if (s !== null) sizes[t.id] = s; }
+    for (const t of SHED_TYRES) {
+      if (!Object.hasOwn(x.sizes, t.id)) continue;
+      const s = cleanSize(t, old ? sizeFrom138(t.tyreId, x.sizes[t.id]) : x.sizes[t.id]);
+      if (s !== null) sizes[t.id] = s;
+    }
   }
   // air: the slider's fraction of the usual pressure; an old save's dial stop if there is no slider value yet
   const psiRaw = Number.isFinite(x.psi) ? x.psi : x.pressure != null && Number.isFinite(+x.pressure) ? PRESSURE_PSI[stop(x.pressure, 2)] : 1;
@@ -53,7 +79,7 @@ export function cleanPicks(o) {
     const b = BALANCE[stop(x.balance, 0)];
     if (b) { weightKind = b.kind; weightAmount = nearAmount(b.amount); }
   }
-  return { siteId: typeof x.siteId === 'string' && x.siteId.length <= 48 ? x.siteId : null, ramps: !!x.ramps, psi, weightKind, weightAmount, sizes };
+  return { v: PICKS_VERSION, siteId: typeof x.siteId === 'string' && x.siteId.length <= 48 ? x.siteId : null, ramps: !!x.ramps, psi, weightKind, weightAmount, sizes };
 }
 /** The size a shed tyre is thrown at: the one picked for it in the shed, else its own default (SHED_TYRES sizeIndex). */
 export function shedSizeIndex(t, picks) {

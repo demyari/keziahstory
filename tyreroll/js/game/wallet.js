@@ -17,6 +17,9 @@ export const START_CREDITS = 6;
 
 /** What the boosts cost, to pay back the ones still in hand. */
 export const OLD_BOOST_PRICES = { shove: 2, hop: 2, standup: 2, spring: 3, feather: 3, magnet: 3, gold: 3, rocket: 4 };
+/** The Tread looks 1.38 sold (the slot went in 1.39): what each cost, paid back once to whoever owns one. */
+export const OLD_PATTERN_PRICES = Object.freeze({ 'pattern.highway': 200, 'pattern.allterrain': 500, 'pattern.slick': 1000, 'pattern.tractor': 1000,
+  'pattern.tractorrev': 500, 'pattern.worn': 200, 'pattern.whitewall': 2000 });
 
 /** Lug-Nuts on top for the medal a throw won, and for a Daily Challenge throw (Release Phase 2). */
 export const MEDAL_BONUS = Object.freeze({ bronze: 4, silver: 8, gold: 15 });
@@ -59,9 +62,12 @@ export class Wallet {
         if (Number.isFinite(n) && n > 0) refund += Math.min(99, Math.floor(n)) * price;
       }
     }
+    // Tread looks from 1.38 or before: paid back once (review 1.39)
+    let oldTread = false;
+    if (ok && Array.isArray(d.own)) for (const id of new Set(d.own)) if (Object.hasOwn(OLD_PATTERN_PRICES, id)) { refund += OLD_PATTERN_PRICES[id]; oldTread = true; }
     this.refunded = refund;
     if (refund > 0) this.credits = Math.min(MAX_CREDITS, this.credits + refund);
-    if (ok && d.inv) this._save();          // (the old boosts are gone from the file, so they are paid back only once)
+    if (ok && (d.inv || oldTread)) this._save();   // (the old boosts and Tread looks are gone from the file: paid back only once)
   }
 
   _save() {

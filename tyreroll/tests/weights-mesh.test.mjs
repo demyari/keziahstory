@@ -70,6 +70,8 @@ test('the lead sits inside the wheel on every tyre, rim and amount: inside the t
         assert.ok(r < spec.outerRadius - 0.001, `${tag}: inside the tyre (${r.toFixed(3)} < ${spec.outerRadius.toFixed(3)})`);
         if (spec.hasRim) assert.ok(r <= spec.innerRadius * 0.96, `${tag}: against the inside of the barrel`);
         assert.ok(Math.abs(p.getY(i)) <= spec.width / 2, `${tag}: not out past the sidewall`);
+        // (review 1.39) on a rim: inside the rim's own width, not only the tyre's
+        if (spec.hasRim && spec.rimWidth > 0) assert.ok(Math.abs(p.getY(i)) <= spec.rimWidth / 2 * 1.01, `${tag}: inside the rim's width (${Math.abs(p.getY(i)).toFixed(4)} <= ${(spec.rimWidth / 2).toFixed(4)})`);
       }
     }
   }
