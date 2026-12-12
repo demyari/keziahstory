@@ -340,3 +340,14 @@ Checked (OBSERVED, in this container; headless Chromium renders in software, so 
 
 Screens are designed and checked at the user's phone (1080 x 2392 real pixels, about 412 x 915 CSS px) and 390 x 844,
 not at 360 px (the user's call, 2026-12-12).
+
+Review (a separate reviewer, given the code). Fixed, each with a check seen to fail first:
+- size picks saved before 1.39 pointed at a different tyre once the size lists changed (an old 29.5R25 pick became
+  the 410 kg tyre); they are moved by tyre code, else to the nearest weight, and the picks file now carries `v: 2`;
+- after a long press (no click follows on Android) the next keyboard or TalkBack press of PUSH was swallowed;
+- PUSH stopped its pointer events, so a first press could not wake the sound; it now also gets the press tick;
+- PUSH showed, and filled, while a throw was already in (my 1v1 throw sent, a spot throw lining up); it hides then;
+- opening Settings over a held PUSH left the camera winding up behind the card; it now lets go;
+- Tread looks bought before 1.39 are paid back once at their price (`OLD_PATTERN_PRICES`).
+Left as asked: the heavy OTR rim is offered on every ag tyre; the tap/hold edge at 180 ms (a 181 ms press throws at
+about 0.27) is for the user to try on the phone.
