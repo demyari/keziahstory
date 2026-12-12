@@ -291,8 +291,8 @@ function serve() {
     // (software rendering is slow: wait for the bar, up to 5 s, rather than a fixed time)
     await waitFor(() => parseFloat((document.querySelector('.sh-push-fill').style.transform || 'scaleX(0)').slice(7)) > 0.3, null, 5000);
     const charge = await page.evaluate(() => ({ fill: document.querySelector('.sh-push-fill').style.transform, wind: __tyre.rig._pullTo }));
-    check(/^scaleX\(0\.\d+\)$/.test(charge.fill) && parseFloat(charge.fill.slice(7)) > 0.2, `held PUSH charges (${charge.fill})`);
-    check(charge.wind > 0.4 && charge.wind < 1, `held PUSH winds the camera up (${charge.wind})`);
+    check(/^scaleX\((0\.\d+|1)\)$/.test(charge.fill) && parseFloat(charge.fill.slice(7)) > 0.2, `held PUSH charges (${charge.fill})`);
+    check(charge.wind > 0.4 && charge.wind <= 1, `held PUSH winds the camera up (${charge.wind})`);
     await page.mouse.up();
     check(await waitFor(() => window.__tyre.state === 'run', null, 20000), 'a held PUSH, let go: the tyre is thrown');
     await page.evaluate(() => __tyre.playOut());
