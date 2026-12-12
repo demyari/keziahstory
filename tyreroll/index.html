@@ -16,22 +16,27 @@
 <link rel="stylesheet" href="css/game.css">
 <!-- (the loading picture first, so the first thing drawn is it and not a plain colour) -->
 <link rel="preload" as="image" href="assets/ui/hero_splash.webp" type="image/webp">
+<link rel="preload" as="image" href="assets/ui/loading_tyre.webp" type="image/webp">
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #A08A61; touch-action: none; overscroll-behavior: none; -webkit-user-select: none; user-select: none; }
   #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
   #boot { position: fixed; inset: 0; display: grid; place-items: center; font: 600 18px system-ui, sans-serif; color: #fff;
     background: radial-gradient(ellipse at 50% 50%, rgba(0,0,0,0) 30%, rgba(0,0,0,.5) 100%), url("assets/ui/hero_splash.webp") center / cover no-repeat,
       linear-gradient(180deg, #8EC5E8 0%, #cfe6f2 55%, #6aa848 56%, #3f7d2c 100%); z-index: 50; transition: opacity .4s; }
-  #boot > div { text-align: center; padding: 14px 22px; border-radius: 12px; background: rgba(30, 22, 15, .78); text-shadow: 0 1px 2px #000; }
-  #boot .spin { width: 64px; height: 64px; border-radius: 50%; margin: 0 auto 14px; background: radial-gradient(circle, #c9ced6 0 22%, #222 23% 60%, #111 61% 64%, transparent 65%); animation: s 1s linear infinite; }
+  /* (1.41) the loading pill: a Floating Glass Dock capsule (css/game.css .sh-glass), a spinning tyre and one short line */
+  #boot > div:not(.rc-card) { display: inline-flex; align-items: center; gap: 14px; padding: 12px 22px 12px 14px; border-radius: 999px;
+    background: rgba(13, 18, 28, 0.78); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); border: 1px solid rgba(255, 255, 255, 0.16);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.48); color: #f8fafc; font: 800 16px/1.2 system-ui, -apple-system, sans-serif; letter-spacing: 0.01em; text-shadow: none; }
+  #boot .spin { width: 46px; height: 46px; flex: none; display: block; object-fit: contain; animation: s 1.1s linear infinite; }
   @keyframes s { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { #boot .spin { animation: none; } }
   #boot.gone { opacity: 0; pointer-events: none; }
   #boot.swap { z-index: 2000; }
   #boot .err { max-width: 80vw; color: #fff; background: rgba(0,0,0,.5); padding: 12px; border-radius: 8px; font-weight: 400; }
   /* while the rest of the hill arrives after the first frame: a small chip, the hill visible behind it */
   #boot.mini { inset: auto; top: calc(env(safe-area-inset-top, 0px) + 12px); left: 50%; transform: translateX(-50%); background: none; pointer-events: none; }
-  #boot.mini > div { display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px; font-size: 15px; }
-  #boot.mini .spin { width: 22px; height: 22px; margin: 0; }
+  #boot.mini > div:not(.rc-card) { gap: 9px; padding: 7px 15px 7px 9px; font-size: 14px; }
+  #boot.mini .spin { width: 24px; height: 24px; }
   /* the recovery card (js/boot/watchdog.js): self-contained, no images or fonts */
   #boot.recover { inset: 0; transform: none; background: linear-gradient(180deg, #8EC5E8 0%, #cfe6f2 55%, #6aa848 56%, #3f7d2c 100%); opacity: 1; pointer-events: auto; z-index: 3000; }
   #boot .rc-card { box-sizing: border-box; max-width: min(86vw, 420px); padding: 22px 22px 18px; border-radius: 20px; background: #FFF8EA; color: #2A2118; text-shadow: none; box-shadow: 0 10px 30px rgba(0,0,0,.35); text-align: left; }
@@ -46,7 +51,7 @@
 </head>
 <body>
 <canvas id="game"></canvas>
-<div id="boot"><div><div class="spin"></div><div id="bootText">Mowing the paddocks…</div></div></div>
+<div id="boot"><div><img class="spin" src="assets/ui/loading_tyre.webp" alt="" width="46" height="46" draggable="false"><div id="bootText">Loading hill…</div></div></div>
 <script type="module" src="js/main.js"></script>
 </body>
 </html>

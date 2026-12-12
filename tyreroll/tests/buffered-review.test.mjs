@@ -829,7 +829,7 @@ test('what the other phone says its score was is kept within sane numbers', asyn
   h.host.throwNow(); await tick();
   h.tb.onMessage(JSON.parse('{"t":"done","pv":' + PROTOCOL + ',"k":5000,"result":{"total":-50,"distance":"far","topSpeed":-1e999,"targets":-3}}')); await tick();
   assert.deepEqual([h.join.theirs.done.total, h.join.theirs.done.distance, h.join.theirs.done.topSpeed, h.join.theirs.done.targets], [-50, 0, 0, 0],
-    'a score below zero is a real score (a magpie swoop is -75): it is not turned into 0');
+    'a score below zero is a real score: it is not turned into 0');
 });
 
 test('a "start" is only taken for the next round, with a real spot and two real tyre choices', async () => {

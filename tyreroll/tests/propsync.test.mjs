@@ -59,7 +59,8 @@ const ROLLS = [
   ['campChaos', 'earthmover', 'tractorSteel', 7, -0.1], // tents flattened (1.34: the caravans' benches moved the camp's ground; was aim 0.3;
                                                        // 1.37: the earthmover keeps its speed through the fences and rolled past
                                                        // the tents at -0.2; -0.1 flattens four)
-  ['switchback', 'earthmover', 'tractorSteel', 7, 0.64], // a dead tree felled (1.25: in place of a show-day roll that only broke wire)
+  ['switchback', 'earthmover', 'tractorSteel', 7, 0.76], // a dead tree felled (1.25: in place of a show-day roll that only broke wire;
+                                                         // 1.41: after the rolls before it, 0.64 no longer fells it once the magpies are off the hill)
   ['harbourView', 'earthmover', 'tractorSteel', 3, 0],   // an explosion, a zone
   ['harbourView', 'earthmover', 'tractorSteel', 3, -0.2], // something you roll onto (a zone; 1.25 re-plan: in place of switchback's)
   ['homestead', 'earthmover', 'tractorSteel', 7, -0.1],  // crates smashed (1.26: the trig roll's one smash moved when Japan's ramps

@@ -360,3 +360,23 @@ hanging off the distance pill; portrait: a three-cell row below the gear). The w
 player's speed and score the same way. Review: the first portrait layout let the distance slide as the numbers grew
 (seen in a browser check: 21 px), fixed. The HUD score is the live score; the result card's total comes from the
 finished run and can differ (not measured).
+
+### Phase 10 result (2026-12-12): release 1.41, build 47 (asked for as 1.40 / build 46)
+
+Asked for as 1.40 (build 46), but 1.40 / build 46 was already published from this branch (the speed and score HUD), so
+this release is numbered 1.41 / build 47 so that two different builds do not share one version.
+- **No magpies.** The magpie, its swoop (which took 75 points) and every event, sound case, toast and scoring entry for
+  it are gone; the 22 that stood beside Awhitu's lines are not placed. Japan's and Nepal's crows are now a `crow` kind
+  of their own that only flies off out of the way (150 points to hit, never takes any). A test builds all four places
+  and finds no magpie and nothing that swoops. Awhitu's top-down count (things to hit per 100 m square of land): 22
+  empty squares where there were 21; the new one is x 376..476, z -724..-624, where a magpie was the only thing.
+- **Toasts are one short line.** `TOAST_MAX = 28` characters (an emoji is one); `Shell.toast` cuts anything longer
+  with an ellipsis (`clampToast`), and the pill does not wrap. Every toast the game writes was rewritten to fit
+  (e.g. "Out of range · closest aim", "🧑‍🌾 Driver ejected!", "Match ended"); a test reads every `.toast(` call in
+  main.js, mayhem.js and stuffAreas.js and measures each one.
+- **Loading pill.** The brown loading box is a dark glass capsule with the owner's spinning tyre picture
+  (`assets/ui/loading_tyre.webp`) and one line: "Loading Awhitu…", "Placing props…", "Adding foliage…",
+  "Lighting hill…". It shrinks to a small pill at the top once the hill is drawn; the tyre stands still under
+  reduced motion.
+- `tests/propsync.test.mjs`: with the magpies gone, the switchback roll at aim 0.64 no longer felled its tree after
+  the rolls before it; picked again at 0.76 (fells two). The checks are the same.

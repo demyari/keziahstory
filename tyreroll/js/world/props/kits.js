@@ -667,7 +667,7 @@ function layoutKumano(P, feats, K, B) {
   }
   for (let t = 0, n = 0; t < 800 && n < 12; t++) {
     const x = rng.range(-950, 0), z = rng.range(450, 950);
-    if (groundId(x, z) === 'ash') n += animalHerd('magpie', x, z, 14, 2, CROW);
+    if (groundId(x, z) === 'ash') n += animalHerd('crow', x, z, 14, 2, CROW);
   }
   // ---------- 1.29: the set pieces, the speed pads, the launchers and what blows up, all over (props/fujiExtras.js)
   fujiSetPieces(P, feats, K, B, fx);
@@ -802,7 +802,7 @@ function layoutGhandruk(P, feats, K, B) {
     if (s < 0.35 || s > 0.8 || groundId(x, z) !== 'longGrass') continue;
     if (animalHerd('goat', x, z, 14, rng.int(3, 5), {}, true) >= 2) herds++;
   }
-  animalHerd('magpie', 0, 200, 300, 10, { look: 'crow', name: 'House crow', award: { key: 'crow', pts: 150, hit: 'Got the crow!', line: 'Crows got', group: 'animal' }, roast: 'Toasted a crow!' });
+  animalHerd('crow', 0, 200, 300, 10, { look: 'crow', name: 'House crow', award: { key: 'crow', pts: 150, hit: 'Got the crow!', line: 'Crows got', group: 'animal' }, roast: 'Toasted a crow!' });
 
   // ---------- trees: the forest patches the hill reports, then a sprinkle over the open grass
   const SP = { rhododendron: 'rhododendron', pine: 'deodar', alder: 'alder', bamboo: 'bamboo' };

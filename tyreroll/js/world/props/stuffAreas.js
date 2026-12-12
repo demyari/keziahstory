@@ -160,7 +160,7 @@ export const AREA_STUFF = {
   },
   gsTank: {
     // (under the forecourt: nothing to hit, it goes up a moment after the first pump does)
-    name: 'Underground fuel tank', boom: { J: Infinity, r: 17, vy: 20, delay: 0.8, n: 40, toast: '💥 There goes the petrol station', bits: [0x3a3a3a, 0x1e8a4a, 0xf2f2ee, 0x9aa0a6, 0x222222] }, snd: 'boom',
+    name: 'Underground fuel tank', boom: { J: Infinity, r: 17, vy: 20, delay: 0.8, n: 40, toast: '💥 Servo blown!', bits: [0x3a3a3a, 0x1e8a4a, 0xf2f2ee, 0x9aa0a6, 0x222222] }, snd: 'boom',
     parts: [D(0x4a4a50, 1.2, 0.03, 0.8, 0.42), D(0x4a4a50, -0.8, 0.03, -0.6, 0.42), D(0x1e8a4a, 0.2, 0.03, -1.4, 0.3)],
     award: aw('gsTank', 1500, 'THE WHOLE PETROL STATION WENT UP!!!', 'Petrol stations levelled', true),
   },

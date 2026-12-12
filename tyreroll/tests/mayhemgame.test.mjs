@@ -135,7 +135,7 @@ test('what the hill does to the tyre: bull, turbine, hot wire, long-drop', () =>
   mayhem.onEvent('stuff', { what: 'smash', kind: 'longDrop', vy: 13, x: 0, y: 0, z: 520, snd: 'wood' }, true);
   assert.ok(b.velocity.y >= 13 - 1e-6, 'out through the roof');
   // everything else new is at least heard, and nothing throws
-  for (const [type, d] of [['bullCharge', {}], ['swoop', {}], ['magpie', {}], ['possumStare', {}], ['looRun', {}], ['animalFire', { kind: 'sheep' }], ['planeDown', {}],
+  for (const [type, d] of [['bullCharge', {}], ['possumStare', {}], ['looRun', {}], ['animalFire', { kind: 'sheep' }], ['planeDown', {}],
     ['balloon', { what: 'pop' }], ['balloon', { what: 'loose' }], ['stuff', { what: 'topple' }], ['stuff', { what: 'thud', shake: 1 }], ['stuff', { what: 'jack' }], ['stuff', { what: 'set' }],
     ['stuff', { what: 'boom', boom: 17, x: 0, y: 0, z: 0 }], ['animalHit', { kind: 'shorn' }], ['animalHit', { kind: 'person' }]]) {
     assert.equal(mayhem.onEvent(type, { x: 0, y: 0, z: 0, ...d }, true), true, type + ' ' + (d.what || ''));
@@ -225,9 +225,9 @@ test('a speed pad (onsen vent, flume, ice) adds speed the way the tyre is going,
 
 test('a big boom can say what blew up (the petrol station, not always the servo) (1.29)', () => {
   start(0, 520);
-  mayhem.onEvent('stuff', { what: 'boom', boom: 17, x: 0, y: 0, z: 400, toast: '💥 There goes the petrol station' }, true);
-  assert.ok(toasts.includes('💥 There goes the petrol station'), toasts.join('|'));
+  mayhem.onEvent('stuff', { what: 'boom', boom: 17, x: 0, y: 0, z: 400, toast: '💥 Tank blown!' }, true);
+  assert.ok(toasts.includes('💥 Tank blown!'), toasts.join('|'));
   toasts.length = 0;
   mayhem.onEvent('stuff', { what: 'boom', boom: 17, x: 0, y: 0, z: 400 }, true);
-  assert.ok(toasts.includes('💥 There goes the servo'), toasts.join('|'));
+  assert.ok(toasts.includes('💥 Servo blown!'), toasts.join('|'));
 });

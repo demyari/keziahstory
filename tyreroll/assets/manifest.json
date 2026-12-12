@@ -332,6 +332,7 @@
   },
   "ui": {
     "hero_splash": "assets/ui/hero_splash.webp",
+    "loading_tyre": "assets/ui/loading_tyre.webp",
     "area_postcards": {
       "awhitu": "assets/ui/area_awhitu.webp",
       "kumano": "assets/ui/area_kumano.webp",

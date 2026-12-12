@@ -1,6 +1,6 @@
 // node --test tests/more.test.mjs
 // The second lot of things on the hill: big things that fall over, the milk tanker, the cricket match, the wedding,
-// bulls, magpies, burning stock, the turbines, the top-dresser, the balloon, the flying foxes, the electric fences,
+// bulls, crows (no magpies since 1.41), burning stock, the turbines, the top-dresser, the balloon, the flying foxes, the electric fences,
 // the night stage and the damage bill.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,6 +9,7 @@ import { Props } from '../js/world/props.js';
 import { STUFF } from '../js/world/props/stuffData.js';
 import { SPEC } from '../js/world/props/animals.js';
 import { Scoring } from '../js/game/scoring.js';
+import { AREAS } from '../js/world/areas.js';
 
 const terrain = new Terrain();
 const props = new Props(terrain);
@@ -33,7 +34,6 @@ test('the new things are all out there', () => {
   }
   const n = (pred) => props.animals.list.filter(pred).length;
   assert.ok(n((a) => a.kind === 'bull') >= 3, 'bulls');
-  assert.ok(n((a) => a.kind === 'magpie') >= 8, 'magpies');
   assert.ok(n((a) => a.kind === 'possum') >= 15, 'possums');
   assert.ok(n((a) => a.kind === 'shorn') >= 4, 'shorn sheep');
   assert.ok(n((a) => a.look === 'bride') === 1 && n((a) => a.look === 'shearer') >= 2 && n((a) => a.look === 'umpire') >= 1, 'the wedding, the gang, the umpire');
@@ -170,22 +170,37 @@ test('the bull: it sees the tyre, charges, and tosses it', () => {
   assert.equal(tossed.award.pts, 350);
 });
 
-test('a magpie swoops and takes points; no more than four swoops a run', () => {
-  fresh();
-  const m = animal((a) => a.kind === 'magpie');
-  const t = props.tyre = tyreAt(m.x + 10, m.z, { vx: 0, vz: 4, speed: 4 });
-  step(900, () => { t.z += t.vz / 60; t.y = terrain.heightAt(t.x, t.z) + t.r; });
-  const s = events.filter((e) => e.type === 'swoop');
-  assert.ok(s.length >= 1, 'swooped');
-  assert.ok(s.length <= 4);
-  assert.equal(s[0].award.pts, -75);
-  // on the card: the points come off, and the combo is not fed
-  const sc = new Scoring({ tyreId: 't', siteId: 'trig' });
-  sc.onPropEvent('stuff', { kind: 'pumpkin', id: 'a1', award: { key: 'pumpkin', pts: 500, hit: 'x', line: 'Pumpkins' } });
-  const before = sc.liveScore;
-  const r = sc.onPropEvent('swoop', s[0]);
-  assert.ok(r && r.points === -75, 'a hit worth -75');
-  assert.equal(sc.liveScore, before - 75);
+// (1.41) the magpies are gone: nothing on any map swoops the tyre or takes points away
+test('no magpie anywhere and nothing that swoops, in every place', () => {
+  assert.equal(SPEC.magpie, undefined, 'no magpie kind');
+  for (const [k, S] of Object.entries(SPEC)) assert.ok(!S.swoop, k + ' swoops');
+  for (const A of AREAS) {
+    const T = A.id === 'awhitu' ? terrain : new Terrain(undefined, { area: A.id });
+    const P = A.id === 'awhitu' ? props : new Props(T);
+    assert.equal(P.animals.list.filter((a) => a.kind === 'magpie').length, 0, A.id + ': magpies');
+    assert.equal(P.animals.list.filter((a) => a.S.swoop).length, 0, A.id + ': swoopers');
+  }
+});
+
+test('a crow flies off out of the way: no swoop, no points taken', () => {
+  const T = new Terrain(undefined, { area: 'kumano' }), P = new Props(T);
+  const evs = [];
+  P.onEvent = (type, data) => evs.push({ type, ...data }); P.onFx = () => {};
+  P.reset(); P.update(1 / 60);
+  const c = P.animals.list.find((a) => a.kind === 'crow' && !a.dead && !a.hidden);
+  assert.ok(c, 'crows in Japan');
+  assert.equal(c.award.pts, 150);
+  evs.length = 0;
+  // the tyre rolls past 20 m off (inside the 32 m it takes to scare a crow)
+  const t = P.tyre = { x: c.x - 20, y: 0, z: c.z + 20, r: 0.32, vx: 8, vz: 0, speed: 8, onFire: false };
+  let fled = false, lift = 0;
+  for (let i = 0; i < 240; i++) {
+    t.x += t.vx / 60; t.y = T.heightAt(t.x, t.z) + t.r;
+    P.update(1 / 60, t); fled ||= c.state === 'flee'; lift = Math.max(lift, c.lift);
+  }
+  assert.ok(fled, 'it fled');
+  assert.ok(lift > 1, 'up into the air');
+  assert.ok(!evs.some((e) => e.type === 'swoop' || e.type === 'magpie' || (e.award && e.award.pts < 0)), 'nothing taken');
 });
 
 test('a burning tyre sets a sheep alight; it runs, lights what it passes, and ends up cooked', () => {

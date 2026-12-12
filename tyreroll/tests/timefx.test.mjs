@@ -82,7 +82,7 @@ test('which hits stop the clock and buzz the hand: the hard ones, the hardest lo
   // felt but not stopped for: wires, a metal clang
   for (const [t, d] of [['wireHit', {}], ['wireBreak', {}], ['stuff', { what: 'clang' }]]) { const f = impactFeel(t, d); assert.ok(f && f.stop === 0 && f.buzz > 0, t); }
   // nothing at all: soft or far-off things, and anything not known
-  for (const [t, d] of [['stuff', { what: 'bounce' }], ['stuff', { what: 'boom' }], ['stuff', { what: 'constructor' }], ['constructor', {}], ['magpie', {}], ['dogChase', {}], ['burn', {}], ['nonsense', {}], ['popcornMachine', {}], ['stuff', null], [null, null]]) assert.equal(impactFeel(t, d), null, String(t));
+  for (const [t, d] of [['stuff', { what: 'bounce' }], ['stuff', { what: 'boom' }], ['stuff', { what: 'constructor' }], ['constructor', {}], ['dogChase', {}], ['burn', {}], ['nonsense', {}], ['popcornMachine', {}], ['stuff', null], [null, null]]) assert.equal(impactFeel(t, d), null, String(t));
 });
 
 test('a sheep or a cow is a hit too: the props name those two hits for the animal (review finding 1)', () => {

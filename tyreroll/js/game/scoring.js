@@ -65,7 +65,7 @@ const KINDS = {
 // What it will cost to put right, in dollars, by kind (things that bring their own award bring their own price, or get
 // a guess from how many points they are worth).
 const COSTS = { wireTwang: 0, wireBreak: 85, postHit: 0, postSnap: 140, sheep: 180, cow: 320, letterbox: 95, woolshed: 650, ute: 2800, tree: 0, trig: 4200, bale: 0,
-  trough: 380, gate: 460, pole: 3500, rock: 0, water_tank: 1200, bush: 0, other: 20, sheepPop: 260, cowPop: 2400, zap: 0, magpie: 0 };
+  trough: 380, gate: 460, pole: 3500, rock: 0, water_tank: 1200, bush: 0, other: 20, sheepPop: 260, cowPop: 2400, zap: 0 };
 function guessCost(a) {
   if (!a || !(a.pts > 0)) return 0;
   if (Number.isFinite(a.cost)) return a.cost;
@@ -80,7 +80,7 @@ export const COMBO_STEP = 0.25;
 export const COMBO_MAX = 3;
 // events that only score when they carry their own award (see props: stuff, fire, flora, animals)
 const OWN_AWARD = new Set(['stuff', 'ignite', 'burn', 'treeDown', 'treeFelled', 'possum', 'roast', 'dogChase', 'animalHit',
-  'animalFire', 'bullCharge', 'bullHit', 'swoop', 'magpie', 'possumStare', 'looRun', 'bat', 'planeDown', 'balloon', 'traffic']);
+  'animalFire', 'bullCharge', 'bullHit', 'possumStare', 'looRun', 'bat', 'planeDown', 'balloon', 'traffic']);
 const DEDUPE_WINDOW = 0.6; // s, same collider counted once within this window
 const PER_COLLIDER_LIMIT = 2; // a single object can only score twice per run
 
@@ -266,7 +266,7 @@ export class Scoring {
     this.bill += cost;
     if (cost > this.dearest.cost) this.dearest = { cost, name: (data && (data.name || (data.collider && data.collider.name))) || info.line || kind };
     if (base < 0) {
-      // points taken away (a magpie): no combo, no bonus, just the loss
+      // points taken away (an award below zero): no combo, no bonus, just the loss
       const lost = { kind, label: info.hit, base, combo: 1, heft: 1, points: base, time: this.time, own: !!own };
       this.hits.push(lost);
       return this._award(lost);

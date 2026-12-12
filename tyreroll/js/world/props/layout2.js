@@ -4,7 +4,7 @@
 // What goes where:
 //   hāngī pits and more long-drops beside the popular lines     a wedding below Harbour View     a cricket match below the trig
 //   the shearing gang beside the woolshed     on Awhitu Road: a milk tanker, the petrol station, three Big Things
-//   bulls in the lower paddocks     magpies beside most lines     wind turbines across three lines     the top-dresser
+//   bulls in the lower paddocks     (no magpies since 1.41)      wind turbines across three lines     the top-dresser
 //   a hot-air balloon at the show     flying foxes off the steep faces     somebody in half the portaloos
 //   warning signs on the electric fences     and the possums of the night stage
 import { distToSeg } from './util.js';
@@ -247,18 +247,6 @@ export function layoutMore(L) {
     if (b) near('bullSign', ...sideOf(b, off * 0.4), { yaw: yawAlong(-b.dx, -b.dz), steep: 0.6 }, 3);
   }
   ensure('bullSign', -265, 250);
-
-  // ------------------------------------------------------------------ magpies
-  P.sites.forEach((site, i) => {
-    if (site.night) return;
-    const fl = P.fallLines[i];
-    for (const s of site.theme ? [160] : [140, 320]) {
-      const a = fl && fl.length > 2 ? lineAt(fl, s) : null;
-      if (!a || a.end) continue;
-      const [x, z] = sideOf(a, rng.range(16, 30) * (rng.chance(0.5) ? 1 : -1));
-      if (P._animalOk(x, z)) AN.add('magpie', x, z, rng.range(0, TAU), { x, z, r: 24 }, null);
-    }
-  });
 
   // ------------------------------------------------------------------ wind turbines: across the line, blades down to the grass
   for (const [id, s, offs] of [['bigAir', 300, [0, 19, -19]], ['teHihi', 300, [0]], ['switchback', 500, [0, 20]], ['hamiltonsGap', 330, [3]]]) {

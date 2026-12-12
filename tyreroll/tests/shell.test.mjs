@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { SHELL, SHELL_STATES, ShellMachine, hudFor, hudCount, HUD_CEILING, shellOf, TRANSITIONS } from '../js/ui/shellState.js';
 import { critStep, SHELL_OMEGA, SHELL_MOVE_S, readyOffsets } from '../js/render/cameraRig.js';
 
@@ -748,4 +749,90 @@ test('1.40: while rolling, speed in km/h on the left of the distance and the sco
     s.runReset();
     assert.equal(s.speedNum.textContent, '0'); assert.equal(s.scoreNum.textContent, '0'); assert.equal(s.distNum.textContent, '0');
   } finally { dom.uninstall(); }
+});
+
+// ---- 1.41: a toast is one short line, TOAST_MAX characters at most ----
+test('1.41: clampToast keeps short text, closes up spaces, cuts long text with an ellipsis, counts an emoji as one', async () => {
+  const { TOAST_MAX, clampToast } = await import('../js/ui/shell.js');
+  assert.equal(TOAST_MAX, 28);
+  assert.equal(clampToast('Splash!'), 'Splash!');
+  assert.equal(clampToast('  Fire \n  out  '), 'Fire out');
+  assert.equal(clampToast(''), ''); assert.equal(clampToast(null), ''); assert.equal(clampToast(undefined), '');
+  assert.equal(clampToast(42), '42');
+  const exact = 'x'.repeat(28);
+  assert.equal(clampToast(exact), exact, 'exactly 28 is left alone');
+  const long = clampToast('The edge of the map: no way through');
+  assert.equal([...long].length, 28); assert.ok(long.endsWith('…'));
+  assert.equal(clampToast('abcd efgh', 6), 'abcd…', 'no space left before the ellipsis');
+  // 🔥 is two UTF-16 units but one character: 27 of them plus one letter fits, and is not cut
+  const fire = '🔥'.repeat(27) + 'a';
+  assert.equal(fire.length, 55); assert.equal(clampToast(fire), fire);
+  const cut = clampToast('🔥'.repeat(40));
+  assert.equal([...cut].length, 28); assert.equal(cut, '🔥'.repeat(27) + '…', 'never splits an emoji in half');
+});
+
+test('1.41: Shell.toast shows the clamped text on one line, and nothing for an empty one', async () => {
+  const { s, dom } = await shellRig({});
+  try {
+    s.toast('Splash!', 1000);
+    assert.equal(s.toastEl.textContent, 'Splash!'); assert.equal(s.toastEl.hidden, false);
+    s.toast('That place would not load. Still at Awhitu.', 1000);
+    assert.ok([...s.toastEl.textContent].length <= 28 && s.toastEl.textContent.endsWith('…'), s.toastEl.textContent);
+    s.hideToast();
+    s.toast('   ', 1000);
+    assert.equal(s.toastEl.hidden, true, 'an empty toast is not shown');
+    s.hideToast();
+  } finally { dom.uninstall(); }
+  const css = readFileSync(new URL('../css/game.css', import.meta.url), 'utf8');
+  const rule = css.match(/\.sh-toast \{([^}]*)\}/)[1];
+  for (const want of ['white-space: nowrap', 'overflow: hidden', 'text-overflow: ellipsis', 'max-width: min(320px, calc(100vw - var(--sh-sal) - var(--sh-sar) - 24px))'])
+    assert.ok(rule.includes(want), want);
+});
+
+// Every toast the code writes fits without being cut. The first argument of each .toast( call is read from the
+// source; each quoted string in it is measured as it is, each template with every ${...} counted as 4 characters (a
+// speed, a percentage, a short score); a toast: '...' field (stuffAreas.js) is measured too.
+function toastArgs(src) {
+  const out = [];
+  let i = 0;
+  while ((i = src.indexOf('.toast(', i)) >= 0) {
+    i += 7;
+    let depth = 0, j = i, q = null;
+    for (; j < src.length; j++) {
+      const c = src[j];
+      if (q) { if (c === '\\') j++; else if (c === q) q = null; continue; }
+      if (c === "'" || c === '"' || c === '`') q = c;
+      else if (c === '(' || c === '[' || c === '{') depth++;
+      else if (c === ')' || c === ']' || c === '}') { if (depth === 0) break; depth--; }
+      else if (c === ',' && depth === 0) break;
+    }
+    out.push(src.slice(i, j));
+  }
+  return out;
+}
+function literalsIn(expr) {
+  const out = [];
+  const re = /'((?:\\.|[^'\\])*)'|"((?:\\.|[^"\\])*)"|`((?:\\.|[^`\\])*)`/g;
+  let m;
+  while ((m = re.exec(expr))) {
+    if (m[3] !== undefined) out.push(m[3].replace(/\$\{(?:[^{}]|\{[^{}]*\})*\}/g, 'XXXX'));
+    else out.push(m[1] ?? m[2]);
+  }
+  return out;
+}
+test('1.41: every toast written in main.js, mayhem.js and stuffAreas.js fits in TOAST_MAX without being cut', async () => {
+  const { TOAST_MAX } = await import('../js/ui/shell.js');
+  const { END_SAY } = await import('../js/game/runEnd.js');
+  const { CAMERA_LABELS } = await import('../js/render/cameraRig.js');
+  const long = [];
+  let n = 0;
+  for (const f of ['../js/main.js', '../js/game/mayhem.js', '../js/world/props/stuffAreas.js']) {
+    const src = readFileSync(new URL(f, import.meta.url), 'utf8');
+    const lits = toastArgs(src).flatMap(literalsIn);
+    for (const m of src.matchAll(/\btoast: '((?:\\.|[^'\\])*)'/g)) lits.push(m[1]);
+    for (const s of lits) { n++; if ([...s].length > TOAST_MAX) long.push(`${f}: ${s} (${[...s].length})`); }
+  }
+  for (const s of [...END_SAY, ...Object.values(CAMERA_LABELS)]) { n++; if ([...s].length > TOAST_MAX) long.push(s); }
+  assert.ok(n >= 60, `found only ${n} toasts: is the scan still reading the calls?`);
+  assert.deepEqual(long, []);
 });

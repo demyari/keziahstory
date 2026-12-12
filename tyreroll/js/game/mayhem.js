@@ -20,7 +20,7 @@ const AWARD_FIRE = { key: 'tyreFire', pts: 150, hit: 'TYRE ON FIRE!', line: 'Tyr
 const AWARD_BURNING = { key: 'burning', pts: 40, hit: 'Still burning!', line: 'Kept it burning (per 5 s)', group: 'fire' };
 const AWARD_TRAIL = { key: 'grassFire', pts: 30, hit: 'The paddock is alight!', line: 'Grass fire (per 40 m)', group: 'fire', cost: 450 };
 const ANIMAL_SND = { pig: 'oink', goat: 'bleat', alpaca: 'hum', dog: 'bark', chicken: 'cluck', pukeko: 'squawk', duck: 'quack', seagull: 'squawk',
-  person: 'yell', bull: 'snort', magpie: 'warble', possum: 'squeak' };
+  person: 'yell', bull: 'snort', crow: 'squawk', possum: 'squeak' };
 // ground a burning tyre does not set alight
 const NO_BURN = /water|sand|road|rock|ramp|mud|seal|gravel|beach|shell/i;
 const TRAIL_MAX = 64;
@@ -296,7 +296,7 @@ export class Mayhem {
             this.flash(0.95);
             for (let k = 0; k < 14; k++) { const a = k / 14 * 6.283; this.puffs.emit(4, d.x + Math.cos(a) * d.boom * 0.5, d.y + 1, d.z + Math.sin(a) * d.boom * 0.5, Math.cos(a) * 5, 4, Math.sin(a) * 5, 3, k % 2 ? 0xff8a1e : 0xffd84a, 1.3, -0.1, 2.6, FX.fire, 1.6); }
             for (let k = 0; k < 6; k++) this.later.push({ t: 0.15 + k * 0.22, x: d.x + (Math.random() - 0.5) * 12, y: d.y + 4 + k * 3, z: d.z + (Math.random() - 0.5) * 12, c: k % 2 ? 0xff8a1e : 0x2c2a28, smoke: true });
-            if (this.hud && this.hud.toast) this.hud.toast(d.toast || '💥 There goes the servo', 2200);
+            if (this.hud && this.hud.toast) this.hud.toast(d.toast || '💥 Servo blown!', 2200);
           }
           if (b) {
             const dx = b.position.x - d.x, dz = b.position.z - d.z, l = Math.hypot(dx, dz) || 1;
@@ -320,7 +320,7 @@ export class Mayhem {
               if (v > 0.3 && v < cap) { const add = Math.min(d.push, cap - v); b.kick(vx / v * add, 0, vz / v * add); }
             }
             if (d.zip) this.zipOn(d.zip);
-            if (d.camera && this.hud && this.hud.toast) this.hud.toast(`📸 ${Math.round((d.speed || 0) * 3.6)} km/h in a 50 zone`, 1800);
+            if (d.camera && this.hud && this.hud.toast) this.hud.toast(`📸 ${Math.round((d.speed || 0) * 3.6)} km/h in a 50!`, 1800);
           }
         } else if (w === 'topple') { sfx.play('creak', 1); if (d.snd) sfx.play(d.snd, 0.8); }
         else if (w === 'collapse') {
@@ -332,8 +332,8 @@ export class Mayhem {
         else if (w === 'thud') { sfx.thud(1); sfx.play('crunch', 1); rig.addShake(d.shake || 0.6); }
         else if (w === 'jack') {
           sfx.play('horn', 1); sfx.play('tank', 1); rig.addShake(d.shake || 0.8);
-          if (mine && this.hud && this.hud.toast) this.hud.toast('🥛 Jack-knifed! That is a lot of milk', 2000);
-        } else if (w === 'set') { if (sfx.cheer) sfx.cheer(true); if (mine && this.hud && this.hud.toast) this.hud.toast('🏏 HOWZAT!!', 1800); }
+          if (mine && this.hud && this.hud.toast) this.hud.toast('🥛 Tanker jack-knifed!', 2000);
+        } else if (w === 'set') { if (sfx.cheer) sfx.cheer(true); if (mine && this.hud && this.hud.toast) this.hud.toast('🏏 HOWZAT!', 1800); }
         else {
           if (d.snd) sfx.play(d.snd, w === 'smash' ? 1 : 0.7);
           if (w === 'smash') rig.addShake(0.3);
@@ -343,7 +343,7 @@ export class Mayhem {
             if (b.velocity.y < d.vy) b.kick(0, d.vy - b.velocity.y, 0);
             sfx.play('geyser', 1); rig.addShake(0.5);
             this.fx('mud', d.x, d.y + 1.5, d.z, 30, 0x5a4020, 1);
-            if (this.hud && this.hud.toast) this.hud.toast('🚽 Out through the roof!', 1600);
+            if (this.hud && this.hud.toast) this.hud.toast('🚽 Roof launch!', 1600);
           }
         }
         break;
@@ -357,7 +357,7 @@ export class Mayhem {
         sfx.play('zap', 1); rig.addShake(0.35);
         if (b) { b.kick(0, Math.max(0, 5.2 - Math.max(0, b.velocity.y)), 0); this.flash(0.22); }
         return false;                                   // (and it twangs like any other wire)
-      case 'bullCharge': sfx.play('snort', 1); if (mine && this.hud && this.hud.toast) this.hud.toast('🐂 The bull has seen you', 1500); break;
+      case 'bullCharge': sfx.play('snort', 1); if (mine && this.hud && this.hud.toast) this.hud.toast('🐂 Bull charging!', 1500); break;
       case 'bullHit':
         sfx.play('snort', 1); sfx.moo(); sfx.thud(1); rig.addShake(0.9);
         this.fx('dust', d.x, d.y - 0.5, d.z, 16, 0xb8ab90, 1.2);
@@ -367,44 +367,39 @@ export class Mayhem {
           if (this.hud && this.hud.toast) this.hud.toast('🐂 Tossed!', 1500);
         }
         break;
-      case 'magpie': sfx.play('warble', 0.7); break;
-      case 'swoop':
-        sfx.play('warble', 1); sfx.play('squawk', 0.8);
-        if (mine && this.hud && this.hud.toast) this.hud.toast('🐦 Swooped! The magpie took 75 points', 1700);
-        break;
       case 'possumStare':
-        if (!this.stared) { this.stared = true; sfx.play('squeak', 0.7); if (mine && this.hud && this.hud.toast) this.hud.toast('👀 Possum in the headlights', 1600); }
+        if (!this.stared) { this.stared = true; sfx.play('squeak', 0.7); if (mine && this.hud && this.hud.toast) this.hud.toast('👀 Possum spotted!', 1600); }
         break;
-      case 'looRun': sfx.play('yell', 1); if (mine && this.hud && this.hud.toast) this.hud.toast('🚽 Somebody was in there!', 1800); break;
+      case 'looRun': sfx.play('yell', 1); if (mine && this.hud && this.hud.toast) this.hud.toast('🚽 Occupied!', 1800); break;
       case 'animalFire': sfx.play('ignite', 0.8); if (d.kind === 'sheep') sfx.baa(); else sfx.play(ANIMAL_SND[d.kind] || 'squeak', 1); break;
       case 'bat':
         sfx.play('bong', 1); sfx.play('swish', 1); rig.addShake(0.8);
-        if (b) { b.kick(d.kx, d.ky, d.kz); if (this.hud && this.hud.toast) this.hud.toast('🌬️ Batted by the turbine!', 1500); }
+        if (b) { b.kick(d.kx, d.ky, d.kz); if (this.hud && this.hud.toast) this.hud.toast('🌬️ Turbine slap!', 1500); }
         break;
       case 'traffic':
         // (traffic.js) honk: a gentle bump, and the driver shoves the tyre out of the way; wreck: it blew up (the bang is
         // its own 'stuff' boom); fly: the driver thrown clear
         if (d.what === 'honk' && d.train) {
           sfx.play('trainHorn', 1); sfx.thud(1); sfx.whoosh(1); rig.addShake(1);
-          if (b) { b.kick(d.kx, d.ky, d.kz); if (this.hud && this.hud.toast) this.hud.toast('🚄 HIT BY THE BULLET TRAIN!!', 2200); }
+          if (b) { b.kick(d.kx, d.ky, d.kz); if (this.hud && this.hud.toast) this.hud.toast('🚄 Bullet train hit!', 2200); }
         } else if (d.what === 'honk') {
           sfx.play('horn', 1); sfx.thud(0.6); rig.addShake(0.4);
-          if (b) { b.kick(d.kx, d.ky, d.kz); if (this.hud && this.hud.toast) this.hud.toast(d.boat ? '📯 Toot toot! Shoved off by a boat' : '📯 Honk honk! Shoved off the road', 1500); }
+          if (b) { b.kick(d.kx, d.ky, d.kz); if (this.hud && this.hud.toast) this.hud.toast(d.boat ? '🚤 Nudged by a boat!' : '📯 Honked off road!', 1500); }
         } else if (d.what === 'wreck') {
           sfx.play('horn', 0.7);
-          if (mine && this.hud && this.hud.toast) this.hud.toast(d.boat ? `🚤 Sank the ${String(d.name || 'boat').toLowerCase()}!!` : `🚗 Blew up the ${String(d.name || 'car').toLowerCase()}!!`, 2200);
+          if (mine && this.hud && this.hud.toast) this.hud.toast(d.boat ? '🚤 Boat sunk!' : '🚗 Vehicle wrecked!', 2200);
         } else if (d.what === 'fly') {
           sfx.play('yell', 1);
-          if (mine && this.hud && this.hud.toast) this.hud.toast('🧑‍🌾 And the driver goes flying! (They are fine)', 2200);
+          if (mine && this.hud && this.hud.toast) this.hud.toast('🧑‍🌾 Driver ejected!', 2200);
         }
         break;
       case 'planeDown':
         sfx.play('tin', 1); sfx.play('boom', 0.6); rig.addShake(1);
-        if (mine && this.hud && this.hud.toast) this.hud.toast('✈️ You shot down the top-dresser!!', 2400);
+        if (mine && this.hud && this.hud.toast) this.hud.toast('✈️ Top-dresser downed!', 2400);
         break;
       case 'balloon':
         if (d.what === 'pop') { sfx.play('pop', 1); sfx.play('flap', 1); rig.addShake(0.6); if (mine && this.hud && this.hud.toast) this.hud.toast('🎈 Popped it!', 1600); }
-        else { sfx.whoosh(0.8); sfx.play('yell', 0.8); if (mine && this.hud && this.hud.toast) this.hud.toast('🎈 And away it goes', 1600); }
+        else { sfx.whoosh(0.8); sfx.play('yell', 0.8); if (mine && this.hud && this.hud.toast) this.hud.toast('🎈 Balloon loose!', 1600); }
         break;
       case 'ignite': if (mine) this.ignite(d.name); break;
       case 'burn': sfx.play(d.byTyre ? 'ignite' : 'crackle', 0.6); break;

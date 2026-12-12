@@ -38,7 +38,7 @@ import { SettingsModal, returnStateOf, inputModeFor, guard } from './ui/settings
 import { recordRun, loadBest } from './game/records.js';
 import { loadProgress, saveProgress, checkParams, recordThrow, unlocked, ftue, canAffordCosmetic, shedTyre, SHED_TYRES } from './game/progression.js';
 import { shedModel, shedApply, shedTabId, freshShedView, benchKey, sizesOf, rimOf, rimChoicesFor } from './game/shedBench.js';
-import { mapModel, mapApply, previewWorld, syncWorld, spotView, startPreviewId } from './game/mapPicker.js';
+import { mapModel, mapApply, previewWorld, syncWorld, spotView, startPreviewId, shortScore } from './game/mapPicker.js';
 import { shedSizeIndex } from './game/selection.js';
 import { loadPicks, savePicks, throwSelection } from './game/selection.js';
 import { AboutSection } from './ui/aboutSection.js';
@@ -436,7 +436,7 @@ function firstLook() {
 }          // (a test hook: __tyre.failNextBuild() makes the next hill throw while it is built)
 async function buildWorld(id, say) {
   const _say = say; say = (t) => { bootMarks.push([t, Math.round(performance.now())]); _say(t); };
-  say('Shaping the hills\u2026');
+  say(`Loading ${areaById(id).name}\u2026`);
   // (the glTF models load while the hill is made; waited for before the props. If they come after the wait, the shed's
   // wheel is built again; the world's props already built stay as they are until the next hill)
   if (MODELS_ON) preloadModels().then(() => { if (state === 'shed') shedShow(false); });
@@ -445,7 +445,7 @@ async function buildWorld(id, say) {
   // the exact-detail patch carries the close-up ground, so the far land can be coarser (keeps the scene near 250k triangles)
   terrain = new Terrain(undefined, { triangleBudget: Math.round((lowSpec ? 70000 : 88000) * (areaById(id).meshScale || 1)), area: id });
   areaId = terrain.area.id;
-  say(terrain.area.kit === 'nz' ? 'Strainin\' the fences\u2026' : 'Putting things on the hill\u2026');
+  say('Placing props\u2026');
   await nextFrame();
   // (the props come before the land is drawn: they grade level benches into it under the buildings and parked
   // vehicles (terrain.gradePad), and the drawn ground must show those. They draw the glTF models that have arrived by
@@ -465,7 +465,7 @@ async function buildWorld(id, say) {
   if (firstLookDue) firstLook();
   scene.add(props.mesh);
   setupShadows();
-  say('Growing the grass\u2026');
+  say('Adding foliage\u2026');
   await nextFrame();
   grass = SAFE.grass ? new Grass(terrain, lowSpec ? { density: 0.55 } : {}) : noGrass();
   scene.add(grass.mesh);
@@ -475,7 +475,7 @@ async function buildWorld(id, say) {
   scene.add(tracks.mesh);
   targets = new Targets(terrain);
   scene.add(targets.mesh);
-  say('Casting the shadows\u2026');
+  say('Lighting hill\u2026');
   await nextFrame();
   bakeWorld();
 }
@@ -600,7 +600,7 @@ async function swapArea(id) {
       dropWorld();
       await buildWorld(before, (t) => { bootText.textContent = t; });
       pointAtWorld();
-      if (hud) hud.toast('That place would not load. Still at ' + areaById(before).name + '.', 2600);
+      if (hud) hud.toast(`Stayed at ${areaById(before).name}`, 2600);
       sfx.ui('pop');
       return false;
     }
@@ -983,7 +983,7 @@ function menuGo(what) {
   closeMenu(what === 'play');
   if (what === 'shed') openShed();
   else if (what === 'maps') openOverlook();
-  else if (what === 'daily') { if (!startDaily()) { shell.toast('No daily challenge today', 1600); sfx.thud(0.25); } }
+  else if (what === 'daily') { if (!startDaily()) { shell.toast('No Daily today', 1600); sfx.thud(0.25); } }
   else if (what === '1v1') { pins.mesh.visible = false; state = 'lobby'; syncShell(); lobby.show('choose'); sfx.ui('pop'); }
 }
 let endInfo = null;                // the finished run's card (records.recordRun + progression)
@@ -1128,7 +1128,7 @@ function shedPick(kind, value) {
   if (r.picks && kind !== 'psi') savePicks(safeStore, picks);
   if (r.look || r.sound === 'buy') refreshWallet();
   guard('sound', () => {
-    if (r.sound === 'buy') { sfx.ding(2); sfx.ui('rare'); haptics.play('best', 0.6); shell.toast(`Bought: ${(cosmeticById(r.bought) || {}).name || ''}`, 1400); }
+    if (r.sound === 'buy') { sfx.ding(2); sfx.ui('rare'); haptics.play('best', 0.6); shell.toast(`Bought ${(cosmeticById(r.bought) || {}).name || 'look'}`, 1400); }
     else if (r.sound === 'no') { sfx.thud(0.25); haptics.play('ui', 0.3); }
     else if (kind === 'psi') haptics.play('ui', 0.08);
     else { sfx.ui('pop'); haptics.play('ui', r.sound === 'tab' ? 0.3 : 0.5); }
@@ -1234,7 +1234,7 @@ function openOverlook() {
  *  or null when it was refused. */
 function mapPick(kind, value) {
   if (state !== 'overlook') return null;
-  if (mapBusy()) { guard('sound', () => { sfx.thud(0.2); haptics.play('ui', 0.2); }); shell.toast('Loading the hill…', 900); return null; }
+  if (mapBusy()) { guard('sound', () => { sfx.thud(0.2); haptics.play('ui', 0.2); }); shell.toast('Loading world…', 900); return null; }
   const ctx = mapCtx();
   const r = mapApply(ctx, kind, value);
   if (!r) { guard('sound', () => { sfx.thud(0.2); haptics.play('ui', 0.2); }); return null; }
@@ -1268,7 +1268,7 @@ function overlookBiome(id) {
 }
 function closeOverlook() {
   if (state !== 'overlook') return;
-  if (mapBusy()) { guard('sound', () => { sfx.thud(0.2); haptics.play('ui', 0.2); }); shell.toast('Loading the hill…', 900); return; }
+  if (mapBusy()) { guard('sound', () => { sfx.thud(0.2); haptics.play('ui', 0.2); }); shell.toast('Loading world…', 900); return; }
   // (two players: the pad's own spot is put back here; one player: goReady builds the pad from the saved picks, so
   // putting it back first would only build the ramps twice, review 2026-12-11)
   if (mpFlow) { mapRestore(); mpFlow.onSitesBack(); return; }
@@ -1383,7 +1383,7 @@ function setupUi() {
   shell = new Shell({ root, art: { lugnut: BADGE_ART.lugnut, tyre: TAB_ART.tyre }, on: {
     onGear: () => { if (state === 'run' && !mpOn()) pauser.request('button'); else openGear('home'); },
     onGearClose: () => closeGear('x'),
-    onLugNuts: () => { if (state === 'aim' && !mpOn()) openShed('shop'); else { shell.toast('The Shed opens from the pad', 1200); sfx.thud(0.2); haptics.play('ui', 0.2); } },
+    onLugNuts: () => { if (state === 'aim' && !mpOn()) openShed('shop'); else { shell.toast('Open Shed on the pad', 1200); sfx.thud(0.2); haptics.play('ui', 0.2); } },
     onSettingsExit: (mode, why) => settingsModal.exit(why),
     onSound: () => sfx.ui('pop'),
     onSetting: (k, v) => onGearSetting(k, v),
@@ -1424,14 +1424,14 @@ function setupUi() {
     onShedClose: () => closeShed(),
     onOverlookBack: () => closeOverlook(),
     onMapPick: (k, v) => mapPick(k, v),
-    onDaily: () => { if (state === 'overlook') { if (mapBusy()) { sfx.thud(0.2); return; } mapRestore(); } if (!startDaily()) { shell.toast('No daily challenge today', 1600); sfx.thud(0.25); } },
+    onDaily: () => { if (state === 'overlook') { if (mapBusy()) { sfx.thud(0.2); return; } mapRestore(); } if (!startDaily()) { shell.toast('No Daily today', 1600); sfx.thud(0.25); } },
     onMate: () => {
       if (state === 'overlook') { if (mapBusy()) { sfx.thud(0.2); return; } mapRestore(); }
       state = 'lobby'; syncShell(); lobby.show('choose'); sfx.ui('pop');
     },
     onAgain: () => rollAgain(),
-    onShare: () => { if (shareInfo) shareThrow(shareInfo).then((how) => shell.toast(how === 'download' ? 'Postcard saved' : how === 'none' ? 'Could not share' : 'Shared!', 1600)); sfx.ui('pop'); },
-    onReplay: () => { if (!startBestBit()) { shell.toast('Nothing worth a replay this time', 1400); sfx.thud(0.2); } },
+    onShare: () => { if (shareInfo) shareThrow(shareInfo).then((how) => shell.toast(how === 'download' ? 'Postcard saved' : how === 'none' ? 'Couldn’t share' : 'Shared!', 1600)); sfx.ui('pop'); },
+    onReplay: () => { if (!startBestBit()) { shell.toast('No highlight yet', 1400); sfx.thud(0.2); } },
     onEndShed: () => {
       stopBestBit(); shell.hideEnd(); cleanupRun(); openShed();
     },
@@ -1476,7 +1476,7 @@ function setupUi() {
       const now = performance.now();
       if (now - backArmedAt < 2500) { mpLeave('You left the game'); return true; }
       backArmedAt = now;
-      shell.toast('Back again to leave', 2200);
+      shell.toast('Back again to exit', 2200);
       return true;
     }
     if (pauser.request('back')) return true;          // (Back during my own run: pause, not skip)
@@ -1668,7 +1668,7 @@ function startDaily(key = dayKey()) {
   daily = plan;
   startAim({ tyreId: plan.tyreId, sizeIndex: plan.sizeIndex, rimId: t.preferredRim, siteId: plan.siteId, seed: plan.seed, ramps: plan.ramps,
     look: wallet ? { ...wallet.look } : undefined });
-  hud.toast(`Daily challenge · ${dayLabel(key)}`, 2200);
+  hud.toast(`Daily · ${dayLabel(key)}`, 2200);
   sfx.ui('pop');
   return true;
 }
@@ -1818,10 +1818,10 @@ function pickSpot(fx, fy, done) {
   const settle = () => { if (done && spot && !spotJob && !spotAnswer) solveSpot(); };
   if (fx == null || fy == null) { settle(); return; }
   const p = groundAt(fx, fy, { x: 0, y: 0, z: 0 });
-  if (!p) { if (done) { hud.toast('Touch the hill, not the sky', 1600); settle(); } return; }
+  if (!p) { if (done) { hud.toast('Tap hill, not sky', 1600); settle(); } return; }
   // (not on top of yourself: a spot behind or at your feet is no use)
   const dx = p.x - site.position.x, dz = p.z - site.position.z;
-  if (Math.hypot(dx, dz) < 6) { if (done) { hud.toast('Further down the hill', 1600); settle(); } return; }
+  if (Math.hypot(dx, dz) < 6) { if (done) { hud.toast('Tap further down', 1600); settle(); } return; }
   // (worked out once the finger lifts: the camera turns with the aim, and would pull the hill out from under it)
   setSpot(p, done);
   if (done) sfx.ui('pop');
@@ -1907,8 +1907,8 @@ function spotDone(ans) {
   const good = ans.reached && ans.miss < 6;
   spotMarker.setState(good ? 'found' : 'far');
   touch.setAim(ans.aimYaw);
-  if (good) { sfx.ui('pop'); hud.toast(`Locked on · flick about ${Math.round(spotPower() * 100)}%`, 1600); }
-  else if (!spotToldFar) { spotToldFar = true; sfx.thud(0.3); hud.toast(ans.edge ? 'Too far round to aim at: as near as it gets' : ans.reached ? 'The hill pulls it away: as near as it gets' : ans.power < 0.99 ? 'Out of reach at this power: throw harder' : 'Out of reach: aiming as near as it gets', 2600); }
+  if (good) { sfx.ui('pop'); hud.toast(`Locked · ~${Math.round(spotPower() * 100)}% power`, 1600); }
+  else if (!spotToldFar) { spotToldFar = true; sfx.thud(0.3); hud.toast(ans.edge ? 'Max angle · closest line' : ans.reached ? 'Slope drift · closest aim' : ans.power < 0.99 ? 'Too far · push harder' : 'Out of range · closest aim', 2600); }
   if (spotLaunch) { const f = spotLaunch; spotLaunch = null; launch(f); }      // (the throw that was waiting for it)
 }
 
@@ -1932,7 +1932,7 @@ function launch(f) {
     spotLaunch = f || {};
     touch.setMode('off'); rig.windUp(0);
     sfx.ui('pop'); haptics.play('ui', 0.5);
-    hud.toast('Lining it up…', 1500);
+    hud.toast('Lining up…', 1500);
     return;
   }
   touch.setMode('off');
@@ -2005,7 +2005,7 @@ function release(params) {
   rig.hilltopEye = spotterEye(site.heading + (params.aimYaw || 0));
   const kmh = (info.speed * 3.6).toFixed(0), deg = Math.round(info.loft * 180 / Math.PI);
   const verb = deg >= 20 ? 'Lobbed' : Math.abs(params.tilt || 0) > 1 ? 'Spun' : 'Bowled';
-  hud.toast(`${verb}: ${kmh} km/h`, 1400);
+  hud.toast(`${verb} · ${kmh} km/h`, 1400);
   if (mpOn()) lobby.status(null);
 }
 
@@ -2111,7 +2111,7 @@ function onBodyEvent(type, data) {
       const i = Math.min(1, 0.35 + (data.speed || 0) / 14);
       sfx.thud(i); haptics.play('land', i);
       mpEvent({ e: 'b', i: +i.toFixed(2), h: 0, g: 'rock' });
-      if (state === 'run' && !edgeToldThisRun) { edgeToldThisRun = true; hud.toast('The edge of the map: no way through', 1600); }
+      if (state === 'run' && !edgeToldThisRun) { edgeToldThisRun = true; hud.toast('Map boundary', 1600); }
     }
   } else if (type === 'splash') {
     sfx.splash(Math.min(1, (data.speed || 3) / 10));
@@ -2128,7 +2128,7 @@ function onBodyEvent(type, data) {
     rig.addShake(0.5);
     hud.toast('Rim strike!', 900);
   } else if (type === 'toppled') {
-    if (state === 'run') hud.toast('Down she goes…', 1200);      // (not over the result card or its replay: the tyre can fall over after the run ends)
+    if (state === 'run') hud.toast('Toppled…', 1200);      // (not over the result card or its replay: the tyre can fall over after the run ends)
   }
   award(scoring.onBodyEvent(type, data));
   } finally { sfx.here(); }
@@ -2439,7 +2439,7 @@ async function mpSession() {
     onPeer: () => {
       lobby.hide();
       sfx.ding();
-      hud.toast(mp.isHost ? 'They’re in!' : 'Connected!', 1800);
+      hud.toast(mp.isHost ? 'Player joined!' : 'Connected!', 1800);
       chat.clear(); chat.show();
       mpToSetup(mp.isHost ? 'sites' : 'garage');
     },
@@ -2465,7 +2465,7 @@ async function mpSession() {
       if (mine) {
         startAim(mpSel, true);
         lobby.status(null);
-        hud.toast(`Your turn · ${Math.round(r && r.total || 0)} to beat`, 2400);
+        hud.toast(`Beat ${shortScore(Math.max(0, Math.round(r && r.total || 0)))}!`, 2400);
         sfx.ding();
       } else startWatch();
     }),
@@ -2488,7 +2488,7 @@ async function mpSession() {
     onPeerEvent: (m) => { ghost.events.push(m); },
     onPeerHit: (id, k) => ghostWhen({ e: 'h', id, k }),
     onPeerDone: (r, k) => {
-      if (state === 'run') hud.toast(`${r.total} to beat`, 2200);
+      if (state === 'run') hud.toast(`${shortScore(Math.max(0, Number(r.total) || 0))} to beat`, 2200);
       // watching their go: what follows waits until my recording of it has got to the end (see gate)
       // (where the recording is: before this phone has drawn a frame of the go, that is the start of what has arrived)
       if (mpTurns && watch === 'run' && ghost.wheel) gate.hold(k, ghost.po.where(), performance.now());
@@ -2522,7 +2522,7 @@ async function mpHost() {
     mp = null;
     mpBusy(false);
     lobby.show('choose');
-    hud.toast(`Can’t host: ${err && err.message || err}`, 4000);
+    console.warn('could not host:', err); hud.toast('Can’t host', 4000);
   }
 }
 
@@ -2645,7 +2645,7 @@ function mpEnded(reason) {
     mpBusy(false);
     removeGhost(); lobby.status(null); mpFlow = null;
     chat.hide(); mpTurns = false;
-    hud.toast(`Game ended: ${reason}`, 3000);
+    hud.toast('Match ended', 3000);
     return;
   }
   if (state === 'run' || state === 'mpwait') {
@@ -2653,7 +2653,7 @@ function mpEnded(reason) {
     mpBusy(false);
     removeGhost(); lobby.status(null); mpFlow = null;
     chat.hide(); mpTurns = false;
-    hud.toast(`Game ended: ${reason}`, 3000);
+    hud.toast('Match ended', 3000);
     if (state === 'mpwait' && mpResult) {
       state = 'result';
       showRunEnd(mpResult, {});
@@ -2661,7 +2661,7 @@ function mpEnded(reason) {
     }
     return;
   }
-  mpTidy(`Game ended: ${reason}`);
+  mpTidy('Match ended');
 }
 
 function mpTidy(message) {

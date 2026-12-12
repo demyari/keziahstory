@@ -163,7 +163,6 @@ And the set pieces:
   trig: every stump scores, all three at one end is a HOWZAT bonus, and the umpires are fair game.
 - **The shearing gang** at the woolshed: shearers at their stands, fleeces, wool bales, a press, shorn sheep.
 - **Bulls** in the lower paddocks. One that sees the tyre charges it and tosses it back up the hill.
-- **Magpies** swoop the tyre and take 75 points each time (four times a run at most).
 - **On Awhitu Road**: a milk tanker that jack-knifes when hit, a petrol station (pumps, canopy, shop, and an
   underground tank that goes off a moment after the first pump, in the biggest explosion on the map), and three
   roadside Big Things (a fizzy-drink bottle, a carrot and a gumboot) that topple and flatten what they land on.

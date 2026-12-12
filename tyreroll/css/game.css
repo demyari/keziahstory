@@ -109,8 +109,9 @@ html, body { overscroll-behavior: none; }
 @keyframes sh-pop-out { to { transform: translateY(-14px); opacity: 0; } }
 
 /* ---------- messages ---------- */
-.sh-toast { position: absolute; left: 50%; top: 34%; transform: translateX(-50%); max-width: calc(100vw - 2 * var(--sh-gut) - 16px); padding: 10px 18px; border-radius: 999px;
-  background: var(--sh-glass); color: #fff; font-weight: 800; font-size: 16px; text-align: center; pointer-events: none; z-index: 3; }
+.sh-toast { position: absolute; left: 50%; top: 34%; transform: translateX(-50%); max-width: min(320px, calc(100vw - var(--sh-sal) - var(--sh-sar) - 24px)); padding: 10px 18px; border-radius: 999px;
+  background: var(--sh-glass); color: #fff; font-weight: 800; font-size: 16px; text-align: center; pointer-events: none; z-index: 3;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sh-toast.is-in { animation: sh-fade-in 0.18s ease-out; }
 .sh-banner { position: absolute; left: 50%; top: 30%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 16px 34px;
   border-radius: 24px; background: var(--sh-amber); color: var(--sh-ink); box-shadow: 0 6px 0 var(--sh-amber-deep), var(--sh-shadow); pointer-events: none; z-index: 6; text-align: center; }

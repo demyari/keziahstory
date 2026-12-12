@@ -6,7 +6,7 @@
 //   shell.setView(state, flags)            which controls show (hudFor), with their slide in/out
 //   shell.setWallet({ coins, affordable })   the top-left Lug-Nut pill (a tap opens the Shed's looks) and the Shed dot
 //   shell.setStance(id)                    Roll / Lob / Frisbee
-//   shell.toast(text, ms) / hideToast()
+//   shell.toast(text, ms) / hideToast()    one line, TOAST_MAX characters at most (clampToast)
 //   shell.runReset() / runUpdate(distance, speed m/s, score) / pop(label, points, opts)
 //   shell.showEnd(model) / setEndButtons(list, note) / hideEnd()
 //   shell.openGear(mode) / closeGear()     mode: 'home' | 'pause'
@@ -30,6 +30,15 @@ import { PushPress } from './pushButton.js';
 import { TAB_ART, BADGE_ART, AREA_ART } from './art.js';
 import { ShedPanel } from './shedPanel.js';
 import { MapPanel } from './mapPanel.js';
+
+/** (1.41) A toast is one short line: at most this many characters (code points, so an emoji is one). */
+export const TOAST_MAX = 28;
+/** The text a toast shows: spaces closed up, and anything past TOAST_MAX cut with an ellipsis. Pure. */
+export function clampToast(text, max = TOAST_MAX) {
+  const chars = [...String(text || '').replace(/\s+/g, ' ').trim()];
+  if (chars.length <= max) return chars.join('');
+  return chars.slice(0, max - 1).join('').trimEnd() + '…';
+}
 
 const NUM = new Intl.NumberFormat('en-NZ');
 const fmt = (n) => NUM.format(Math.round(n || 0));
@@ -269,8 +278,10 @@ export class Shell {
 
   // ------------------------------------------------------------------ messages
   toast(text, ms = 1600) {
+    const t = clampToast(text);
+    if (!t) return;
     clearTimeout(this._toastT);
-    this.toastEl.textContent = text;
+    this.toastEl.textContent = t;
     this.toastEl.hidden = false;
     this.toastEl.classList.remove('is-in'); void this.toastEl.offsetWidth; this.toastEl.classList.add('is-in');
     this._toastT = setTimeout(() => { this.toastEl.hidden = true; }, ms);

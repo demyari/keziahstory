@@ -7,6 +7,7 @@ const url = (name) => new URL(name + '.webp', BASE).href;
 
 export const UI_ART = Object.freeze({
   hero: url('hero_splash'),
+  loadingTyre: url('loading_tyre'),            // (1.41) the boot pill's spinning tyre (index.html loads it by path)
   panel: url('panel_frame'),
   btnPrimary: url('btn_primary'),
   btnSecondary: url('btn_secondary'),
