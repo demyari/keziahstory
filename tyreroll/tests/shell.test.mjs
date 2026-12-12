@@ -21,16 +21,16 @@ test('the machine refuses moves that are not allowed', () => {
   assert.equal(m.go(SHELL.READY_HILLTOP), true);          // ROLL AGAIN
   assert.deepEqual(seen, ['READY_HILLTOP>SHED_WORKBENCH', 'SHED_WORKBENCH>READY_HILLTOP', 'READY_HILLTOP>ROLLING_CHASE', 'ROLLING_CHASE>RUN_END_ORBIT', 'RUN_END_ORBIT>READY_HILLTOP']);
 });
-test('never more than six HUD elements, in any state (1.35: rank, gear, menu, shed, stance, map)', () => {
+test('never more than seven HUD elements, in any state (1.39: rank, gear, menu, shed, stance, push, map)', () => {
   const all = { shed: true, stance: true, overlook: true, coldBoot: true, rampButton: true };
   for (const s of SHELL_STATES) assert.ok(hudCount(hudFor(s, all)) <= HUD_CEILING, s);
-  assert.equal(HUD_CEILING, 6);
-  assert.equal(hudCount(hudFor(SHELL.READY_HILLTOP, all)), 6);
+  assert.equal(HUD_CEILING, 7);
+  assert.equal(hudCount(hudFor(SHELL.READY_HILLTOP, all)), 7);
 });
 test('first-time player (1.35): every button is there from run 0, and the finger prompt with them', () => {
   const h = hudFor(SHELL.READY_HILLTOP, { ftue: true, shed: true, stance: true, coldBoot: true });
-  assert.equal(hudCount(h), 6);
-  for (const k of ['rank', 'gear', 'menu', 'shed', 'stance', 'map', 'rampButton', 'finger']) assert.equal(h[k], true, k);
+  assert.equal(hudCount(h), 7);
+  for (const k of ['rank', 'gear', 'menu', 'shed', 'stance', 'push', 'map', 'rampButton', 'finger']) assert.equal(h[k], true, k);
 });
 test('Release Phase 2: no mission card on the pad, in any state, first run or not', () => {
   for (const s of SHELL_STATES) for (const f of [{}, { ftue: true, coldBoot: true }, { watching: true }]) assert.equal(hudFor(s, f).nextCard, false, s);
@@ -595,4 +595,102 @@ test('Phase 8 review: the Buy bar follows the dock\'s height when it changes (a 
       assert.equal(P.el.style.getPropertyValue ? P.el.style.getPropertyValue('--dock-h') : P.el.style['--dock-h'], '164px');
     } finally { dom.uninstall(); }
   } finally { delete globalThis.ResizeObserver; }
+});
+
+// ---- 1.39 playtest: PUSH, a throw without a flick ----
+test('1.39: PUSH is on the pad (boot, back from the Shed, Worlds, Settings, ROLL AGAIN, my go in 1v1) and nowhere else', async () => {
+  const R = SHELL.READY_HILLTOP;
+  assert.equal(hudFor(R, {}).push, true, 'boot');
+  assert.equal(hudFor(R, { ftue: true, coldBoot: true }).push, true, 'first run');
+  assert.equal(hudFor(R, { twoPlayer: true }).push, true, '1v1, my go');
+  assert.equal(hudFor(R, { twoPlayer: true, watching: true }).push, false, '1v1, their go');
+  assert.equal(hudFor(R, { menu: true }).push, false, 'the Main Menu');
+  assert.equal(hudFor(R, { modal: true }).push, false, 'the lobby');
+  for (const st of [SHELL.SHED_WORKBENCH, SHELL.RIDGE_OVERLOOK, SHELL.ROLLING_CHASE, SHELL.RUN_END_ORBIT]) assert.equal(hudFor(st, {}).push, false, st);
+  const { s, dom } = await shellRig({});
+  try {
+    assert.equal(s.pushBtn.hidden, false, 'on at boot');
+    assert.ok(s.pushBtn.classList.contains('sh-glass') && s.pushBtn.classList.contains('sh-pushbtn'));
+    assert.equal(s.pushBtn.textContent, 'PUSH');
+    for (const st of [SHELL.SHED_WORKBENCH, SHELL.RIDGE_OVERLOOK, SHELL.ROLLING_CHASE, SHELL.RUN_END_ORBIT]) {
+      s.setView(st, {}); assert.equal(s.pushBtn.hidden, true, st);
+      s.setView(R, {}); assert.equal(s.pushBtn.hidden, false, `back from ${st}`);
+    }
+    s.setView(R, { menu: true }); assert.equal(s.pushBtn.hidden, true, 'under the menu');
+  } finally { dom.uninstall(); }
+});
+
+test('1.39: PUSH power: a tap is 0.88; a hold ramps 0.25 -> 1 over 0.85 s and a full one is a snap', async () => {
+  const { pushPower, TAP_MS, CHARGE_MS } = await import('../js/ui/pushButton.js');
+  assert.equal(TAP_MS, 180); assert.equal(CHARGE_MS, 850);
+  assert.deepEqual(pushPower(0), { power: 0.88, snap: false, tap: true });
+  assert.deepEqual(pushPower(179), { power: 0.88, snap: false, tap: true });
+  const h = pushPower(180); assert.equal(h.tap, false); assert.ok(h.power > 0.25 && h.power < 0.45, String(h.power));
+  assert.ok(Math.abs(pushPower(425).power - 0.625) < 1e-9);
+  assert.equal(pushPower(425).snap, false);
+  assert.deepEqual(pushPower(850), { power: 1, snap: true, tap: false });
+  assert.deepEqual(pushPower(5000), { power: 1, snap: true, tap: false });
+  assert.equal(pushPower(800).snap, true, '0.956: a snap');
+});
+
+test('1.39: PUSH by finger: a tap throws, a hold charges (scaleX bar, the wind-up) and its release throws; a cancel or a menu throws nothing', async () => {
+  const { PushPress } = await import('../js/ui/pushButton.js');
+  let now = 1000;
+  const raf = globalThis.requestAnimationFrame; delete globalThis.requestAnimationFrame;
+  const got = [], charges = []; let aborts = 0;
+  const { s, dom } = await shellRig({ onPush: (x) => got.push(x), onPushCharge: (p) => charges.push(p), onPushAbort: () => aborts++ });
+  try {
+    s.push._now = () => now;
+    const B = s.pushBtn, ev = (type, extra = {}) => B.dispatchEvent(new dom.Event(type, { bubbles: true, pointerId: 7, button: 0, ...extra }));
+    // a tap
+    ev('pointerdown'); now += 90; ev('pointerup'); B.click();
+    assert.deepEqual(got, [{ power: 0.88, snap: false, tap: true }], 'one throw: the click after the pointerup is the same press');
+    assert.equal(charges.length, 0, 'a tap does not wind up');
+    // a hold
+    got.length = 0;
+    ev('pointerdown');
+    assert.ok(B.classList.contains('is-held'));
+    now += 400; s.push.tick(now);
+    assert.match(s.pushFill.style.transform, /^scaleX\(0\.\d+\)$/);
+    const mid = parseFloat(s.pushFill.style.transform.slice(7));
+    now += 300; s.push.tick(now);
+    assert.ok(parseFloat(s.pushFill.style.transform.slice(7)) > mid, 'the bar grows');
+    assert.ok(charges.length >= 2 && charges.at(-1) > charges[0], 'the camera winds up as it charges');
+    now += 200; ev('pointerup'); B.click();
+    assert.equal(got.length, 1);
+    assert.equal(got[0].power, 1); assert.equal(got[0].snap, true);
+    assert.equal(s.pushFill.style.transform, 'scaleX(0)');
+    assert.ok(!B.classList.contains('is-held'));
+    // a cancelled press
+    got.length = 0;
+    ev('pointerdown'); now += 300; ev('pointercancel'); now += 10; ev('pointerup');
+    assert.equal(got.length, 0); assert.equal(aborts, 1);
+    // a menu opening over a held PUSH
+    ev('pointerdown'); now += 300;
+    s.setView(SHELL.READY_HILLTOP, { menu: true });
+    ev('pointerup');
+    assert.equal(got.length, 0, 'no throw'); assert.equal(aborts, 2);
+    // the keyboard: Enter on the focused button is a click with no pointer: a tap
+    s.setView(SHELL.READY_HILLTOP, {});
+    B.click();
+    assert.deepEqual(got, [{ power: 0.88, snap: false, tap: true }]);
+    assert.ok(PushPress);
+  } finally { dom.uninstall(); if (raf) globalThis.requestAnimationFrame = raf; }
+});
+
+test('1.39: PUSH throws along the pose the touch rig holds (aim, lean, stance) and only while aiming', async () => {
+  const { TouchRig } = await import('../js/ui/touchRig.js');
+  const dom = (await import('./lib/fakeDom.mjs')).install();
+  try {
+    const layer = document.createElement('div');
+    const thrown = [];
+    const rig = new TouchRig(layer, { getTyreScreenBounds: () => null, fov: () => ({ vFov: 50, aspect: 1 }), on: { onThrow: (p) => thrown.push(p) } });
+    rig.setStance('lob'); rig.setMode('aim'); rig.setAim(0.2);
+    assert.equal(rig.push(0.88, false), true);
+    assert.equal(thrown.length, 1);
+    assert.equal(thrown[0].power, 0.88); assert.ok(Math.abs(thrown[0].aimYaw - 0.2) < 1e-9); assert.equal(thrown[0].style, rig.params.style);
+    assert.equal(rig.push(1, true), true); assert.equal(thrown[1].snap, true);
+    rig.setMode('off');
+    assert.equal(rig.push(0.88), false); assert.equal(thrown.length, 2, 'not while the pad is off');
+  } finally { dom.uninstall(); }
 });

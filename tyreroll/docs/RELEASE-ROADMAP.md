@@ -33,8 +33,10 @@ These do not change between phases. A phase that would break one stops and asks 
 - [x] Phase 6: Full Regression Suite, Prop Placement Audit & Android APK Sync
 - [x] Phase 7: Floating Glass Dock (Home, the pad, the run end, Worlds & Spots)
 - [x] Phase 8: Floating Glass Tyre Shed, then release 1.38 (build 44)
+- [x] Phase 9: playtest fixes (PUSH, five Shed benches, curved lead, one tread per tyre, real rims), release 1.39 (build 45)
 
 Phases 7 and 8 are complete in **1.38 (build 44)**.
+Phase 9 is complete in **1.39 (build 45)**.
 
 ### Phase 1 result (measured in Node on Awhitu, Props seed 42; 1.36 = commit 42ec692)
 
@@ -311,3 +313,30 @@ Checked (OBSERVED, in this container; headless Chromium renders in software, so 
 2. Scroll the tyre strip with a thumb; tap S / M / L / XL and the tier up top; Hard and Wild, then throw.
 3. Paint: try a look on, see the Buy bar, and check that the look is not on the throw until it is bought.
 4. All the buttons are easy to hit, and none sits under the notch or the back-gesture edges.
+
+### Phase 9 result (2026-12-12): release 1.39, build 45 (six playtest findings)
+
+1. **Size pills on the Tyre bench only.** The S / M / L / XL pills show on Tyre and nowhere else; the tier button
+   (`aria-label` "Tyre size M ...") still steps through the sizes.
+2. **PUSH** (`js/ui/pushButton.js`): an amber glass pill on the pad, 96 x 56 px or more. A tap (under 180 ms) throws at
+   power 0.88 (aimed at a spot: the spot's power). A hold charges from 0.25 to 1 over 0.85 s; the fill grows with
+   `scaleX` and the camera winds up. Letting go throws, and a full charge is a snap. A cancelled press or a menu
+   opening throws nothing. It shows on the pad (at boot, after the Shed, Worlds, Settings, ROLL AGAIN, and on my go
+   in 1v1) and nowhere else. Using it dismisses the first-run finger prompt. The flick still works. `HUD_CEILING` is 7.
+3. **Five Shed benches**: Tyre, Rim, Air (Soft / Stock / Hard), Weights (None / Balanced / Lopsided / Wobbly, then
+   Light / Heavy / Max, off with None), Paint. The lead on the wheel is now curved, chamfered arcs with tapered ends
+   that follow the rim barrel (or the inside of the crown on a bare tyre), in one indexed geometry and one draw call,
+   dark satin lead-zinc (0x596068). Lopsided is one 70 degree arc; Wobbly two 55 degree arcs on opposite sides and
+   faces; Balanced four 45 degree arcs on alternating faces.
+4. **One tread per tyre across its sizes.** ATV is a quad/UTV mudder (22x8-10, 25x10-12, 28x12-14); the car's
+   third size is 235/50R18; the tractor front is ribbed at every size; the drag slick is a slick at every size; the
+   earthmover is loader sizes 20.5R25 / 23.5R25 / 29.5R25 (29.5R25 is still 624 kg, so heavy momentum is unchanged).
+5. **No Tread pattern slot.** Eight look slots; the whitewall look is `wall.whitewall` only; old `pattern.*` ids are
+   ignored.
+6. **Real rims per vehicle.** Bike: spoked and aero alloy. Motorbike: wire and cast. Car: steel, alloy, chrome. ATV:
+   steel, alloy. Wheelbarrow and forklift: steel. Truck: steel and alloy. Tractor and earthmover: tractor steel and
+   heavy OTR. Aircraft: aircraft alloy. No wooden wheel: an old save with one gets the tyre's usual rim. New rims are
+   free.
+
+Screens are designed and checked at the user's phone (1080 x 2392 real pixels, about 412 x 915 CSS px) and 390 x 844,
+not at 360 px (the user's call, 2026-12-12).

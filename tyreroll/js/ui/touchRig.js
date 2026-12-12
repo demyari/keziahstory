@@ -13,7 +13,7 @@
 //
 //   const rig = new TouchRig(layer, { getTyreScreenBounds, fov, on: { onPose, onThrow, onTap, onLeanTick, onSling, onRunTap, onFirstTouch } })
 //   rig.setMode('aim' | 'run' | 'off'); rig.setStance('roll' | 'lob' | 'frisbee'); rig.setSlingshot(bool);
-//   rig.setAimLimit(rad); rig.setAim(rad); rig.update(dt) (momentum); rig.params (the pose now)
+//   rig.setAimLimit(rad); rig.setAim(rad); rig.update(dt) (momentum); rig.params (the pose now); rig.push(power, snap) (PUSH)
 // The maths below the class is exported plain, for Node tests.
 
 const DEG = Math.PI / 180;
@@ -295,6 +295,13 @@ export class TouchRig {
     const p = throwParams(this.stance, s);
     this.params = p;
     this._call('onThrow', p);
+  }
+
+  /** (1.39) The PUSH button: a throw along the aim and lean the pose has now, at this power. Only while aiming. */
+  push(power, snap = false) {
+    if (this.mode !== 'aim') return false;
+    this._throw({ power, snap: !!snap, aimYaw: this.aimYaw, lean: this.lean, curve: 0, wobble: false });
+    return true;
   }
 
   /** Keyboard and game controller: arrows aim (left/right) and lean (with Shift), Space or Enter throws at 75%. */

@@ -132,13 +132,13 @@ function serve() {
     const shedCover = await page.evaluate(() => window.__glassCover('.sh-garage'));
     check(shedCover <= 0.22, `the Shed leaves 78 % of the screen to the woolshed (${(100 * shedCover).toFixed(1)} % under glass)`);
     const tabs = await page.evaluate(() => [...document.querySelectorAll('.sh-shd-tab')].map((e) => e.textContent.trim()));
-    check(tabs.join() === 'Tyre,Rim,Feel,Paint', `Shed benches: ${tabs.join(', ')}`);
+    check(tabs.join() === 'Tyre,Rim,Air,Weights,Paint', `Shed benches: ${tabs.join(', ')}`);
     check(!(await page.$('.sh-specsheet')) && !(await page.$('.sh-slider')), 'Shed: no spec sheet and no slider');
     check(await page.evaluate(() => [...document.querySelectorAll('.sh-garage button')].every((b) => !/\d{2,3}\/\d{2}\s*R?\d{2}/.test(b.textContent))), 'Shed: no tyre code on any button');
     check(await seen('.sh-shd-back') && await seen('.sh-shd-done') && await seen('.sh-shd-size'), 'Shed: Back, Done → and the size tier');
     check(await page.evaluate(() => document.querySelectorAll('.sh-meters .sh-meter-fill').length === 3), 'Shed: three bars (Speed, Bounce, Smash)');
     await shot('shed');
-    for (const [id, inside] of [['rim', '.sh-shd-rim'], ['feel', '.sh-shd-stop'], ['shop', '.sh-shd-swatch'], ['tyre', '.sh-shd-tyre.is-on']]) {
+    for (const [id, inside] of [['rim', '.sh-shd-rim'], ['air', '.sh-shd-air .sh-shd-stop'], ['lead', '.sh-shd-lead .sh-shd-stop'], ['shop', '.sh-shd-swatch'], ['tyre', '.sh-shd-tyre.is-on']]) {
       await tap(`.sh-shd-tab[data-tab="${id}"]`, `the ${id} bench`);
       await page.waitForTimeout(250);
       const on = await page.evaluate((t) => __tyre.shedView.tab === t && document.querySelector('.sh-shed-dock').dataset.cat === t, id);
@@ -146,7 +146,10 @@ function serve() {
       check(await seen(inside), `the ${id} bench shows ${inside}`);
       const cov = await page.evaluate(() => window.__glassCover('.sh-garage'));
       check(cov <= 0.22, `the ${id} bench: ${(100 * cov).toFixed(1)} % under glass`);
-      if (id === 'feel' || id === 'shop') await shot(`shed-${id}`);
+      // (1.39) the S / M / L / XL pills are on the Tyre bench only
+      const sz = await page.evaluate(() => { const r = document.querySelector('.sh-shd-sizes'); return !!r && !r.hidden && r.getClientRects().length > 0; });
+      check(sz === (id === 'tyre'), `the ${id} bench: size pills ${sz ? 'shown' : 'hidden'}`);
+      if (id === 'lead' || id === 'shop') await shot(`shed-${id}`);
     }
     // a tyre from the strip (scrolled to, as a thumb would), a size pill, Hard air and Wild balance
     const before = await page.evaluate(() => __tyre.prog.equipped);
@@ -163,11 +166,13 @@ function serve() {
       check(await page.evaluate((n) => __tyre.picks.sizes[__tyre.prog.equipped] === n - 1, nSizes), 'a size pill is the size thrown');
     } else check(false, `the tractor tyre has ${nSizes} size pills`);
     await page.evaluate(() => __tyre.shedPick('tyre', 'roadRadial'));
-    await tap('.sh-shd-tab[data-tab="feel"]', 'the Feel bench again');
+    await tap('.sh-shd-tab[data-tab="air"]', 'the Air bench again');
     await tap('.sh-shd-seg[aria-label="Air"] .sh-shd-stop[data-id="hard"]', 'Air: Hard');
-    await tap('.sh-shd-seg[aria-label="Balance"] .sh-shd-stop[data-id="wild"]', 'Balance: Wild');
+    await tap('.sh-shd-tab[data-tab="lead"]', 'the Weights bench');
+    await tap('.sh-shd-seg[aria-label="Weights"] .sh-shd-stop[data-id="wobble"]', 'Weights: Wobbly');
+    await tap('.sh-shd-seg[aria-label="How much lead"] .sh-shd-stop[data-id="0.5"]', 'Weights: Max');
     const feel = await page.evaluate(() => ({ psi: __tyre.picks.psi, kind: __tyre.picks.weightKind, amount: __tyre.picks.weightAmount }));
-    check(feel.psi === 1.4 && feel.kind === 'wobble' && feel.amount === 0.5, `Hard and Wild are what is thrown (${JSON.stringify(feel)})`);
+    check(feel.psi === 1.4 && feel.kind === 'wobble' && feel.amount === 0.5, `Hard air and Wobbly Max lead are what is thrown (${JSON.stringify(feel)})`);
     await shot('shed-feel-set');
     await tap('.sh-shd-tab[data-tab="tyre"]', 'back to the Tyre bench');
     await tap('.sh-shd-done', 'Done →');
@@ -241,6 +246,7 @@ function serve() {
     check(await waitFor(() => window.__tyre.state === 'aim' && window.__tyre.shellState === 'READY_HILLTOP' && window.__tyre.picks.siteId === 'woolshedRidge', null, 60000), 'Roll →: the pad at Woolshed Ridge (READY_HILLTOP)');
     await page.waitForTimeout(2500);         // (the camera flies down to the pad)
     check(await seen('.sh-shed'), 'pad: Tyre Shed button');
+    check(await seen('.sh-pushbtn'), 'pad: PUSH after Worlds');
     check(await seen('.sh-menubtn'), 'pad: Home button');
     check(await seen('.sh-map') && await page.evaluate(() => document.querySelector('.sh-map').textContent.trim() === 'Worlds'), 'pad: Worlds button');
     check(await seen('.sh-ramp'), 'pad: the ramp steepness control');
@@ -259,13 +265,37 @@ function serve() {
     check(!(await seen('.sh-gearcard:not(.sh-roadcard)')), 'Settings closes');
     const mode = await page.evaluate(() => __tyre.touch && __tyre.touch.mode);
     check(mode === 'aim', `the pad takes touches again (touch mode ${mode})`);
+    check(await seen('.sh-pushbtn'), 'pad: PUSH after Settings');
     await tap('.sh-shed', 'Tyre Shed on the pad after Settings');
     check(await waitFor(() => window.__tyre.state === 'shed', null, 10000), 'Tyre Shed opens after Settings: nothing trapped');
 
     // ---- the result card: Tyre Shed and Home on it too ----
     await tap('.sh-shd-back', 'Back to the pad');
     check(await waitFor(() => window.__tyre.state === 'aim', null, 20000), 'back on the pad');
-    await page.evaluate(() => { __tyre.launch({ power: 0.85, aimYaw: 0, loft: 0.05, tilt: 0, yawOffset: 0, spin: 0.6, style: 'roll' }); __tyre.playOut(); });
+    await page.waitForTimeout(800);
+    // (1.39) PUSH: a tap on it throws the tyre; held, it charges first (a scaleX bar)
+    check(await seen('.sh-pushbtn'), 'pad: PUSH after the Shed');
+    await shot('hilltop-push');
+    const pb = await page.evaluate(() => { const r = document.querySelector('.sh-pushbtn').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height }; });
+    check(pb.w >= 96 && pb.h >= 56, `PUSH is 96 x 56 or more (${Math.round(pb.w)} x ${Math.round(pb.h)})`);
+    await page.mouse.move(pb.x, pb.y); await page.mouse.down();
+    await page.waitForTimeout(500);
+    const charge = await page.evaluate(() => ({ fill: document.querySelector('.sh-push-fill').style.transform, wind: __tyre.rig._pullTo }));
+    check(/^scaleX\(0\.\d+\)$/.test(charge.fill) && parseFloat(charge.fill.slice(7)) > 0.2, `held PUSH charges (${charge.fill})`);
+    check(charge.wind > 0.4 && charge.wind < 1, `held PUSH winds the camera up (${charge.wind})`);
+    await page.mouse.up();
+    check(await waitFor(() => window.__tyre.state === 'run', null, 5000), 'a held PUSH, let go: the tyre is thrown');
+    await page.evaluate(() => __tyre.playOut());
+    check(await waitFor(() => window.__tyre.state === 'result', null, 120000), 'the held PUSH throw ends on the result card');
+    await page.waitForTimeout(1200);
+    await page.evaluate(() => __tyre.rollAgain());
+    check(await waitFor(() => window.__tyre.state === 'aim', null, 20000), 'ROLL AGAIN: the pad');
+    await page.waitForTimeout(800);
+    check(await seen('.sh-pushbtn'), 'pad: PUSH after ROLL AGAIN');
+    await tap('.sh-pushbtn', 'PUSH (a tap)');
+    check(await waitFor(() => window.__tyre.state === 'run', null, 5000), 'a tap on PUSH throws the tyre');
+    check(!(await seen('.sh-pushbtn')), 'PUSH hides while rolling');
+    await page.evaluate(() => __tyre.playOut());
     check(await waitFor(() => window.__tyre.state === 'result', null, 120000), 'a throw, to the result card');
     await page.waitForTimeout(1500);
     check(await seen('.sh-end-shed'), 'result card: Tyre Shed');

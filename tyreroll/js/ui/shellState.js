@@ -25,15 +25,16 @@ export const TRANSITIONS = Object.freeze({
   RUN_END_ORBIT: ['READY_HILLTOP', 'SHED_WORKBENCH', 'ROLLING_CHASE', 'RIDGE_OVERLOOK'],
 });
 
-/** The most floating controls READY_HILLTOP may ever show: the Lug-Nut pill ('rank'), gear, Menu, Shed, stance and map. */
-export const HUD_CEILING = 6;
+/** The most floating controls READY_HILLTOP may ever show: the Lug-Nut pill ('rank'), gear, Menu, Shed, stance, map
+ * and (1.39) PUSH. */
+export const HUD_CEILING = 7;
 
 /**
  * Which overlay elements show, for a state and what the player has unlocked.
  * f: { ftue (first run: the finger prompt shows too), overlook, coldBoot (wordmark still up), twoPlayer, watching
  *      (two-player: their go), rampButton (false: no launch-ramp controls in this mode: two-player, the daily),
  *      modal (the 1v1 lobby is up), menu (the Main Menu is up) }
- * The six HUD slots are rank (since Release Phase 2 the Lug-Nut pill: no ranks), gear, menu, shed, stance and map; everything else is a card or a label that belongs to
+ * The seven HUD slots are rank (since Release Phase 2 the Lug-Nut pill: no ranks), gear, menu, shed, stance, push and map; everything else is a card or a label that belongs to
  * one state only. (1.35, the owner's rule: no navigation is ever hidden by the first run or by rank; the shed and stance
  * flags of older callers are ignored.)
  */
@@ -46,6 +47,7 @@ export function hudFor(state, f = {}) {
     menu: (ready || state === SHELL.RUN_END_ORBIT) && !f.twoPlayer,
     shed: ready && !f.twoPlayer,
     stance: ready,
+    push: ready && !f.watching,           // (1.39: a throw without a flick; never on the other player's go)
     map: ready && f.overlook !== false && !f.twoPlayer,
     wordmark: ready && !!f.coldBoot,
     finger: ready && ftue,
@@ -59,14 +61,14 @@ export function hudFor(state, f = {}) {
   };
   // (a sheet of its own over the pad, the 1v1 lobby: nothing of the shell under it can be tapped, review 1.31)
   // (the Main Menu over the hill, 1.35: its own buttons only; Settings opens over it)
-  if (f.modal || f.menu) for (const k of ['rank', 'gear', 'menu', 'shed', 'stance', 'map', 'wordmark', 'finger', 'rampButton', 'nextCard']) out[k] = false;
+  if (f.modal || f.menu) for (const k of ['rank', 'gear', 'menu', 'shed', 'stance', 'push', 'map', 'wordmark', 'finger', 'rampButton', 'nextCard']) out[k] = false;
   out.mainMenu = !!f.menu && !f.modal;
   return out;
 }
 
-/** How many of the six HUD slots a hudFor() answer uses (never more than HUD_CEILING). */
+/** How many of the seven HUD slots a hudFor() answer uses (never more than HUD_CEILING). */
 export function hudCount(h) {
-  return ['rank', 'gear', 'menu', 'shed', 'stance', 'map'].reduce((n, k) => n + (h[k] ? 1 : 0), 0);
+  return ['rank', 'gear', 'menu', 'shed', 'stance', 'push', 'map'].reduce((n, k) => n + (h[k] ? 1 : 0), 0);
 }
 
 export class ShellMachine {

@@ -750,3 +750,22 @@ html, body { overscroll-behavior: none; }
   .sh-meter-fill { transition: none; }
 }
 .tr-calm .sh-home-dock, .tr-calm .sh-mp-dock, .tr-calm .sh-mp-pop, .tr-calm .sh-mainmenu, .tr-calm .sh-shed-dock, .tr-calm .sh-buybar { animation: none; }
+
+/* ---------- 1.39: PUSH (ui/pushButton.js). A tap throws, a hold charges (the fill grows with scaleX only, rule 21).
+   Portrait: over the stance chips, in the middle of the bottom row. Landscape: beside them, in the same row. ---------- */
+.sh-pushbtn { grid-column: 2; grid-row: 1; justify-self: center; position: relative; overflow: hidden; display: inline-flex; align-items: center; justify-content: center;
+  min-height: 56px; min-width: 96px; padding: 0 30px; border: 0; border-radius: 999px; appearance: none; cursor: pointer; pointer-events: auto;
+  touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+  background: var(--gl-cta); color: var(--gl-cta-ink); box-shadow: var(--gl-cta-shadow); transition: transform 0.08s ease-out; }
+.sh-pushbtn[hidden] { display: none; }
+.sh-pushbtn.is-held { transform: scale(0.95); }
+.sh-push-fill { position: absolute; inset: 0; background: rgba(255, 255, 255, 0.5); transform-origin: left center; transform: scaleX(0); pointer-events: none; }
+.sh-push-label { position: relative; font-size: 20px; font-weight: 900; letter-spacing: 0.08em; pointer-events: none; }
+#ui .sh-pushbtn:focus-visible { outline: 3px solid var(--gl-ink); outline-offset: 3px; }
+.sh-bottom > .sh-shed, .sh-bottom > .sh-stance, .sh-bottom > .sh-map { grid-row: 2; }
+@media (orientation: landscape) {
+  .sh-bottom { grid-template-columns: 1fr auto auto 1fr; }
+  .sh-bottom > .sh-shed, .sh-bottom > .sh-stance, .sh-bottom > .sh-pushbtn, .sh-bottom > .sh-map { grid-row: 1; }
+  .sh-bottom > .sh-pushbtn { grid-column: 3; }
+  .sh-bottom > .sh-map { grid-column: 4; }
+}

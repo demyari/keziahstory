@@ -251,7 +251,7 @@ const PHONE_SIZES = [[915, 412], [780, 360], [960, 432], [1280, 720], [640, 360]
       const dir = outDir('panels'); let page = await open(opt.size, `runs=3&site=${opt.site}&tyre=${opt.tyre}&seed=${opt.seed}`);
       await settle(page, 2000);
       await page.evaluate(() => window.__tyre.openShed());
-      for (const cat of ['tyre', 'rim', 'feel', 'shop']) {
+      for (const cat of ['tyre', 'rim', 'air', 'lead', 'shop']) {
         await page.evaluate((c) => window.__tyre.shedCategory(c), cat);
         await settle(page, 600); await shot(page, dir, `1-shed-${cat}`); await checkTargets(page, `shed ${cat}`);
       }
@@ -369,7 +369,7 @@ const PHONE_SIZES = [[915, 412], [780, 360], [960, 432], [1280, 720], [640, 360]
         await settle(page, 400);
         await page.evaluate(() => window.__tyre.openShed());
         await settle(page, 900);
-        for (const cat of ['tyre', 'rim', 'feel', 'shop']) {
+        for (const cat of ['tyre', 'rim', 'air', 'lead', 'shop']) {
           await page.evaluate((c) => window.__tyre.shedCategory(c), cat);
           await settle(page, 350);
           const c = await clipped(page, '.sh-shed-dock');

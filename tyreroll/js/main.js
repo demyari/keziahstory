@@ -931,7 +931,7 @@ function siteById(id) { return terrain.launchSites.find(s => s.id === id) || ter
 // RUN_END_ORBIT ('result', 'mpwait'). The game's own state says which; ui/shellState.js says what shows in each.
 let shell = null, shellM = null, touch = null, touchLayer = null, bench = null, pins = null, aboutSec = null;
 let prog = null, picks = null;
-let stance = 'roll', coldBoot = true, firstTouched = false;
+let stance = 'roll', coldBoot = true, firstTouched = false, pushUsed = false;
 const tyreScreen = { x: 0, y: 0, r: 40, ok: false };      // the held tyre on screen, CSS px (touchRig.getTyreScreenBounds)
 let mpFlow = null;                 // two players: what the overlook and the shed lead to next (mpToSetup)
 const shedView = { tab: 'tyre', cat: 'car', slot: 'tread', trying: null, key: '' };
@@ -1006,7 +1006,7 @@ function syncShell() {
   const watching = state === 'mpwatch' || (state === 'mpwait' && !!watch);
   // (the Shed, the stance chips and the ramp are always there: nothing is ever locked, Release Phase 2)
   if (menuOpen && (state !== 'aim' || mpOn())) menuOpen = false;
-  const f = (ftue(prog) ? 1 : 0) | 2 | 4 | (coldBoot && !firstTouched ? 8 : 0)
+  const f = (ftue(prog) && !pushUsed ? 1 : 0) | 2 | 4 | (coldBoot && !firstTouched ? 8 : 0)
     | (mpOn() ? 16 : 0) | (watching ? 32 : 0) | (!mpOn() && !daily ? 64 : 0) | (state === 'lobby' ? 128 : 0) | (menuOpen ? 256 : 0);
   // (a number, not a string: this runs every frame and must not allocate, rule 10)
   const key = SHELL_STATES.indexOf(s) * 1024 + f;
@@ -1389,6 +1389,17 @@ function setupUi() {
     onRestart: () => { unpause(); closeGear(); touch.setMode('off'); cleanupRun(); if (!(daily && startDaily(daily.day))) startAim({ ...selection, seed: 0 }); },   // (closing the card makes the one sound)
     onQuit: () => { daily = null; unpause(); closeGear(); cleanupRun(); goReady(true); },
     onShed: () => openShed(),
+    // (1.39) PUSH: a tap throws at 0.88 (aimed at a spot: the spot's own power), a hold charges and the release throws
+    onPushCharge: (p) => { if (state === 'aim' && !mpThrow && !spotLaunch) rig.windUp(p); },
+    onPushAbort: () => { rig.windUp(0); },
+    onPush: (shot) => {
+      if (state !== 'aim' || mpThrow || spotLaunch || !touch) { rig.windUp(0); return; }
+      if (!firstTouched) { firstTouched = true; coldBoot = false; shell.dropWordmark(); }
+      if (!pushUsed) { pushUsed = true; shellKey = -1; }      // (the first-run finger prompt goes once PUSH is used)
+      const power = shot.tap && spot ? spotPower() : shot.power;
+      if (!touch.push(power, shot.snap)) { rig.windUp(0); return; }
+      syncShell();
+    },
     onMenu: () => openMenu(),
     onMenuPlay: () => menuGo('play'),
     onMenuShed: () => menuGo('shed'),

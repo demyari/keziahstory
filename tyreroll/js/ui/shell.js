@@ -26,6 +26,7 @@
 
 import { el, artIcon } from './dom.js';
 import { SHELL, hudFor } from './shellState.js';
+import { PushPress } from './pushButton.js';
 import { TAB_ART, BADGE_ART, AREA_ART } from './art.js';
 import { ShedPanel } from './shedPanel.js';
 import { MapPanel } from './mapPanel.js';
@@ -68,7 +69,15 @@ export class Shell {
     this.stanceBtns = ['roll', 'lob', 'frisbee'].map((id) => press('sh-stance-opt', el('span', { text: id === 'roll' ? 'Roll' : id === 'lob' ? 'Lob' : 'Frisbee' }), () => { this.setStance(id); call('onStance', id)(); }, { 'aria-pressed': 'false', 'data-id': id }));
     this.stance = el('div.sh-stance', { role: 'group', 'aria-label': 'How to throw it' }, ...this.stanceBtns);
     this.mapBtn = press('sh-pill.sh-btnpill.sh-map', [svg(MAP_SVG), el('span', { text: 'Worlds' })], call('onMap'), { aria: 'Worlds: maps and launch spots' });
-    this.bottom = el('div.sh-bottom', {}, this.shedBtn, this.stance, this.mapBtn);
+    // (1.39) PUSH: a tap throws, a hold charges (the fill), the release throws; ui/pushButton.js
+    this.pushFill = el('span.sh-push-fill', { 'aria-hidden': 'true' });
+    this.pushBtn = el('button.sh-pushbtn.sh-glass', { type: 'button', 'aria-label': 'Push: tap to throw, hold to charge' }, this.pushFill, el('b.sh-push-label', { text: 'PUSH' }));
+    this.push = new PushPress(this.pushBtn, this.pushFill, {
+      onCharge: (p) => { const f = this.on.onPushCharge; if (f) f(p); },
+      onPush: (shot) => { const f = this.on.onPush; if (f) { try { f(shot); } catch (e) { console.error(e); } } },
+      onAbort: () => { const f = this.on.onPushAbort; if (f) f(); },
+    });
+    this.bottom = el('div.sh-bottom', {}, this.shedBtn, this.stance, this.pushBtn, this.mapBtn);
     // (1.35) the way back to the Main Menu, beside the gear
     this.menuBtn = press('sh-pill.sh-btnpill.sh-menubtn', [svg(HOME_SVG), el('span', { text: 'Home' })], call('onMenu'), { aria: 'Home — Main menu' });
 
@@ -179,7 +188,9 @@ export class Shell {
     this.mainMenu.hidden = !h.mainMenu;
     if (this.root.classList) this.root.classList.toggle('has-menu', !!h.mainMenu);
     this.shedBtn.hidden = !h.shed; this.stance.hidden = !h.stance; this.mapBtn.hidden = !h.map;
-    show(this.bottom, h.shed || h.stance || h.map);
+    this.pushBtn.hidden = !h.push;
+    if (!h.push) this.push.abort();          // (a menu, a modal, the other player's go: a held PUSH lets go, no throw)
+    show(this.bottom, h.shed || h.stance || h.push || h.map);
     this.wordmark.classList.toggle('is-off', !h.wordmark);
     this.finger.hidden = !h.finger;
     show(this.dist, h.distance);
