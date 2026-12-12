@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tyre Roll: Awhitu privacy policy</title>
+<style>
+  :root { color-scheme: light dark; --bg: #f6f5f0; --fg: #1d1f1c; --dim: #4c514a; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #141815; --fg: #ecefe8; --dim: #b8beb3; } }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.5 system-ui, sans-serif; }
+  main { max-width: 680px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 26px; margin: 0 0 4px; } h2 { font-size: 18px; margin: 24px 0 4px; }
+  p, li { color: var(--fg); } .dim { color: var(--dim); }
+</style>
+</head>
+<body>
+<!-- The game's About screen shows the <main> part of this page; the web build serves the whole page. -->
+<main>
+<h1>Privacy policy</h1>
+<p class="dim">Tyre Roll: Awhitu. Last changed 7 December 2026.</p>
+
+<h2>In short</h2>
+<p>The game collects nothing about you. There are no accounts, no adverts, no analytics and no tracking. Playing on
+your own works with no internet connection at all.</p>
+
+<h2>What stays on your phone</h2>
+<p>Your scores, medals, credits, the tyres and looks you have bought, and your settings are kept in the game's own
+storage on your phone. Nobody else can see them. If your phone backs itself up to your Google account, Android may
+include this storage in that backup so it comes back on a new phone; you control that in your phone's settings.
+Settings, About, "Reset progress" erases it.</p>
+<p>"Copy progress code" puts your progress into a code that you can paste on another phone. The code only goes where
+you paste it.</p>
+
+<h2>Playing two-player</h2>
+<p>Only when you start a two-player game does the game use the network:</p>
+<ul>
+  <li><b>On the same Wi-Fi:</b> the two phones talk to each other directly over your local network. The game
+  remembers the other phone's local Wi-Fi address on your phone so it can connect again.</li>
+  <li><b>Over the internet:</b> both phones connect to public message services (HiveMQ, EMQX and the Eclipse
+  Mosquitto test server) to find each other, and to address-finding (STUN) services run by Google and Cloudflare.
+  The address the host shares, normally their internet (IP) address, is how the two phones find each other.
+  Everything the game sends through a message service is encrypted with a key made from that shared address, so other
+  people using the same service cannot read it. The key is not secret from the service itself, so treat chat messages as
+  you would any message sent over the internet. Where possible the phones then connect directly to each other.</li>
+</ul>
+<p>What is sent is only what the game needs: the throws, the tyre and look each player chose, what got knocked over,
+the scores, and any chat messages you type. Like any internet connection, those services and the other player's
+phone can see your IP address. The game does not send your name, contacts, location or anything else from your
+phone.</p>
+
+<h2>Sharing a picture</h2>
+<p>"Share picture" on the result card makes a picture of your throw and hands it to the app you pick in Android's
+share menu. Nothing is shared unless you do that.</p>
+
+<h2>Permissions</h2>
+<ul>
+  <li><b>Internet:</b> only for two-player games.</li>
+  <li><b>Vibrate:</b> for the game's vibration; the Vibration setting turns it down or off.</li>
+</ul>
+
+<h2>Children</h2>
+<p>The game does not knowingly collect information from anyone, of any age.</p>
+
+<h2>Changes and contact</h2>
+<p>If this policy changes, the new version will be in the game and on this page with a new date.</p>
+<p>Questions about this policy or your information: Tony Greenwood, New Zealand.
+Email: <a href="mailto:tonyjohngreenwood@gmail.com">tonyjohngreenwood@gmail.com</a></p>
+</main>
+</body>
+</html>

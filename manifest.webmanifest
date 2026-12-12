@@ -1,0 +1,13 @@
+{
+  "name": "Tyre Roll: Awhitu",
+  "short_name": "Tyre Roll",
+  "start_url": "index.html",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#A08A61",
+  "theme_color": "#8EC5E8",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
