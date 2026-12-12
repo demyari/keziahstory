@@ -30,6 +30,9 @@
   #boot .spin { width: 46px; height: 46px; flex: none; display: block; object-fit: contain; animation: s 1.1s linear infinite; }
   @keyframes s { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { #boot .spin { animation: none; } }
+  /* a boot that failed (main.js): the message is several lines, so a rounded card, and the tyre stops */
+  #boot > div:has(.err) { border-radius: 18px; box-sizing: border-box; max-width: calc(100vw - 48px); }
+  #boot > div:has(.err) .spin { animation: none; }
   #boot.gone { opacity: 0; pointer-events: none; }
   #boot.swap { z-index: 2000; }
   #boot .err { max-width: 80vw; color: #fff; background: rgba(0,0,0,.5); padding: 12px; border-radius: 8px; font-weight: 400; }

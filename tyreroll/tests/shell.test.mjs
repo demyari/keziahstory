@@ -836,3 +836,28 @@ test('1.41: every toast written in main.js, mayhem.js and stuffAreas.js fits in 
   assert.ok(n >= 60, `found only ${n} toasts: is the scan still reading the calls?`);
   assert.deepEqual(long, []);
 });
+
+test('1.41 review: a cut never leaves half a joined emoji, a lone joiner or a variation selector before the ellipsis', async () => {
+  const { clampToast } = await import('../js/ui/shell.js');
+  // 'x' * 24 then 🧑‍🌾 (3 code points) then more: the cut at 27 lands after the joiner
+  const s = clampToast('x'.repeat(25) + '🧑‍🌾 and more');
+  assert.ok(!/[‍︎️]…$/u.test(s), JSON.stringify(s));
+  assert.ok([...s].length <= 28 && s.endsWith('…'));
+  const t = clampToast('y'.repeat(26) + '🌬️ more');           // the cut lands after the variation selector
+  assert.ok(!/️…$/u.test(t), JSON.stringify(t));
+  assert.equal(clampToast(0), '0', 'a zero is shown, not dropped');
+});
+
+test('1.41 review: a two-player match that ends on a version mismatch still says which phone to update', async () => {
+  const { matchEndToast, TOAST_MAX } = await import('../js/ui/shell.js');
+  assert.equal(matchEndToast('the other phone has an older version of the game. Update the game on that phone'), 'Update the other phone');
+  assert.equal(matchEndToast('this phone has an older version of the game. Update the game on this phone'), 'Update this phone');
+  assert.equal(matchEndToast('connection lost'), 'Match ended');
+  assert.equal(matchEndToast(undefined), 'Match ended');
+  for (const s of ['Update the other phone', 'Update this phone', 'Match ended']) assert.ok([...s].length <= TOAST_MAX);
+  // and the words main.js matches are the words the session says
+  const src = readFileSync(new URL('../js/net/session.js', import.meta.url), 'utf8');
+  assert.match(src, /'the other phone has an older version of the game/); assert.match(src, /'this phone has an older version of the game/);
+  const main = readFileSync(new URL('../js/main.js', import.meta.url), 'utf8');
+  assert.equal((main.match(/matchEndToast\(reason\)/g) || []).length, 3, 'every way a match ends uses it');
+});

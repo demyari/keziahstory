@@ -30,7 +30,7 @@ import { Particles, FX } from './render/particles.js';
 import { CameraRig, CAMERA_LABELS, spotterPoint, viewFov } from './render/cameraRig.js';
 import { drawSharePicture, sharePicture, SHARE_W, SHARE_H } from './ui/sharePic.js';
 import { throwCount, overrideThrows, countThrow } from './game/throws.js';
-import { Shell } from './ui/shell.js';
+import { Shell, matchEndToast } from './ui/shell.js';
 import { SHELL, SHELL_STATES, ShellMachine, shellOf } from './ui/shellState.js';
 import { TouchRig } from './ui/touchRig.js';
 import { Workbench, SpotPins, studioHide, studioShow } from './render/shellProps.js';
@@ -2645,7 +2645,7 @@ function mpEnded(reason) {
     mpBusy(false);
     removeGhost(); lobby.status(null); mpFlow = null;
     chat.hide(); mpTurns = false;
-    hud.toast('Match ended', 3000);
+    hud.toast(matchEndToast(reason), 3000);
     return;
   }
   if (state === 'run' || state === 'mpwait') {
@@ -2653,7 +2653,7 @@ function mpEnded(reason) {
     mpBusy(false);
     removeGhost(); lobby.status(null); mpFlow = null;
     chat.hide(); mpTurns = false;
-    hud.toast('Match ended', 3000);
+    hud.toast(matchEndToast(reason), 3000);
     if (state === 'mpwait' && mpResult) {
       state = 'result';
       showRunEnd(mpResult, {});
@@ -2661,7 +2661,7 @@ function mpEnded(reason) {
     }
     return;
   }
-  mpTidy('Match ended');
+  mpTidy(matchEndToast(reason));
 }
 
 function mpTidy(message) {

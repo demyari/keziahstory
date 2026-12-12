@@ -1,5 +1,5 @@
 // Tyre Roll boot watchdog (Clean-Slate M0). A classic script, not a module: it runs even when a module fails to
-// load or parse, which is exactly the "Mowing the paddocks..." hang it is here to catch.
+// load or parse, which is exactly the "Loading hill..." hang it is here to catch.
 //
 // If window.__tyrerollBooted is not true within 5 s, or an uncaught error or rejection happens before it is, the
 // loading screen is replaced by a recovery card with a "Retry Low-Spec Mode" button that reloads with ?safe=1.

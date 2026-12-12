@@ -31,13 +31,23 @@ import { TAB_ART, BADGE_ART, AREA_ART } from './art.js';
 import { ShedPanel } from './shedPanel.js';
 import { MapPanel } from './mapPanel.js';
 
-/** (1.41) A toast is one short line: at most this many characters (code points, so an emoji is one). */
+/** (1.41) A toast is one short line: at most this many characters, counted in code points (a plain emoji is one;
+ *  a joined one such as 🧑‍🌾 is three, and a variation selector is one more). */
 export const TOAST_MAX = 28;
+// (a cut never leaves a dangling joiner or variation selector before the ellipsis)
+const LOOSE_TAIL = /[\u200d\ufe0e\ufe0f\s]+$/u;
 /** The text a toast shows: spaces closed up, and anything past TOAST_MAX cut with an ellipsis. Pure. */
 export function clampToast(text, max = TOAST_MAX) {
-  const chars = [...String(text || '').replace(/\s+/g, ' ').trim()];
+  const chars = [...String(text ?? '').replace(/\s+/g, ' ').trim()];
   if (chars.length <= max) return chars.join('');
-  return chars.slice(0, max - 1).join('').trimEnd() + '…';
+  return chars.slice(0, max - 1).join('').replace(LOOSE_TAIL, '') + '…';
+}
+/** (1.41) What a toast says when a two-player match closes: short, but a version mismatch still says who must update. */
+export function matchEndToast(reason) {
+  const r = String(reason ?? '');
+  if (/other phone has an older version/i.test(r)) return 'Update the other phone';
+  if (/this phone has an older version/i.test(r)) return 'Update this phone';
+  return 'Match ended';
 }
 
 const NUM = new Intl.NumberFormat('en-NZ');

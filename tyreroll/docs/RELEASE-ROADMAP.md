@@ -380,3 +380,15 @@ this release is numbered 1.41 / build 47 so that two different builds do not sha
   reduced motion.
 - `tests/propsync.test.mjs`: with the magpies gone, the switchback roll at aim 0.64 no longer felled its tree after
   the rolls before it; picked again at 0.76 (fells two). The checks are the same.
+
+Review (a separate reviewer, given the code). Fixed, each with a check seen to fail first:
+- A two-player match that ended on a version mismatch said only "Match ended": it now says "Update the other phone"
+  or "Update this phone" (`matchEndToast`); any other end still says "Match ended".
+- The world changed (no magpies, crows their own kind) but the two-player PROTOCOL had not: now 23, so a 1.40 and a
+  1.41 phone are told to update instead of playing on different hills.
+- A cut toast could end in a lone joiner or variation selector before the "…" (half of 🧑‍🌾); it no longer can, and
+  `toast(0)` shows 0. (Characters are counted in code points, so a joined emoji counts as more than one.)
+- A boot failure's several-line message sat in the round pill: the pill becomes a rounded card kept 24 px off the
+  screen edges, and the tyre stops (seen in a browser check at 412 x 915).
+Left as asked: the score to beat is shown short ("Beat 12.3k!", `shortScore`), so it is not exact; "Can't host" no
+longer shows the error (it goes to the console); the empty square above is reported, not filled; 'warble' is unused.
