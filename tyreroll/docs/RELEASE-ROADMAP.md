@@ -392,3 +392,22 @@ Review (a separate reviewer, given the code). Fixed, each with a check seen to f
   screen edges, and the tyre stops (seen in a browser check at 412 x 915).
 Left as asked: the score to beat is shown short ("Beat 12.3k!", `shortScore`), so it is not exact; "Can't host" no
 longer shows the error (it goes to the console); the empty square above is reported, not filled; 'warble' is unused.
+
+### 1.42 (build 48, 2026-12-12): steer and BRAKE while rolling
+
+While my own tyre rolls (never on the other player's go, nor once my run is over), a faint frosted steer button sits at
+each side (60 x 60, 42 % at rest, clear while held) and a solid glass BRAKE pill at the bottom in the middle (56 high);
+two thumbs can hold a side and BRAKE at once. Keyboard: arrows or A / D to steer, down or S to brake; a controller: left
+stick or d-pad, left trigger or d-pad down. In two-player the watcher sees the steering in the tyre's path (no controls).
+- Physics (`TyreBody._controls`, only while a hand is on it: with none, not one thing in the step changes, and a test
+  shows it is never called): steer turns the whole tyre gently (0.42 rad/s at most, less when fast or leaning, a
+  quarter of that in the air, none afloat) with a slight lean into the turn. Brake slows the rolling along the ground
+  and the spin with it: 2.8 m/s^2 and a little of the slope's pull at speed, firmer below 3.8 m/s until it beats the
+  slope, so held at the end it stops even a dump truck on a 6 degree hill (under 3 s from 3 m/s, in a test). Afloat:
+  2.2 m/s^2 of extra drag.
+- A run braked to a stop (BRAKE held, under 0.55 m/s) ends at once and quietly, not "out of puff".
+- Changed from the brief: the brake still holds a tyre that has come to a stop (`state 'stopped'`); letting go there let a
+  dump truck roll off down the slope again. Nothing is stopped from bubbling (the touch layer is not a parent of the
+  buttons, and the page must still see the press to wake the sound, rule 17); preventDefault only.
+- Not verified: the feel on the phone (how much steer, how hard the brake), and whether the steer buttons at 42 % are
+  easy enough to see over bright grass.

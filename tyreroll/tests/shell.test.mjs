@@ -48,9 +48,9 @@ test('the Main Menu (1.35): its own buttons over the hill, nothing of the HUD un
   assert.equal(hudFor(SHELL.RUN_END_ORBIT, {}).menu, true);
   assert.equal(hudFor(SHELL.READY_HILLTOP, { twoPlayer: true }).menu, false);
 });
-test('rolling: only distance and the pause button', () => {
+test('rolling: only distance, the pause button and (1.42) steer and BRAKE', () => {
   const h = hudFor(SHELL.ROLLING_CHASE, { shed: true, stance: true });
-  assert.deepEqual(Object.keys(h).filter((k) => h[k]).sort(), ['distance', 'gear']);
+  assert.deepEqual(Object.keys(h).filter((k) => h[k]).sort(), ['distance', 'gear', 'runControls']);
 });
 test('stance chip always on the pad (1.35); shed and map hidden in two-player', () => {
   assert.equal(hudFor(SHELL.READY_HILLTOP, { stance: false }).stance, true);

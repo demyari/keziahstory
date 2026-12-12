@@ -76,7 +76,7 @@ import { LINE_BESTS_KEY } from './game/highlights.js';
 import { Tape, bestMoment, replaySpeed, replayCamera, cameraAt, CAM_SIDE, CAM_UP, CAM_CLEAR, CALM_BACK } from './game/replay.js';
 import { FEAT_TABLE } from './data/featRarity.js';
 import { canPause, PauseControl } from './game/pause.js';
-import { PadReader, keyAction, nearestInDirection } from './game/gamepad.js';
+import { PadReader, keyAction, nearestInDirection, padRun } from './game/gamepad.js';
 import { dayKey, dayLabel, dailyPlan, loadDaily, recordDaily } from './game/daily.js';
 import { GFX_ROW, firstGfx, MENU_FPS, drawDue, AutoRes, resolutionWatched } from './game/graphics.js';
 import { VERSION, BUILD } from './version.js';
@@ -886,10 +886,11 @@ const sideBySide = () => mpOn() && !mpTurns;
 // ---------- keyboard and game controller ----------
 // A controller's buttons become keys (A = Enter, B = Escape, Start = P, d-pad = arrows); then one handler for both.
 const pads = new PadReader();
-let padsOn = false;
+let padsOn = false, padList = null;
 function pollPads(now) {
   let list = null;
   try { list = navigator.getGamepads ? navigator.getGamepads() : null; } catch (_) { list = null; }
+  padList = list;                 // (1.42: read again for steer and brake, applyRunInput)
   const keys = pads.poll(list, now);
   for (let i = 0; i < keys.length; i++) window.dispatchEvent(new KeyboardEvent('keydown', { key: keys[i] }));
 }
@@ -920,6 +921,36 @@ function onGameKey(e) {
   const rects = list.map((b) => { const r = b.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
   const next = nearestInDirection(rects, cur, e.key);
   if (next >= 0) { e.preventDefault(); list[next].focus(); try { list[next].scrollIntoView({ block: 'nearest' }); } catch (_) {} sfx.ui('pop'); }
+}
+// (1.42) steer and brake from the keyboard while the tyre rolls: held keys, as the player's own presses only (a
+// controller's d-pad comes in as made-up arrow presses with no release: padRun reads the pad itself)
+const runKeys = { l: false, r: false, b: false };
+const RUN_KEY = { ArrowLeft: 'l', KeyA: 'l', ArrowRight: 'r', KeyD: 'r', ArrowDown: 'b', KeyS: 'b' };
+function runKeyOf(e) { return RUN_KEY[e.code] || RUN_KEY[e.key] || null; }
+window.addEventListener('keydown', (e) => {
+  if (!e.isTrusted || state !== 'run' || e.ctrlKey || e.altKey || e.metaKey) return;
+  const k = runKeyOf(e);
+  if (k && !/input|textarea|select/i.test((e.target && e.target.tagName) || '')) { runKeys[k] = true; e.preventDefault(); }
+});
+window.addEventListener('keyup', (e) => { const k = runKeyOf(e); if (k) runKeys[k] = false; });
+const runKeysOff = () => { runKeys.l = runKeys.r = runKeys.b = false; };
+window.addEventListener('blur', runKeysOff);
+document.addEventListener('visibilitychange', runKeysOff);
+const padIn = { steer: 0, brake: 0 };
+/** (1.42) The hands on the tyre this frame: the run controls, the keyboard and a controller, into body.steer and
+ *  body.brake. Nothing while not rolling, paused, or once the run is over (then both 0). */
+function applyRunInput() {
+  if (!body) return;
+  if (state !== 'run' || pauser.paused || endTimer >= 0 || body.settling) { body.steer = 0; body.brake = 0; return; }
+  let s = 0, b = 0;
+  const t = shell ? shell.runInput : null;
+  if (t) { s += t.steer; if (t.brake > b) b = t.brake; }
+  if (runKeys.l) s -= 1;
+  if (runKeys.r) s += 1;
+  if (runKeys.b) b = 1;
+  if (padsOn && padList) { padRun(padList, padIn); s += padIn.steer; if (padIn.brake > b) b = padIn.brake; }
+  body.steer = s > 1 ? 1 : s < -1 ? -1 : s;
+  body.brake = b;
 }
 window.addEventListener('keydown', onGameKey);
 window.addEventListener('gamepadconnected', () => { padsOn = true; });
@@ -1008,15 +1039,15 @@ function syncShell() {
   if (menuOpen && (state !== 'aim' || mpOn())) menuOpen = false;
   const f = (ftue(prog) && !pushUsed ? 1 : 0) | 2 | 4 | (coldBoot && !firstTouched ? 8 : 0)
     | (mpOn() ? 16 : 0) | (watching ? 32 : 0) | (!mpOn() && !daily ? 64 : 0) | (state === 'lobby' ? 128 : 0) | (menuOpen ? 256 : 0)
-    | (state === 'aim' && (mpThrow || spotLaunch) ? 512 : 0);
+    | (state === 'aim' && (mpThrow || spotLaunch) ? 512 : 0) | (state !== 'run' ? 1024 : 0);
   // (a number, not a string: this runs every frame and must not allocate, rule 10)
-  const key = SHELL_STATES.indexOf(s) * 1024 + f;
+  const key = SHELL_STATES.indexOf(s) * 2048 + f;
   if (key === shellKey) return;
   shellKey = key;
   // the strict machine first; a move it does not allow (a hill swap, a two-player round, a reload) is forced and
   // shows as '>>' in __tyre.shellLog, so a check can see that the ordinary flow never needs one
   if (shellM.state !== s && !shellM.go(s)) shellM.force(s);
-  shell.setView(s, { ftue: !!(f & 1), shed: !!(f & 2), stance: !!(f & 4), coldBoot: !!(f & 8), twoPlayer: !!(f & 16), watching: !!(f & 32), rampButton: !!(f & 64), modal: !!(f & 128), menu: !!(f & 256), pushBusy: !!(f & 512), overlook: true });
+  shell.setView(s, { ftue: !!(f & 1), shed: !!(f & 2), stance: !!(f & 4), coldBoot: !!(f & 8), twoPlayer: !!(f & 16), watching: !!(f & 32), rampButton: !!(f & 64), modal: !!(f & 128), menu: !!(f & 256), pushBusy: !!(f & 512), rollOver: !!(f & 1024), overlook: true });
   if (state === 'aim' && touch) touch.setTapSpot(unlocked(prog, 'tapSpot'));
 }
 
@@ -3051,6 +3082,7 @@ function frame(now) {
     if (camera.fov !== 45) { camera.fov = 45; camera.updateProjectionMatrix(); }
     shadowTarget.copy(body.position); focus.copy(body.position);
   } else if (state === 'run' && body) {
+    applyRunInput();
     body.step(dt, terrain, props);
     runTime += dt;
     releaseOff.multiplyScalar(Math.exp(-dt * 14));
@@ -3301,7 +3333,13 @@ function runEnds(dt) {
   const stopped = body.state === 'stopped' || body.state === 'sunk';
   const why = runEnd.step(dt, runTime, body.stats.speed, body.spec.mass);
   const capped = runTime > 120, drifted = body.waterState === 'floating' && runTime > 8 && body.stats.speed < 0.4;
-  if ((stopped || capped || drifted || why) && endTimer < 0) {
+  // (1.42) braked to a stop on purpose: over at once, quietly (no "Out of puff": the player meant it)
+  if (endTimer < 0 && body.brake > 0.5 && runTime > 1.2 && body.stats.speed < 0.55 && (body.groundContact || body.waterState === 'floating')) {
+    endTimer = 0.45;
+    if (!body.waterState) body.settle();
+  }
+  // (a held brake is the player slowing it on purpose: that run ends as braked to a stop, above, not out of puff)
+  if ((stopped || capped || drifted || (why && !(body.brake > 0.5))) && endTimer < 0) {
     endTimer = 1.6;
     // still moving: say why (out of puff, adrift on the water, or two minutes up)
     // (and the other phone is told the same, played when its picture of my tyre gets there: END_SAY)
@@ -3332,6 +3370,7 @@ function fastForward(seconds) {
   for (let i = 0; i < n && state === 'run' && body; i++) {
     tyreState.x = body.position.x; tyreState.y = body.position.y; tyreState.z = body.position.z; tyreState.r = spec.outerRadius;
     tyreState.vx = body.velocity.x; tyreState.vz = body.velocity.z; tyreState.speed = body.stats.speed; tyreState.onFire = mayhem.onFire; props.tyre = tyreState;
+    applyRunInput();
     body.step(1 / 60, terrain, props); props.update(1 / 60); mayhem.update(1 / 60); runTime += 1 / 60;
     award(scoring.update(1 / 60, body.stats));
     tape.push(scoring.time, body.position, body.quaternion);

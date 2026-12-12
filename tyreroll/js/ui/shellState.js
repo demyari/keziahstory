@@ -57,6 +57,9 @@ export function hudFor(state, f = {}) {
     mapPanel: state === SHELL.RIDGE_OVERLOOK,      // (Release Phase 4: the map panel; there are no floating map pins)
     endCard: state === SHELL.RUN_END_ORBIT,
     rampButton: ready && f.rampButton !== false,
+    // (1.42) steer and BRAKE: only while my own tyre rolls (never on the other player's go, under a sheet or the menu;
+    // rollOver: my run is over and the tyre is settling, mpwait). Not one of the seven HUD slots: hudCount leaves it out
+    runControls: state === SHELL.ROLLING_CHASE && !f.watching && !f.modal && !f.menu && !f.rollOver,
     // (Release Phase 2: no missions, so no next-unlock card under the Lug-Nut pill, ever)
     nextCard: false,
   };

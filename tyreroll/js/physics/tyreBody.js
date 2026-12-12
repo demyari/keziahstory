@@ -90,6 +90,9 @@ const ASSIST_SKIP = new Set(['wire', 'post', 'tree', 'bush', 'gorse', 'rock', 'p
 
 
 function clamp(x, a, b) { return x < a ? a : x > b ? b : x; }
+// (1.42) steer and brake (TyreBody._controls)
+const STEER_TAU = 0.06, STEER_RATE = 0.42, STEER_RATE_AIR = 0.11, STEER_LEAN = 0.055;   // s, rad/s, rad/s, x m g R
+const BRAKE_TAU = 0.07, BRAKE_CRUISE = 2.8, BRAKE_LOW = 3.8, BRAKE_WATER = 2.2;           // s, m/s^2, m/s, m/s^2
 function dampingRatio(e) {
   const l = Math.log(clamp(e, 0.005, 0.95));
   return -l / Math.sqrt(Math.PI * Math.PI + l * l);
@@ -156,6 +159,9 @@ export class TyreBody {
     this.contactForce = 0;
     this.slipSpeed = 0;
     this.submerged = 0;
+    // (1.42) the player's hands while it rolls: steer -1 (left) .. +1 (right), brake 0..1. Set by the game every frame;
+    // the smoothed values are what act. All four 0: nothing at all changes (see _controls)
+    this.steer = 0; this.brake = 0; this._steer = 0; this._brake = 0;
     this.waterState = null;  // 'floating' | 'sunk' | null (kept even after state becomes 'stopped')
     this.lean = 0;            // radians from upright (0 upright, pi/2 lying flat)
     // main ground contact for the renderer (updated every substep, never reallocated)
@@ -286,6 +292,7 @@ export class TyreBody {
     this.state = 'flying';
     this._stoppedTimer = 0; this._stoppedFired = false;
     this._settle = -1;                         // not settling (see settle())
+    this.steer = 0; this.brake = 0; this._steer = 0; this._brake = 0;
     this._propT = -10; this._pnX = 0; this._pnY = 1; this._pnZ = 0; this._settleAir = false; this._quietT = 0; this._restT = 0;
     this._avX = 0; this._avY = 0; this._avZ = 0; this._skid = 0; this._airT = 1e9; this._heldN = 0;
     this._apex = 0; this._lastH = p.y - this.R; this._wasAirborne = false;
@@ -743,10 +750,80 @@ export class TyreBody {
     this.qx = qc * ax + qs * az; this.qy = qc * ay + qs * aw; this.qz = qc * az - qs * ax; this.qw = qc * aw - qs * ay;
   }
 
+  /**
+   * (1.42) Steer and brake, once a substep, only while a hand is on them (or easing off). Steer turns the whole tyre
+   * about the vertical (as the hit assist does: no speed lost) and leans it a little into the turn: gently on the
+   * ground, a quarter as much in the air, not at all in water. _yaw(th > 0) turns LEFT of travel, so steer -1 (left)
+   * yaws by +th. Brake slows its rolling along the surface (and its spin with it, so the two stay matched; never its
+   * tipping over): gently at speed (BRAKE_CRUISE + a little of the slope's pull), firmer below BRAKE_LOW m/s until it
+   * beats the slope's pull, so held at the end of a run it stops even a dump truck on a hill. In water: BRAKE_WATER.
+   */
+  _controls(H) {
+    // (settling, the run is over: hands off. Not when it has only come to a stop: a held brake keeps it there, where
+    // letting go at 'stopped' let a heavy tyre roll off down the slope again)
+    if (this._settle >= 0) { this._steer = 0; this._brake = 0; return; }
+    const ts = this.steer > 0 ? Math.min(1, this.steer) : this.steer < 0 ? Math.max(-1, this.steer) : 0;   // (NaN: 0)
+    this._steer += (ts - this._steer) * Math.min(1, H / STEER_TAU);
+    if (ts === 0 && Math.abs(this._steer) < 1e-4) this._steer = 0;
+    const tb = this.brake > 0 ? Math.min(1, this.brake) : 0;
+    this._brake += (tb - this._brake) * Math.min(1, H / BRAKE_TAU);
+    if (tb === 0 && this._brake < 1e-4) this._brake = 0;
+    const hSpd = Math.hypot(this.vx, this.vz);
+    if (this._steer !== 0 && hSpd > 1e-6) {
+      if (this._sinceContact < 0.08 && this.submerged < 0.3) {
+        this._axis();
+        const upF = Math.max(0, 1 - Math.abs(this.uy) / 0.85);
+        const auth = upF * clamp((hSpd - 0.5) / 2.5, 0, 1) / (1 + hSpd / 28);
+        if (auth > 0) {
+          this._yaw(-this._steer * STEER_RATE * auth * H);
+          // and a lean into it: a torque about the way it is going (positive leans the top to the right of travel)
+          const k = this._steer * STEER_LEAN * this.m * G * this.R * auth * H / hSpd;
+          this.Lx += k * this.vx; this.Lz += k * this.vz;
+          this._omega();
+        }
+      } else if (this.submerged <= 0) this._yaw(-this._steer * STEER_RATE_AIR * clamp(hSpd / 4, 0, 1) * H);
+    }
+    if (this._brake === 0) return;
+    const onProp = this._onFloorProp();
+    if (this._sinceContact < 0.08 || onProp) {
+      const pn = onProp && !this.groundContact;
+      const nx = pn ? this._pnX : this.nX, ny = pn ? this._pnY : this.nY, nz = pn ? this._pnZ : this.nZ;
+      this._axis();
+      const vn = this.vx * nx + this.vy * ny + this.vz * nz;
+      let tx = this.vx - vn * nx, ty = this.vy - vn * ny, tz = this.vz - vn * nz;
+      const va = tx * this.ux + ty * this.uy + tz * this.uz;      // (only its rolling, in the wheel's plane, as settle())
+      tx -= va * this.ux; ty -= va * this.uy; tz -= va * this.uz;
+      const vt = Math.hypot(tx, ty, tz);
+      if (vt < 1e-9) return;
+      const down = G * Math.sqrt(Math.max(0, 1 - ny * ny));
+      const low = vt < BRAKE_LOW ? 1 - vt / BRAKE_LOW : 0;
+      const decel = this._brake * (BRAKE_CRUISE + 1.4 * low + (0.55 + 0.55 * low) * down);
+      const dv = Math.min(vt, decel * H), f = dv / vt;
+      this.vx -= f * tx; this.vy -= f * ty; this.vz -= f * tz;
+      // its spin by as much at the rim, but not its tipping over (about u x n), as settle()
+      this._omega();
+      let px = this.uy * nz - this.uz * ny, py = this.uz * nx - this.ux * nz, pz = this.ux * ny - this.uy * nx;
+      const pl = Math.hypot(px, py, pz);
+      let Lt = 0;
+      if (pl > 0.05) { px /= pl; py /= pl; pz /= pl; Lt = this.Lx * px + this.Ly * py + this.Lz * pz; } else { px = 0; py = 0; pz = 0; }
+      const ws = Math.hypot(this.wx, this.wy, this.wz) * this.R;
+      const fw = ws > 1e-9 ? Math.max(0, ws - dv) / ws : 0;
+      this.Lx = (this.Lx - Lt * px) * fw + Lt * px; this.Ly = (this.Ly - Lt * py) * fw + Lt * py; this.Lz = (this.Lz - Lt * pz) * fw + Lt * pz;
+      this._omega();
+    } else if (this.submerged > 0.2) {
+      // afloat: a little more drag through the water
+      const sp = Math.hypot(this.vx, this.vy, this.vz);
+      if (sp < 1e-9) return;
+      const f = Math.min(sp, this._brake * BRAKE_WATER * H) / sp;
+      this.vx -= f * this.vx; this.vy -= f * this.vy; this.vz -= f * this.vz;
+    }
+  }
+
   _substep(terrain) {
     const H = this._h;                                   // 1 ms, or a finer slice during fast hard contacts
     const m = this.m;
     if (this.assistRate !== 0) this._yaw(this.assistRate * H);
+    if (this.steer !== 0 || this.brake !== 0 || this._steer !== 0 || this._brake !== 0) this._controls(H);
     this._axis();
     this._omega();
     const ux = this.ux, uy = this.uy, uz = this.uz;

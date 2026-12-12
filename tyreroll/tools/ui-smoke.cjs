@@ -16,7 +16,8 @@
 //      the ramp steepness control and the Lug-Nut pill, and no mission tracker (hilltop.png);
 //   5. Settings opened and closed from the pad, and the pad still takes touches afterwards (a tap on Tyre Shed opens
 //      the Shed again).
-//   6. a throw to the result card: Tyre Shed and Home on it, and Tyre Shed opening the Shed (result.png).
+//   6. a throw to the result card: Tyre Shed and Home on it, and Tyre Shed opening the Shed (result.png); on the way
+//      (1.42) steer and BRAKE are on the screen while rolling, and a held BRAKE ends the run braked (rolling-*.png).
 // Pictures go to tyreroll/.capture/ui-smoke/ (menu.png, shed.png, shed-feel.png, shed-shop.png, maps.png, maps-night.png, hilltop.png,
 // settings.png, result.png).
 // Exits 1 with the list of what failed.
@@ -305,8 +306,28 @@ function serve() {
     await tap('.sh-pushbtn', 'PUSH (a tap)');
     check(await waitFor(() => window.__tyre.state === 'run', null, 20000), 'a tap on PUSH throws the tyre');
     check(!(await seen('.sh-pushbtn')), 'PUSH hides while rolling');
+    // (1.42) steer at the sides, faint; BRAKE at the bottom, solid; held, BRAKE reaches the tyre and the run ends braked
+    for (const sel of ['.sh-steer-l', '.sh-steer-r', '.sh-brake']) check(await seen(sel), `rolling: ${sel} on the screen, uncovered`);
+    const rc = await page.evaluate(() => { const op = (s) => getComputedStyle(document.querySelector(s)).opacity, r = (s) => { const q = document.querySelector(s).getBoundingClientRect(); return { x: q.left, y: q.top, left: q.left, right: q.right, width: q.width, height: q.height }; };
+      return { brake: op('.sh-brake'), steer: parseFloat(op('.sh-steer-l')), sl: r('.sh-steer-l'), sr: r('.sh-steer-r'), b: r('.sh-brake'), w: innerWidth }; });
+    check(rc.brake === '1', `BRAKE is solid (opacity ${rc.brake})`);
+    check(rc.steer < 0.6, `steer buttons are faint at rest (opacity ${rc.steer})`);
+    check(rc.sl.width >= 48 && rc.sl.height >= 48 && rc.sr.width >= 48 && rc.b.height >= 56, `run controls big enough (steer ${Math.round(rc.sl.width)}, BRAKE ${Math.round(rc.b.width)} x ${Math.round(rc.b.height)})`);
+    check(rc.sl.left >= 20 && rc.w - rc.sr.right >= 20, `steer buttons clear of the edge strips (${Math.round(rc.sl.left)}, ${Math.round(rc.w - rc.sr.right)} px)`);
+    await shot('rolling-controls');
+    await page.evaluate(() => { window.__toastLog = []; const t = document.querySelector('.sh-toast'); new MutationObserver(() => window.__toastLog.push(t.textContent)).observe(t, { childList: true, characterData: true, subtree: true }); });
+    await page.mouse.move(rc.b.x + rc.b.width / 2, rc.b.y + rc.b.height / 2); await page.mouse.down();
+    check(await waitFor(() => __tyre.shell.runInput.brake === 1 && document.querySelector('.sh-brake').classList.contains('is-held'), null, 5000), 'BRAKE held: the run controls say so');
+    await page.waitForTimeout(300);
+    const held = await page.evaluate(() => ({ brake: __tyre.body.brake, state: __tyre.state }));
+    check(held.state !== 'run' || held.brake === 1, `BRAKE held reaches the tyre (body.brake ${held.brake})`);
+    await shot('rolling-brake');
     await page.evaluate(() => __tyre.playOut());
-    check(await waitFor(() => window.__tyre.state === 'result', null, 120000), 'a throw, to the result card');
+    check(await waitFor(() => window.__tyre.state === 'result', null, 120000), 'a throw braked to a stop, to the result card');
+    const said = await page.evaluate(() => window.__toastLog.join(' | '));
+    check(!/Out of puff/.test(said), `braked to a stop: not "out of puff" (${said || 'nothing said'})`);
+    await page.mouse.up();
+    check(await page.evaluate(() => __tyre.shell.runInput.brake === 0 && __tyre.body.brake === 0), 'let go: nothing held');
     await page.waitForTimeout(1500);
     check(await seen('.sh-end-shed'), 'result card: Tyre Shed');
     check(await seen('.sh-menubtn'), 'result card: Home');

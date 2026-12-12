@@ -6,6 +6,7 @@
 //   shell.setView(state, flags)            which controls show (hudFor), with their slide in/out
 //   shell.setWallet({ coins, affordable })   the top-left Lug-Nut pill (a tap opens the Shed's looks) and the Shed dot
 //   shell.setStance(id)                    Roll / Lob / Frisbee
+//   shell.runInput -> { steer, brake }     the run controls held now (ui/runControls.js)
 //   shell.toast(text, ms) / hideToast()    one line, TOAST_MAX characters at most (clampToast)
 //   shell.runReset() / runUpdate(distance, speed m/s, score) / pop(label, points, opts)
 //   shell.showEnd(model) / setEndButtons(list, note) / hideEnd()
@@ -27,6 +28,7 @@
 import { el, artIcon } from './dom.js';
 import { SHELL, hudFor } from './shellState.js';
 import { PushPress } from './pushButton.js';
+import { RunControls } from './runControls.js';
 import { TAB_ART, BADGE_ART, AREA_ART } from './art.js';
 import { ShedPanel } from './shedPanel.js';
 import { MapPanel } from './mapPanel.js';
@@ -57,6 +59,10 @@ const KMH_TEXT = Array.from({ length: 1000 }, (_, i) => String(i));
 
 const GEAR_SVG = '<svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.7 7.7 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.6 7.6 0 0 0-1.7-1L15 3.5h-4l-.4 2.5a7.6 7.6 0 0 0-1.7 1l-2.4-1-2 3.4 2 1.6a7.7 7.7 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.6 7.6 0 0 0 1.7 1l.4 2.5h4l.4-2.5a7.6 7.6 0 0 0 1.7-1l2.4 1 2-3.4zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg>';
 const PAUSE_SVG = '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><rect x="6" y="5" width="4.2" height="14" rx="1.2" fill="currentColor"/><rect x="13.8" y="5" width="4.2" height="14" rx="1.2" fill="currentColor"/></svg>';
+// (1.42) the run controls: a chevron each way, and a brake disc gripped by its calliper
+const STEER_L_SVG = '<svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" d="M14.5 5.5 8 12l6.5 6.5"/></svg>';
+const STEER_R_SVG = '<svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" d="M9.5 5.5 16 12l-6.5 6.5"/></svg>';
+const BRAKE_SVG = '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><circle cx="11" cy="13" r="8" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="11" cy="13" r="2.4" fill="currentColor"/><path fill="currentColor" d="M15.2 2.6h3.4a2.4 2.4 0 0 1 2.4 2.4v5.6a2 2 0 0 1-2 2h-1.2z"/></svg>';
 const MAP_SVG = '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7zm0 9.6a2.6 2.6 0 1 1 0-5.2 2.6 2.6 0 0 1 0 5.2z"/></svg>';
 const SHARE_SVG = '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M18 16a3 3 0 0 0-2.4 1.2L8.9 13.5a3 3 0 0 0 0-3l6.7-3.7A3 3 0 1 0 15 5a3 3 0 0 0 .1.8L8.4 9.5a3 3 0 1 0 0 5l6.7 3.7A3 3 0 1 0 18 16z"/></svg>';
 const REPLAY_SVG = '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M12 5V2L7 6l5 4V7a5 5 0 1 1-5 5H5a7 7 0 1 0 7-7z"/></svg>';
@@ -99,6 +105,18 @@ export class Shell {
       onAbort: () => { const f = this.on.onPushAbort; if (f) f(); },
     });
     this.bottom = el('div.sh-bottom', {}, this.shedBtn, this.stance, this.pushBtn, this.mapBtn);
+    // (1.42) while my own tyre rolls: steer left / right at the sides, BRAKE at the bottom in the middle
+    this.steerL = el('button.sh-steer.sh-steer-l', { type: 'button', 'aria-label': 'Steer left', html: STEER_L_SVG });
+    this.steerR = el('button.sh-steer.sh-steer-r', { type: 'button', 'aria-label': 'Steer right', html: STEER_R_SVG });
+    this.brakeBtn = el('button.sh-glass.sh-brake', { type: 'button', 'aria-label': 'Brake' },
+      el('span.sh-brake-glow', { 'aria-hidden': 'true' }), el('span.sh-brake-icon', { html: BRAKE_SVG }), el('b.sh-brake-label', { text: 'BRAKE' }));
+    this.runBox = el('div.sh-run', {}, this.steerL, this.steerR, this.brakeBtn);
+    this.run = new RunControls(this.steerL, this.steerR, this.brakeBtn);
+    if (typeof window !== 'undefined' && window.addEventListener) {
+      // (no finger can stay down on a hidden page or a window that lost focus)
+      window.addEventListener('blur', () => this.run.releaseAll());
+      if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('visibilitychange', () => this.run.releaseAll());
+    }
     // (1.35) the way back to the Main Menu, beside the gear
     this.menuBtn = press('sh-pill.sh-btnpill.sh-menubtn', [svg(HOME_SVG), el('span', { text: 'Home' })], call('onMenu'), { aria: 'Home — Main menu' });
 
@@ -199,7 +217,7 @@ export class Shell {
       el('div.sh-end-top', {}, el('div.sh-end-dist', {}, this.endDist, el('span', { text: ' m' })), this.endMedal, el('div.sh-end-side', {}, this.endHead, this.endScore, this.endCoins)),
       this.endNote, this.endButtons);
 
-    this.root.append(this.wordmark, this.finger, this.rankPill, this.gearBtn, this.menuBtn, this.dist, this.pops, this.bottom, this.rampBtn, this.rampsToggle,
+    this.root.append(this.wordmark, this.finger, this.rankPill, this.gearBtn, this.menuBtn, this.dist, this.pops, this.bottom, this.runBox, this.rampBtn, this.rampsToggle,
       this.mapScreen, this.garage, this.endCard, this.mainMenu, this.toastEl, this.bannerEl, this.gearScrim, this.gearCard);
     this.setView(SHELL.READY_HILLTOP, {});
   }
@@ -218,6 +236,8 @@ export class Shell {
     this.pushBtn.hidden = !h.push;
     if (!h.push) this.push.abort();          // (a menu, a modal, the other player's go: a held PUSH lets go, no throw)
     show(this.bottom, h.shed || h.stance || h.push || h.map);
+    show(this.runBox, h.runControls);
+    if (!h.runControls) this.run.releaseAll();
     this.wordmark.classList.toggle('is-off', !h.wordmark);
     this.finger.hidden = !h.finger;
     show(this.dist, h.distance);
@@ -285,6 +305,9 @@ export class Shell {
       if (model.jumps != null) this.rampsToggle.querySelector('.sh-ramp-v').textContent = model.jumps ? 'On' : 'Off';
     }
   }
+
+  /** (1.42) What the run controls hold now: { steer: -1 | 0 | 1, brake: 0 | 1 } (the same object every frame). */
+  get runInput() { return this.run.input; }
 
   // ------------------------------------------------------------------ messages
   toast(text, ms = 1600) {
@@ -364,6 +387,7 @@ export class Shell {
   openGear(mode, model) {
     mode = mode === 'pause' ? 'pause' : 'home';     // (no mode is the home card: a card with none could not be closed)
     this.gearMode = mode;
+    if (this.run) this.run.releaseAll();          // (1.42: a paused run lets go of steer and brake)
     this.gearTitle.textContent = mode === 'pause' ? 'Paused' : 'Settings';
     this.gearRun.hidden = mode !== 'pause';
     try { this.refreshGear(model); } catch (e) { console.error('[Settings]', e); }

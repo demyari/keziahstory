@@ -76,3 +76,27 @@ export function nearestInDirection(rects, from, key) {
   }
   return best;
 }
+
+/**
+ * (1.42) Steer and brake from the controllers while the tyre rolls, into out { steer, brake } (no allocation: every
+ * frame). Steer: the left stick across (past STICK_DEAD, scaled up from there) or the d-pad left / right. Brake: the
+ * left trigger (button 6) or the d-pad down. Standard-layout pads only, as poll().
+ */
+const STICK_DEAD = 0.25;
+export function padRun(pads, out) {
+  let s = 0, b = 0;
+  if (pads) for (let i = 0; i < pads.length; i++) {
+    const p = pads[i];
+    if (!p || p.mapping !== 'standard' || !p.buttons) continue;
+    const x = p.axes && Number.isFinite(p.axes[0]) ? p.axes[0] : 0;
+    if (Math.abs(x) > STICK_DEAD) s += Math.sign(x) * Math.min(1, (Math.abs(x) - STICK_DEAD) / (1 - STICK_DEAD));
+    if (p.buttons[14] && p.buttons[14].pressed) s -= 1;
+    if (p.buttons[15] && p.buttons[15].pressed) s += 1;
+    const lt = p.buttons[6];
+    if (lt && (lt.pressed || lt.value > 0.3)) b = 1;
+    if (p.buttons[13] && p.buttons[13].pressed) b = 1;
+  }
+  out.steer = s > 1 ? 1 : s < -1 ? -1 : s;
+  out.brake = b;
+  return out;
+}
