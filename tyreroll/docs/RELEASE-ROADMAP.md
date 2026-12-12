@@ -396,7 +396,7 @@ longer shows the error (it goes to the console); the empty square above is repor
 ### 1.42 (build 48, 2026-12-12): steer and BRAKE while rolling
 
 While my own tyre rolls (never on the other player's go, nor once my run is over), a faint frosted steer button sits at
-each side (60 x 60, 42 % at rest, clear while held) and a solid glass BRAKE pill at the bottom in the middle (56 high);
+each side (60 x 60, 42 % at rest, clear while held) and a solid glass BRAKE pill at the bottom in the middle (64 high: rule 20's size for a primary action, where the brief said 56);
 two thumbs can hold a side and BRAKE at once. Keyboard: arrows or A / D to steer, down or S to brake; a controller: left
 stick or d-pad, left trigger or d-pad down. In two-player the watcher sees the steering in the tyre's path (no controls).
 - Physics (`TyreBody._controls`, only while a hand is on it: with none, not one thing in the step changes, and a test
@@ -411,3 +411,15 @@ stick or d-pad, left trigger or d-pad down. In two-player the watcher sees the s
   buttons, and the page must still see the press to wake the sound, rule 17); preventDefault only.
 - Not verified: the feel on the phone (how much steer, how hard the brake), and whether the steer buttons at 42 % are
   easy enough to see over bright grass.
+Review (a separate reviewer, given the code). Fixed, each with a check seen to fail first:
+- In the Pause card the arrow keys did nothing (the steer keys took them, as a paused run is still a run): the run's
+  keys are now only its own while it rolls unpaused with no card over it (`runKey`).
+- The brake was stronger than any grip: held, a tyre stood still on a 70 degree face, or against a wall. It is now no
+  more than mu times the load on it (a deck or roof: mu 0.6), so it slides down a face too steep to stand on.
+- A held brake hid "out of puff", so a crawl the brake could not stop (on a deck: the braked stop needed the ground)
+  could run to the two-minute cap. Both fixed (`body.grounded`).
+- Silent (rule 15): a squeal of rubber as BRAKE goes on, a soft swish as a steer starts, a ding at a braked stop.
+- Smoothing as `1 - exp(-dt / tau)` (rule 9); `__tyre.endReason` says how a run ended, and the smoke check now
+  requires 'braked'.
+Left: the watcher is not told a run was braked to a stop (as with any other stop, it sees the tyre stop); the cost of
+three blurred buttons over the scene on the phone is for the user to watch for (frame drops while rolling).

@@ -312,7 +312,7 @@ function serve() {
       return { brake: op('.sh-brake'), steer: parseFloat(op('.sh-steer-l')), sl: r('.sh-steer-l'), sr: r('.sh-steer-r'), b: r('.sh-brake'), w: innerWidth }; });
     check(rc.brake === '1', `BRAKE is solid (opacity ${rc.brake})`);
     check(rc.steer < 0.6, `steer buttons are faint at rest (opacity ${rc.steer})`);
-    check(rc.sl.width >= 48 && rc.sl.height >= 48 && rc.sr.width >= 48 && rc.b.height >= 56, `run controls big enough (steer ${Math.round(rc.sl.width)}, BRAKE ${Math.round(rc.b.width)} x ${Math.round(rc.b.height)})`);
+    check(rc.sl.width >= 48 && rc.sl.height >= 48 && rc.sr.width >= 48 && rc.b.height >= 64, `run controls big enough (steer ${Math.round(rc.sl.width)}, BRAKE ${Math.round(rc.b.width)} x ${Math.round(rc.b.height)})`);
     check(rc.sl.left >= 20 && rc.w - rc.sr.right >= 20, `steer buttons clear of the edge strips (${Math.round(rc.sl.left)}, ${Math.round(rc.w - rc.sr.right)} px)`);
     await shot('rolling-controls');
     await page.evaluate(() => { window.__toastLog = []; const t = document.querySelector('.sh-toast'); new MutationObserver(() => window.__toastLog.push(t.textContent)).observe(t, { childList: true, characterData: true, subtree: true }); });
@@ -320,12 +320,14 @@ function serve() {
     check(await waitFor(() => __tyre.shell.runInput.brake === 1 && document.querySelector('.sh-brake').classList.contains('is-held'), null, 5000), 'BRAKE held: the run controls say so');
     await page.waitForTimeout(300);
     const held = await page.evaluate(() => ({ brake: __tyre.body.brake, state: __tyre.state }));
-    check(held.state !== 'run' || held.brake === 1, `BRAKE held reaches the tyre (body.brake ${held.brake})`);
+    check(held.state === 'run' && held.brake === 1, `BRAKE held reaches the tyre while it rolls (${held.state}, body.brake ${held.brake})`);
     await shot('rolling-brake');
     await page.evaluate(() => __tyre.playOut());
     check(await waitFor(() => window.__tyre.state === 'result', null, 120000), 'a throw braked to a stop, to the result card');
     const said = await page.evaluate(() => window.__toastLog.join(' | '));
     check(!/Out of puff/.test(said), `braked to a stop: not "out of puff" (${said || 'nothing said'})`);
+    const why = await page.evaluate(() => __tyre.endReason);
+    check(why === 'braked', `the run ended braked to a stop (endReason ${why})`);
     await page.mouse.up();
     check(await page.evaluate(() => __tyre.shell.runInput.brake === 0 && __tyre.body.brake === 0), 'let go: nothing held');
     await page.waitForTimeout(1500);

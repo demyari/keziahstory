@@ -78,6 +78,16 @@ export function nearestInDirection(rects, from, key) {
 }
 
 /**
+ * (1.42) The keyboard's steer and brake keys while the tyre rolls: 'l' | 'r' | 'b', or null (not one of them, or not
+ * rolling, or paused / a card over the run, where the arrows move between buttons as keyAction says).
+ */
+const RUN_KEYS = { ArrowLeft: 'l', KeyA: 'l', ArrowRight: 'r', KeyD: 'r', ArrowDown: 'b', KeyS: 'b' };
+export function runKey(code, key, { state = '', paused = false, overlay = false, typing = false } = {}) {
+  if (state !== 'run' || paused || overlay || typing) return null;
+  return RUN_KEYS[code] || RUN_KEYS[key] || null;
+}
+
+/**
  * (1.42) Steer and brake from the controllers while the tyre rolls, into out { steer, brake } (no allocation: every
  * frame). Steer: the left stick across (past STICK_DEAD, scaled up from there) or the d-pad left / right. Brake: the
  * left trigger (button 6) or the d-pad down. Standard-layout pads only, as poll().

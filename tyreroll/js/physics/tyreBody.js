@@ -93,6 +93,7 @@ function clamp(x, a, b) { return x < a ? a : x > b ? b : x; }
 // (1.42) steer and brake (TyreBody._controls)
 const STEER_TAU = 0.06, STEER_RATE = 0.42, STEER_RATE_AIR = 0.11, STEER_LEAN = 0.055;   // s, rad/s, rad/s, x m g R
 const BRAKE_TAU = 0.07, BRAKE_CRUISE = 2.8, BRAKE_LOW = 3.8, BRAKE_WATER = 2.2;           // s, m/s^2, m/s, m/s^2
+const BRAKE_PROP_MU = 0.6;        // the grip of a prop's floor (a deck, a roof) for the brake, or of ground with none given
 function dampingRatio(e) {
   const l = Math.log(clamp(e, 0.005, 0.95));
   return -l / Math.sqrt(Math.PI * Math.PI + l * l);
@@ -506,6 +507,9 @@ export class TyreBody {
     this._omega(); this._sync();
   }
 
+  /** (1.42) Touching the ground, or a prop whose face is a floor under it (a deck, a bridge, a roof). */
+  get grounded() { return this.groundContact || this._onFloorProp(); }
+
   /** True from settle() until the next launch. */
   get settling() { return this._settle >= 0; }
 
@@ -763,10 +767,10 @@ export class TyreBody {
     // letting go at 'stopped' let a heavy tyre roll off down the slope again)
     if (this._settle >= 0) { this._steer = 0; this._brake = 0; return; }
     const ts = this.steer > 0 ? Math.min(1, this.steer) : this.steer < 0 ? Math.max(-1, this.steer) : 0;   // (NaN: 0)
-    this._steer += (ts - this._steer) * Math.min(1, H / STEER_TAU);
+    this._steer += (ts - this._steer) * (1 - Math.exp(-H / STEER_TAU));      // (rule 9)
     if (ts === 0 && Math.abs(this._steer) < 1e-4) this._steer = 0;
     const tb = this.brake > 0 ? Math.min(1, this.brake) : 0;
-    this._brake += (tb - this._brake) * Math.min(1, H / BRAKE_TAU);
+    this._brake += (tb - this._brake) * (1 - Math.exp(-H / BRAKE_TAU));
     if (tb === 0 && this._brake < 1e-4) this._brake = 0;
     const hSpd = Math.hypot(this.vx, this.vz);
     if (this._steer !== 0 && hSpd > 1e-6) {
@@ -797,7 +801,10 @@ export class TyreBody {
       if (vt < 1e-9) return;
       const down = G * Math.sqrt(Math.max(0, 1 - ny * ny));
       const low = vt < BRAKE_LOW ? 1 - vt / BRAKE_LOW : 0;
-      const decel = this._brake * (BRAKE_CRUISE + 1.4 * low + (0.55 + 0.55 * low) * down);
+      // (no more than the grip allows: mu times the load pressing it on, so a braked tyre slides down a face too steep
+      // to stand on, and is never held up against a wall)
+      const mu = pn ? BRAKE_PROP_MU : (this.ground && this.ground.mu > 0 ? this.ground.mu : BRAKE_PROP_MU);
+      const decel = Math.min(this._brake * (BRAKE_CRUISE + 1.4 * low + (0.55 + 0.55 * low) * down), mu * G * Math.max(0, ny));
       const dv = Math.min(vt, decel * H), f = dv / vt;
       this.vx -= f * tx; this.vy -= f * ty; this.vz -= f * tz;
       // its spin by as much at the rim, but not its tipping over (about u x n), as settle()

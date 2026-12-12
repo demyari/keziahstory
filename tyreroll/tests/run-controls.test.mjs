@@ -179,7 +179,7 @@ test('the run controls\' CSS: big enough, clear of the edges, BRAKE solid and th
   const px = (r, p) => { const m = r.match(new RegExp('(?:^|[;\\s])' + p + ':\\s*([\\d.]+)px')); return m ? +m[1] : 0; };
   const steer = rule('.sh-steer'), brake = rule('.sh-glass.sh-brake');
   assert.ok(px(steer, 'width') >= 60 && px(steer, 'height') >= 60, 'steer 60 x 60');
-  assert.ok(px(brake, 'min-height') >= 56 && px(brake, 'min-width') >= 48, 'BRAKE 56 high');
+  assert.ok(px(brake, 'min-height') >= 64 && px(brake, 'min-width') >= 48, 'BRAKE 64 high: the primary action while rolling (rule 20)');
   assert.match(rule('.sh-steer-l'), /left: calc\(var\(--sh-sal\) \+ 14px\)/);
   assert.match(rule('.sh-steer-r'), /right: calc\(var\(--sh-sar\) \+ 14px\)/);
   assert.match(brake, /bottom: var\(--sh-sab\)/);
@@ -210,14 +210,45 @@ test('main.js: the hands reach the tyre before every step of my run, and a brake
   const src = readFileSync(new URL('../js/main.js', import.meta.url), 'utf8');
   const fn = src.match(/\nfunction applyRunInput\(\) \{\n([\s\S]*?)\n\}\n/);
   assert.ok(fn, 'applyRunInput is there');
-  assert.match(fn[1], /state !== 'run' \|\| pauser\.paused \|\| endTimer >= 0 \|\| body\.settling\) \{ body\.steer = 0; body\.brake = 0; return; \}/, 'nothing held when not rolling, paused or over');
+  assert.match(fn[1], /state !== 'run' \|\| pauser\.paused \|\| endTimer >= 0 \|\| body\.settling\) \{ body\.steer = 0; body\.brake = 0; heldSteer = 0; heldBrake = 0; return; \}/, 'nothing held when not rolling, paused or over');
   assert.match(fn[1], /shell\.runInput/); assert.match(fn[1], /padRun\(/); assert.match(fn[1], /runKeys\.b/);
   // the frame loop and fastForward (the test hook) both read the hands just before body.step
   assert.equal((src.match(/applyRunInput\(\);\s*\n\s*body\.step\(/g) || []).length, 2);
   const ends = src.match(/\nfunction runEnds\(dt\) \{\n([\s\S]*?)\n\}\n/)[1];
   const braked = ends.indexOf('body.brake > 0.5 && runTime > 1.2');
   assert.ok(braked >= 0 && braked < ends.indexOf('endSay('), 'the braked stop is decided before "out of puff"');
-  assert.match(ends, /endTimer = 0\.45;\s*\n\s*if \(!body\.waterState\) body\.settle\(\);/);
+  assert.match(ends, /endTimer = 0\.45; endReason = 'braked';\s*\n\s*if \(!body\.waterState\) body\.settle\(\);\s*\n\s*sfx\.ding\(\);/, 'settled, and heard');
+  assert.match(ends, /body\.grounded \|\| body\.waterState === 'floating'/, 'on a deck or a bridge too');
+  assert.doesNotMatch(ends, /why && !\(body\.brake/, 'a held brake does not hide "out of puff" (review: a crawl kept the run going)');
+  assert.match(fn[1], /sfx\.play\('rubber'/); assert.match(fn[1], /sfx\.play\('swish'/);
   assert.match(src, /rollOver: !!\(f & 1024\)/, 'the shell is told when my roll is over (mpwait)');
   assert.match(src, /SHELL_STATES\.indexOf\(s\) \* 2048 \+ f/, 'the view key leaves room for the new flag');
+});
+
+test('review 1.42: the steer keys are the run\'s only while it rolls unpaused with no card over it (the arrows move round the Pause card)', async () => {
+  const { runKey } = await import('../js/game/gamepad.js');
+  assert.equal(runKey('ArrowLeft', 'ArrowLeft', { state: 'run' }), 'l');
+  assert.equal(runKey('KeyD', 'd', { state: 'run' }), 'r');
+  assert.equal(runKey('KeyS', 's', { state: 'run' }), 'b');
+  assert.equal(runKey('ArrowDown', 'ArrowDown', { state: 'run' }), 'b');
+  assert.equal(runKey('ArrowLeft', 'ArrowLeft', { state: 'run', paused: true }), null, 'paused');
+  assert.equal(runKey('ArrowRight', 'ArrowRight', { state: 'run', overlay: true }), null, 'a card over the run');
+  assert.equal(runKey('ArrowLeft', 'ArrowLeft', { state: 'aim' }), null);
+  assert.equal(runKey('KeyA', 'a', { state: 'run', typing: true }), null);
+  assert.equal(runKey('Enter', 'Enter', { state: 'run' }), null);
+});
+
+test('review 1.42: the brake is no stronger than the grip: held, a tyre still slides down a 50 degree face', () => {
+  for (const spec of [BIKE, DUMP]) {
+    const hill = incline(50);
+    const b = rolling(spec(), 1, hill);
+    run(b, 3, hill, (t) => { t.brake = 1; });
+    assert.ok(b.stats.speed > 3, `${spec().name}: ${b.stats.speed.toFixed(2)} m/s after 3 s braked on 50 degrees`);
+  }
+});
+
+test('review 1.42: steer and brake ease in and out the same at any substep (1 - exp(-rate dt), rule 9)', () => {
+  const src = readFileSync(new URL('../js/physics/tyreBody.js', import.meta.url), 'utf8');
+  assert.match(src, /this\._steer \+= \(ts - this\._steer\) \* \(1 - Math\.exp\(-H \/ STEER_TAU\)\)/);
+  assert.match(src, /this\._brake \+= \(tb - this\._brake\) \* \(1 - Math\.exp\(-H \/ BRAKE_TAU\)\)/);
 });

@@ -76,7 +76,7 @@ import { LINE_BESTS_KEY } from './game/highlights.js';
 import { Tape, bestMoment, replaySpeed, replayCamera, cameraAt, CAM_SIDE, CAM_UP, CAM_CLEAR, CALM_BACK } from './game/replay.js';
 import { FEAT_TABLE } from './data/featRarity.js';
 import { canPause, PauseControl } from './game/pause.js';
-import { PadReader, keyAction, nearestInDirection, padRun } from './game/gamepad.js';
+import { PadReader, keyAction, nearestInDirection, padRun, runKey } from './game/gamepad.js';
 import { dayKey, dayLabel, dailyPlan, loadDaily, recordDaily } from './game/daily.js';
 import { GFX_ROW, firstGfx, MENU_FPS, drawDue, AutoRes, resolutionWatched } from './game/graphics.js';
 import { VERSION, BUILD } from './version.js';
@@ -690,7 +690,7 @@ async function boot() {
 // ---------- game state ----------
 let selection = null;        // { tyreId, sizeIndex, rimId, siteId }
 let spec = null, body = null, wheel = null, site = null, scoring = null;
-let aimYaw = 0, runTime = 0, endTimer = -1, lastGroundId = '', finished = false;
+let aimYaw = 0, runTime = 0, endTimer = -1, lastGroundId = '', finished = false, endReason = '';
 const runEnd = new RunEnd();     // calls a run over that is still trundling along, out of puff (1.25: shorter runs)
 let edgeToldThisRun = false;   // (the edge wall said so once this run)
 // credits, and the looks bought with them (the Shop tab); the look of this throw's tyre, and its trail
@@ -925,23 +925,23 @@ function onGameKey(e) {
 // (1.42) steer and brake from the keyboard while the tyre rolls: held keys, as the player's own presses only (a
 // controller's d-pad comes in as made-up arrow presses with no release: padRun reads the pad itself)
 const runKeys = { l: false, r: false, b: false };
-const RUN_KEY = { ArrowLeft: 'l', KeyA: 'l', ArrowRight: 'r', KeyD: 'r', ArrowDown: 'b', KeyS: 'b' };
-function runKeyOf(e) { return RUN_KEY[e.code] || RUN_KEY[e.key] || null; }
 window.addEventListener('keydown', (e) => {
-  if (!e.isTrusted || state !== 'run' || e.ctrlKey || e.altKey || e.metaKey) return;
-  const k = runKeyOf(e);
-  if (k && !/input|textarea|select/i.test((e.target && e.target.tagName) || '')) { runKeys[k] = true; e.preventDefault(); }
+  if (!e.isTrusted || e.ctrlKey || e.altKey || e.metaKey) return;
+  // (paused, or a card over the run: the arrows are onGameKey's, to move between its buttons)
+  const k = runKey(e.code, e.key, { state, paused: pauser.paused, overlay: !!(shell && shell.gearMode), typing: /input|textarea|select/i.test((e.target && e.target.tagName) || '') });
+  if (k) { runKeys[k] = true; e.preventDefault(); }
 });
-window.addEventListener('keyup', (e) => { const k = runKeyOf(e); if (k) runKeys[k] = false; });
+window.addEventListener('keyup', (e) => { const k = runKey(e.code, e.key, { state: 'run' }); if (k) runKeys[k] = false; });
 const runKeysOff = () => { runKeys.l = runKeys.r = runKeys.b = false; };
 window.addEventListener('blur', runKeysOff);
 document.addEventListener('visibilitychange', runKeysOff);
 const padIn = { steer: 0, brake: 0 };
+let heldSteer = 0, heldBrake = 0;     // (last frame's: a press is heard as it starts, rule 15)
 /** (1.42) The hands on the tyre this frame: the run controls, the keyboard and a controller, into body.steer and
  *  body.brake. Nothing while not rolling, paused, or once the run is over (then both 0). */
 function applyRunInput() {
   if (!body) return;
-  if (state !== 'run' || pauser.paused || endTimer >= 0 || body.settling) { body.steer = 0; body.brake = 0; return; }
+  if (state !== 'run' || pauser.paused || endTimer >= 0 || body.settling) { body.steer = 0; body.brake = 0; heldSteer = 0; heldBrake = 0; return; }
   let s = 0, b = 0;
   const t = shell ? shell.runInput : null;
   if (t) { s += t.steer; if (t.brake > b) b = t.brake; }
@@ -951,6 +951,10 @@ function applyRunInput() {
   if (padsOn && padList) { padRun(padList, padIn); s += padIn.steer; if (padIn.brake > b) b = padIn.brake; }
   body.steer = s > 1 ? 1 : s < -1 ? -1 : s;
   body.brake = b;
+  // heard at once: a squeal of rubber as the brake goes on, a soft swish as a steer starts
+  if (b > 0.5 && heldBrake <= 0.5) sfx.play('rubber', 0.55);
+  if (Math.abs(body.steer) > 0.5 && Math.abs(heldSteer) <= 0.5) sfx.play('swish', 0.35);
+  heldBrake = b; heldSteer = body.steer;
 }
 window.addEventListener('keydown', onGameKey);
 window.addEventListener('gamepadconnected', () => { padsOn = true; });
@@ -2015,7 +2019,7 @@ function release(params) {
   if (scoring.setThrow) scoring.setThrow(params, info);
   body.onEvent = onBodyEvent;
   props.onEvent = onPropEvent;
-  runTime = 0; endTimer = -1; finished = false; runEnd.reset(); edgeToldThisRun = false; lastGroundId = ''; wasOnGround = false;
+  runTime = 0; endTimer = -1; endReason = ''; finished = false; runEnd.reset(); edgeToldThisRun = false; lastGroundId = ''; wasOnGround = false;
   trailAcc.mine = 0;
   mayhem.begin(body, spec, myLook);
   if (site.night) mayhem.ignite('night', true);          // (somebody has put a match to it: it is the only light there is)
@@ -3334,12 +3338,13 @@ function runEnds(dt) {
   const why = runEnd.step(dt, runTime, body.stats.speed, body.spec.mass);
   const capped = runTime > 120, drifted = body.waterState === 'floating' && runTime > 8 && body.stats.speed < 0.4;
   // (1.42) braked to a stop on purpose: over at once, quietly (no "Out of puff": the player meant it)
-  if (endTimer < 0 && body.brake > 0.5 && runTime > 1.2 && body.stats.speed < 0.55 && (body.groundContact || body.waterState === 'floating')) {
-    endTimer = 0.45;
+  if (endTimer < 0 && body.brake > 0.5 && runTime > 1.2 && body.stats.speed < 0.55 && (body.grounded || body.waterState === 'floating')) {
+    endTimer = 0.45; endReason = 'braked';
     if (!body.waterState) body.settle();
+    sfx.ding();                          // (heard at once: the run is over, rule 15)
   }
-  // (a held brake is the player slowing it on purpose: that run ends as braked to a stop, above, not out of puff)
-  if ((stopped || capped || drifted || (why && !(body.brake > 0.5))) && endTimer < 0) {
+  if ((stopped || capped || drifted || why) && endTimer < 0) {
+    endReason = stopped ? 'stopped' : capped ? 'time' : drifted ? 'adrift' : 'slow';
     endTimer = 1.6;
     // still moving: say why (out of puff, adrift on the water, or two minutes up)
     // (and the other phone is told the same, played when its picture of my tyre gets there: END_SAY)
@@ -3350,7 +3355,7 @@ function runEnds(dt) {
   // changing on one phone after the run is over. Not while it is in the water (it floats); tried every frame of the
   // pause, so a tyre wading out at the end is settled once it is out.
   if (endTimer >= 0 && !body.waterState) body.settle();
-  if (body.position.y < -50 || Math.abs(body.position.x) > 1100 || Math.abs(body.position.z) > 1100) if (endTimer < 0) endTimer = 0.5;
+  if (body.position.y < -50 || Math.abs(body.position.x) > 1100 || Math.abs(body.position.z) > 1100) if (endTimer < 0) { endTimer = 0.5; endReason = 'off'; }
   if (endTimer >= 0) { endTimer -= dt; if (endTimer < 0) finishRun(); }
 }
 
@@ -3408,7 +3413,7 @@ function demoResult({ records = 2, feat = FEAT_TABLE[0] && FEAT_TABLE[0].id, pb 
     for (const [k, v] of keep) { try { if (v === null) localStorage.removeItem(k); else safeStore.setItem(k, v); } catch (_) {} }
   }
 }
-window.__tyre = { bootMarks, aimAt(x, z) { if (state !== 'aim') return null; setSpot({ x, y: terrain.heightAt(x, z), z }); return spotFinish(); }, get spot() { return spot ? { ...spot, answer: spotAnswer, solving: !!spotJob, marker: spotMarker.state, pending: !!spotPending, swipePower: spotSwipe } : null; }, pickSpot, setAimMode(m) { if (m !== 'spot') clearSpot(); }, get spotLaunchWaiting() { return !!spotLaunch; }, loadArea, buildings() { return props.wrecks ? props.wrecks.list.map((w) => ({ id: w.id, name: w.name, x: w.x, y: w.y, z: w.z, r: w.r, top: w.top, J: w.J, down: w.down })) : []; }, wreck(id, dx = 0, dz = 1) { return props.wrecks ? props.wrecks.force(id, dx, dz) : null; }, failNextBuild() { failNextBuild = true; }, get area() { return areaId; }, get worldBusy() { return worldBusy; }, hill() { return { colliders: props.colliders.length, puppet: props.puppet, broken: brokenOn(props) }; }, get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, get myLook() { return myLook; }, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppetOn; }, setRamps, swivelRamp, setRampLevel, rampHit, setAim(y) { if (state !== 'aim' || !Number.isFinite(y)) return null; aimYaw = y; turnAim(); return aimYaw; }, get rampLevel() { return stands[0] ? stands[0].level : rampChoice; }, get rampChoice() { return rampChoice; }, get stands() { return stands; }, edgeWall() { const W = props.edgeWall; return W ? { ...EDGE_WALL, pieces: W.pieces.length, broken: W.pieces.filter((c) => c.broken).length, gates: W.gates, triangles: W.triangles } : null; }, get rampSet() { return rampSet; }, get rampScreen() { return { ...rampScreen, q: [...rampScreen.q] }; }, ceilingAt, get camDucked() { return rig ? rig.ducked : false; }, get runEnd() { return runEnd; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get shell() { return shell; }, get shellState() { return shellM ? shellM.state : null; }, get shellLog() { return shellM ? shellM.log.slice() : []; }, get touch() { return touch; }, get prog() { return prog; }, setProg(o) { prog = { ...prog, ...o }; saveProg(); refreshWallet(); shellKey = -1; syncShell(); return prog; }, get picks() { return picks; }, openShed, closeShed, openMenu, closeMenu, get menuOpen() { return menuOpen; }, shedCycle, shedCategory, shedPick, get shedView() { return { ...shedView }; }, openOverlook, closeOverlook, overlookPick, overlookBiome, mapPick, get mapView() { return { ...mapView }; }, mapModel: () => (terrain ? mapModel(mapCtx()) : null), openGear, closeGear, rollAgain, goReady, get bench() { return bench; }, get pins() { return pins; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get settings() { return settings; }, setShake, setMusic, changeSetting, get haptics() { return haptics; }, get timeFx() { return timeFx; }, get speedLines() { return speedLines; }, get throws() { return throwCount(); }, overrideThrows, get music() { return music; }, get voice() { return voice; }, get games() { return games; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get scenery() { return cutouts ? { kinds: cutouts.userData.scenery, triangles: cutouts.userData.triangles } : null; }, sceneryAt(id, i) { return cutouts ? cutouts.userData.at(id, i) : null; }, get tracks() { return tracks; }, get limits() { return limits; }, startAim, startDaily, get daily() { return daily; }, launch, finishRun, pause: () => pauser.request('test'), resume: () => pauser.resume(), get paused() { return pauser.paused; }, get about() { return aboutSec; }, playOut, bestBit: () => startBestBit(), stopBestBit, get bestBitInfo() { return { on: bestBit.on, t: bestBit.t, moment: bestBit.m, taped: tape.n, calm: !!bestBit.calm }; }, snapshot, demoResult, shareThrow, get shareCanvas() { return shareCanvas; }, hold(on = true) { holdSim = !!on; }, get veil() { return veilEl ? veilEl.className : ''; }, get ambience() { return { sea: seaK, wait: sheepCalls.wait, on: !pauser.paused }; }, snapAmbience, get perf() { return perf; }, get particles() { return particles; }, get sfx() { return sfx; }, get wheel() { return wheel; }, get baked() { return baked; }, get contact() { return contact; }, get flashLights() { return flashLights; }, get ribbon() { return ribbon ? { shown: ribbon.shown, visible: ribbon.mesh.visible, color: ribbon.material.color.getHex() } : null; }, get models() { return modelsUsed; }, setNight, get night() { return night; } };
+window.__tyre = { bootMarks, get endReason() { return endReason; }, aimAt(x, z) { if (state !== 'aim') return null; setSpot({ x, y: terrain.heightAt(x, z), z }); return spotFinish(); }, get spot() { return spot ? { ...spot, answer: spotAnswer, solving: !!spotJob, marker: spotMarker.state, pending: !!spotPending, swipePower: spotSwipe } : null; }, pickSpot, setAimMode(m) { if (m !== 'spot') clearSpot(); }, get spotLaunchWaiting() { return !!spotLaunch; }, loadArea, buildings() { return props.wrecks ? props.wrecks.list.map((w) => ({ id: w.id, name: w.name, x: w.x, y: w.y, z: w.z, r: w.r, top: w.top, J: w.J, down: w.down })) : []; }, wreck(id, dx = 0, dz = 1) { return props.wrecks ? props.wrecks.force(id, dx, dz) : null; }, failNextBuild() { failNextBuild = true; }, get area() { return areaId; }, get worldBusy() { return worldBusy; }, hill() { return { colliders: props.colliders.length, puppet: props.puppet, broken: brokenOn(props) }; }, get mayhem() { return mayhem; }, get gfx() { return gfx; }, setGfx, get aimPath() { return aimPath; }, look(...a) { lookCam = a.length >= 6 ? a : null; }, wallet, get myLook() { return myLook; }, get chat() { return chat; }, get watch() { return watch; }, get mpTurns() { return mpTurns; }, get puppet() { return puppetOn; }, setRamps, swivelRamp, setRampLevel, rampHit, setAim(y) { if (state !== 'aim' || !Number.isFinite(y)) return null; aimYaw = y; turnAim(); return aimYaw; }, get rampLevel() { return stands[0] ? stands[0].level : rampChoice; }, get rampChoice() { return rampChoice; }, get stands() { return stands; }, edgeWall() { const W = props.edgeWall; return W ? { ...EDGE_WALL, pieces: W.pieces.length, broken: W.pieces.filter((c) => c.broken).length, gates: W.gates, triangles: W.triangles } : null; }, get rampSet() { return rampSet; }, get rampScreen() { return { ...rampScreen, q: [...rampScreen.q] }; }, ceilingAt, get camDucked() { return rig ? rig.ducked : false; }, get runEnd() { return runEnd; }, get mp() { return mp; }, get ghost() { return ghost; }, get targets() { return targets; }, get lobby() { return lobby; }, get shell() { return shell; }, get shellState() { return shellM ? shellM.state : null; }, get shellLog() { return shellM ? shellM.log.slice() : []; }, get touch() { return touch; }, get prog() { return prog; }, setProg(o) { prog = { ...prog, ...o }; saveProg(); refreshWallet(); shellKey = -1; syncShell(); return prog; }, get picks() { return picks; }, openShed, closeShed, openMenu, closeMenu, get menuOpen() { return menuOpen; }, shedCycle, shedCategory, shedPick, get shedView() { return { ...shedView }; }, openOverlook, closeOverlook, overlookPick, overlookBiome, mapPick, get mapView() { return { ...mapView }; }, mapModel: () => (terrain ? mapModel(mapCtx()) : null), openGear, closeGear, rollAgain, goReady, get bench() { return bench; }, get pins() { return pins; }, get scoring() { return scoring; }, renderer, fastForward, freeze(dist = 2.2, height = 0.5, angle = 0.6) { freezeCam = dist ? { dist, height, angle } : null; }, get rig() { return rig; }, get settings() { return settings; }, setShake, setMusic, changeSetting, get haptics() { return haptics; }, get timeFx() { return timeFx; }, get speedLines() { return speedLines; }, get throws() { return throwCount(); }, overrideThrows, get music() { return music; }, get voice() { return voice; }, get games() { return games; }, get state() { return state; }, get body() { return body; }, get terrain() { return terrain; }, get props() { return props; }, get grass() { return grass; }, get scenery() { return cutouts ? { kinds: cutouts.userData.scenery, triangles: cutouts.userData.triangles } : null; }, sceneryAt(id, i) { return cutouts ? cutouts.userData.at(id, i) : null; }, get tracks() { return tracks; }, get limits() { return limits; }, startAim, startDaily, get daily() { return daily; }, launch, finishRun, pause: () => pauser.request('test'), resume: () => pauser.resume(), get paused() { return pauser.paused; }, get about() { return aboutSec; }, playOut, bestBit: () => startBestBit(), stopBestBit, get bestBitInfo() { return { on: bestBit.on, t: bestBit.t, moment: bestBit.m, taped: tape.n, calm: !!bestBit.calm }; }, snapshot, demoResult, shareThrow, get shareCanvas() { return shareCanvas; }, hold(on = true) { holdSim = !!on; }, get veil() { return veilEl ? veilEl.className : ''; }, get ambience() { return { sea: seaK, wait: sheepCalls.wait, on: !pauser.paused }; }, snapAmbience, get perf() { return perf; }, get particles() { return particles; }, get sfx() { return sfx; }, get wheel() { return wheel; }, get baked() { return baked; }, get contact() { return contact; }, get flashLights() { return flashLights; }, get ribbon() { return ribbon ? { shown: ribbon.shown, visible: ribbon.mesh.visible, color: ribbon.material.color.getHex() } : null; }, get models() { return modelsUsed; }, setNight, get night() { return night; } };
 
 boot().catch(err => {
   console.error(err);
