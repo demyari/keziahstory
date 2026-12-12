@@ -1457,7 +1457,7 @@ function setupUi() {
   hud = {
     toast: (t, ms) => shell.toast(t, ms), hideToast: () => shell.hideToast(),
     award: (a) => shell.pop(a.label, a.points, { combo: a.combo }), hit: (label, pts, o) => shell.pop(label, pts, o || {}),
-    update: (o) => shell.runUpdate(o.distance), reset: () => shell.runReset(),
+    update: (o) => shell.runUpdate(o.distance, o.speed, o.score), reset: () => shell.runReset(),
     hideResult: () => shell.hideEnd(), replayMode: (on) => { shell.endCard.hidden = !!on || state !== 'result'; },
     setResultButtons: (list, note) => shell.setEndButtons(list, note),
     setCredits: () => refreshWallet(),

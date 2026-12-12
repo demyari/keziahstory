@@ -351,3 +351,12 @@ Review (a separate reviewer, given the code). Fixed, each with a check seen to f
 - Tread looks bought before 1.39 are paid back once at their price (`OLD_PATTERN_PRICES`).
 Left as asked: the heavy OTR rim is offered on every ag tyre; the tap/hold edge at 180 ms (a 181 ms press throws at
 about 0.27) is for the user to try on the phone.
+
+### 1.40 (build 46, 2026-12-12): speed and score while rolling
+
+Players asked to see their speed and score again. While the tyre rolls, the speed (km/h) shows to the left of the
+distance and the score to the right; the distance never moves and the score grows to the right (landscape: pills
+hanging off the distance pill; portrait: a three-cell row below the gear). The watcher in two-player sees the other
+player's speed and score the same way. Review: the first portrait layout let the distance slide as the numbers grew
+(seen in a browser check: 21 px), fixed. The HUD score is the live score; the result card's total comes from the
+finished run and can differ (not measured).

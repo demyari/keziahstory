@@ -7,7 +7,7 @@
 //   shell.setWallet({ coins, affordable })   the top-left Lug-Nut pill (a tap opens the Shed's looks) and the Shed dot
 //   shell.setStance(id)                    Roll / Lob / Frisbee
 //   shell.toast(text, ms) / hideToast()
-//   shell.runReset() / runUpdate(distance) / pop(label, points, opts)
+//   shell.runReset() / runUpdate(distance, speed m/s, score) / pop(label, points, opts)
 //   shell.showEnd(model) / setEndButtons(list, note) / hideEnd()
 //   shell.openGear(mode) / closeGear()     mode: 'home' | 'pause'
 //   shell.exitSettings(reason) / forceCloseSettings()   the ways out: ✕, backdrop, Escape, Back (ui/settingsModal.js)
@@ -33,6 +33,8 @@ import { MapPanel } from './mapPanel.js';
 
 const NUM = new Intl.NumberFormat('en-NZ');
 const fmt = (n) => NUM.format(Math.round(n || 0));
+/** 0..999 km/h as text, made once: the speed changes nearly every frame and must not build a string each time (rule 10). */
+const KMH_TEXT = Array.from({ length: 1000 }, (_, i) => String(i));
 
 const GEAR_SVG = '<svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.7 7.7 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.6 7.6 0 0 0-1.7-1L15 3.5h-4l-.4 2.5a7.6 7.6 0 0 0-1.7 1l-2.4-1-2 3.4 2 1.6a7.7 7.7 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.6 7.6 0 0 0 1.7 1l.4 2.5h4l.4-2.5a7.6 7.6 0 0 0 1.7-1l2.4 1 2-3.4zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg>';
 const PAUSE_SVG = '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><rect x="6" y="5" width="4.2" height="14" rx="1.2" fill="currentColor"/><rect x="13.8" y="5" width="4.2" height="14" rx="1.2" fill="currentColor"/></svg>';
@@ -109,7 +111,13 @@ export class Shell {
     this.wordmark = el('div.sh-wordmark', { 'aria-hidden': 'true' }, el('span.sh-word-1', { text: 'TYRE ROLL' }), el('span.sh-word-2', { text: 'Awhitu' }));
     this.finger = el('div.sh-finger', { hidden: true }, el('div.sh-finger-art', { html: FINGER_SVG }), el('div.sh-finger-text', { text: 'Flick Tyre to Roll' }));
     this.distNum = el('b.sh-dist-num', { text: '0' });
-    this.dist = el('div.sh-dist', { role: 'status', 'aria-live': 'off' }, this.distNum, el('span.sh-dist-unit', { text: 'm' }));
+    // (1.40) speed on the left of the distance, score on the right; the score grows to the right, the distance stays put
+    this.speedNum = el('b.sh-side-num', { text: '0' });
+    this.scoreNum = el('b.sh-side-num', { text: '0' });
+    this.speedPill = el('span.sh-side.sh-speed', { 'aria-label': 'Speed' }, this.speedNum, el('span.sh-side-unit', { text: 'km/h' }));
+    this.scorePill = el('span.sh-side.sh-score', { 'aria-label': 'Score' }, this.scoreNum, el('span.sh-side-unit', { text: 'pts' }));
+    this.distMain = el('span.sh-dist-main', {}, this.distNum, el('span.sh-dist-unit', { text: 'm' }));
+    this.dist = el('div.sh-dist', { role: 'status', 'aria-live': 'off' }, this.speedPill, this.distMain, this.scorePill);
     this.pops = el('div.sh-pops', { 'aria-live': 'polite' });
     this.toastEl = el('div.sh-toast', { role: 'status', hidden: true });
     this.bannerEl = el('div.sh-banner', { role: 'status', hidden: true });
@@ -278,10 +286,19 @@ export class Shell {
   }
 
   // ------------------------------------------------------------------ the run
-  runReset() { this._dist = -1; this.distNum.textContent = '0'; this.pops.replaceChildren(); }
-  runUpdate(distance) {
+  runReset() {
+    this._dist = -1; this._kmh = -1; this._score = -1;
+    this.distNum.textContent = '0'; this.speedNum.textContent = '0'; this.scoreNum.textContent = '0';
+    this.pops.replaceChildren();
+  }
+  /** distance m, speed m/s (shown as km/h), score points. Text changes only when the whole number does. */
+  runUpdate(distance, speed = 0, score = 0) {
     const d = Math.max(0, Math.floor(distance || 0));
     if (d !== this._dist) { this._dist = d; this.distNum.textContent = fmt(d); }
+    const k = Number.isFinite(speed) ? Math.max(0, Math.round(speed * 3.6)) : 0;
+    if (k !== this._kmh) { this._kmh = k; this.speedNum.textContent = k < KMH_TEXT.length ? KMH_TEXT[k] : fmt(k); }
+    const sc = Number.isFinite(score) ? Math.max(0, Math.round(score)) : 0;
+    if (sc !== this._score) { this._score = sc; this.scoreNum.textContent = fmt(sc); }
   }
   /** A smash popup: "+150 FENCE SMASH!". Three at most on screen. */
   pop(label, points = 0, opts = {}) {

@@ -729,3 +729,23 @@ test('review 1.39: PUSH is not shown while it cannot throw (my 1v1 throw is in, 
   assert.equal(hudFor(SHELL.READY_HILLTOP, { pushBusy: true }).push, false);
   assert.equal(hudFor(SHELL.READY_HILLTOP, { pushBusy: false }).push, true);
 });
+
+test('1.40: while rolling, speed in km/h on the left of the distance and the score on the right', async () => {
+  const { s, dom } = await shellRig({});
+  try {
+    s.setView(SHELL.ROLLING_CHASE, {});
+    s.runReset();
+    s.runUpdate(123.7, 25, 8540.4);
+    assert.equal(s.distNum.textContent, '123');
+    assert.equal(s.speedNum.textContent, '90', '25 m/s is 90 km/h');
+    assert.equal(s.scoreNum.textContent, '8,540');
+    const kids = s.dist.children;
+    assert.equal(kids[0], s.speedPill, 'speed first (left)');
+    assert.equal(kids[kids.length - 1], s.scorePill, 'score last (right)');
+    assert.match(s.speedPill.textContent, /km\/h$/);
+    s.runUpdate(124, NaN, -5);
+    assert.equal(s.speedNum.textContent, '0'); assert.equal(s.scoreNum.textContent, '0');
+    s.runReset();
+    assert.equal(s.speedNum.textContent, '0'); assert.equal(s.scoreNum.textContent, '0'); assert.equal(s.distNum.textContent, '0');
+  } finally { dom.uninstall(); }
+});

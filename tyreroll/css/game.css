@@ -66,7 +66,7 @@ html, body { overscroll-behavior: none; }
 .sh-coin-img { width: 26px; height: 26px; object-fit: contain; }
 .sh-coin-num { font-size: 18px; font-weight: 900; }
 .sh-gear { position: absolute; top: var(--sh-sat); right: var(--sh-sar); transition: opacity 0.25s ease, transform 0.25s ease; }
-.sh-bottom { position: absolute; left: var(--sh-sal); right: var(--sh-sar); bottom: var(--sh-sab); display: grid; grid-template-columns: 1fr auto 1fr; align-items: end; gap: 10px;
+.sh-bottom { position: absolute; left: var(--sh-sal); right: var(--sh-sar); bottom: var(--sh-sab); display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: end; gap: 10px;
   transition: transform 0.35s cubic-bezier(.3, .7, .2, 1), opacity 0.3s ease; }
 .sh-shed { justify-self: start; min-height: 56px; position: relative; }
 .sh-map { justify-self: end; grid-column: 3; min-height: 56px; }
@@ -768,4 +768,30 @@ html, body { overscroll-behavior: none; }
   .sh-bottom > .sh-shed, .sh-bottom > .sh-stance, .sh-bottom > .sh-pushbtn, .sh-bottom > .sh-map { grid-row: 1; }
   .sh-bottom > .sh-pushbtn { grid-column: 3; }
   .sh-bottom > .sh-map { grid-column: 4; }
+}
+
+/* ---------- 1.40: speed (left) and score (right) beside the distance, which never moves: the side pills hang off the
+   distance pill (landscape), or sit in the outer cells of a three-cell row whose middle cell is the distance (portrait,
+   below the gear). The score grows to the right. ---------- */
+.sh-dist { overflow: visible; }
+.sh-dist-main { display: inline-flex; align-items: baseline; gap: 4px; }
+.sh-side { position: absolute; top: 50%; transform: translateY(-50%); display: inline-flex; align-items: baseline; gap: 3px; padding: 6px 12px;
+  border-radius: 999px; background: var(--gl-bg); color: var(--gl-ink); border: 1px solid var(--gl-line); box-shadow: var(--gl-shadow);
+  white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sh-speed { right: calc(100% + 8px); }
+.sh-score { left: calc(100% + 8px); }
+.sh-side-num { font-size: 22px; font-weight: 900; letter-spacing: -0.01em; }
+.sh-side-unit { font-size: 13px; font-weight: 800; color: var(--gl-dim); }
+@media (max-width: 520px) {
+  #ui .sh-dist { top: calc(var(--sh-sat) + 56px); left: var(--sh-sal); right: var(--sh-sar); transform: none; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center; gap: 6px; padding: 0; background: none; border: 0; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .sh-dist-main { grid-column: 2; padding: 2px 14px; border-radius: 999px; background: var(--gl-bg); border: 1px solid var(--gl-line); box-shadow: var(--gl-shadow);
+    -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+  .sh-dist-num { font-size: 30px; }
+  .sh-side { position: static; transform: none; padding: 5px 10px; }
+  .sh-speed { grid-column: 1; justify-self: end; }
+  .sh-score { grid-column: 3; justify-self: start; }
+  .sh-side-num { font-size: 18px; }
+  .sh-side-unit { font-size: 12px; }
+  .sh-pops { top: calc(var(--sh-sat) + 118px); }
 }
