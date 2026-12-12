@@ -13,7 +13,7 @@ import {
 import { preloadModels, modelManifest } from '../js/render/models.js';
 import { buildWheelSpec, GARAGE_WHEEL_MODELS, wheelModelFor } from '../js/data/tyres.js';
 import { SHED_TYRES } from '../js/game/progression.js';
-import { lookItems } from '../js/data/cosmetics.js';
+import { lookItems, COSMETICS } from '../js/data/cosmetics.js';
 import { buildWheelMesh, disposeWheel } from '../js/render/wheelMesh.js';
 
 const here = (p) => new URL('../' + p, import.meta.url);
@@ -71,11 +71,13 @@ test('the five shed tyres of the spec are the five wheel models, on their own ri
   assert.equal(wheelModelFor('roadRadial', 'steel'), null, 'another rim: the built-in wheel, so the rim bought is seen');
   assert.equal(wheelModelFor('bmx', 'bikeSpoked'), null, 'not one of the five');
   assert.equal(wheelModelFor('constructor', 'alloy'), null);
-  // looks: colours go on the model; a tread pattern or words need the built-in wheel
+  // looks: colours go on the model; moulded words need the built-in wheel (1.39: there is no tread slot to buy)
   const red = lookItems({ tread: 'tread.red', rim: 'rim.gold' });
   const m = wheelModelFor('roadRadial', 'alloy', red);
   assert.ok(m && Number.isFinite(m.tread), 'a rubber colour is carried');
-  assert.equal(wheelModelFor('roadRadial', 'alloy', lookItems({ pattern: 'pattern.allterrain' })), null);
+  const wordsId = COSMETICS.find((x) => x.slot === 'words' && x.key !== 'stock').id;
+  assert.equal(wheelModelFor('roadRadial', 'alloy', lookItems({ words: wordsId })), null);
+  assert.ok(wheelModelFor('roadRadial', 'alloy', lookItems({ pattern: 'pattern.allterrain' })), 'an old save\'s tread is ignored');
   const ww = own.whitewall;
   assert.ok(wheelModelFor('whitewall', 'chrome', lookItems(ww.look), ww.look), 'the Whitewall\'s own look is the model\'s own');
 });

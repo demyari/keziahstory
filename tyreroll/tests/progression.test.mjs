@@ -48,12 +48,16 @@ test('every tyre family in data/tyres.js is in the Shed, free, with a real rim, 
 
 test('Release Phase 1 sizes are kept on the Shed tyres', () => {
   const size = (id) => SHED_TYRES.find((t) => t.id === id).sizeIndex;
-  assert.deepEqual(['roadRadial', 'tractorLug', 'semiSlick', 'whitewall', 'mudder', 'forklift', 'aircraft', 'earthmover', 'dumpTruck'].map(size), [1, 1, 2, 1, 3, 2, 2, 1, 1]);
+  assert.deepEqual(['roadRadial', 'tractorLug', 'semiSlick', 'whitewall', 'mudder', 'forklift', 'aircraft', 'earthmover', 'dumpTruck'].map(size), [1, 1, 2, 1, 1, 2, 2, 2, 1]);
+  // (1.39: the mudder's and the earthmover's lists changed, so their index moved; the tyre each one is did not)
+  const tyre = (id) => { const t = SHED_TYRES.find((x) => x.id === id); return TYRES.find((f) => f.id === t.tyreId).sizes[t.sizeIndex]; };
+  assert.deepEqual(['mudder', 'earthmover', 'semiSlick'].map((id) => [tyre(id).code, tyre(id).mass]), [['25x10-12', 8.6], ['29.5R25', 624], ['33x16-15', 17]]);
 });
 
 test('every rim, the bare "none" included, is free and owned on a fresh save', () => {
-  assert.deepEqual(Object.keys(RIM_PRICES).sort(), RIMS.map((r) => r.id).sort(), 'one price for every rim in data/tyres.js');
-  assert.ok('none' in RIM_PRICES && 'wood' in RIM_PRICES);
+  // (1.39: every rim a tyre can be given; the wooden cart wheel is offered on none, so an old save's 'wood' is dropped)
+  assert.deepEqual(Object.keys(RIM_PRICES).sort(), RIMS.filter((r) => r.id !== 'wood').map((r) => r.id).sort(), 'one price for every rim in data/tyres.js');
+  assert.ok('none' in RIM_PRICES && !('wood' in RIM_PRICES));
   const p = freshProgress();
   for (const [id, price] of Object.entries(RIM_PRICES)) {
     assert.equal(price, 0, `${id} is free`);
@@ -269,18 +273,16 @@ test('Shed review: the Air slider never rebuilds the wheel; a wooden rim is not 
   assert.notEqual(B.benchKey(specFor({ tyreId: 'car', rimId: 'steel', sizeIndex: 0, psi: 1 }), null), k0);
   assert.notEqual(B.benchKey(specFor({ tyreId: 'car', rimId: 'alloy', sizeIndex: 0, psi: 1, weights: { kind: 'wobble', amount: 0.5 } }), null), k0);
   assert.notEqual(B.benchKey(specFor({ tyreId: 'car', rimId: 'alloy', sizeIndex: 0, psi: 1 }), { tread: 'x' }), k0);
-  // 2. the wheelbarrow on the wooden cart wheel: no air, and the Air bench says why in the wheel's own words
+  // 2. (1.39) the wooden cart wheel is offered on nothing: an old save with the barrow on it gets the barrow's own
+  // steel rim back, with its air; and a solid tyre's Air is locked as Solid, never "No rim"
   const barrow = SHED_TYRES.find((t) => t.tyreId === 'wheelbarrow');
   assert.ok(barrow, 'the wheelbarrow is a Shed tyre');
   ctx.prog = { ...ctx.prog, equipped: barrow.id, rims: { ...(ctx.prog.rims || {}), [barrow.id]: 'wood' } };
   const m = B.shedModel(ctx);
-  assert.equal(m.spec.rimId, 'wood', 'the wooden wheel is on');
-  assert.equal(m.psi.on, false);
-  assert.doesNotMatch(m.psi.read, /No rim/, `the wooden wheel is called "${m.psi.read}"`);
-  assert.match(m.psi.read, /Wooden/);
-  assert.notEqual(m.tabs.find((x) => x.id === 'feel').value, 'None');
-  // (Phase 8) the Feel bench's lock tag: a wooden wheel is Solid, never "No rim"
-  assert.equal(m.offReason, 'Solid', `the wooden wheel's Air is locked as "${m.offReason}"`);
+  assert.equal(m.spec.rimId, 'steel', 'the old wooden wheel is the barrow\'s steel rim again');
+  assert.equal(m.psi.on, true);
+  ctx.prog = { ...ctx.prog, equipped: 'forklift' };
+  assert.equal(B.shedModel(ctx).offReason, 'Solid');
   // 3. 0.96 and 1.04 are within 0.04 of the usual pressure: they snap
   ctx.prog = freshProgress();
   for (const v of [0.96, 1.04]) { B.shedApply(ctx, 'psi', v); assert.equal(ctx.picks.psi, 1, `${v} did not snap`); }

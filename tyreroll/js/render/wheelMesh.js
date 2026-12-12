@@ -199,7 +199,7 @@ export function buildWheelMesh(spec) {
     }
   }
 
-  { const w = addWeights(group, spec, shape.W, own); tris += w.tris; draws += w.draws; }
+  { const w = addWeights(group, spec, shape, own); tris += w.tris; draws += w.draws; }
 
   group.userData.deform = { uniforms, ovalEnabled: !spec.hasRim };
   group.userData.own = own;
@@ -215,28 +215,109 @@ export function buildWheelMesh(spec) {
 }
 
 /** Lumps of lead where the physics has them (the lopsided lump is on the wheel's local +X). */
-function addWeights(group, spec, W, own) {
-  let tris = 0, draws = 0;
-  const wt = spec.weights;
-  if (wt && wt.mass > 0 && wt.kind !== 'none') {
-    const matLead = new THREE.MeshPhongMaterial({ color: 0x8d9299, shininess: 60, specular: 0x666666 });
-    own.materials.push(matLead);
-    const spots = wt.kind === 'lopsided' ? [[0, 1, 1]]
-      : wt.kind === 'wobble' ? [[0, 1, 0.5], [Math.PI, -1, 0.5]]
-        : Array.from({ length: 8 }, (_, i) => [i * Math.PI / 4, i % 2 ? 1 : -1, 1 / 8]);
-    for (const [ang, face, share] of spots) {
-      // a block of lead of the right volume (11.3 t per cubic metre), longer round the rim than it is thick
-      const k = Math.cbrt((wt.mass * share) / 11340 / (2.4 * 0.8));
-      const a = 2.4 * k, b = 0.8 * k, c = k;
-      const lump = new THREE.Mesh(new THREE.BoxGeometry(b, c, a), matLead);
-      const r = Math.max(b / 2, wt.radius - b / 2), y = face * Math.max(0, W * 0.5 * (spec.hasRim ? 0.62 : 0.3) - c / 2 + (spec.hasRim ? c * 0.6 : 0));
-      lump.position.set(Math.cos(ang) * r, y, -Math.sin(ang) * r);
-      lump.rotation.y = ang;
-      lump.name = 'weight'; lump.castShadow = true;
-      group.add(lump); tris += 12; draws++;
+// ---- lead on the wheel (1.39): curved, chamfered arcs of dark satin lead-zinc that follow the rim, all of them in one
+// indexed geometry and one draw call (they were up to eight plain boxes). Seated against the inside of the rim's barrel
+// (or round the inside of the crown on a bare tyre), never out past the tyre.
+//   lopsided  one ~70 degree arc on the outer face
+//   wobble    two ~55 degree arcs, opposite each other on opposite faces
+//   balanced  four ~45 degree arcs evenly round, on alternating faces
+const LEAD_DENSITY = 11340;                     // kg / m^3
+const LEAD_HEX = 0x596068;
+const SEC = [[1, 0.62], [0.62, 1], [-0.62, 1], [-1, 0.62], [-1, -0.62], [-0.62, -1], [0.62, -1], [1, -0.62]];   // chamfered box, (u, v) in half sizes
+
+/** Where the lead goes for this spec: [{ a0 (start angle), span, face (-1, 0, 1), r (centre radius), t (radial), w (axial), y }] or []. */
+export function weightArcs(spec, shape) {
+  const wt = spec && spec.weights;
+  if (!wt || !(wt.mass > 0) || wt.kind === 'none') return [];
+  const D = Math.PI / 180;
+  const plan = wt.kind === 'lopsided' ? [[0, 70, 1, 1]]
+    : wt.kind === 'wobble' ? [[0, 55, 1, 0.5], [180, 55, -1, 0.5]]
+      : [0, 90, 180, 270].map((c, i) => [c, 45, i % 2 ? -1 : 1, 0.25]);
+  const R = spec.outerRadius, ri = spec.innerRadius, sh = spec.sectionHeight;
+  const hasRim = !!spec.hasRim;
+  const halfIn = hasRim ? Math.max(0.01, (shape && shape.rimW ? shape.rimW : spec.rimWidth || spec.width * 0.7) / 2) : spec.width * 0.42;
+  const seat = hasRim ? ri * 0.955 : ri + sh * 0.62;                 // the surface it sits against (its outer face)
+  return plan.map(([c, deg, face, share]) => {
+    const span = deg * D, rMid = Math.max(0.02, seat - 0.02);
+    const area = (wt.mass * share / LEAD_DENSITY) / (rMid * span) * 1.18;   // (the chamfers and tapered ends lose a little)
+    let t = Math.sqrt(area / 2.2), w = 2.2 * t;
+    t = Math.min(t, hasRim ? ri * 0.28 : sh * 0.45);                    // never a lump that fills the wheel
+    w = Math.min(w, hasRim ? halfIn * 1.1 : spec.width * 0.55);
+    const r = Math.min(seat - t / 2, R - t / 2 - 0.002);                // (and never out past the tyre)
+    const y = face * Math.max(0, (hasRim ? halfIn * 0.62 : spec.width * 0.22) - w / 2 + (hasRim ? w * 0.35 : 0));
+    return { a0: c * D - span / 2, span, face, r, t, w, y: Math.max(-halfIn, Math.min(halfIn, y)) };
+  });
+}
+
+/** The arcs as one indexed BufferGeometry (position, normal, color, uv), wound outward. */
+export function weightGeometry(arcs) {
+  const pos = [], nor = [], uv = [], idx = [];
+  const lead = new THREE.Color(LEAD_HEX);
+  const STEPS_PER_RAD = 10;
+  const push = (x, y, z, nx, ny, nz, u, v) => { pos.push(x, y, z); nor.push(nx, ny, nz); uv.push(u, v); return pos.length / 3 - 1; };
+  // a triangle, turned so that its face points the way its vertices' normals do (outward)
+  const tri = (a, b, c) => {
+    const ax = pos[a * 3], ay = pos[a * 3 + 1], az = pos[a * 3 + 2];
+    const ux = pos[b * 3] - ax, uy = pos[b * 3 + 1] - ay, uz = pos[b * 3 + 2] - az;
+    const vx = pos[c * 3] - ax, vy = pos[c * 3 + 1] - ay, vz = pos[c * 3 + 2] - az;
+    const cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx;
+    const nx = nor[a * 3] + nor[b * 3] + nor[c * 3], ny = nor[a * 3 + 1] + nor[b * 3 + 1] + nor[c * 3 + 1], nz = nor[a * 3 + 2] + nor[b * 3 + 2] + nor[c * 3 + 2];
+    if (cx * nx + cy * ny + cz * nz >= 0) idx.push(a, b, c); else idx.push(a, c, b);
+  };
+  for (const A of arcs) {
+    const n = Math.max(6, Math.ceil(A.span * STEPS_PER_RAD * Math.max(1, A.r * 3)));
+    const rings = [];
+    for (let i = 0; i <= n; i++) {
+      const f = i / n, ang = A.a0 + A.span * f;
+      // tapered ends: thinner and a little narrower over the last sixth at each end, seat kept against the barrel
+      const e = Math.min(f, 1 - f) / 0.17, k = e >= 1 ? 1 : 0.45 + 0.55 * e * e * (3 - 2 * e);
+      const ht = A.t / 2 * k, hw = A.w / 2 * (0.82 + 0.18 * k), rc = A.r + (A.t / 2 - ht);
+      const ca = Math.cos(ang), sa = -Math.sin(ang);
+      const ring = [];
+      for (let j = 0; j < SEC.length; j++) {
+        const [su, sv] = SEC[j];
+        const ru = rc + su * ht, yy = A.y + sv * hw;
+        let nu = su / Math.max(1e-4, ht), nv = sv / Math.max(1e-4, hw);
+        const l = Math.hypot(nu, nv) || 1; nu /= l; nv /= l;
+        ring.push(push(ca * ru, yy, sa * ru, ca * nu, nv, sa * nu, f, j / SEC.length));
+      }
+      rings.push({ ring, ang, rc, ht, hw });
+    }
+    for (let i = 0; i < n; i++) for (let j = 0; j < SEC.length; j++) {
+      const j1 = (j + 1) % SEC.length, a = rings[i].ring[j], b = rings[i + 1].ring[j], c = rings[i + 1].ring[j1], d = rings[i].ring[j1];
+      tri(a, b, c); tri(a, c, d);
+    }
+    // the two end caps, flat, facing along the arc
+    for (const [R0, dir] of [[rings[0], -1], [rings[n], 1]]) {
+      const tx = -Math.sin(R0.ang) * dir, tz = -Math.cos(R0.ang) * dir;      // d/d(angle) of (cos a, -sin a), times dir
+      const ca = Math.cos(R0.ang), sa = -Math.sin(R0.ang);
+      const mid = push(ca * R0.rc, A.y, sa * R0.rc, tx, 0, tz, dir > 0 ? 1 : 0, 0.5);
+      const cap = SEC.map(([su, sv], j) => push(ca * (R0.rc + su * R0.ht), A.y + sv * R0.hw, sa * (R0.rc + su * R0.ht), tx, 0, tz, dir > 0 ? 1 : 0, j / SEC.length));
+      for (let j = 0; j < cap.length; j++) tri(mid, cap[j], cap[(j + 1) % cap.length]);
     }
   }
-  return { tris, draws };
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  const col = new Float32Array(pos.length);
+  for (let i = 0; i < col.length; i += 3) { col[i] = lead.r; col[i + 1] = lead.g; col[i + 2] = lead.b; }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeBoundingSphere();
+  return g;
+}
+
+function addWeights(group, spec, shape, own) {
+  const arcs = weightArcs(spec, shape);
+  if (!arcs.length) return { tris: 0, draws: 0 };
+  const geo = weightGeometry(arcs);
+  const mat = new THREE.MeshPhongMaterial({ color: 0xffffff, vertexColors: true, shininess: 28, specular: 0x3c4046 });   // dark satin lead-zinc
+  own.materials.push(mat);
+  const lead = new THREE.Mesh(geo, mat);
+  lead.name = 'weight'; lead.castShadow = true;
+  group.add(lead);
+  return { tris: geo.index.count / 3, draws: 1 };
 }
 
 /** The wheel from its glTF model (spec.model), or null if the model is not loaded. */
@@ -282,7 +363,7 @@ function modelWheel(spec) {
     rim.name = 'rim'; rim.castShadow = true;
     group.add(rim); tris += B.rim.count / 3; draws++;
   }
-  { const w = addWeights(group, spec, spec.width, own); tris += w.tris; draws += w.draws; }
+  { const w = addWeights(group, spec, { rimW: spec.rimWidth }, own); tris += w.tris; draws += w.draws; }
   group.userData.deform = { uniforms, ovalEnabled: !spec.hasRim };
   group.userData.own = own;
   group.userData.wheel = {

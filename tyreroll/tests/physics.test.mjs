@@ -75,7 +75,7 @@ test('catalogue: sizes parse, specs are sane, rim compatibility', () => {
       }
     }
   }
-  assert.ok(rimsFor('roadBike').every(r => r.id === 'bikeSpoked'));
+  assert.deepEqual(rimsFor('roadBike').map(r => r.id), ['bikeSpoked', 'bikeAlloy']);       // (1.39: bike wheels only)
   assert.ok(!rimsFor('car').some(r => r.id === 'bikeSpoked'));
   const car = carSpec();
   assert.ok(car.radialStiffness > 1.5e5 && car.radialStiffness < 3.2e5, `car k=${car.radialStiffness}`);

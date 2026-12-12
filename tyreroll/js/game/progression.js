@@ -26,7 +26,8 @@ export const OLD_PROG_KEYS = Object.freeze(['tyreroll.progress.v1']);
 // One entry for every tyre family in data/tyres.js, plus the whitewall preset (a car tyre with a look of its own).
 // sizeIndex: which of the family's sizes the shed tyre is, unless the player picks another (Release Phase 1: size 0 for
 // every tyre made the Off-Road Mudder a 4 kg mower wheel and the Aircraft Tyre a Cessna nosewheel). Left out: 0.
-// The mudder stays an 'atv' (quad rear 25x10-12) so wheel_monster_mudder.glb still draws it.
+// The mudder stays an 'atv' (quad rear 25x10-12) so wheel_monster_mudder.glb still draws it. 1.39: the earthmover is
+// size 2 (29.5R25, 624 kg) now that 20.5R25 leads its list, so it weighs what it did.
 export const SHED_TYRES = Object.freeze([
   { id: 'roadRadial', name: 'Ute Radial', tyreId: 'car', rimId: 'alloy', sizeIndex: 1, price: 0, perk: 'The all-rounder: rolls true and keeps going.' },
   { id: 'tractorLug', name: 'Tractor Tyre', tyreId: 'tractorRear', rimId: 'tractorSteel', sizeIndex: 1, price: 0, perk: 'Huge and heavy: flattens fences, ignores sheep.' },
@@ -37,19 +38,20 @@ export const SHED_TYRES = Object.freeze([
   { id: 'bmx', name: 'BMX Knobbly', tyreId: 'bmx', rimId: 'bikeSpoked', price: 0, perk: 'Light: big air off every kicker.' },
   { id: 'mtb', name: 'Mountain Bike', tyreId: 'mtb', rimId: 'bikeSpoked', sizeIndex: 0, price: 0, perk: 'Big knobbly 29er: grips a rough slope.' },
   { id: 'dirtBike', name: 'Dirt Bike', tyreId: 'motoDirt', rimId: 'motoWire', price: 0, perk: 'Knobbly grip that digs into a slope.' },
-  { id: 'whitewall', name: 'Whitewall Cruiser', tyreId: 'car', rimId: 'chrome', sizeIndex: 1, look: { wall: 'wall.whitewall', pattern: 'pattern.whitewall' }, price: 0, perk: 'Chrome and whitewalls: a Sunday cruise, with style.' },
+  { id: 'whitewall', name: 'Whitewall Cruiser', tyreId: 'car', rimId: 'chrome', sizeIndex: 1, look: { wall: 'wall.whitewall' }, price: 0, perk: 'Chrome and whitewalls: a Sunday cruise, with style.' },
   { id: 'vanTyre', name: 'Van Tyre', tyreId: 'van', rimId: 'steel', price: 0, perk: 'A heavy road tyre that shrugs off bumps.' },
-  { id: 'mudder', name: 'Off-Road Mudder', tyreId: 'atv', rimId: 'steel', sizeIndex: 3, price: 0, perk: 'Fat and soft: claws through mud and paddies.' },
+  { id: 'mudder', name: 'Off-Road Mudder', tyreId: 'atv', rimId: 'steel', sizeIndex: 1, price: 0, perk: 'Fat and soft: claws through mud and paddies.' },
   { id: 'scooter', name: 'Scooter Tyre', tyreId: 'motoRoad', rimId: 'motoCast', price: 0, perk: 'Nimble: leans hard and curves round.' },
   { id: 'forklift', name: 'Solid Forklift', tyreId: 'forklift', rimId: 'steel', sizeIndex: 2, price: 0, perk: 'No air at all: hits like a brick.' },
   { id: 'truckTyre', name: 'Heavy Truck', tyreId: 'truck', rimId: 'truckSteel', price: 0, perk: 'Momentum for days: nothing stops it.' },
   { id: 'roadBike', name: 'Road Bike', tyreId: 'roadBike', rimId: 'bikeSpoked', price: 0, perk: 'Thin and fast, and it falls over a lot.' },
   { id: 'aircraft', name: 'Aircraft Tyre', tyreId: 'aircraft', rimId: 'aircraftAlloy', sizeIndex: 2, price: 0, perk: 'Built for landing at 250 km/h.' },
-  { id: 'earthmover', name: 'Earthmover', tyreId: 'earthmover', rimId: 'tractorSteel', sizeIndex: 1, price: 0, perk: 'Taller than a ute. Mind the woolshed.' },
+  { id: 'earthmover', name: 'Earthmover', tyreId: 'earthmover', rimId: 'tractorSteel', sizeIndex: 2, price: 0, perk: 'Taller than a ute. Mind the woolshed.' },
   { id: 'dumpTruck', name: 'Dump Truck', tyreId: 'dumpTruck', rimId: 'tractorSteel', sizeIndex: 1, price: 0, perk: 'The biggest wheel on the farm.' },
 ]);
 /** Every rim, the bare tyre ('none') included: all free. */
-export const RIM_PRICES = Object.freeze({ none: 0, steel: 0, alloy: 0, chrome: 0, bikeSpoked: 0, motoWire: 0, motoCast: 0, truckSteel: 0, aircraftAlloy: 0, tractorSteel: 0, wood: 0 });
+export const RIM_PRICES = Object.freeze({ none: 0, steel: 0, alloy: 0, chrome: 0, bikeSpoked: 0, motoWire: 0, motoCast: 0, truckSteel: 0, aircraftAlloy: 0, tractorSteel: 0,
+  bikeAlloy: 0, truckAlloy: 0, otrHeavy: 0 });     // (1.39: no wooden cart wheel; an old save's 'wood' is dropped on load)
 export const MEDALS = Object.freeze(['bronze', 'silver', 'gold']);
 
 // ------------------------------------------------------------------ the state

@@ -130,15 +130,15 @@ export const TYRES = [
     ],
   },
   {
-    id: 'atv', preferredRim: 'steel', name: 'Quad / ride-on mower tyre', category: 'other', family: 'small',
-    description: 'Balloon tyres off the farm quad and the ride-on. Soft as a pillow, about 5 psi.',
+    // (1.39: every size the same knobbly quad / UTV mudder, so S / M / L only scales it; no mower turf tyres)
+    id: 'atv', preferredRim: 'steel', name: 'Quad / UTV mudder tyre', category: 'other', family: 'atv',
+    description: 'Knobbly balloon tyres off the farm quad and the side-by-side. Soft as a pillow, about 5 psi.',
     blurb: 'Squishy balloon', crr: 0.018, mu: 0.95, restitution: 0.45, rimWidthFactor: 0.8, shoulder: 0.4,
     pattern: 'lug', tread: 'atv', tyreColor: 0x1f1f21, sidewallColor: 0x2b2b2b,
     sizes: [
-      { code: '15x6.00-6', label: 'Mower front 15x6.00-6', mass: 1.8, pressureKPa: 100, pattern: 'road', tread: 'turf', rimColor: 0xe4dfcc },
-      { code: '18x8.50-8', label: 'Mower rear 18x8.50-8', mass: 3.2, pressureKPa: 100, pattern: 'block', tread: 'turf', rimColor: 0xe4dfcc },
-      { code: '25x8-12', label: 'Quad front 25x8-12', mass: 7.0, pressureKPa: 35 },
+      { code: '22x8-10', label: 'Quad 22x8-10', mass: 5.4, pressureKPa: 35 },
       { code: '25x10-12', label: 'Quad rear 25x10-12', mass: 8.6, pressureKPa: 35 },
+      { code: '28x12-14', label: 'UTV 28x12-14', mass: 12.5, pressureKPa: 40 },
     ],
   },
   {
@@ -164,13 +164,13 @@ export const TYRES = [
   },
   {
     id: 'car', preferredRim: 'alloy', name: 'Car tyre', category: 'car', family: 'car',
-    description: 'Everyday car tyre, from a little hatchback up to a 4x4 mud-terrain off the farm ute.',
+    description: 'Everyday road radial, from a little hatchback up to a big ute.',
     blurb: 'The classic', crr: 0.010, mu: 1.0, restitution: 0.65, rimWidthFactor: 0.8, shoulder: 0.3,
     pattern: 'road', tyreColor: 0x1b1b1d, sidewallColor: 0x2c2c2e,
     sizes: [
       { code: '175/65R14', label: '175/65R14', mass: 6.7, pressureKPa: 220 },
       { code: '205/55R16', label: '205/55R16', mass: 8.6, pressureKPa: 230 },
-      { code: '265/70R17', label: '265/70R17 mud-terrain', mass: 23.5, pressureKPa: 240, pattern: 'block', crr: 0.014, sidewallColor: 0xe6e6e0 },
+      { code: '235/50R18', label: '235/50R18', mass: 11.2, pressureKPa: 240 },
     ],
   },
   {
@@ -208,13 +208,13 @@ export const TYRES = [
   },
   {
     id: 'tractorFront', preferredRim: 'tractorSteel', name: 'Tractor front tyre', category: 'tractor', family: 'ag',
-    description: 'Steering tyre off the front of the tractor, from the old ribbed Fergie type to a modern lugged one.',
-    blurb: 'Lugged and lumpy', crr: 0.02, mu: 0.9, restitution: 0.48, rimWidthFactor: 0.8, shoulder: 0.35, rimDuty: 0.9,
-    pattern: 'lug', tyreColor: 0x202022, sidewallColor: 0x2b2b2b,
+    description: 'Three-rib steering tyre off the front of the tractor. Every size the same ribbed Fergie type.',
+    blurb: 'Ribbed and stubborn', crr: 0.02, mu: 0.9, restitution: 0.48, rimWidthFactor: 0.8, shoulder: 0.35, rimDuty: 0.9,
+    pattern: 'road', tread: 'triRib', tyreColor: 0x202022, sidewallColor: 0x2b2b2b,
     sizes: [
-      { code: '7.50-16', label: '7.50-16 ribbed', mass: 18, pressureKPa: 250, aspect: 1.0, pattern: 'road', tread: 'triRib' },
-      { code: '11.2R24', label: '11.2R24', mass: 45, pressureKPa: 160, aspect: 0.89 },
-      { code: '380/70R24', label: '380/70R24', mass: 70, pressureKPa: 120 },
+      { code: '6.00-16', label: '6.00-16 ribbed', mass: 14, pressureKPa: 250, aspect: 1.0 },
+      { code: '7.50-16', label: '7.50-16 ribbed', mass: 18, pressureKPa: 250, aspect: 1.0 },
+      { code: '10.00-16', label: '10.00-16 ribbed', mass: 29, pressureKPa: 240, aspect: 0.95 },
     ],
   },
   {
@@ -223,9 +223,9 @@ export const TYRES = [
     blurb: 'Absolute unit', crr: 0.015, mu: 0.9, restitution: 0.42, rimWidthFactor: 0.85, shoulder: 0.3, rimDuty: 3.0,
     pattern: 'block', tread: 'loader', tyreColor: 0x232325, sidewallColor: 0x2e2e2e,
     sizes: [
+      { code: '20.5R25', label: '20.5R25 loader', mass: 310, pressureKPa: 450, aspect: 0.83 },
       { code: '23.5R25', label: '23.5R25 loader', mass: 410, pressureKPa: 450, aspect: 0.83 },
       { code: '29.5R25', label: '29.5R25 loader', mass: 624, pressureKPa: 450, aspect: 0.83 },
-      { code: '40.00R57', label: '40.00R57 haul truck', mass: 3900, pressureKPa: 700, aspect: 1.04, tread: 'rock' },
     ],
   },
   {
@@ -253,13 +253,13 @@ export const TYRES = [
     ],
   },
   {
-    // Drag racing tyres: wrinkle-wall slicks run at 0.4-0.8 bar, and the skinny "front runners" that go with them.
+    // Drag racing tyres: wrinkle-wall slicks run at 0.4-0.8 bar (1.39: slicks only, no skinny front runner).
     id: 'dragSlick', preferredRim: 'alloy', name: 'Drag slick', category: 'car', family: 'car',
     description: 'Soft, sticky wrinkle-wall slick off a drag car, run nearly flat. Grips like glue and bounces like a beanbag.',
     blurb: 'Sticky and dead soft', crr: 0.02, mu: 1.2, restitution: 0.5, rimWidthFactor: 0.8, shoulder: 0.35,
     pattern: 'slick', tyreColor: 0x19191b, sidewallColor: 0xe8e2d0,
     sizes: [
-      { code: '26x4.5-15', label: '26x4.5-15 front runner', mass: 4.6, pressureKPa: 240, crr: 0.01, mu: 1.0, tread: 'runner' },
+      { code: '26x8.5-15', label: '26x8.5-15 slick', mass: 7.4, pressureKPa: 90 },
       { code: '28x10.5-15', label: '28x10.5-15 slick', mass: 9.8, pressureKPa: 80 },
       { code: '33x16-15', label: '33x16-15 big slick', mass: 17, pressureKPa: 55 },
       { code: '36x17.5-16', label: '36x17.5-16 top fuel', mass: 23, pressureKPa: 48 },
@@ -289,17 +289,17 @@ export const TYRES = [
 export const RIMS = [
   { id: 'none', name: 'No rim', description: 'Just the tyre. Floppy, unpressurised and unpredictable.', style: 'none', families: [] },
   {
-    id: 'steel', name: 'Pressed steel', style: 'steel', families: ['car', 'small'], density: RHO_STEEL,
+    id: 'steel', name: 'Pressed steel', style: 'steel', families: ['car', 'small', 'atv'], density: RHO_STEEL,
     description: 'Plain black pressed-steel wheel. Heavy, cheap, indestructible.',
     ref: { D: 16 * IN, W: 6.5 * IN, mass: 9.5 }, split: { barrel: 0.6, disc: 0.4 }, color: 0x2b2d30,
   },
   {
-    id: 'alloy', name: 'Cast alloy', style: 'alloy5', families: ['car', 'small'], density: RHO_ALU,
+    id: 'alloy', name: 'Cast alloy', style: 'alloy5', families: ['car', 'atv'], density: RHO_ALU,
     description: 'Five-spoke cast aluminium. Lighter than steel, shinier than steel.',
     ref: { D: 16 * IN, W: 7 * IN, mass: 8.5 }, split: { barrel: 0.55, disc: 0.45 }, color: 0xb9bfc6, spokeCount: 5,
   },
   {
-    id: 'chrome', name: 'Chrome mag', style: 'chrome', families: ['car', 'moto', 'truck'], density: RHO_STEEL * 0.5 + RHO_ALU * 0.5,
+    id: 'chrome', name: 'Chrome mag', style: 'chrome', families: ['car'], density: RHO_STEEL * 0.5 + RHO_ALU * 0.5,
     description: 'Deep-dish chrome bling. Heavy plating, heavy wallet, very shiny.',
     ref: { D: 16 * IN, W: 7 * IN, mass: 11.5 }, split: { barrel: 0.6, disc: 0.4 }, color: 0xe9eef2, spokeCount: 6,
   },
@@ -308,6 +308,11 @@ export const RIMS = [
     description: 'Aluminium rim, 32 steel spokes and a hub. Light and springy.',
     ref: { D: 0.622, W: 0.019, mass: 0.45 }, hubMass: 0.25, spokeMassPerM: 0.018, spokeCount: 32,
     split: { barrel: 1, disc: 0 }, color: 0xaeb3b8,
+  },
+  {
+    id: 'bikeAlloy', name: 'Aero alloy bike wheel', style: 'alloy5', families: ['bike'], density: RHO_ALU,
+    description: 'Deep aero rim with five fat alloy spokes. Stiff, fast and a bit loud.',
+    ref: { D: 0.622, W: 0.021, mass: 0.65 }, split: { barrel: 0.6, disc: 0.4 }, color: 0x333840, spokeCount: 5,
   },
   {
     id: 'motoWire', name: 'Wire-spoked moto wheel', style: 'wire', families: ['moto'], density: RHO_ALU,
@@ -326,6 +331,11 @@ export const RIMS = [
     ref: { D: 22.5 * IN, W: 8.25 * IN, mass: 36 }, split: { barrel: 0.6, disc: 0.4 }, color: 0xd9d9d6,
   },
   {
+    id: 'truckAlloy', name: 'Forged alloy truck wheel', style: 'truck', families: ['truck'], density: RHO_ALU,
+    description: 'Polished forged aluminium 22.5 inch truck wheel. Fourteen kilos lighter than steel.',
+    ref: { D: 22.5 * IN, W: 8.25 * IN, mass: 22 }, split: { barrel: 0.6, disc: 0.4 }, color: 0xe6ebf0,
+  },
+  {
     id: 'aircraftAlloy', name: 'Forged aircraft wheel', style: 'aircraft', families: ['aircraft'], density: RHO_ALU,
     description: 'Two forged alloy halves bolted together around the tyre. Light for its size and brutally strong.',
     ref: { D: 21 * IN, W: 12 * IN, mass: 34 }, split: { barrel: 0.55, disc: 0.45 }, color: 0xe2dfd2,
@@ -336,7 +346,13 @@ export const RIMS = [
     ref: { D: 38 * IN, W: 15 * IN, mass: 110 }, split: { barrel: 0.65, disc: 0.35 }, color: 0xc8a62a,
   },
   {
-    id: 'wood', name: 'Wooden cart wheel', style: 'wood', families: ['small', 'ag'], density: RHO_WOOD,
+    id: 'otrHeavy', name: 'Heavy quarry steel rim', style: 'tractor', families: ['ag', 'otr'], density: RHO_STEEL,
+    description: 'Multi-piece quarry rim with a lock ring, in gunmetal. Heavier than the farm one.',
+    ref: { D: 38 * IN, W: 15 * IN, mass: 128 }, split: { barrel: 0.6, disc: 0.4 }, color: 0x3a3f45,
+  },
+  {
+    // (1.39: no longer offered on any tyre; kept so an old save or a test can still build one)
+    id: 'wood', name: 'Wooden cart wheel', style: 'wood', families: [], density: RHO_WOOD,
     description: 'Hand-made wooden wheel from the old dray. Not airtight, so the tyre is just along for the ride.',
     ref: { D: 0.9, W: 0.08, mass: 22 }, hubMass: 0, split: { barrel: 0.55, disc: 0, spokes: 0.25, hub: 0.2 },
     color: 0x8a5a2b, spokeCount: 12, airtight: false,
@@ -355,19 +371,27 @@ const CONSTRUCTION = {
 const TYRE_BY_ID = Object.assign(Object.create(null), Object.fromEntries(TYRES.map(t => [t.id, t])));
 const RIM_BY_ID = Object.assign(Object.create(null), Object.fromEntries(RIMS.map(r => [r.id, r])));
 
-/** Rims (objects) that fit this tyre type, excluding 'none'; the usual fitment first. */
+/**
+ * Rims (objects) that fit this tyre type, excluding 'none'; the usual fitment first. Only what that kind of vehicle
+ * really runs (1.39): bikes spoked or aero alloy; motorbikes wire or cast; cars steel, alloy or chrome; the quad mudder
+ * steel or alloy; a barrow or forklift pressed steel; trucks steel or forged alloy; tractors and quarry tyres the farm
+ * or quarry steel rim; aircraft the forged wheel. No wooden cart wheel on anything.
+ */
 export function rimsFor(tyreId) {
   const t = TYRE_BY_ID[tyreId];
   if (!t) return [];
-  const list = RIMS.filter(r => {
-    if (r.id === 'none') return false;
-    if (t.solid) return r.id === 'steel' || r.id === 'tractorSteel';
-    if (r.id === 'wood' && t.id === 'kidsBike') return true;   // the silly option
-    return r.families.includes(t.family);
-  });
-  // the usual fitment first (menus default to the first entry), novelty rims last
-  const rank = r => (r.id === t.preferredRim ? 0 : r.id === 'chrome' ? 2 : r.id === 'wood' ? 3 : 1);
+  const list = RIMS.filter(r => r.id !== 'none' && r.families.includes(t.family));
+  // the usual fitment first (menus default to the first entry), the flashy ones last
+  const rank = r => (r.id === t.preferredRim ? 0 : r.id === 'chrome' ? 2 : 1);
   return list.sort((x, y) => rank(x) - rank(y));
+}
+
+/** Does this rim go on this tyre (one of rimsFor, or no rim on a tyre that has air)? */
+export function rimFits(tyreId, rimId) {
+  const t = TYRE_BY_ID[tyreId];
+  if (!t) return false;
+  if (rimId === 'none') return !t.solid;
+  return rimsFor(tyreId).some(r => r.id === rimId);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -677,7 +701,7 @@ export const GARAGE_WHEEL_MODELS = Object.freeze({
  * Which model a shed tyre is drawn with, and the look's colours on it: { id, tread, wall, rim } (sRGB hexes or null),
  * or null for the built-in wheel. items: data/cosmetics.js lookItems(look), the look worn; own: the shed tyre's own
  * look ({ slot: id }: the Whitewall's whitewalls are the model's own). A bought tread pattern or moulded words cannot
- * go on a model, so with one of those on, the built-in wheel (which can show them) is used.
+ * go on a model, so with them on, the built-in wheel (which can show them) is used.
  */
 export function wheelModelFor(shedId, rimId, items = null, own = null) {
   const e = Object.hasOwn(GARAGE_WHEEL_MODELS, shedId) ? GARAGE_WHEEL_MODELS[shedId] : null;
@@ -686,8 +710,7 @@ export function wheelModelFor(shedId, rimId, items = null, own = null) {
     const c = items && items[slot];
     return c && c.key !== 'stock' && !(own && own[slot] === c.id) ? c : null;
   };
-  const pattern = worn('pattern'), words = worn('words');
-  if ((pattern && pattern.art) || words) return null;
+  if (worn('words')) return null;               // (moulded words cannot go on a model; 1.39: no tread slot any more)
   const hex = (slot) => { const c = worn(slot); return c && Number.isFinite(c.hex) ? c.hex : null; };
   return { id: e.model, tread: hex('tread'), wall: hex('wall'), rim: hex('rim') };
 }

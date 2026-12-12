@@ -3,10 +3,11 @@
 //   top left    ← Back, the tyre's name over three little bars (Speed, Bounce, Smash: no numbers), and its size as a
 //               tier (S / M / L / XL) that a tap steps to the next size
 //   top right   the Lug-Nut pill (a tap opens Paint; not in two-player)
-//   bottom      the dock: the four benches (Tyre, Rim, Feel, Paint), the size tiers and the amber Done →, over one row
-//               for the open bench: every tyre in one strip; the rims; Air Soft / Stock / Hard and Balance True / Lumpy
-//               / Wild; or the look slots (in the head, in the sizes' place) and their swatches. A look tried on and not owned gets a Buy bar above
-//               the dock.
+//   bottom      the dock: the five benches (Tyre, Rim, Air, Weights, Paint), the size tiers (on the Tyre bench only:
+//               they size the tyre, never the rim) and the amber Done →, over one row for the open bench: every tyre in
+//               one strip; the rims; Air Soft / Stock / Hard; Weights None / Balanced / Lopsided / Wobbly and Light /
+//               Heavy / Max; or the look slots (in the head, in the sizes' place) and their swatches. A look tried on
+//               and not owned gets a Buy bar above the dock.
 // No tyre code (205/55R16) is ever button text: it is in the size's aria-label and title only. It owns no game state:
 // render(model) draws game/shedBench.js shedModel(); every tap goes back through on.onShedPick(kind, value) (shedApply
 // in main.js); Back and Done call on.onShedClose(). Touches on the open woolshed go through to the wheel (it spins).
@@ -17,6 +18,7 @@
 
 import { el, tyreIcon } from './dom.js';
 import { BADGE_ART } from './art.js';
+import { SHED_TABS } from '../game/shedBench.js';
 
 const cssHex = (hex) => '#' + (hex >>> 0).toString(16).padStart(6, '0').slice(-6);
 const nz = (n) => Math.round(n || 0).toLocaleString('en-NZ');
@@ -68,7 +70,7 @@ export class ShedPanel {
     // ---- the dock: its head (benches, sizes, Done) and one strip for the open bench ----
     this.tabBtns = {};
     this.tabBar = el('div.sh-shd-tabs', { role: 'tablist', 'aria-label': 'Tyre Shed benches' });
-    for (const [id, label] of [['tyre', 'Tyre'], ['rim', 'Rim'], ['feel', 'Feel'], ['shop', 'Paint']]) {
+    for (const { id, label } of SHED_TABS) {
       this.tabBtns[id] = btn('sh-shd-tab', el('span', { text: label }), () => pick('tab', id), { role: 'tab', 'aria-selected': 'false', 'data-tab': id, 'aria-controls': `sh-shd-${id}` });
       this.tabBar.appendChild(this.tabBtns[id]);
     }
@@ -83,17 +85,21 @@ export class ShedPanel {
     this.tyreStrip = el('div.sh-shd-strip.sh-shd-tyres', { role: 'radiogroup', 'aria-label': 'Tyre' });
     // Rim
     this.rimStrip = el('div.sh-shd-strip.sh-shd-rims', { role: 'radiogroup', 'aria-label': 'Rim' });
-    // Feel: Air and Balance, three stops each
+    // Air: three stops (locked, with the reason, when there is no air)
     this.airSeg = el('div.sh-shd-seg', { role: 'radiogroup', 'aria-label': 'Air' });
     this.airTag = el('span.sh-shd-offtag', { hidden: true });
-    this.balSeg = el('div.sh-shd-seg', { role: 'radiogroup', 'aria-label': 'Balance' });
-    this.feelRow = el('div.sh-shd-strip.sh-shd-feel', {},
-      el('span.sh-shd-group', {}, el('span.sh-shd-k', { text: 'Air' }), this.airSeg, this.airTag),
-      el('span.sh-shd-group', {}, el('span.sh-shd-k', { text: 'Balance' }), this.balSeg));
+    this.airRow = el('div.sh-shd-strip.sh-shd-feel.sh-shd-air', {},
+      el('span.sh-shd-group', {}, el('span.sh-shd-k', { text: 'Air' }), this.airSeg, this.airTag));
+    // Weights: the lead (None / Balanced / Lopsided / Wobbly) and how much of it (Light / Heavy / Max, off with None)
+    this.kindSeg = el('div.sh-shd-seg', { role: 'radiogroup', 'aria-label': 'Weights' });
+    this.amtSeg = el('div.sh-shd-seg', { role: 'radiogroup', 'aria-label': 'How much lead' });
+    // (no visible labels: the bench is called Weights, and "Size" read as the tyre's size)
+    this.leadRow = el('div.sh-shd-strip.sh-shd-feel.sh-shd-lead', {},
+      el('span.sh-shd-group', {}, this.kindSeg), el('span.sh-shd-group', {}, this.amtSeg));
     // Paint: the swatches of the slot open (the slots are in the head)
     this.swatchStrip = el('div.sh-shd-strip.sh-shd-swatches', { role: 'radiogroup', 'aria-label': 'Looks' });
     this.paintBox = el('div.sh-shd-paint', {}, this.swatchStrip);
-    for (const [id, node] of [['tyre', this.tyreStrip], ['rim', this.rimStrip], ['feel', this.feelRow], ['shop', this.paintBox]]) {
+    for (const [id, node] of [['tyre', this.tyreStrip], ['rim', this.rimStrip], ['air', this.airRow], ['lead', this.leadRow], ['shop', this.paintBox]]) {
       node.setAttribute('id', `sh-shd-${id}`); node.setAttribute('role', node.getAttribute('role') || 'tabpanel');
       this.strips[id] = node;
     }
@@ -179,15 +185,16 @@ export class ShedPanel {
     this.sizeBtn.firstChild.textContent = m.sizeShort;
     this.sizeBtn.disabled = m.sizes.length < 2;
     this.sizeBtn.title = m.sizeLabel;
-    this.sizeBtn.setAttribute('aria-label', m.sizes.length < 2 ? `Size ${m.sizeShort} (${m.sizeLabel}): the only size` : `Size ${m.sizeShort} (${m.sizeLabel}): tap for the next size`);
+    this.sizeBtn.setAttribute('aria-label', m.sizes.length < 2 ? `Tyre size ${m.sizeShort} (${m.sizeLabel}): the only size` : `Tyre size ${m.sizeShort} (${m.sizeLabel}): tap for the next size`);
     this.coinNum.textContent = coinShort(m.shop.coins);
     this.lugBtn.hidden = !!m.mp;
     this.backBtn.hidden = !!m.mp;          // (two players: Done says the next step; the phone's Back still works)
     this.lugBtn.setAttribute('aria-label', `${nz(m.shop.coins)} Lug-Nuts: open Paint`);
     // the head: sizes and Done
     this._sync(this.sizeRow, m.sizes.map((s) => `${s.i}:${s.short}:${s.label}`).join('|'), () => m.sizes.map((s) => this._btn('sh-shd-sz', el('span', { text: s.short }),
-      () => this._pick('size', s.i), { role: 'radio', 'aria-checked': 'false', 'data-id': String(s.i), 'aria-label': `Size ${s.short} (${s.label})`, title: s.label })), m.sizes);
-    this.sizeRow.hidden = m.sizes.length < 2 || m.tab === 'shop';     // (in Paint the size is still the tier button up top)
+      () => this._pick('size', s.i), { role: 'radio', 'aria-checked': 'false', 'data-id': String(s.i), 'aria-label': `Tyre size ${s.short} (${s.label})`, title: s.label })), m.sizes);
+    // (1.39) only on the Tyre bench: on Rim they read as the rim's size. The tier up top sizes the tyre from any bench.
+    this.sizeRow.hidden = m.sizes.length < 2 || m.tab !== 'tyre';
     this.doneBtn.firstChild.textContent = m.done;
     this.doneBtn.setAttribute('aria-label', m.done.replace(' →', ''));
     // Tyre: every tyre
@@ -197,7 +204,7 @@ export class ShedPanel {
     // Rim
     this._sync(this.rimStrip, m.rims.map((r) => r.id).join(), () => m.rims.map((r) => this._btn('sh-shd-item.sh-shd-rim', el('span', { text: r.name }),
       () => this._pick('rim', r.id), { role: 'radio', 'aria-checked': 'false', 'data-id': r.id })), m.rims);
-    // Feel
+    // Air
     const airOff = !!m.offReason;
     this._sync(this.airSeg, 'air', () => m.airStops.map((a) => this._btn('sh-shd-stop', el('span', { text: a.label }), () => this._pick('airStop', a.id),
       { role: 'radio', 'aria-checked': 'false', 'data-id': a.id })), m.airStops);
@@ -205,8 +212,14 @@ export class ShedPanel {
     this.airSeg.classList.toggle('is-off', airOff);
     this.airTag.hidden = !airOff;
     this.airTag.textContent = m.offReason || '';
-    this._sync(this.balSeg, 'bal', () => m.balanceStops.map((b) => this._btn('sh-shd-stop', el('span', { text: b.label }), () => this._pick('balanceStop', b.id),
-      { role: 'radio', 'aria-checked': 'false', 'data-id': b.id })), m.balanceStops);
+    // Weights
+    this._sync(this.kindSeg, 'kind', () => m.weights.map((k) => this._btn('sh-shd-stop', el('span', { text: k.label }), () => this._pick('weight', k.id),
+      { role: 'radio', 'aria-checked': 'false', 'data-id': k.id, title: k.tip })), m.weights);
+    this._sync(this.amtSeg, 'amt', () => m.amounts.map((a) => this._btn('sh-shd-stop', el('span', { text: a.label }), () => this._pick('amount', a.v),
+      { role: 'radio', 'aria-checked': 'false', 'data-id': String(a.v) })), m.amounts);
+    const noLead = m.amounts.length > 0 && m.amounts.every((a) => a.off);
+    for (const b of Array.from(this.amtSeg.children)) { b.setAttribute('aria-disabled', String(noLead)); b.setAttribute('aria-label', noLead ? `${b.textContent}: pick some lead first` : b.textContent); }
+    this.amtSeg.classList.toggle('is-off', noLead);
     // Paint (only while it is the open bench)
     const sh = m.shop;
     this.buyBar.hidden = !sh.buy || m.tab !== 'shop';

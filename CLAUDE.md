@@ -87,6 +87,10 @@ Keep this file short. Detail lives in the skills under `.claude/skills/` and in
     least 4.5:1 over the 3D scene; nothing important under the safe-area insets or in
     the left/right edge strips where Android's back gesture lives. Never colour alone.
 21. Animate only `transform` and `opacity` in the HTML layer.
+21a. Screen sizes to design and check for (the user's call, 2026-12-12): the user's phone, 1080 x 2392 real pixels.
+     The layout works in CSS px, so at Android's usual scale of about 2.6 that is about 412 x 915 CSS px in portrait and
+     915 x 412 in landscape (the scale is not measured, and it changes with Android's Display size setting). Also check
+     390 x 844. Do not tune or test for 360 px or smaller screens.
 
 **Listening and maps (the user's rules, 2026-12-10)**
 

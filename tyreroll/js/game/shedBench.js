@@ -5,7 +5,7 @@
 //   SHED_CATEGORIES, categoryOf(family)          the Tyre bench's filter chips (Bike .. Other)
 //   shedTyresIn(cat) / shedCategories()           the Shed tyres of a kind, and the kinds that have any
 //   sizesOf(shedTyre) / rimChoicesFor(shedTyre)   its family's sizes; "No rim" (air-filled tyres) and the rims that fit
-//   WEIGHT_KINDS / WEIGHT_AMOUNTS                 the Lead bench's chips
+//   WEIGHT_KINDS / WEIGHT_AMOUNTS                 the Weights bench: None / Balanced / Lopsided / Wobbly, Light / Heavy / Max
 //   hillOMeter(spec) / telemetry(spec)            the 7-bar spec sheet: Bounce, Size, Roll, Width, Heft, Weight, Air
 //   shownLook(walletLook, shedTyre, trying)       the look on the Shed wheel: what is worn, the tyre's own, a try-on
 //   shedModel(ctx) -> the panel's model           ctx: { prog, picks, view, wallet, specFor, mp }
@@ -26,11 +26,14 @@ import { SLOTS, TIERS, itemsFor, cosmeticById, priceOf } from '../data/cosmetics
 // (Phase 8, the Floating Glass Shed) four benches in the dock: Tyre, Rim, Feel (the air and the balance together) and
 // Paint (the looks for Lug-Nuts)
 export const SHED_TABS = Object.freeze([
-  { id: 'tyre', label: 'Tyre' }, { id: 'rim', label: 'Rim' }, { id: 'feel', label: 'Feel' }, { id: 'shop', label: 'Paint' },
+  { id: 'tyre', label: 'Tyre' }, { id: 'rim', label: 'Rim' }, { id: 'air', label: 'Air' }, { id: 'lead', label: 'Weights' },
+  { id: 'shop', label: 'Paint' },
 ]);
-/** Older names for the benches: Air and Lead (and 1.35's 'weights') are Feel now; the Lug-Nut pill's 'look' is Paint. */
+/** Other names for the benches: 1.38's 'feel' is Air (1.39 split it again); 'weights' is Weights (lead); the Lug-Nut
+ *  pill's 'look' and 'paint' are Paint. */
 export function shedTabId(id) {
-  if (id === 'air' || id === 'lead' || id === 'weights' || id === 'feel') return 'feel';
+  if (id === 'feel' || id === 'air') return 'air';
+  if (id === 'weights' || id === 'lead') return 'lead';
   if (id === 'look' || id === 'looks' || id === 'paint' || id === 'shop') return 'shop';
   return SHED_TABS.some((t) => t.id === id) ? id : 'tyre';
 }
@@ -120,7 +123,7 @@ export const WEIGHT_KINDS = Object.freeze([
   { id: 'lopsided', label: 'Lopsided', tip: 'One lump of lead: it gallops' },
   { id: 'wobble', label: 'Wobbly', tip: 'Two lumps on opposite sides: it shimmies' },
 ]);
-export const WEIGHT_AMOUNTS = Object.freeze([{ v: 0.05, label: 'A bit' }, { v: 0.2, label: 'Heaps' }, { v: 0.5, label: 'Ridiculous' }]);
+export const WEIGHT_AMOUNTS = Object.freeze([{ v: 0.05, label: 'Light' }, { v: 0.2, label: 'Heavy' }, { v: 0.5, label: 'Max' }]);
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const fmt1 = (v) => (Math.round(v * 10) / 10).toString();
@@ -223,13 +226,15 @@ export function shedModel(ctx) {
   const air = range ? psi.read : spec && spec.solid ? 'Solid' : 'No air';
   const fun = spec ? hillOMeter(spec, (spec.airPressureKPa || 0) > 0 || !!spec.solid) : { roll: 0, bounce: 0, heft: 0 };
   const airOn = airStopOf(picks.psi), balOn = balanceStopOf(picks.weightKind);
+  const amount = WEIGHT_AMOUNTS.find((a) => a.v === picks.weightAmount);
+  const leadRead = kind.id === 'none' ? 'None' : `${kind.label} · ${amount ? amount.label : ''}`;
   const order = SHED_CATEGORIES.map((c) => c.id);
   const allTyres = SHED_TYRES.map((x, k) => ({ x, k, c: order.indexOf(shedCategoryOf(x)) })).sort((a, b) => a.c - b.c || a.k - b.k)
     .map(({ x }) => ({ id: x.id, name: x.name, cat: shedCategoryOf(x), icon: iconFor(x), on: x.id === t.id }));
   return {
     tab: view.tab, name: t.name, sizeLabel: size ? size.label : '', sizeShort: size ? sizeTierLabel(size.i, sizes.length) : '', perk: t.perk || '', telemetry: telemetry(spec), spec, selection: sel,
     tabs: SHED_TABS.map((x) => ({ ...x, on: x.id === view.tab, value: x.id === 'tyre' ? t.name : x.id === 'rim' ? (rim ? rim.name : 'None')
-      : x.id === 'feel' ? `${air} · ${(BALANCE_STOPS.find((b) => b.id === balOn) || BALANCE_STOPS[0]).label}` : `${coins.toLocaleString('en-NZ')} Lug-Nuts` })),
+      : x.id === 'air' ? air : x.id === 'lead' ? leadRead : `${coins.toLocaleString('en-NZ')} Lug-Nuts` })),
     allTyres,
     meters: [{ id: 'speed', label: 'Speed', f: fun.roll }, { id: 'bounce', label: 'Bounce', f: fun.bounce }, { id: 'smash', label: 'Smash', f: fun.heft }],
     airStops: AIR_STOPS.map((a) => ({ id: a.id, label: a.label, psi: a.psi, on: !!psi.on && a.id === airOn })),

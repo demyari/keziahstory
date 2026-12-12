@@ -201,7 +201,8 @@ export function buildRim(spec, shape, G) {
     return info;
   }
 
-  const tf = clamp(0.014 * ri + 0.0012, 0.0022, 0.014);
+  // (1.39: a bike's aero alloy rim has a thin hooked lip, as the spoked one does: a car's lip would stand out of a 25 mm tyre)
+  const tf = cat === 'bike' ? clamp(0.006 * ri, 0.0015, 0.004) : clamp(0.014 * ri + 0.0012, 0.0022, 0.014);
   const tb = clamp(0.035 * ri, 0.0035, 0.022);
   const rIn = ri - tb;
   const small = ri < 0.135;

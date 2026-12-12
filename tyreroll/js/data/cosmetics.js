@@ -30,7 +30,6 @@ export const TIERS = {
 export const SLOTS = [
   { id: 'tread', name: 'Rubber', blurb: 'The colour of the tyre itself' },
   { id: 'wall', name: 'Sidewall', blurb: 'Lettering and stripes on the side' },
-  { id: 'pattern', name: 'Tread', blurb: 'The tread pattern (tyres without big lugs)' },
   { id: 'words', name: 'Words', blurb: 'What is moulded on the sidewall' },
   { id: 'rim', name: 'Rim paint', blurb: 'Shows when the tyre is on a rim' },
   { id: 'fire', name: 'Fire', blurb: 'When your tyre catches fire' },
@@ -180,16 +179,6 @@ const LIST = {
     ['rainbow', 'Rainbow', 'legendary', { trail: RAINBOW, cycle: true }],
     ['comet', 'Comet', 'legendary', { trail: [0xffffff, 0x7ad4ff, 0x3a6aff], sparks: true, big: true }],
   ],
-  pattern: [
-    ['stock', 'As it comes', null, {}],
-    ['highway', 'Highway radial', 'common', { art: 'highway' }],
-    ['allterrain', 'All-terrain', 'uncommon', { art: 'allterrain' }],
-    ['slick', 'Racing slick', 'rare', { art: 'slick' }],
-    ['tractor', 'Tractor bar', 'rare', { art: 'tractor' }],
-    ['tractorrev', 'Tractor, backwards', 'uncommon', { art: 'tractorrev' }],
-    ['worn', 'Worn highway', 'common', { art: 'worn' }],
-    ['whitewall', 'Classic whitewall', 'epic', { art: 'whitewall' }],
-  ],
   puff: [
     ['stock', 'Just dirt', null, {}],
     ['white', 'Talc', 'common', { puff: [0xf4f4f0] }],
@@ -246,8 +235,6 @@ export function applyLook(visual, look) {
   const v = { ...(visual || {}) };
   const l = cleanLook(look);
   const tread = cosmeticById(l.tread), wall = cosmeticById(l.wall), words = cosmeticById(l.words), rim = cosmeticById(l.rim);
-  const pattern = cosmeticById(l.pattern);
-  if (pattern.art) v.treadArt = pattern.art;
   if (tread.hex != null) v.tyreColor = tread.hex;
   if (wall.hex != null) { v.sidewallColor = wall.hex; v.sidewallStyle = wall.style; }
   if (words.key !== 'stock') v.brand = words.text;

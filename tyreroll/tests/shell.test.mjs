@@ -293,20 +293,23 @@ async function shedRig({ credits = 0 } = {}) {
   return { s, dom, ctx, sel, P, kids, wallet, draw };
 }
 
-test('Phase 8: four benches (Tyre, Rim, Feel, Paint) in a glass dock; the name, three bars and the size tier up top; no spec sheet', async () => {
+test('1.39: five benches (Tyre, Rim, Air, Weights, Paint) in a glass dock; the name, three bars and the size tier up top; no spec sheet', async () => {
   const { s, dom, P, ctx } = await shedRig();
   try {
     assert.equal(s.garage.hidden, false);
     assert.equal(s.garage, P.el);
-    assert.deepEqual(Object.keys(P.tabBtns), ['tyre', 'rim', 'feel', 'shop']);
-    assert.deepEqual(Object.values(P.tabBtns).map((b) => b.textContent), ['Tyre', 'Rim', 'Feel', 'Paint']);
-    for (const id of ['tyre', 'rim', 'feel', 'shop']) {
+    assert.deepEqual(Object.keys(P.tabBtns), ['tyre', 'rim', 'air', 'lead', 'shop']);
+    assert.deepEqual(Object.values(P.tabBtns).map((b) => b.textContent), ['Tyre', 'Rim', 'Air', 'Weights', 'Paint']);
+    for (const id of ['tyre', 'rim', 'air', 'lead', 'shop']) {
       P.tabBtns[id].click();
       assert.equal(ctx.view.tab, id);
       assert.equal(P.tabBtns[id].getAttribute('aria-selected'), 'true');
       assert.equal(P.strips[id].hidden, false);
       assert.equal(Object.values(P.strips).filter((b) => !b.hidden).length, 1, 'one bench at a time');
+      // 1.39 playtest: the S / M / L / XL pills belong to the Tyre bench only
+      assert.equal(P.sizeRow.hidden, id !== 'tyre', `${id}: size pills ${id === 'tyre' ? 'shown' : 'hidden'}`);
     }
+    assert.match(P.sizeBtn.getAttribute('aria-label'), /^Tyre size M\b/);
     // the glass: the title pill, the Lug-Nut pill, the dock and the Buy bar are all frosted capsules
     for (const g of [P.titlePill, P.lugBtn, P.dock, P.buyBar]) assert.ok(g.classList.contains('sh-glass'), g.className);
     assert.equal(P.nameEl.textContent, 'Ute Radial');
@@ -386,7 +389,7 @@ test('Phase 8: every Shed tyre (19) in one strip and every size of every family 
   } finally { dom.uninstall(); }
 });
 
-test('Phase 8: Rim offers No rim (never on a solid tyre); Feel has Air Soft / Stock / Hard (locked, with its reason, on No rim or a solid tyre) and Balance True / Lumpy / Wild, each what is thrown', async () => {
+test('1.39: Rim offers No rim (never on a solid tyre); Air is Soft / Stock / Hard (locked, with its reason, on No rim or a solid tyre); Weights is None / Balanced / Lopsided / Wobbly and Light / Heavy / Max, each what is thrown', async () => {
   const { dom, P, ctx, sel, kids, s } = await shedRig();
   const { rimsFor } = await import('../js/data/tyres.js');
   try {
@@ -396,7 +399,7 @@ test('Phase 8: Rim offers No rim (never on a solid tyre); Feel has Air Soft / St
     assert.equal(rims.length, 1 + rimsFor('car').length);
     kids(P.rimStrip)[0].click();
     assert.equal(sel().rimId, 'none');
-    P.tabBtns.feel.click();
+    P.tabBtns.air.click();
     assert.deepEqual(kids(P.airSeg).map((b) => b.textContent), ['Soft', 'Stock', 'Hard']);
     assert.ok(kids(P.airSeg).every((b) => b.getAttribute('aria-disabled') === 'true'), 'no rim: no air');
     assert.equal(P.airTag.hidden, false);
@@ -410,7 +413,7 @@ test('Phase 8: Rim offers No rim (never on a solid tyre); Feel has Air Soft / St
     s.on.onShedPick('tyre', 'forklift');
     P.tabBtns.rim.click();
     assert.ok(!kids(P.rimStrip).some((b) => b.textContent === 'No rim'));
-    P.tabBtns.feel.click();
+    P.tabBtns.air.click();
     assert.equal(P.airTag.textContent, 'Solid');
     assert.ok(kids(P.airSeg).every((b) => b.getAttribute('aria-disabled') === 'true'));
     s.on.onShedPick('tyre', 'roadRadial');
@@ -427,21 +430,38 @@ test('Phase 8: Rim offers No rim (never on a solid tyre); Feel has Air Soft / St
     s.on.onShedPick('psi', 1.3); assert.equal(sel().psi, 1.3);
     assert.equal(kids(P.airSeg)[2].getAttribute('aria-checked'), 'true', '1.3 shows as Hard');
     s.on.onShedPick('usual'); assert.equal(sel().psi, 1);
-    // Balance
-    assert.deepEqual(kids(P.balSeg).map((b) => b.textContent), ['True', 'Lumpy', 'Wild']);
+    assert.match(P.tabBtns.air.getAttribute('aria-label'), /^Air: /);
+    // Weights: the kind, then how much (off until there is some lead)
+    P.tabBtns.lead.click();
+    assert.equal(P.strips.lead.hidden, false);
+    assert.deepEqual(kids(P.kindSeg).map((b) => b.textContent), ['None', 'Balanced', 'Lopsided', 'Wobbly']);
+    assert.deepEqual(kids(P.amtSeg).map((b) => b.textContent), ['Light', 'Heavy', 'Max']);
     assert.equal(sel().weights, undefined);
-    assert.equal(kids(P.balSeg)[0].getAttribute('aria-checked'), 'true');
-    kids(P.balSeg)[2].click();
+    assert.equal(kids(P.kindSeg)[0].getAttribute('aria-checked'), 'true');
+    assert.ok(kids(P.amtSeg).every((b) => b.getAttribute('aria-disabled') === 'true'), 'no lead: no amount');
+    assert.ok(P.amtSeg.classList.contains('is-off'));
+    kids(P.amtSeg)[2].click();
+    assert.equal(sel().weights, undefined, 'an amount with no lead does nothing');
+    for (const [k, kind] of [[1, 'balanced'], [2, 'lopsided'], [3, 'wobble']]) {
+      kids(P.kindSeg)[k].click();
+      assert.equal(sel().weights.kind, kind);
+      assert.equal(kids(P.kindSeg)[k].getAttribute('aria-checked'), 'true');
+      assert.equal(kids(P.kindSeg).filter((b) => b.getAttribute('aria-checked') === 'true').length, 1);
+      assert.ok(kids(P.amtSeg).every((b) => b.getAttribute('aria-disabled') === 'false'));
+      for (const [a, amount] of [[0, 0.05], [1, 0.2], [2, 0.5]]) {
+        kids(P.amtSeg)[a].click();
+        assert.deepEqual(sel().weights, { kind, amount });
+        assert.equal(kids(P.amtSeg)[a].getAttribute('aria-checked'), 'true');
+      }
+    }
+    assert.match(P.tabBtns.lead.getAttribute('aria-label'), /^Weights: Wobbly · Max/);
+    kids(P.kindSeg)[0].click();
+    assert.equal(sel().weights, undefined);
+    assert.match(P.tabBtns.lead.getAttribute('aria-label'), /^Weights: None/);
+    // the old names still work: Balance Wild is two lumps at Max
+    s.on.onShedPick('balanceStop', 'wild');
     assert.deepEqual(sel().weights, { kind: 'wobble', amount: 0.5 });
-    kids(P.balSeg)[1].click();
-    assert.deepEqual(sel().weights, { kind: 'lopsided', amount: 0.2 });
-    kids(P.balSeg)[0].click();
-    assert.equal(sel().weights, undefined);
-    // the old names: weight and amount; a balanced lead shows as Lumpy
-    s.on.onShedPick('weight', 'balanced'); s.on.onShedPick('amount', 0.05);
-    assert.deepEqual(sel().weights, { kind: 'balanced', amount: 0.05 });
-    assert.equal(kids(P.balSeg)[1].getAttribute('aria-checked'), 'true');
-    assert.match(P.tabBtns.feel.getAttribute('aria-label'), /^Feel: /);
+    assert.equal(kids(P.kindSeg)[3].getAttribute('aria-checked'), 'true');
   } finally { dom.uninstall(); }
 });
 
@@ -453,7 +473,8 @@ test('Phase 8: Paint tries a look on the Shed wheel only; it reaches the throw o
     assert.equal(P.slotStrip.hidden, false);
     assert.equal(P.sizeRow.hidden, true, 'the slots take the sizes\' place in the head');
     assert.deepEqual(kids(P.slotStrip).map((b) => b.textContent), SLOTS.map((x) => x.name));
-    assert.equal(kids(P.slotStrip).length, 9);
+    assert.equal(kids(P.slotStrip).length, 8, 'eight slots: no Tread pattern slot (1.39)');
+    assert.ok(!kids(P.slotStrip).some((b) => /tread pattern|^tread$/i.test(b.textContent)));
     assert.equal(P.coinNum.textContent, '100');
     const cards = kids(P.swatchStrip);
     assert.ok(cards.every((b) => b.classList.contains('sh-shd-swatch')));
@@ -494,11 +515,11 @@ test('Phase 8: Paint tries a look on the Shed wheel only; it reaches the throw o
   } finally { dom.uninstall(); }
 });
 
-test('Phase 8: openShed / shedCategory names: air, lead and weights open Feel; shop, look and paint open Paint', async () => {
+test('1.39: openShed / shedCategory names: air and feel open Air; lead and weights open Weights; shop, look and paint open Paint', async () => {
   const { shedTabId, SHED_TABS } = await import('../js/game/shedBench.js');
-  assert.deepEqual(SHED_TABS.map((t) => [t.id, t.label]), [['tyre', 'Tyre'], ['rim', 'Rim'], ['feel', 'Feel'], ['shop', 'Paint']]);
+  assert.deepEqual(SHED_TABS.map((t) => [t.id, t.label]), [['tyre', 'Tyre'], ['rim', 'Rim'], ['air', 'Air'], ['lead', 'Weights'], ['shop', 'Paint']]);
   assert.deepEqual(['tyre', 'rim', 'air', 'lead', 'weights', 'feel', 'shop', 'look', 'looks', 'paint', 'nope'].map(shedTabId),
-    ['tyre', 'rim', 'feel', 'feel', 'feel', 'feel', 'shop', 'shop', 'shop', 'shop', 'tyre']);
+    ['tyre', 'rim', 'air', 'lead', 'lead', 'air', 'shop', 'shop', 'shop', 'shop', 'tyre']);
 });
 
 test('Phase 8: the size tier is S / M / L / XL, never a code; Done says the two-player next step; the Lug-Nut pill is hidden in two-player', async () => {
@@ -556,7 +577,7 @@ test('Phase 8 review: in two-player there is no Back arrow that goes forward; th
     assert.match(P.lugBtn.getAttribute('aria-label'), /123,456 Lug-Nuts/);
     wallet.credits = 9999; ctx.model = shedModel(ctx); s.showShed(ctx.model);
     assert.equal(P.coinNum.textContent, '9,999');
-    s.on.onShedPick('rim', 'none'); P.tabBtns.feel.click();
+    s.on.onShedPick('rim', 'none'); P.tabBtns.air.click();
     assert.ok(kids(P.airSeg).every((b) => /No rim/.test(b.getAttribute('aria-label'))), kids(P.airSeg).map((b) => b.getAttribute('aria-label')).join());
   } finally { dom.uninstall(); }
 });

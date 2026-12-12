@@ -8,7 +8,7 @@
 //   throwSelection(prog, picks, fallbackSite, look) -> the selection startAim takes
 //   shedStats(spec) -> [{ label, value 1..10 }]   Speed, Bounce, Stability, from the wheel's own physics numbers
 import { shedTyre, unlocked, SHED_TYRES } from './progression.js';
-import { TYRES } from '../data/tyres.js';
+import { TYRES, rimFits } from '../data/tyres.js';
 
 export const PICKS_KEY = 'tyreroll.selection.v1';
 /** Pro Tune: the air-pressure dial's stops, as a fraction of the tyre's usual pressure (Soft grip .. Hard bounce). */
@@ -73,7 +73,8 @@ export function savePicks(store, p) {
 /** The selection for the next throw. look: the wallet's look (the tyre's own look, if it has one, goes on top). */
 export function throwSelection(prog, picks, fallbackSite, look = undefined) {
   const t = shedTyre(prog && prog.equipped);
-  const rimId = (prog && prog.rims && prog.rims[t.id]) || t.rimId;
+  const want = prog && prog.rims && prog.rims[t.id];
+  const rimId = want && rimFits(t.tyreId, want) ? want : t.rimId;         // (1.39: a rim it no longer takes falls back)
   const tune = unlocked(prog, 'proTune');
   const p = cleanPicks(picks);
   const w = tune && p.weightKind !== 'none' ? { kind: p.weightKind, amount: p.weightAmount } : null;
